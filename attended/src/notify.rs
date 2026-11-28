@@ -2,9 +2,9 @@
 //! The author reached directly: a pending prompt is also published to his ntfy topic (step, what to do, what to
 //! check, until when), with a button that posts `ID ok` to the reply topic; a reply on that topic whose first word
 //! is the prompt's id is the answer, the rest of it the words (`ID a blank screen`). The server, the two topics and
-//! an optional access token (ntfy.sh's public topics need none) are in one mode-600 file on the lab machine, `key: value`
-//! lines (server, topic, reply_topic, token), never in a repository. The calls are curl's (ntfy is plain HTTP: docs.ntfy.sh/publish and
-//! docs.ntfy.sh/subscribe/api), the token handed over on curl's standard input, never in its arguments.
+//! an optional access token (ntfy.sh's public topics need none) are in one mode-600 file on the lab machine,
+//! `key: value` lines (server, topic, reply_topic, token), never in a repository. The calls are curl's (ntfy is plain
+//! HTTP: docs.ntfy.sh/publish and docs.ntfy.sh/subscribe/api), the token handed over on curl's standard input, never in its arguments.
 
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
