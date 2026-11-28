@@ -515,3 +515,16 @@ branch, diverged - is left exactly as it is and named with why; a worktree is no
 fetches and says what it would do (a fresh `origin/main` is all it changes). The unit fails (exit 1) when a declared
 folder cannot be read or when no clone could be fetched; a clone left alone is named, not a failure. The result is that a
 clone the keeper starts from is at origin/main within the interval; a clone on another branch is not moved.
+
+### A waiting release PR, landed by itself: `lpoco-host releases`
+
+release-plz opens a release PR with GitHub's own token, which starts no checks and cannot merge it in a way that starts
+the release workflow, so it waited for a session's `land --release` (#530 waited two hours). `lab.toml` `[releases]` with
+`repos = ["~/Projects/linux-phone-oco/lab-tools"]` and `every = "5min"` makes `plan` list, and `prepare now` write and
+enable, the user timer `lpoco-host-releases.timer` that runs `lpoco-host releases now`: in each declared clone that is a
+commons place, clean and on `main`, the open PR on a `release-plz-*` or `release-please-*` branch is landed with
+`land --release` (its own check wait, its own read-back of main; the lab's token from `~/.config/ideal-agent/token`). A
+repository that is not clean on main is named and left; the unit fails (exit 1) when the PR list cannot be read or `land`
+refuses (a failing check), the other repositories still run. Without `now` it only says which PR it would land. The
+release's bump PRs in the labs are landed by rhizoid's timer (`rhizoid bump now --land`, newer bump closing the older), so
+with this timer a change reaches a lab's pin with no session turn (decision 2026-11-28-bump-prs-land-without-a-session).

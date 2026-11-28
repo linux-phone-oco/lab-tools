@@ -118,7 +118,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, GitErr> {
 
 /// Whether the clone is on main, clean (untracked files do not count: git refuses a fast-forward they would hit),
 /// else why not.
-fn ready(dir: &Path) -> Result<(), String> {
+pub(crate) fn ready(dir: &Path) -> Result<(), String> {
     match git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]) {
         Ok(b) if b == "main" => {}
         Ok(b) => return Err(format!("on {b}, not main")),

@@ -6,6 +6,7 @@
 pub mod clones;
 pub mod follow;
 pub mod lock;
+pub mod releases;
 pub mod share;
 
 use serde::Deserialize;
@@ -101,6 +102,17 @@ pub struct Lab {
     pub follow: Option<Follow>,
     /// `[clones]`: the shared clones kept at origin/main by a user timer (`lpoco host clones`).
     pub clones: Option<Clones>,
+    /// `[releases]`: a waiting release PR of these repositories landed by a user timer (`lpoco host releases`).
+    pub releases: Option<Releases>,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Releases {
+    /// Clones under the lab user's home (`~/Projects/linux-phone-oco/lab-tools`) whose release PR is landed.
+    pub repos: Vec<String>,
+    /// How often the timer looks, as systemd says it: `5min`.
+    pub every: String,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -1300,6 +1312,9 @@ fn validate_lab(lab: &Lab) -> Result<(), String> {
         if let Some(w) = &f.window {
             follow::parse_window("[follow]", w)?;
         }
+    }
+    if let Some(r) = &lab.releases {
+        releases::valid(r)?;
     }
     if let Some(c) = &lab.clones {
         clones::valid(c)?;
