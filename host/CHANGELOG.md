@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.54.13...lpoco-host-v0.55.0) - 2026-11-28
+
+### Added
+
+- *(host)* lpoco host releases lands a waiting release PR by a user timer ([#531](https://github.com/linux-phone-oco/lab-tools/pull/531))
+
 ## [0.54.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.54.12...lpoco-host-v0.54.13) - 2026-11-28
 
 ### Added
