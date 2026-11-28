@@ -244,3 +244,18 @@ fn a_repository_or_interval_that_would_reach_a_unit_file_is_refused() {
         assert!(text(&o).contains("[releases]"), "{bad}: {}", text(&o));
     }
 }
+
+#[test]
+fn the_service_signs_what_it_lands_as_itself() {
+    let l = lab("signed", DECLARED);
+    let _ = l.host(&["prepare", "now"]);
+    let service = fs::read_to_string(
+        l.dir
+            .join("home/.config/systemd/user/lpoco-host-releases.service"),
+    )
+    .unwrap_or_default();
+    assert!(
+        service.contains("Environment=AGENT_NAME=lpoco-host-releases"),
+        "{service}"
+    );
+}

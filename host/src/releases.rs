@@ -20,7 +20,7 @@ pub fn service_text(lab: Option<&str>) -> String {
         .map(|l| format!(" --lab {}", crate::follow::unit_quoted(l)))
         .unwrap_or_default();
     // land waits for the PR's checks (up to its own limits): a long start time, and no second run on top of it
-    format!("[Unit]\nDescription=lpoco host releases: land each declared repository's waiting release PR with land --release\n\n[Service]\nType=oneshot\nTimeoutStartSec=30min\nExecStart=%h/.local/bin/lpoco-host releases now{args}\n")
+    format!("[Unit]\nDescription=lpoco host releases: land each declared repository's waiting release PR with land --release\n\n[Service]\nType=oneshot\nEnvironment=AGENT_NAME=lpoco-host-releases\nTimeoutStartSec=30min\nExecStart=%h/.local/bin/lpoco-host releases now{args}\n")
 }
 
 /// A declaration that cannot reach a unit file or leave the lab user's home.
@@ -44,7 +44,7 @@ pub fn valid(r: &Releases) -> Result<(), String> {
 }
 
 /// The release PR waiting in `gh pr list --json number,headRefName` output: its number and branch. The branch is
-/// release-plz-* or release-please-*, as `land` recognises it; the lowest number when there are several.
+/// release-plz-* or release-please-*, as `land` recognises it; the first in gh's own order when there are several, which is the one `land --release` takes.
 pub fn waiting_release(list_json: &str) -> Result<Option<(u64, String)>, String> {
     let v: serde_json::Value = serde_json::from_str(list_json)
         .map_err(|e| format!("the pull request list is not JSON: {e}"))?;
@@ -56,7 +56,7 @@ pub fn waiting_release(list_json: &str) -> Result<Option<(u64, String)>, String>
         .filter_map(|p| Some((p.get("number")?.as_u64()?, p.get("headRefName")?.as_str()?)))
         .filter(|(_, b)| b.starts_with("release-plz-") || b.starts_with("release-please-"))
         .map(|(n, b)| (n, b.to_string()))
-        .min())
+        .next())
 }
 
 /// What happened to one repository.
@@ -114,13 +114,26 @@ pub fn land_waiting(dir: &Path, apply: bool, token: Option<&str>) -> Outcome {
     if !apply {
         return Outcome::WouldLand(n);
     }
+    // the checks take minutes: the checkout must still be clean on main when land moves it
+    if let Err(why) = crate::clones::ready(dir) {
+        return Outcome::Left(format!("{why} (changed while the release was looked up)"));
+    }
     let mut land = Command::new("land");
     land.current_dir(dir).arg("--release");
     if let Some(t) = token {
         land.env("GH_TOKEN", t);
     }
     match land.output() {
-        Ok(o) if o.status.success() => Outcome::Landed(n, branch),
+        Ok(o)
+            if o.status.success()
+                && String::from_utf8_lossy(&o.stdout).contains("land: released") =>
+        {
+            Outcome::Landed(n, branch)
+        }
+        Ok(o) if o.status.success() => Outcome::Failed(format!(
+            "land ran but released nothing: {}",
+            last_line(&o.stdout)
+        )),
         Ok(o) => Outcome::Failed(format!(
             "land refused (exit {}): {}",
             o.status.code().map_or("signal".into(), |c| c.to_string()),
@@ -153,7 +166,7 @@ mod tests {
             Some((530, "release-plz-2026-11-28T19-19-31Z".into()))
         );
         let several = r#"[{"number":9,"headRefName":"builder/x"},{"number":8,"headRefName":"release-please-a"},{"number":7,"headRefName":"release-plz-b"}]"#;
-        assert_eq!(waiting_release(several).unwrap().map(|w| w.0), Some(7));
+        assert_eq!(waiting_release(several).unwrap().map(|w| w.0), Some(8));
         assert_eq!(waiting_release("[]").unwrap(), None);
         assert!(waiting_release("{}").is_err());
     }
