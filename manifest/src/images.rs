@@ -25,6 +25,35 @@ pub struct Image {
     pub kernel_tag: Option<String>,
     /// how the image is made when no store or cache holds it (`lpoco-bringup image ensure`)
     pub recipe: Option<Recipe>,
+    /// seconds after its boot that the image's own init reboots the phone (a deadman), when it has one: a run
+    /// whose step bounds pass it is refused ([`Image::check_bounds`]); none says it is not known yet
+    pub self_reboot_window: Option<u32>,
+}
+
+impl Image {
+    /// The steps a run has after this image boots, each with the seconds it may take, in order: refused, naming the
+    /// steps that end past the image's `self_reboot_window`, when their bounds sum past it - the phone would reboot
+    /// itself under the step. An image that declares no window refuses nothing.
+    pub fn check_bounds(&self, name: &str, steps: &[(String, u32)]) -> Result<(), String> {
+        let Some(window) = self.self_reboot_window else {
+            return Ok(());
+        };
+        let mut end = 0u32;
+        let mut past = Vec::new();
+        for (step, bound) in steps {
+            end = end.saturating_add(*bound);
+            if end > window {
+                past.push(format!("{step} (ends at {end} s)"));
+            }
+        }
+        if past.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "image {name} reboots itself {window} s after its boot (self_reboot_window), and the run's bounds pass it: {}",
+            past.join(", ")
+        ))
+    }
 }
 
 /// `[images.NAME.recipe]`: the image is another image of this manifest (`control`) with parts swapped in, each part
@@ -76,6 +105,9 @@ impl Images {
                 {
                     return Err(format!("{at} kernel_tag {t:?} is not an int/ tag"));
                 }
+            }
+            if i.self_reboot_window == Some(0) {
+                return Err(format!("{at} self_reboot_window must be at least 1 second"));
             }
             if let Some(s) = &i.sha256 {
                 if !is_sha256(s) {
