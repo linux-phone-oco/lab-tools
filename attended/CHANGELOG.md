@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.17](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.16...lpoco-attended-v0.46.17) - 2026-11-28
+
+### Other
+
+- *(deps)* lpoco-manifest 0.56.8 -> 0.56.9 ([#529](https://github.com/linux-phone-oco/lab-tools/pull/529))
+
 ## [0.46.16](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.15...lpoco-attended-v0.46.16) - 2026-11-28
 
 ### Fixed
