@@ -126,8 +126,17 @@ fn devlab(dir: &Path) -> PathBuf {
 
 /// The notify file a lab keeps (mode 600): where the server is, the two topics, an access token.
 fn notify_file(dir: &Path, port: u16) -> PathBuf {
+    notify_file_with(dir, port, "token: tk_secret\n")
+}
+
+/// The same file with the given last lines (a token line, an empty one, or none).
+fn notify_file_with(dir: &Path, port: u16, tail: &str) -> PathBuf {
     let f = dir.join("notify");
-    fs::write(&f, format!("server: http://127.0.0.1:{port}\ntopic: author\nreply_topic: reply\ntoken: tk_secret\n")).unwrap();
+    fs::write(
+        &f,
+        format!("server: http://127.0.0.1:{port}\ntopic: author\nreply_topic: reply\n{tail}"),
+    )
+    .unwrap();
     fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).unwrap();
     f
 }
@@ -261,4 +270,43 @@ fn a_notify_file_others_can_read_is_refused_saying_so_and_the_run_goes_on_withou
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("mode 600"), "{err}");
     assert!(seen.lock().unwrap().posts.is_empty());
+}
+
+/// Publish one prompt with the given notify tail and answer it through the reply topic; the headers it was sent with.
+fn headers_of_a_publish(name: &str, tail: &str) -> String {
+    let dir = tmp(name);
+    let (port, seen) = serve();
+    let c = spawn(&dir, Some(&notify_file_with(&dir, port, tail)));
+    let id = prompt_id(&dir);
+    let (_, headers, _) = until("the publish", || {
+        seen.lock().unwrap().posts.first().cloned()
+    });
+    seen.lock().unwrap().replies.push(format!("{id} ok"));
+    let o = c.wait_with_output().unwrap();
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    headers
+}
+
+#[test]
+fn a_notify_file_with_no_token_line_publishes_with_no_authorization_header() {
+    // ntfy.sh's public topics need no token (docs.ntfy.sh/publish); the CLI already says token is optional
+    let headers = headers_of_a_publish("notoken", "");
+    assert!(
+        !headers.to_lowercase().contains("authorization"),
+        "{headers}"
+    );
+}
+
+#[test]
+fn an_empty_token_line_behaves_as_no_token_line() {
+    let headers = headers_of_a_publish("emptytoken", "token:\n");
+    assert!(
+        !headers.to_lowercase().contains("authorization"),
+        "{headers}"
+    );
 }
