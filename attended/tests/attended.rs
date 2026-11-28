@@ -2185,3 +2185,63 @@ fn a_dry_run_ends_when_ensure_cannot_say_and_a_run_ends_when_ensure_gives_no_pat
     let args = fs::read_to_string(dir.join("args")).unwrap_or_default();
     assert!(!args.contains("fastboot boot"), "{args}");
 }
+
+/// The image's own window, as decision 2026-11-28-test-image-boots-its-root-by-a-real-init states it (the init's 180 s deadman) and
+/// walleye's `[boot] device_wait = 170` (google-walleye-lab device.toml): the figures the item's proof names; the step bounds are the example's own.
+fn declare_window(dir: &Path, seconds: u32) {
+    let mut m = fs::read_to_string(dir.join("device.toml")).unwrap();
+    m = m.replace(
+        "path = \"images-z21/boot-z21.img\"\n",
+        &format!("path = \"images-z21/boot-z21.img\"\nself_reboot_window = {seconds}\n"),
+    );
+    fs::write(dir.join("device.toml"), m).unwrap();
+}
+
+#[test]
+// Item osfact-image-self-reboot-window: the run is refused naming the steps, the phone untouched.
+fn bounds_past_the_booted_images_window_refuse_the_run_naming_the_steps_before_the_phone_is_touched(
+) {
+    let dir = tmp("window-past");
+    declare_fastboot_boot(&dir, 170);
+    declare_window(&dir, 180);
+    let o = devlab_calls(&dir, "window-past-dry", "z21", 0);
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(t.contains("180 s") && t.contains("the nfc is read"), "{t}");
+    assert!(
+        !t.contains("(ends at 175 s)"),
+        "the step inside the window is named: {t}"
+    );
+    assert!(
+        !dir.join("args").exists(),
+        "the dry run reached devlab: {t}"
+    );
+    // a real run is refused at the step that would pass it, and the way back of the run is not a step of it
+    let dir = tmp("window-past-real");
+    declare_fastboot_boot(&dir, 170);
+    declare_window(&dir, 180);
+    usb_tree(&dir, Some(("1d6b", "0104")));
+    let o = devlab_calls(&dir, "window-past", "z21", 0);
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(
+        t.contains("the nfc is read")
+            && !t.contains("step 3: the nfc is read - ")
+            && !t.contains("step 3: the nfc is read\n"),
+        "{t}"
+    );
+}
+
+#[test]
+fn bounds_inside_the_window_or_an_image_with_none_pass() {
+    let dir = tmp("window-inside");
+    declare_fastboot_boot(&dir, 170);
+    declare_window(&dir, 180);
+    let o = devlab_calls(&dir, "window-inside-dry", "z21", 0);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    // not known yet: the image declares no window
+    let dir = tmp("window-none");
+    declare_fastboot_boot(&dir, 170);
+    let o = devlab_calls(&dir, "window-past-dry", "z21", 0);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+}

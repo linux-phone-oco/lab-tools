@@ -28,8 +28,17 @@ fn main() {
         Ok("boot-once" | "boot-once-dry") => {
             run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()))
         }
+        Ok("window-past-dry" | "window-past") => window_run(20),
+        Ok("window-inside-dry" | "window-inside") => window_run(5),
         Ok("back" | "back-dry") => run_step(back_to_known_good()),
         Ok("probe-bad-name") => run_step(check_probe("x; reboot")),
         _ => run_step(wait_for_phone(3, 0)),
     }
+}
+
+/// A boot from memory, then two steps that say how long they may take: `last` is the bound of the second.
+fn window_run(last: u32) {
+    run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()));
+    run_step(Step::new(Kind::Do, "the display is read", || Ok::<(), String>(())).within(5));
+    run_step(Step::new(Kind::Do, "the nfc is read", || Ok::<(), String>(())).within(last));
 }
