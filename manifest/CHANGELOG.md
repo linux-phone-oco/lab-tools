@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.56.10...lpoco-manifest-v0.57.0) - 2026-11-28
+
+### Added
+
+- *(manifest)* an image declares its self_reboot_window; run bounds past it are refused ([#537](https://github.com/linux-phone-oco/lab-tools/pull/537))
+
 ## [0.56.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.56.9...lpoco-manifest-v0.56.10) - 2026-11-28
 
 ### Other
