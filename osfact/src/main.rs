@@ -33,7 +33,12 @@ fn main() {
 fn run(r: &Resolution) -> Result<(), String> {
     let command = Contract::COMMAND
         .get_from(r)
-        .ok_or("osfact needs a command: install or rootfs (see --help)")?;
+        .ok_or("osfact needs a command: install, rootfs, pack, schema or check (see --help)")?;
+    match command {
+        Command::Schema => return schema(r),
+        Command::Check => return check(r),
+        _ => {}
+    }
     Contract::VERB
         .get_from(r)
         .ok_or("a command that acts needs the verb now: osfact COMMAND now ...")?;
@@ -41,7 +46,73 @@ fn run(r: &Resolution) -> Result<(), String> {
         Command::Install => install(r),
         Command::Rootfs => rootfs(r),
         Command::Pack => pack(r),
+        Command::Schema | Command::Check => unreachable!("answered above"),
     }
+}
+
+fn schema(r: &Resolution) -> Result<(), String> {
+    let kind = Contract::KIND
+        .get_from(r)
+        .ok_or("schema needs --kind KIND (declaration, distro or install)")?;
+    print!(
+        "{}",
+        osfact::schema::of(osfact::schema::Kind::parse(&kind)?)
+    );
+    Ok(())
+}
+
+/// Checks each file given, all of them, and fails once with every refusal.
+fn check(r: &Resolution) -> Result<(), String> {
+    let device = Contract::DEVICE.get_from(r);
+    let distro = Contract::DISTRO.get_from(r);
+    let plan = Contract::PLAN.get_from(r);
+    let parts = Contract::PARTS.get_from(r);
+    if parts.is_some() && device.is_none() {
+        return Err(
+            "check --parts says where the declaration's device tree is: it needs --device".into(),
+        );
+    }
+    if device.is_none() && distro.is_none() && plan.is_none() {
+        return Err("check needs a file: --device, --distro or --plan".into());
+    }
+    let mut refused = Vec::new();
+    let mut note = |what: &str, result: Result<(), String>| match result {
+        Ok(()) => println!("ok: {what}"),
+        Err(e) => refused.push(e),
+    };
+    if let Some(file) = device {
+        note(
+            &file,
+            read(&file).and_then(|t| {
+                osfact::relations::declaration(
+                    &file,
+                    &t,
+                    parts.as_deref().map(std::path::Path::new),
+                )
+            }),
+        );
+    }
+    if let Some(file) = distro {
+        note(
+            &file,
+            read(&file).and_then(|t| osfact::relations::profile(&file, &t)),
+        );
+    }
+    if let Some(file) = plan {
+        note(
+            &file,
+            read(&file).and_then(|t| osfact::relations::plan(&file, &t)),
+        );
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused.join("\n"))
+    }
+}
+
+fn read(file: &str) -> Result<String, String> {
+    std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))
 }
 
 fn install(r: &Resolution) -> Result<(), String> {

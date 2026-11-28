@@ -1,0 +1,343 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Plan",
+  "type": "object",
+  "properties": {
+    "install": {
+      "$ref": "#/definitions/Install"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "install"
+  ],
+  "definitions": {
+    "Install": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "serial_env": {
+          "description": "The environment variable that holds the device's serial; every fastboot call names it.",
+          "type": "string"
+        },
+        "connection": {
+          "description": "How the host reaches the booted image (a root shell and a port to push to); needed by `push` and `enter`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallConnection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Image"
+          }
+        },
+        "step": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Step"
+          }
+        },
+        "way_back": {
+          "$ref": "#/definitions/WayBack"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "device",
+        "serial_env",
+        "image",
+        "step",
+        "way_back"
+      ]
+    },
+    "InstallConnection": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "shell_port": {
+          "description": "The port of a root shell with no login (telnetd); one command at a time, its end marked.",
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "wait": {
+          "description": "Seconds the shell may take to answer after the boot.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "shell_port",
+        "wait"
+      ]
+    },
+    "Image": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The sha256 of the file as it is sent (a compressed image: the compressed file's).",
+          "type": "string"
+        },
+        "compression": {
+          "description": "How the file is compressed, if it is: the device unpacks it as `enter` says.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Compression"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "file",
+        "sha256"
+      ]
+    },
+    "Compression": {
+      "type": "string",
+      "enum": [
+        "gzip",
+        "xz"
+      ]
+    },
+    "Step": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "$ref": "#/definitions/StepAction"
+        },
+        "write": {
+          "description": "The image the step sends (boot-from-ram: the boot image; push, enter: the root image).",
+          "type": "string"
+        },
+        "via": {
+          "$ref": "#/definitions/Transport"
+        },
+        "port": {
+          "description": "push: the device's port the receiver listens on, the receiver's command, where it writes the file, and the\nseconds the whole push may take to end.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "receive": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wait": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "how": {
+          "description": "enter: how (chroot), the folder the root is unpacked into (a tmpfs of `size_mib`), the command started in it\nand a command that must succeed once it is started.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Enter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size_mib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "check": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "check_wait": {
+          "description": "enter: seconds the check may take to hold, tried every second ([`DEFAULT_CHECK_WAIT`] when not declared).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "binds": {
+          "description": "enter: the kernel's filesystems mounted into the root after it is unpacked and before the chroot, in this order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Bind"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "write",
+        "via"
+      ]
+    },
+    "StepAction": {
+      "type": "string",
+      "enum": [
+        "boot-from-ram",
+        "push",
+        "enter"
+      ]
+    },
+    "Transport": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "fastboot"
+          ]
+        },
+        {
+          "description": "A stream to a port of the booted image.",
+          "type": "string",
+          "const": "network"
+        },
+        {
+          "description": "Commands in the booted image's root shell.",
+          "type": "string",
+          "const": "shell"
+        }
+      ]
+    },
+    "Enter": {
+      "description": "How a pushed root is entered. Only the chroot runs: a switch_root replaces the init the host's shell belongs to\nand ends the connection the run reads (decision 2026-11-28-osfact-enter-by-chroot).",
+      "type": "string",
+      "enum": [
+        "chroot",
+        "switch-root"
+      ]
+    },
+    "Bind": {
+      "description": "A kernel filesystem a root needs inside it (services such as a device manager, a bus or udev read them), named\nby the place it takes in the root. The device's data declares which; osfact knows how each is mounted.",
+      "oneOf": [
+        {
+          "description": "/proc, a `proc` filesystem.",
+          "type": "string",
+          "const": "proc"
+        },
+        {
+          "description": "/sys, a `sysfs` filesystem.",
+          "type": "string",
+          "const": "sys"
+        },
+        {
+          "description": "/dev, a bind of the host's /dev.",
+          "type": "string",
+          "const": "dev"
+        },
+        {
+          "description": "/dev/pts, a `devpts` filesystem (after `dev`: a bind does not carry it).",
+          "type": "string",
+          "const": "dev-pts"
+        },
+        {
+          "description": "/run, a tmpfs.",
+          "type": "string",
+          "const": "run"
+        }
+      ]
+    },
+    "WayBack": {
+      "type": "object",
+      "properties": {
+        "via": {
+          "$ref": "#/definitions/Transport"
+        },
+        "do": {
+          "$ref": "#/definitions/WayBackAction"
+        },
+        "wait": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "command": {
+          "description": "via shell: the command the booted image is told to restart the device with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "back_on": {
+          "description": "What the way back is confirmed by: a command run on the host, as argv (`{serial}` is the device's serial),\nthat ends with status 0 once the device is on its known good again - and only then: the image it came\nfrom must not answer it. Needed when the way back is sent through the shell (a shell that is told to\nrestart the device says nothing of whether it did).",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "via",
+        "do",
+        "wait"
+      ]
+    },
+    "WayBackAction": {
+      "type": "string",
+      "enum": [
+        "reboot"
+      ]
+    }
+  }
+}

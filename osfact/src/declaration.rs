@@ -108,7 +108,7 @@ pub struct Identity {
 }
 
 /// The tables of a declaration that are the device's: the lab's own tables are not osfact's and are not read.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct Declaration {
     pub device: Identity,
     pub install: Option<InstallTables>,

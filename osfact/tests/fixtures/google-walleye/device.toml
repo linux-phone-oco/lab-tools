@@ -1,3 +1,4 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/declaration.schema.json
 # google-walleye's declaration as osfact reads it: the tables of google-walleye-lab's device.toml at 6ab243c5 that
 # are the device's (device, layer, boot), copied as they are, and the [install] table that is not there yet -
 # proposed here, made real by item osfact-device-declaration (in this fixture and in walleye's device.toml).

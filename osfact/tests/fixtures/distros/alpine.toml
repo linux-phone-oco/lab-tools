@@ -1,3 +1,4 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
 # A distro profile: data, not code - osfact names a package format, never a distro (decision
 # 2026-11-27-osfact-own-rust-in-lab-tools). Alpine as walleye's root filesystem has it today (google-walleye-lab
 # tools/walleye-rootfs and rootfs/pins: apk-tools-static 3.0.9, release 3.24: the default of its cli.rs; the pinned sha256 is the v3.24 file). The fields are the test's proposal;

@@ -11,7 +11,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Component, Path, PathBuf};
 
 /// One list of paths a package ships, each becoming a link to `target`.
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkList {
     /// The list's path in the root, relative to it; one path per line, relative to the root.

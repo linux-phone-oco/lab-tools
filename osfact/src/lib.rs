@@ -18,5 +18,7 @@ pub mod install;
 pub mod log;
 pub mod pack;
 pub mod pkgformat;
+pub mod relations;
 pub mod root_links;
 pub mod rootfs;
+pub mod schema;

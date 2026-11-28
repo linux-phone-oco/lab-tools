@@ -4,6 +4,8 @@
 //!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure); --dry-run lists its commands and changes nothing
 //!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image, built twice and compared
 //!   osfact pack now --device FILE --distro FILE --parts DIR --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one device and one distro
+//!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install), projected from the types that read it
+//!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--parts DIR]   check each file given: it is read and what it refers to exists; changes nothing
 
 use argenv_resolve::*;
 
@@ -13,6 +15,8 @@ pub enum Command {
     Install,
     Rootfs,
     Pack,
+    Schema,
+    Check,
 }
 
 impl FromRaw for Command {
@@ -21,6 +25,8 @@ impl FromRaw for Command {
             "install" => Some(Command::Install),
             "rootfs" => Some(Command::Rootfs),
             "pack" => Some(Command::Pack),
+            "schema" => Some(Command::Schema),
+            "check" => Some(Command::Check),
             _ => None,
         }
     }
@@ -45,7 +51,7 @@ contract! {
     COMMAND: Command = Input {
         key: "command",
         ty: Type::Enum,
-        allowed: &["install", "rootfs", "pack"],
+        allowed: &["install", "rootfs", "pack", "schema", "check"],
         arg: Some(Arg::positional(0)),
         summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile).",
         ..Input::EMPTY
@@ -64,19 +70,20 @@ contract! {
     PLAN: String, Command = Input {
         key: "plan",
         ty: Type::String,
-        subcommands: &[Command::Install],
+        subcommands: &[Command::Install, Command::Check],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("plan") }),
-        summary: "install: the install.toml of the image.",
+        summary: "install, check: the install.toml of the image.",
         ..Input::EMPTY
     };
 
+    // `required` is not declared for device, distro and parts: they are required by pack, rootfs or check in
+    // different ways (check needs one of several); main.rs refuses a missing one naming the flag.
     DISTRO: String, Command = Input {
         key: "distro",
         ty: Type::String,
-        required: true,
-        subcommands: &[Command::Rootfs, Command::Pack],
+        subcommands: &[Command::Rootfs, Command::Pack, Command::Check],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("distro") }),
-        summary: "rootfs, pack: the distro profile (its package format, repositories and packages).",
+        summary: "rootfs, pack, check: the distro profile (its package format, repositories and packages).",
         ..Input::EMPTY
     };
 
@@ -113,20 +120,27 @@ contract! {
     DEVICE: String, Command = Input {
         key: "device",
         ty: Type::String,
-        required: true,
-        subcommands: &[Command::Pack],
+        subcommands: &[Command::Pack, Command::Check],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
-        summary: "pack: the device's declaration (its [device], [boot] and the way its images are installed).",
+        summary: "pack, check: the device's declaration (its [device], [boot] and the way its images are installed).",
         ..Input::EMPTY
     };
 
     PARTS: String, Command = Input {
         key: "parts",
         ty: Type::String,
-        required: true,
-        subcommands: &[Command::Pack],
+        subcommands: &[Command::Pack, Command::Check],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("parts") }),
-        summary: "pack: the folder of the proven parts (kernel, ramdisk and the declaration's dtb path).",
+        summary: "pack, check: the folder of the proven parts (kernel, ramdisk and the declaration's dtb path).",
+        ..Input::EMPTY
+    };
+
+    KIND: String, Command = Input {
+        key: "kind",
+        ty: Type::String,
+        subcommands: &[Command::Schema],
+        arg: Some(Arg { value_name: "KIND", ..Arg::long("kind") }),
+        summary: "schema: the kind of file whose JSON Schema is printed (declaration, distro or install).",
         ..Input::EMPTY
     };
 

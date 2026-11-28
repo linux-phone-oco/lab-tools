@@ -5,7 +5,7 @@
 use crate::root_links::LinkList;
 use serde::Deserialize;
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub distro: Distro,
@@ -18,7 +18,7 @@ pub struct Profile {
     pub link_list: Vec<LinkList>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Distro {
     pub name: String,
@@ -36,7 +36,7 @@ pub struct Distro {
     pub required_paths: Vec<String>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
     pub name: String,
