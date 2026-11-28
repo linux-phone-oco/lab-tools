@@ -37,13 +37,10 @@ pub fn profile(file: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A device declaration: its osfact tables read, its boot format an adapter osfact has and, when the parts are
+/// A device declaration: its osfact tables read, what pack needs of it (`packable`), its boot format an adapter osfact has and, when the parts are
 /// given, its device tree one of them.
 pub fn declaration(file: &str, text: &str, parts: Option<&Path>) -> Result<(), String> {
-    declaration::check(text).map_err(|e| format!("{file}: {e}"))?;
-    let Ok(b) = boot::Boot::from_declaration(text) else {
-        return Ok(()); // a declaration with no [boot] has no boot relations
-    };
+    let (_, b) = packable(file, text)?;
     boot::format(&b.format).map_err(|e| refusal(file, "boot.format", e))?;
     if let (Some(dir), Some(dtb)) = (parts, &b.dtb) {
         if !dir.join(dtb).is_file() {
@@ -93,4 +90,34 @@ pub fn plan(file: &str, text: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// What `pack` needs of a declaration, the one place it is said: the osfact tables read, `[device] arch`, a `[boot]`
+/// with `back_wait`, and `partition_size` where `avb_footer` is set. `osfact check --device` and `osfact pack` both
+/// call it, so check passes nothing pack refuses.
+pub fn packable(file: &str, text: &str) -> Result<(declaration::Arch, boot::Boot), String> {
+    let d = declaration::check(text).map_err(|e| format!("{file}: {e}"))?;
+    let arch = d.device.arch.ok_or_else(|| {
+        refusal(
+            file,
+            "device.arch",
+            "the declaration's [device] says no arch (the machine kind of its packages, e.g. arch = \"aarch64\")".into(),
+        )
+    })?;
+    let b = boot::Boot::from_declaration(text).map_err(|e| refusal(file, "boot", e))?;
+    if b.back_wait.is_none() {
+        return Err(refusal(
+            file,
+            "boot.back_wait",
+            "seconds the way back waits are missing".into(),
+        ));
+    }
+    if b.avb_footer && b.partition_size.is_none() {
+        return Err(refusal(
+            file,
+            "boot.partition_size",
+            "avb_footer = true needs it: the footer sits at the partition's end".into(),
+        ));
+    }
+    Ok((arch, b))
 }
