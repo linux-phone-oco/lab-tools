@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.4.1...osfact-v0.4.2) - 2026-11-28
+
+### Added
+
+- *(osfact)* schemas generated from the types and osfact check for relations ([#527](https://github.com/linux-phone-oco/lab-tools/pull/527))
+
 ## [0.4.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.4.0...osfact-v0.4.1) - 2026-11-28
 
 ### Added

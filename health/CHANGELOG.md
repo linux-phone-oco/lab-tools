@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.54.12...lpoco-health-v0.54.13) - 2026-11-28
+
+### Added
+
+- *(osfact)* schemas generated from the types and osfact check for relations ([#527](https://github.com/linux-phone-oco/lab-tools/pull/527))
+
 ## [0.54.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.54.11...lpoco-health-v0.54.12) - 2026-11-28
 
 ### Added
