@@ -21,7 +21,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn main() {
     let r = Contract::parse_and_lint(OnProblems::FailOnError);
     if Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-host", "The lab host prepared from declarations (run as lpoco host). Commands: plan (the default; changes nothing on the host, only fetches each declaration's clone), prepare now (changes only what differs), follow [now] (a newer family release installed when no keeper holds a phone, checked, its pin landed), clones [now] (the shared clones under lab.toml [clones] fast-forwarded when clean and on main, any other named), check (reads, and exercises the share as the lab user), revoke now (removes the standing grant once the check passes)."));
+        print!("{}", cli::usage("lpoco-host", "The lab host prepared from declarations (run as lpoco host). Commands: plan (the default; changes nothing on the host, only fetches each declaration's clone), prepare now (changes only what differs), follow [now] (a newer family release installed when no keeper holds a phone, checked, its pin landed), clones [now] (the shared clones under lab.toml [clones] fast-forwarded when clean and on main, any other named), releases [now] (the release PR waiting in each lab.toml [releases] repository landed with land --release), check (reads, and exercises the share as the lab user), revoke now (removes the standing grant once the check passes)."));
         return;
     }
     if Contract::VERSION.get_from(&r).unwrap_or(false) {
@@ -391,6 +391,7 @@ fn run(r: &Resolution) -> Result<i32, String> {
         Command::Check => check(&st),
         Command::Follow => follow(&st, Contract::NOW.get_from(r).as_deref() == Some("now")),
         Command::Clones => clones(&st, Contract::NOW.get_from(r).as_deref() == Some("now")),
+        Command::Releases => releases(&st, Contract::NOW.get_from(r).as_deref() == Some("now")),
         Command::Targets => {
             // the Rust targets the declarations name, once, one a line: what health/build.sh builds for
             for (t, _) in targets_of(&st.devices) {
@@ -659,6 +660,18 @@ fn plan(st: &State) {
             println!("    {}", c.join(" "));
         }
     }
+    if let Some((files, cmds)) = releases_units(st) {
+        println!("\nreleases (user timer, no root; `lpoco host releases now` lands the release PR waiting in each declared repository with land --release):");
+        for f in &files {
+            println!("    {} ({})", f.dst, f.state());
+            for l in f.diff() {
+                println!("        {l}");
+            }
+        }
+        for c in &cmds {
+            println!("    {}", c.join(" "));
+        }
+    }
     match tool_timer_units(st) {
         Ok(all) => {
             for t in &all {
@@ -783,7 +796,10 @@ fn prepare(st: &State) -> Result<i32, String> {
         replace_file(&unit.dst, unit.content.as_bytes(), 0o644)
             .map_err(|e| format!("cannot write {}: {e}", unit.dst))?;
     }
-    for (files, cmds) in [follow_units(st), clones_units(st)].into_iter().flatten() {
+    for (files, cmds) in [follow_units(st), clones_units(st), releases_units(st)]
+        .into_iter()
+        .flatten()
+    {
         for f in files.iter().filter(|f| f.changed()) {
             if let Some(d) = Path::new(&f.dst).parent() {
                 fs::create_dir_all(d).map_err(|e| format!("cannot make {}: {e}", d.display()))?;
@@ -2641,6 +2657,18 @@ fn clones_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<String>>)> {
     ))
 }
 
+/// The user units that run `releases`, when lab.toml declares `[releases]`.
+fn releases_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<String>>)> {
+    let every = &st.lab.releases.as_ref()?.every;
+    Some(timer_units(
+        st,
+        releases::TIMER,
+        releases::SERVICE,
+        releases::timer_text(every),
+        releases::service_text(service_lab(st)),
+    ))
+}
+
 /// A user timer and the service it starts, as files to write and the user commands (no root) that make them known.
 fn timer_units(
     st: &State,
@@ -2710,6 +2738,31 @@ fn clones(st: &State, now: bool) -> Result<i32, String> {
     // a clone left alone is named, not a failed unit; a run that could reach nothing, or a folder that is not
     // there, is: the unit shows failed
     Ok(i32::from(unreadable || (fetch_failed > 0 && fetched == 0)))
+}
+
+/// `releases [now]`: the release PR waiting in each `[releases] repos` clone is landed with `land --release`; any
+/// repository that is not clean on main is left and named. Without `now` it only says what it would do. A failed
+/// listing or a land that refuses fails the unit; the other repositories still run.
+fn releases(st: &State, now: bool) -> Result<i32, String> {
+    let Some(r) = &st.lab.releases else {
+        println!("no [releases] declared in lab.toml: no release PR to land");
+        return Ok(0);
+    };
+    let token = fs::read_to_string(format!("{}/.config/ideal-agent/token", st.home))
+        .ok()
+        .map(|t| t.trim().to_string());
+    let mut failed = false;
+    for repo in &r.repos {
+        let dir = PathBuf::from(expand_home(repo, &st.home));
+        let name = dir.file_name().map_or_else(
+            || dir.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let outcome = releases::land_waiting(&dir, now, token.as_deref());
+        failed |= matches!(outcome, releases::Outcome::Failed(_));
+        println!("{}", releases::line(&name, &outcome));
+    }
+    Ok(i32::from(failed))
 }
 
 /// `[follow] window` declared and the time of day outside it: says so; the next timer run looks again.

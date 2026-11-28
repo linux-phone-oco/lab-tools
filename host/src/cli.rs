@@ -6,6 +6,7 @@
 //!   lpoco-host prepare now       do it: files written, udev reloaded, modules loaded, tools installed - only where they differ
 //!   lpoco-host follow [now]      a newer family release: installed when every keeper lease is free, checked, the pin landed; stepped back on a failing check
 //!   lpoco-host clones [now]      the shared clones under lab.toml [clones] folders: each clean main checkout fast-forwarded to origin/main, any other left alone and named
+//!   lpoco-host releases [now]    the release PR waiting in each lab.toml [releases] repo landed with land --release (a clean main checkout of a commons place only), so no session lands it
 //!   lpoco-host check             the lab user can open each declared node that is present; each tool at its pin
 //!   lpoco-host --version         this program's version (the lpoco family's one version)
 
@@ -20,13 +21,14 @@ pub enum Command {
     Revoke,
     Follow,
     Clones,
+    Releases,
     Family,
     Targets,
 }
 
 impl Command {
     pub const TOKENS: &'static [&'static str] = &[
-        "plan", "prepare", "check", "revoke", "follow", "clones", "family", "targets",
+        "plan", "prepare", "check", "revoke", "follow", "clones", "releases", "family", "targets",
     ];
 }
 
@@ -39,6 +41,7 @@ impl FromRaw for Command {
             "revoke" => Command::Revoke,
             "follow" => Command::Follow,
             "clones" => Command::Clones,
+            "releases" => Command::Releases,
             "family" => Command::Family,
             "targets" => Command::Targets,
             _ => return None,
@@ -60,9 +63,9 @@ contract! {
         key: "now",
         ty: Type::Enum,
         allowed: &["now"],
-        subcommands: &[Command::Prepare, Command::Revoke, Command::Follow, Command::Clones],
+        subcommands: &[Command::Prepare, Command::Revoke, Command::Follow, Command::Clones, Command::Releases],
         arg: Some(Arg::positional(0)),
-        summary: "prepare, follow and clones change the host only when told `now`.",
+        summary: "prepare, follow, clones and releases change the host only when told `now`.",
         ..Input::EMPTY
     };
 
