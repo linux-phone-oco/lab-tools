@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.20](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.19...lpoco-attended-v0.46.20) - 2026-11-28
+
+### Added
+
+- *(attended)* bounds past the booted image's self_reboot_window refuse the run (Step::within) ([#541](https://github.com/linux-phone-oco/lab-tools/pull/541))
+
 ## [0.46.19](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.18...lpoco-attended-v0.46.19) - 2026-11-28
 
 ### Other
