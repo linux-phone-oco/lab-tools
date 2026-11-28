@@ -123,6 +123,12 @@ pub struct Step {
     pub source: Option<String>,
     /// an entry file's check: the dry run refuses it unless it names a source
     needs_source: bool,
+    /// the seconds the step may take at most ([`Step::within`]); none says it is not known yet
+    bound: Option<u32>,
+    /// the step boots this `[images.NAME]` and waits this long for it: the steps after it are held to the image's `self_reboot_window`
+    boots: Option<(String, u32)>,
+    /// the step reboots the phone another way: the window of the image booted before it is over
+    closes_window: bool,
     run: Box<dyn FnOnce() -> Result<(), String>>,
 }
 
@@ -135,8 +141,32 @@ impl Step {
             doer: None,
             source: None,
             needs_source: false,
+            bound: None,
+            boots: None,
+            closes_window: false,
             run: Box::new(move || run().outcome()),
         }
+    }
+
+    /// Say the most seconds the step may take. After a boot of an image that declares a `self_reboot_window`, the
+    /// run is refused (a dry run too) at the first step whose bound ends past it, naming the steps.
+    pub fn within(mut self, seconds: u32) -> Step {
+        if self.boots.is_none() {
+            self.bound = Some(seconds); // a boot keeps its own bound: the wait for the image
+        }
+        self
+    }
+
+    /// The step boots the image `name` and waits `wait` seconds for it: its window starts here.
+    pub(crate) fn boots_image(mut self, name: &str, wait: u32) -> Step {
+        self.boots = Some((name.to_string(), wait));
+        self
+    }
+
+    /// The step reboots the phone: the window of an image booted earlier ends here.
+    pub(crate) fn ends_window(mut self) -> Step {
+        self.closes_window = true;
+        self
     }
 
     /// Name where the value the step expects came from.
@@ -210,6 +240,8 @@ struct State {
     skipped: u32,
     /// the names of the groups being run, outermost first: a step is logged under them
     groups: Vec<String>,
+    /// the image booted last and the bounds of the steps since its boot, in order
+    window: Option<(String, Vec<(String, u32)>)>,
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
@@ -225,6 +257,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     from_reached: false,
     skipped: 0,
     groups: Vec::new(),
+    window: None,
 });
 
 thread_local! {
@@ -526,6 +559,7 @@ pub fn run_step(s: Step) {
         );
         std::process::exit(0);
     }
+    judge_window(&s, &path, n);
     if c.dry {
         if s.needs_source {
             let from = c.device.parent().unwrap_or(std::path::Path::new("."));
@@ -596,6 +630,50 @@ pub fn run_step(s: Step) {
             eprintln!("{}: stopped at {kind} {n} {name:?}{within}: {why}", c.name);
             leave_failed();
         }
+    }
+}
+
+/// A step that boots an image opens its window; a later step with a bound is added to it, and the run ends before
+/// that step when the bounds so far pass the image's `self_reboot_window` (item osfact-image-self-reboot-window).
+fn judge_window(s: &Step, path: &str, n: u32) {
+    let (image, steps) = {
+        let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if s.closes_window {
+            st.window = None;
+            return;
+        }
+        match (&s.boots, s.bound) {
+            (Some((image, wait)), _) => {
+                st.window = Some((image.clone(), vec![(s.name.clone(), *wait)]));
+            }
+            (None, Some(bound)) => {
+                let Some((_, steps)) = st.window.as_mut() else {
+                    return;
+                };
+                steps.push((s.name.clone(), bound));
+            }
+            (None, None) => return,
+        }
+        st.window.clone().expect("the window was just set")
+    };
+    let Some(declared) = config()
+        .manifest
+        .images
+        .as_ref()
+        .and_then(|i| i.named.get(&image))
+    else {
+        return;
+    };
+    if let Err(why) = declared.check_bounds(&image, &steps) {
+        let c = config();
+        note("FAIL", path, &why);
+        eprintln!(
+            "{}: stopped at {} {n} {:?}: {why}",
+            c.name,
+            s.kind.word(),
+            s.name
+        );
+        leave_failed();
     }
 }
 

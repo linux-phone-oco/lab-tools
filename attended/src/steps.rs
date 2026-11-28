@@ -250,7 +250,10 @@ pub fn boot_once(name: &str) -> Step {
     let gates = memory.as_ref().map_or(String::new(), |m| {
         format!("{}{}", gates_said(&m.gates), ensure_said(m))
     });
-    Step::new(Kind::Do, &format!("boot {name} once{gates}"), move || {
+    // the window of a boot from memory starts at the boot, and the wait for its gadget is the first thing in it
+    let waits = memory.as_ref().map(|m| m.wait);
+    let image = name.clone();
+    let step = Step::new(Kind::Do, &format!("boot {name} once{gates}"), move || {
         if !is_kernel_name(&name) {
             return Err(format!(
                 "not a test kernel name: {name:?} (lowercase letters, digits and -)"
@@ -265,7 +268,11 @@ pub fn boot_once(name: &str) -> Step {
         };
         print!("{out}");
         Ok::<(), String>(())
-    })
+    });
+    match waits {
+        Some(wait) => step.boots_image(&image, wait),
+        None => step.ends_window(),
+    }
 }
 
 /// What a boot from memory reads, taken from the device at the step's making: the image, the gadget, the wait.
@@ -280,6 +287,8 @@ struct FromMemory {
     usb_id: String,
     serial: String,
     tries: u32,
+    /// `[boot] device_wait`: the seconds the boot waits for the image's gadget
+    wait: u32,
     /// `[boot.to_bootloader]`: the helper that takes a phone running Linux to its bootloader, when one is declared
     to_bootloader: Option<ToBootloader>,
 }
@@ -325,6 +334,7 @@ fn memory_boot_of(name: &str) -> Option<FromMemory> {
         usb_id,
         serial,
         tries: wait / 2 + 1,
+        wait,
         to_bootloader: to_bootloader_of(m, folder, &dir),
     })
 }
@@ -578,6 +588,10 @@ fn declared_test_kernel(name: &str) {
 /// device declares, not what the phone is checked to boot. A declared way back always runs: only the reboot has the
 /// already-running skip (a way back is the device's own, and the manifest asks for it of every fastboot boot).
 pub fn back_to_known_good() -> Step {
+    back_to_known_good_step().ends_window()
+}
+
+fn back_to_known_good_step() -> Step {
     // a kernel booted from memory is gone at the next reboot, so only an entry kept on the phone can already be the default
     let (kept, from_memory, way_back, back_on) =
         crate::declared("[kernels]", "back_to_known_good", |m| {
