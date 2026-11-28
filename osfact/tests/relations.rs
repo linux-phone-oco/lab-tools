@@ -88,3 +88,49 @@ fn an_image_whose_sha256_is_not_its_files_is_refused() {
     let e = plan("install.toml", &text).unwrap_err();
     assert!(e.contains("boot.img"), "a missing file is named: {e}");
 }
+
+// check --device refuses what pack refuses (the three refusals of src/pack.rs read_declaration, before this item
+// copied there): the field is named, the file too.
+
+#[test]
+fn a_declaration_without_arch_is_refused_by_check_naming_the_field() {
+    let bad = DEVICE.replace("arch = \"aarch64\"", "");
+    assert_ne!(bad, DEVICE);
+    let e = declaration("device.toml", &bad, None).unwrap_err();
+    assert!(
+        e.contains("device.toml") && e.contains("device.arch"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_boot_without_back_wait_is_refused_by_check_naming_the_field() {
+    let bad = DEVICE.replace("back_wait = 240", "");
+    assert_ne!(bad, DEVICE);
+    let e = declaration("device.toml", &bad, None).unwrap_err();
+    assert!(e.contains("boot.back_wait"), "{e}");
+}
+
+#[test]
+fn an_avb_footer_without_partition_size_is_refused_by_check_naming_the_field() {
+    let bad = DEVICE.replace("partition_size = 33554432", "");
+    assert_ne!(bad, DEVICE);
+    let e = declaration("device.toml", &bad, None).unwrap_err();
+    assert!(e.contains("boot.partition_size"), "{e}");
+}
+
+#[test]
+fn a_declaration_without_boot_is_refused_by_check_as_pack_refuses_it() {
+    let bad = DEVICE.replacen("\n[boot]\n", "\n[bootless]\n", 1);
+    assert_ne!(bad, DEVICE);
+    let e = declaration("device.toml", &bad, None).unwrap_err();
+    assert!(e.contains("device.toml"), "{e}");
+}
+
+#[test]
+fn a_boot_with_a_mistyped_value_is_refused_by_check() {
+    let bad = DEVICE.replace("back_wait = 240", "back_wait = \"long\"");
+    assert_ne!(bad, DEVICE);
+    let e = declaration("device.toml", &bad, None).unwrap_err();
+    assert!(e.contains("device.toml"), "{e}");
+}

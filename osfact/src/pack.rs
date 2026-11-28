@@ -11,7 +11,7 @@ use crate::install::{
     self, Compression, Enter, Image, Install, Plan, Step, StepAction, Transport, WayBack,
     WayBackAction,
 };
-use crate::rootfs;
+use crate::{relations, rootfs};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,26 +55,7 @@ pub fn make(req: &Request) -> Result<(), String> {
 
 fn read_declaration(file: &Path) -> Result<Declared, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let d = declaration::check(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-    let arch = d.device.arch.ok_or_else(|| {
-        format!(
-            "{}: the declaration's [device] says no arch (the machine kind of its packages, e.g. arch = \"aarch64\")",
-            file.display()
-        )
-    })?;
-    let boot = Boot::from_declaration(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-    boot.back_wait.ok_or_else(|| {
-        format!(
-            "{}: [boot] says no back_wait (seconds the way back waits)",
-            file.display()
-        )
-    })?;
-    if boot.avb_footer && boot.partition_size.is_none() {
-        return Err(format!(
-            "{}: [boot] avb_footer = true needs partition_size: the footer sits at the partition's end",
-            file.display()
-        ));
-    }
+    let (arch, boot) = relations::packable(&file.display().to_string(), &text)?;
     // the plan is made once before any build, only to refuse a declaration it cannot plan from
     plan_text(&text, &Packed::unmeasured()).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(Declared {
