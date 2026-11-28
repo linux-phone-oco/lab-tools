@@ -2,9 +2,9 @@
 //! `lpoco-attended lift`: every device repo's procedures/steps beside the library, near-duplicates flagged by
 //! body (decision 2026-11-19-procedures-reflect-and-lift). The program under test is the real binary.
 
+mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn tmp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("lpoco-lift-{}-{name}", std::process::id()));
@@ -25,7 +25,7 @@ fn lift(root: &Path, repos: &[&str], extra: &[&str]) -> String {
         .iter()
         .map(|r| root.join(r).display().to_string())
         .collect();
-    let o = Command::new(env!("CARGO_BIN_EXE_lpoco-attended"))
+    let o = common::quiet(env!("CARGO_BIN_EXE_lpoco-attended"))
         .args(["lift", "--format", "csv", "--repos", &list.join(",")])
         .args(extra)
         .current_dir(root)
@@ -162,7 +162,7 @@ fn a_file_that_cannot_be_read_whole_stops_the_run_naming_it() {
         "lib.rs",
         "pub fn p() { let s = \"never closed; }\n",
     );
-    let o = Command::new(env!("CARGO_BIN_EXE_lpoco-attended"))
+    let o = common::quiet(env!("CARGO_BIN_EXE_lpoco-attended"))
         .args(["lift", "--repos", d.join("a").to_str().unwrap()])
         .output()
         .unwrap();

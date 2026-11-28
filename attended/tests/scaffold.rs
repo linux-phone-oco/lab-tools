@@ -3,6 +3,7 @@
 //! The program under test is the real binary; rust-script is the real one for the end-to-end case and an sh
 //! stand-in (it runs the procedure file with sh and records what it was given) for the rest.
 
+mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -39,7 +40,7 @@ fn stand_in(dir: &Path) -> PathBuf {
 }
 
 fn tool(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lpoco-attended"))
+    common::quiet(env!("CARGO_BIN_EXE_lpoco-attended"))
         .args(args)
         .current_dir(dir)
         .env("LPOCO_ATTENDED_LIB", lib())
@@ -82,7 +83,7 @@ fn new_writes_a_procedure_for_the_repos_device_that_the_real_rust_script_dry_run
     // the file as written names no source yet (its check holds the placeholder ROW-ID): the dry run refuses it
     let log = d.join("calls.log");
     let dry = |file: &std::path::Path| {
-        Command::new("rust-script")
+        common::quiet("rust-script")
             .arg(file)
             .args(["--dry-run", "--log"])
             .arg(&log)
@@ -334,7 +335,7 @@ fn stand_in_devlab(dir: &Path, version: &str, code: i32, answer: &str) -> PathBu
 }
 
 fn host_check(dir: &Path, devlab: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lpoco-attended"))
+    common::quiet(env!("CARGO_BIN_EXE_lpoco-attended"))
         .args(args)
         .current_dir(dir)
         .env("LPOCO_ATTENDED_LIB", lib())

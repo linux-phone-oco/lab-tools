@@ -4,6 +4,7 @@
 //! answering the text a phone printed (tests/fixtures/SOURCES.md) and real `dd`, `wc` and `sha256sum` on files that
 //! stand for the partitions.
 
+mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -96,7 +97,7 @@ fn run(dir: &Path, envs: &[(&str, &str)]) -> Output {
     let local = format!("//! lpoco-attended = {{ path = \"{}\" }}", root.display());
     let f = dir.join("install.rs");
     fs::write(&f, src.replace(git, &local)).unwrap();
-    Command::new("rust-script")
+    common::quiet("rust-script")
         .arg(&f)
         .envs(envs.iter().copied())
         .env("LPOCO_ATTENDED_DEVLAB", dir.join("devlab"))

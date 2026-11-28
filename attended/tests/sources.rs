@@ -5,9 +5,10 @@
 //! row, a doc or a captured-text file passes. Source of the rule: ideal-agent decision
 //! 2026-11-23-a-stop-is-read-before-the-fix (two walleye runs lost on 2026-11-23 to a check typed as a stand-in).
 
+mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 /// A device repo in a folder of its own: its device.toml, a doc, a file a phone printed, and files that are not that.
 fn repo(name: &str) -> PathBuf {
@@ -51,7 +52,7 @@ fn repo(name: &str) -> PathBuf {
 
 /// The dry run of the example's check `part`, in `dir`.
 fn dry(dir: &Path, part: &str) -> (Output, String) {
-    let o = Command::new("rust-script")
+    let o = common::quiet("rust-script")
         .arg(dir.join("sources.rs"))
         .args(["--dry-run", "--part", part, "--log"])
         .arg(dir.join("run.log"))

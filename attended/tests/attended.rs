@@ -4,6 +4,7 @@
 //! every step and touches nothing; a prompt-and-wait point records what the author answered; the log is a file
 //! a lane can file. The phone is a stand-in: a devlab made of sh that runs the script it is given.
 
+mod common;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -73,7 +74,7 @@ fn stand_in(dir: &Path, lsmod: &str) -> PathBuf {
 }
 
 fn run(dir: &Path, devlab: &Path, args: &[&str], stdin: &str) -> Output {
-    let mut c = Command::new("rust-script")
+    let mut c = common::quiet("rust-script")
         .arg(example(dir))
         .args(args)
         .env("LPOCO_ATTENDED_DEVLAB", devlab)
@@ -226,7 +227,7 @@ fn a_panic_in_a_step_is_not_reported_as_a_pass() {
     );
     fs::write(dir.join("attended.rs"), src).unwrap();
     let log = dir.join("panic.log");
-    let mut c = Command::new("rust-script")
+    let mut c = common::quiet("rust-script")
         .arg(dir.join("attended.rs"))
         .args(["--log", log.to_str().unwrap()])
         .env("LPOCO_ATTENDED_DEVLAB", &devlab)
@@ -267,7 +268,7 @@ fn a_dry_run_reaches_no_phone_even_from_main() {
 }
 
 fn run_file(dir: &Path, devlab: &Path, args: &[&str]) -> Output {
-    Command::new("rust-script")
+    common::quiet("rust-script")
         .arg(dir.join("attended.rs"))
         .args(args)
         .env("LPOCO_ATTENDED_DEVLAB", devlab)
@@ -307,7 +308,7 @@ fn library(dir: &Path, case: &str, dmesg: &str, up_after: u32) -> Output {
         .args([&devlab, &bin.join("dmesg"), &bin.join("ls")])
         .status()
         .unwrap();
-    let mut c = Command::new("rust-script")
+    let mut c = common::quiet("rust-script")
         .arg(example_named(dir, "library"))
         .env("CASE", case)
         .env("LPOCO_ATTENDED_DEVLAB", &devlab)
@@ -403,7 +404,7 @@ fn usb_tree(dir: &Path, id: Option<(&str, &str)>) -> PathBuf {
 }
 
 fn usb(dir: &Path, root: &Path) -> Output {
-    Command::new("rust-script")
+    common::quiet("rust-script")
         .arg(example_named(dir, "library"))
         .env("CASE", "usb-seen")
         .env("LPOCO_ATTENDED_SYSFS_USB", root)
@@ -432,7 +433,7 @@ fn wait_for_usb_sees_a_device_that_arrives_late_refuses_a_bad_id_and_names_an_un
     let dir = tmp("usb-late");
     let root = usb_tree(&dir, None);
     fs::create_dir_all(root.join("1-2:1.0")).unwrap();
-    let child = Command::new("rust-script")
+    let child = common::quiet("rust-script")
         .arg(example_named(&dir, "library"))
         .env("CASE", "usb-late")
         .env("LPOCO_ATTENDED_SYSFS_USB", &root)
@@ -455,7 +456,7 @@ fn wait_for_usb_sees_a_device_that_arrives_late_refuses_a_bad_id_and_names_an_un
     let o = child.wait_with_output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{}", said(&o));
     let dir = tmp("usb-bad");
-    let bad = Command::new("rust-script")
+    let bad = common::quiet("rust-script")
         .arg(example_named(&dir, "library"))
         .env("CASE", "usb-bad")
         .env("LPOCO_ATTENDED_SYSFS_USB", dir.join("none"))
@@ -528,7 +529,7 @@ case \"$1 $2\" in \"kernel try\") echo 'trying once'; exit {code};; \"fastboot b
         ),
     )
     .unwrap();
-    Command::new("rust-script")
+    common::quiet("rust-script")
         .arg(example_named(dir, "library"))
         .env("CASE", case)
         .env("KERNEL", kernel)
@@ -629,7 +630,7 @@ fn a_reboot_that_was_not_scheduled_fails_the_step_and_a_dry_boot_once_reaches_no
 fn wait_for_usb_is_keyed_to_the_bring_up_step_gadget_enumerates() {
     let dir = tmp("usb-keyed");
     let log = dir.join("k.log");
-    let o = Command::new("rust-script")
+    let o = common::quiet("rust-script")
         .arg(example_named(&dir, "library"))
         .args(["--dry-run", "--log", log.to_str().unwrap()])
         .env("CASE", "usb-seen")
@@ -647,7 +648,7 @@ fn wait_for_usb_is_keyed_to_the_bring_up_step_gadget_enumerates() {
 }
 
 fn run_parts(dir: &Path, devlab: &Path, args: &[&str], stdin: &str) -> Output {
-    let mut c = Command::new("rust-script")
+    let mut c = common::quiet("rust-script")
         .arg(example_named(dir, "parts"))
         .args(args)
         .env("LPOCO_ATTENDED_DEVLAB", devlab)
@@ -737,7 +738,7 @@ fn a_part_asked_of_a_procedure_that_has_none_runs_nothing() {
 /// The example run from `cwd`, against the stand-in `devlab` of `dir`, with `args`.
 fn run_from(cwd: &Path, dir: &Path, args: &[&str]) -> Output {
     let devlab = stand_in(dir, "pmicwdt 16384 0");
-    Command::new("rust-script")
+    common::quiet("rust-script")
         .arg(example(dir))
         .args(args)
         .env("LPOCO_ATTENDED_DEVLAB", devlab)
@@ -949,7 +950,7 @@ fn gadget(dir: &Path, usb_id: Option<&str>, bus: &Path, args: &[&str]) -> Output
         ),
     )
     .unwrap();
-    Command::new("rust-script")
+    common::quiet("rust-script")
         .arg(example_named(dir, "library"))
         .args(args)
         .env("CASE", "gadget-seen")
@@ -1007,7 +1008,7 @@ fn the_first_gadget_that_declares_a_usb_id_is_the_one_waited_for() {
         ),
     )
     .unwrap();
-    let o = Command::new("rust-script")
+    let o = common::quiet("rust-script")
         .arg(example_named(&dir, "library"))
         .args(["--dry-run"])
         .env("CASE", "gadget-seen")
@@ -1026,7 +1027,7 @@ fn the_first_gadget_that_declares_a_usb_id_is_the_one_waited_for() {
 /// The physical example, its git dependency pointed at this checkout.
 fn run_physical(dir: &Path, args: &[&str], stdin: &str) -> Output {
     let devlab = stand_in(dir, "x");
-    let mut c = Command::new("rust-script")
+    let mut c = common::quiet("rust-script")
         .arg(example_named(dir, "physical"))
         .args(args)
         .env("LPOCO_ATTENDED_DEVLAB", devlab)
@@ -1300,7 +1301,7 @@ fn with_values(name: &str, toml: &str, lines: &str) -> Output {
         &format!("{lines}\n    step(\"the phone answers\""),
     );
     fs::write(dir.join("attended.rs"), src).unwrap();
-    let mut c = Command::new("rust-script")
+    let mut c = common::quiet("rust-script")
         .arg(dir.join("attended.rs"))
         .args(["--dry-run", "--log", dir.join("v.log").to_str().unwrap()])
         .env("LPOCO_ATTENDED_DEVLAB", &devlab)

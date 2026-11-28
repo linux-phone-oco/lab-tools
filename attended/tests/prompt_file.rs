@@ -3,6 +3,7 @@
 //! DIR/answer is polled, the terminal answering too, whichever comes first. The procedure is the example, run by
 //! rust-script against this checkout, with a stand-in phone.
 
+mod common;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -56,7 +57,7 @@ fn devlab(dir: &Path) -> PathBuf {
 }
 
 fn spawn(dir: &Path, stdin: Stdio, extra: &[(&str, &str)]) -> Child {
-    let mut c = Command::new("rust-script");
+    let mut c = common::quiet("rust-script");
     c.arg(example(dir))
         .args(["--log", dir.join("run.log").to_str().unwrap()])
         .env("LPOCO_ATTENDED_DEVLAB", devlab(dir))

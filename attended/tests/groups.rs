@@ -4,6 +4,7 @@
 //! group's way back runs once, innermost first, when a step after the group's start fails. The phone is a stand-in
 //! devlab made of sh that runs the script it is given in the test's folder.
 
+mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -44,7 +45,7 @@ fn tmp(name: &str) -> PathBuf {
 
 fn run(dir: &Path, args: &[&str]) -> (Output, String, String) {
     let log = dir.join("run.log");
-    let o = Command::new("rust-script")
+    let o = common::quiet("rust-script")
         .arg(dir.join("groups.rs"))
         .args(args)
         .args(["--log", log.to_str().unwrap()])
@@ -192,7 +193,7 @@ fn ready(name: &str, manifest: &str, args: &[&str]) -> (Output, String) {
         .unwrap();
     let local = format!("//! lpoco-attended = {{ path = \"{}\" }}", root.display());
     fs::write(dir.join("ready.rs"), src.replace(git, &local)).unwrap();
-    let o = Command::new("rust-script")
+    let o = common::quiet("rust-script")
         .arg(dir.join("ready.rs"))
         .args(args)
         .args(["--log", dir.join("run.log").to_str().unwrap()])
@@ -307,7 +308,7 @@ fn a_settling_group_nested_deeper_settles_the_finished_groups_but_not_the_open_o
 fn start(dir: &Path) -> std::process::Child {
     use std::os::unix::process::CommandExt;
     let out = fs::File::create(dir.join("said")).unwrap();
-    Command::new("rust-script")
+    common::quiet("rust-script")
         .arg(dir.join("groups.rs"))
         .args(["--log", dir.join("run.log").to_str().unwrap()])
         .env("LPOCO_ATTENDED_DEVLAB", dir.join("devlab"))

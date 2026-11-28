@@ -8,6 +8,7 @@
 //! job definition reference <https://docs.lavasoftware.org/lava/technical-references/job-definition/actions/test.html>:
 //! `metadata: {format, name}` and `run: steps:` as a list of shell lines, `lava-test-case ID --shell COMMAND`.
 
+mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -58,7 +59,7 @@ fn devlab_that_notes(dir: &Path) -> PathBuf {
 fn export(dir: &Path, extra: &[&str]) -> Output {
     procedure(dir);
     let devlab = devlab_that_notes(dir);
-    Command::new(env!("CARGO_BIN_EXE_lpoco-attended"))
+    common::quiet(env!("CARGO_BIN_EXE_lpoco-attended"))
         .args(["export", "attended", "--device"])
         .arg(dir.join("device.toml"))
         .args(extra)
@@ -145,7 +146,7 @@ fn the_checks_of_a_procedure_are_a_lava_test_definition_with_the_device_filled_i
 #[test]
 fn a_procedure_that_does_not_exist_is_refused_naming_it() {
     let dir = tmp("none");
-    let o = Command::new(env!("CARGO_BIN_EXE_lpoco-attended"))
+    let o = common::quiet(env!("CARGO_BIN_EXE_lpoco-attended"))
         .args(["export", "nothing", "--device"])
         .arg(dir.join("device.toml"))
         .current_dir(&dir)
