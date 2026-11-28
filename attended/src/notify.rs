@@ -2,9 +2,10 @@
 //! The author reached directly: a pending prompt is also published to his ntfy topic (step, what to do, what to
 //! check, until when), with a button that posts `ID ok` to the reply topic; a reply on that topic whose first word
 //! is the prompt's id is the answer, the rest of it the words (`ID a blank screen`). The server, the two topics and
-//! an access token are in one mode-600 file on the lab machine, `key: value` lines (server, topic, reply_topic,
-//! token), never in a repository. The calls are curl's (ntfy is plain HTTP: docs.ntfy.sh/publish and
-//! docs.ntfy.sh/subscribe/api), the token handed over on curl's standard input, never in its arguments.
+//! an optional access token (ntfy.sh's public topics need none) are in one mode-600 file on the lab machine,
+//! `key: value` lines (server, topic, reply_topic, token), never in a repository. The calls are curl's (ntfy is plain
+//! HTTP: docs.ntfy.sh/publish and docs.ntfy.sh/subscribe/api), the token handed over on curl's standard input, never
+//! in its arguments.
 
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -51,7 +52,7 @@ impl Notify {
             server: need("server")?.trim_end_matches('/').to_string(),
             topic: need("topic")?,
             reply_topic: need("reply_topic")?,
-            token: Some(need("token")?),
+            token: get("token"),
             asked: None,
             since: 0,
             said: false,
@@ -185,14 +186,5 @@ mod tests {
     #[test]
     fn a_title_is_one_line_whatever_the_step_says() {
         assert_eq!(line("a\r\nX-Injected: 1\tb"), "a  X-Injected: 1 b");
-    }
-
-    #[test]
-    fn a_notify_file_without_a_token_is_refused() {
-        let f = std::env::temp_dir().join(format!("notify-notoken-{}", std::process::id()));
-        std::fs::write(&f, "server: https://x\ntopic: a\nreply_topic: b\n").unwrap();
-        std::fs::set_permissions(&f, PermissionsExt::from_mode(0o600)).unwrap();
-        let e = Notify::read(&f).err().unwrap();
-        assert!(e.contains("no token"), "{e}");
     }
 }

@@ -4,6 +4,7 @@
 //! calls (publish: POST /TOPIC; poll: GET /TOPIC/json?poll=1, one JSON message per line - docs.ntfy.sh/subscribe/api
 //! and docs.ntfy.sh/publish); the procedure is the example, run by rust-script against this checkout.
 
+mod common;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -126,14 +127,23 @@ fn devlab(dir: &Path) -> PathBuf {
 
 /// The notify file a lab keeps (mode 600): where the server is, the two topics, an access token.
 fn notify_file(dir: &Path, port: u16) -> PathBuf {
+    notify_file_with(dir, port, "token: tk_secret\n")
+}
+
+/// The same file with the given last lines (a token line, an empty one, or none).
+fn notify_file_with(dir: &Path, port: u16, tail: &str) -> PathBuf {
     let f = dir.join("notify");
-    fs::write(&f, format!("server: http://127.0.0.1:{port}\ntopic: author\nreply_topic: reply\ntoken: tk_secret\n")).unwrap();
+    fs::write(
+        &f,
+        format!("server: http://127.0.0.1:{port}\ntopic: author\nreply_topic: reply\n{tail}"),
+    )
+    .unwrap();
     fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).unwrap();
     f
 }
 
 fn spawn(dir: &Path, notify: Option<&Path>) -> Child {
-    let mut c = Command::new("rust-script");
+    let mut c = common::quiet("rust-script");
     c.arg(example(dir))
         .args(["--log", dir.join("run.log").to_str().unwrap()])
         .env("LPOCO_ATTENDED_DEVLAB", devlab(dir))
@@ -261,4 +271,124 @@ fn a_notify_file_others_can_read_is_refused_saying_so_and_the_run_goes_on_withou
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("mode 600"), "{err}");
     assert!(seen.lock().unwrap().posts.is_empty());
+}
+
+/// Publish one prompt with the given notify tail and answer it through the reply topic; the headers it was sent with.
+fn headers_of_a_publish(name: &str, tail: &str) -> String {
+    let dir = tmp(name);
+    let (port, seen) = serve();
+    let c = spawn(&dir, Some(&notify_file_with(&dir, port, tail)));
+    let id = prompt_id(&dir);
+    let (_, headers, _) = until("the publish", || {
+        seen.lock().unwrap().posts.first().cloned()
+    });
+    seen.lock().unwrap().replies.push(format!("{id} ok"));
+    let o = c.wait_with_output().unwrap();
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    headers
+}
+
+#[test]
+fn a_notify_file_with_no_token_line_publishes_with_no_authorization_header() {
+    // ntfy.sh's public topics need no token (docs.ntfy.sh/publish); the CLI already says token is optional
+    let headers = headers_of_a_publish("notoken", "");
+    assert!(
+        !headers.to_lowercase().contains("authorization"),
+        "{headers}"
+    );
+}
+
+#[test]
+fn an_empty_token_line_behaves_as_no_token_line() {
+    let headers = headers_of_a_publish("emptytoken", "token:\n");
+    assert!(
+        !headers.to_lowercase().contains("authorization"),
+        "{headers}"
+    );
+}
+
+/// A temp HOME holding a notify file at the real default place, pointing at the stand-in server: the sentinel.
+fn home_with_sentinel(name: &str, port: u16) -> PathBuf {
+    let home = tmp(name).join("home");
+    let conf = home.join(".config/lpoco-attended");
+    fs::create_dir_all(&conf).unwrap();
+    let f = conf.join("notify");
+    fs::write(
+        &f,
+        format!("server: http://127.0.0.1:{port}\ntopic: author\nreply_topic: reply\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).unwrap();
+    home
+}
+
+#[test]
+fn a_run_under_test_never_reaches_the_default_notify_file_unless_the_test_names_it() {
+    // the sentinel is where the real file is (HOME/.config/lpoco-attended/notify); the stand-in is its server
+    let dir = tmp("sentinel");
+    let (port, seen) = serve();
+    let home = home_with_sentinel("sentinel-home", port);
+
+    // control: a run that is not pinned reads the default and publishes (to the stand-in, so the sentinel is valid)
+    let mut c = spawn_with_home(&dir, &home, false);
+    let id = prompt_id(&dir);
+    until("the control's publish", || {
+        seen.lock().unwrap().posts.first().cloned()
+    });
+    seen.lock().unwrap().replies.push(format!("{id} ok"));
+    assert_eq!(c.wait().unwrap().code(), Some(0));
+    assert_eq!(seen.lock().unwrap().posts.len(), 1);
+
+    // a run built the way every test builds it (common::quiet) publishes nothing, whatever HOME holds
+    let dir2 = tmp("sentinel-quiet");
+    let mut q = spawn_with_home(&dir2, &home, true);
+    prompt_id(&dir2);
+    fs::write(dir2.join("prompts/xiaomi-surya/answer"), "ok\n").unwrap();
+    assert_eq!(q.wait().unwrap().code(), Some(0));
+    assert_eq!(
+        seen.lock().unwrap().posts.len(),
+        1,
+        "a quiet run published to the default notify file"
+    );
+}
+
+/// Cargo, rustup and the cache stay where they are when HOME is a temp dir, or rust-script would start from nothing.
+fn real_toolchain_homes() -> Vec<(&'static str, PathBuf)> {
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    let of = |var: &str, under: &str| std::env::var_os(var).map_or(home.join(under), PathBuf::from);
+    vec![
+        ("CARGO_HOME", of("CARGO_HOME", ".cargo")),
+        ("RUSTUP_HOME", of("RUSTUP_HOME", ".rustup")),
+        ("XDG_CACHE_HOME", of("XDG_CACHE_HOME", ".cache")),
+    ]
+}
+
+/// The example run with HOME set; `pinned` builds the command as the tests do (common::quiet), else bare.
+fn spawn_with_home(dir: &Path, home: &Path, pinned: bool) -> Child {
+    let mut c = if pinned {
+        common::quiet("rust-script")
+    } else {
+        Command::new("rust-script")
+    };
+    c.arg(example(dir))
+        .args(["--log", dir.join("run.log").to_str().unwrap()])
+        .env("HOME", home)
+        .envs(real_toolchain_homes())
+        .env("LPOCO_ATTENDED_DEVLAB", devlab(dir))
+        .env("LPOCO_ATTENDED_PROMPT_DIR", dir.join("prompts"))
+        .env("LPOCO_ATTENDED_ANSWER_LIMIT", "60")
+        .env_remove("LPOCO_ATTENDED_NOTIFY")
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if pinned {
+        c.env("LPOCO_ATTENDED_NOTIFY", common::NO_NOTIFY);
+    }
+    c.spawn().expect("rust-script is on the lab machine")
 }
