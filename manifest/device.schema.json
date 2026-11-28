@@ -1846,6 +1846,15 @@
               "type": "null"
             }
           ]
+        },
+        "self_reboot_window": {
+          "description": "seconds after its boot that the image's own init reboots the phone (a deadman), when it has one: a run\nwhose step bounds pass it is refused ([`Image::check_bounds`]); none says it is not known yet",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false,
