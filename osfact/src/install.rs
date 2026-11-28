@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 /// Seconds an enter's check may take to hold when the plan does not declare `check_wait`.
 pub const DEFAULT_CHECK_WAIT: u32 = 10;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub install: Install,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Install {
     pub device: String,
@@ -47,7 +47,7 @@ pub struct Connection {
     pub wait: u32,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Image {
     pub name: String,
@@ -59,7 +59,7 @@ pub struct Image {
     pub compression: Option<Compression>,
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Compression {
     Gzip,
@@ -77,7 +77,7 @@ impl Compression {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     #[serde(rename = "do")]
@@ -187,7 +187,7 @@ impl Step {
     }
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum StepAction {
     BootFromRam,
@@ -195,7 +195,7 @@ pub enum StepAction {
     Enter,
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Transport {
     Fastboot,
@@ -207,14 +207,14 @@ pub enum Transport {
 
 /// How a pushed root is entered. Only the chroot runs: a switch_root replaces the init the host's shell belongs to
 /// and ends the connection the run reads (decision 2026-11-28-osfact-enter-by-chroot).
-#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Enter {
     Chroot,
     SwitchRoot,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WayBack {
     pub via: Transport,
@@ -232,7 +232,7 @@ pub struct WayBack {
     pub back_on: Option<Vec<String>>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum WayBackAction {
     Reboot,

@@ -1,3 +1,4 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/install.schema.json
 # An install.toml as osfact writes it for walleye's skeleton: the image boots from RAM, nothing is written to
 # the phone. Source of the way back: google-walleye-lab device.toml [fastboot] and [boot] (walleye boots only by
 # `fastboot boot`; both A/B slots stay as they are, so a reboot returns to Android; back_wait = 240).

@@ -1,0 +1,127 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Profile",
+  "type": "object",
+  "properties": {
+    "distro": {
+      "$ref": "#/definitions/Distro"
+    },
+    "pin": {
+      "description": "Downloads the format's tools come from, each checked by its sha256 before it is unpacked.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Pin"
+      }
+    },
+    "link_list": {
+      "description": "Lists of paths a package ships that its install script would link, which a root built without running scripts\nmust link itself.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/LinkList"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "distro"
+  ],
+  "definitions": {
+    "Distro": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "format": {
+          "description": "The package format: the one word osfact's code knows (`apk`).",
+          "type": "string"
+        },
+        "release": {
+          "type": "string"
+        },
+        "mirror": {
+          "type": "string"
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "init": {
+          "type": "string"
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "keys_package": {
+          "description": "The package that carries the distro's signing keys, for formats that check packages against keys.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required_paths": {
+          "description": "Paths the finished root must have (relative to it), else the build stops naming the first one missing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "format",
+        "release",
+        "mirror",
+        "repositories",
+        "init",
+        "packages"
+      ]
+    },
+    "Pin": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "sha256"
+      ]
+    },
+    "LinkList": {
+      "description": "One list of paths a package ships, each becoming a link to `target`.",
+      "type": "object",
+      "properties": {
+        "list": {
+          "description": "The list's path in the root, relative to it; one path per line, relative to the root.",
+          "type": "string"
+        },
+        "target": {
+          "description": "What every listed path links to, an absolute path in the root.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "list",
+        "target"
+      ]
+    }
+  }
+}

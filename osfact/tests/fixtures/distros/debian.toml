@@ -1,3 +1,4 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
 # A distro profile: data, not code (see alpine.toml). Debian is the second distro: the format after apk in decision
 # 2026-11-19-device-layer-declared-once (deb second, the author's leaning), and the base its fallback names first.
 [distro]
