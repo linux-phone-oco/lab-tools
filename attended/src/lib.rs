@@ -148,6 +148,8 @@ impl Step {
         }
     }
 
+    /// At run time the bound is the step's deadline: each call to the phone inside it gets the time left and is cut
+    /// there, failing the step naming the bound (host commands and the boot wait keep their own limits).
     /// Say the most seconds the step may take. After a boot of an image that declares a `self_reboot_window`, the
     /// run is refused (a dry run too) at the first step whose bound ends past it, naming the steps.
     pub fn within(mut self, seconds: u32) -> Step {
@@ -242,6 +244,8 @@ struct State {
     groups: Vec<String>,
     /// the image booted last and the bounds of the steps since its boot, in order
     window: Option<(String, Vec<(String, u32)>)>,
+    /// the end of the running step's declared bound and that bound in seconds: every call in the step gets the time left
+    deadline: Option<(std::time::Instant, u32)>,
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
@@ -258,6 +262,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     skipped: 0,
     groups: Vec::new(),
     window: None,
+    deadline: None,
 });
 
 thread_local! {
@@ -605,12 +610,14 @@ pub fn run_step(s: Step) {
     arm_way_backs();
     println!("{indent}{kind} {n}: {name}{by}");
     note("begin", &path, &format!("{kind}{by}"));
+    set_deadline(s.bound);
     // a step that panics fails like one that returns an error: the way backs owed must still run
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.execute()))
         .unwrap_or_else(|_| {
             note("PANIC", &path, "the step panicked; the way backs owed run");
             Err("the step panicked".to_string())
         });
+    set_deadline(None);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).step.clear();
     if let Err(why) = &result {
         note("FAIL", &path, why);
@@ -630,6 +637,31 @@ pub fn run_step(s: Step) {
             eprintln!("{}: stopped at {kind} {n} {name:?}{within}: {why}", c.name);
             leave_failed();
         }
+    }
+}
+
+/// The running step's bound becomes its deadline (none when it declares none, or when it ends): a call made inside it
+/// gets the time left, not its own limit (item attended-bounds-enforced-at-run-time).
+fn set_deadline(bound: Option<u32>) {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).deadline = bound.map(|b| {
+        (
+            std::time::Instant::now() + Duration::from_secs(u64::from(b)),
+            b,
+        )
+    });
+}
+
+/// The longest the next call may take: the call limit, or the time the step has left when that is less; and the
+/// bound to name when the step's deadline is the one that cut it.
+fn call_allowance() -> (Option<Duration>, Option<u32>) {
+    let call = config().call_limit;
+    let Some((end, bound)) = STATE.lock().unwrap_or_else(|e| e.into_inner()).deadline else {
+        return (call, None);
+    };
+    let left = end.saturating_duration_since(std::time::Instant::now());
+    match call {
+        Some(c) if c <= left => (Some(c), None),
+        _ => (Some(left), Some(bound)),
     }
 }
 
@@ -867,6 +899,7 @@ fn leave_failed() -> ! {
 
 /// End the run with `code` after the way backs owed (a run that cannot go on, exit 2, leaves the phone as a failed one does).
 pub(crate) fn leave_with(code: i32) -> ! {
+    set_deadline(None); // a way back is not held to the bound of the step that failed
     stop::leaving();
     stop::watch_for_escape(escape_hung_way_back);
     let owed = OWED.with(|o| std::mem::take(&mut *o.borrow_mut()));
@@ -1110,8 +1143,21 @@ fn call_devlab(args: &[&str], stdin: &str, reached: &str, failed: &str) -> Resul
     }
     let mut cmd = Command::new(&config().devlab);
     cmd.arg("--device").arg(&config().device).args(args);
-    let o = call::run_limited(cmd, stdin, config().call_limit, config().tail_limit)
-        .map_err(|e| format!("{failed}: {e}"))?;
+    let (limit, bound) = call_allowance();
+    if let (Some(b), Some(l)) = (bound, limit) {
+        if l.is_zero() {
+            // no time left: nothing is started that would be cut at once
+            return Err(format!(
+                "{failed}: the step's bound of {b} s had passed; the call was not made"
+            ));
+        }
+    }
+    let o = call::run_limited(cmd, stdin, limit, config().tail_limit).map_err(|e| match bound {
+        Some(b) if e.contains("call limit") => {
+            format!("{failed}: the step's bound of {b} s passed; the call was cut")
+        }
+        _ => format!("{failed}: {e}"),
+    })?;
     let out = format!(
         "{}{}",
         String::from_utf8_lossy(&o.stdout),
