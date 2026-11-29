@@ -2245,3 +2245,63 @@ fn bounds_inside_the_window_or_an_image_with_none_pass() {
     let o = devlab_calls(&dir, "window-past-dry", "z21", 0);
     assert_eq!(o.status.code(), Some(0), "{}", said(&o));
 }
+
+/// The image's own boot wait (item attended-window-bounds-fit-the-image): walleye's `[boot] device_wait = 170` stays
+/// the device's, the image says 60 s for itself; the 180 s window is the same figure as above.
+fn declare_boot_wait(dir: &Path, seconds: u32) {
+    let mut m = fs::read_to_string(dir.join("device.toml")).unwrap();
+    m = m.replace(
+        "path = \"images-z21/boot-z21.img\"\n",
+        &format!("path = \"images-z21/boot-z21.img\"\nboot_wait = {seconds}\n"),
+    );
+    fs::write(dir.join("device.toml"), m).unwrap();
+    fs::create_dir_all(dir.join("docs")).unwrap();
+    fs::write(dir.join("docs/boot.md"), "the field reads 5\n").unwrap();
+}
+
+#[test]
+fn an_images_own_boot_wait_replaces_the_devices_in_the_window_and_a_bounded_check_counts() {
+    // 60 + 5 + 30 passes a 180 s window; with the device's 170 s it would not
+    let dir = tmp("window-check-inside");
+    declare_fastboot_boot(&dir, 170);
+    declare_window(&dir, 180);
+    declare_boot_wait(&dir, 60);
+    let o = devlab_calls(&dir, "window-check-inside-dry", "z21", 0);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    // 60 + 5 + 130 ends at 195 s: the check is named, the display step is not
+    let dir = tmp("window-check-past");
+    declare_fastboot_boot(&dir, 170);
+    declare_window(&dir, 180);
+    declare_boot_wait(&dir, 60);
+    let o = devlab_calls(&dir, "window-check-past-dry", "z21", 0);
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(
+        t.contains("the field is read (ends at 195 s)") && !t.contains("the display is read (ends"),
+        "{t}"
+    );
+    assert!(
+        !dir.join("args").exists(),
+        "the dry run reached devlab: {t}"
+    );
+}
+
+#[test]
+fn an_images_boot_wait_is_the_wait_for_its_gadget() {
+    // the device waits 1 s (one try); the image says 2 and its gadget shows after 1 s: only the image's wait sees it
+    let dir = tmp("boot-wait-gadget");
+    declare_fastboot_boot(&dir, 1);
+    declare_boot_wait(&dir, 2);
+    let root = usb_tree(&dir, None);
+    let late = root.join("1-2");
+    let t = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        fs::create_dir_all(&late).unwrap();
+        fs::write(late.join("idVendor"), "1d6b\n").unwrap();
+        fs::write(late.join("idProduct"), "0104\n").unwrap();
+        fs::write(late.join("serial"), "s\n").unwrap();
+    });
+    let o = devlab_calls(&dir, "boot-once", "z21", 0);
+    t.join().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+}

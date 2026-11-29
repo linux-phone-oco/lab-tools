@@ -30,6 +30,8 @@ fn main() {
         }
         Ok("window-past-dry" | "window-past") => window_run(20),
         Ok("window-inside-dry" | "window-inside") => window_run(5),
+        Ok("window-check-past-dry") => window_check_run(130),
+        Ok("window-check-inside-dry") => window_check_run(30),
         Ok("back" | "back-dry") => run_step(back_to_known_good()),
         Ok("probe-bad-name") => run_step(check_probe("x; reboot")),
         _ => run_step(wait_for_phone(3, 0)),
@@ -41,4 +43,13 @@ fn window_run(last: u32) {
     run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()));
     run_step(Step::new(Kind::Do, "the display is read", || Ok::<(), String>(())).within(5));
     run_step(Step::new(Kind::Do, "the nfc is read", || Ok::<(), String>(())).within(last));
+}
+
+/// A boot from memory, a step of 5 s, then a check that names its source and says how long it takes: `last` is its bound.
+fn window_check_run(last: u32) {
+    run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()));
+    run_step(Step::new(Kind::Do, "the display is read", || Ok::<(), String>(())).within(5));
+    check_from_within("the field is read", "docs/boot.md", last, || {
+        Ok::<(), String>(())
+    });
 }

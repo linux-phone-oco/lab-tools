@@ -49,10 +49,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub mod prelude {
     pub use crate::bench::{bench, Act, ActKind, Bench};
     pub use crate::{
-        ask_author, check, check_from, confirm, dev, group, hold_button, listen_for, look_for,
-        part, phone, phone_on, press_power, proc, procedure, replug_usb, retry, run_group,
-        run_step, step, swipe, touch, unknown_part, unplug_usb, Group, Item, Kind, Outcome, Step,
-        Val,
+        ask_author, check, check_from, check_from_within, confirm, dev, group, hold_button,
+        listen_for, look_for, part, phone, phone_on, press_power, proc, procedure, replug_usb,
+        retry, run_group, run_step, step, swipe, touch, unknown_part, unplug_usb, Group, Item,
+        Kind, Outcome, Step, Val,
     };
 }
 
@@ -913,6 +913,21 @@ pub fn check<R: Outcome>(name: &str, run: impl FnOnce() -> R + 'static) {
 /// source is empty, the file is not there, holds nothing, is not text, or is not under a `research` folder.
 pub fn check_from<R: Outcome>(name: &str, source: &str, run: impl FnOnce() -> R + 'static) {
     let mut s = Step::new(Kind::Check, name, run).sourced(source);
+    s.needs_source = true;
+    run_step(s);
+}
+
+/// [`check_from`] with the most seconds it takes ([`Step::within`]): counted in the window of an image booted before it
+/// (`self_reboot_window`), so a procedure can bound its checks.
+pub fn check_from_within<R: Outcome>(
+    name: &str,
+    source: &str,
+    seconds: u32,
+    run: impl FnOnce() -> R + 'static,
+) {
+    let mut s = Step::new(Kind::Check, name, run)
+        .sourced(source)
+        .within(seconds);
     s.needs_source = true;
     run_step(s);
 }
