@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.22](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.21...lpoco-attended-v0.46.22) - 2026-11-29
+
+### Added
+
+- *(attended)* boot_once waits the image's own boot_wait; check_from_within bounds a check ([#551](https://github.com/linux-phone-oco/lab-tools/pull/551))
+
 ## [0.46.21](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.20...lpoco-attended-v0.46.21) - 2026-11-29
 
 ### Other
