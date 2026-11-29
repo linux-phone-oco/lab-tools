@@ -70,6 +70,9 @@ struct Faults {
     lose_the_link_while_sending: bool,
     flip_a_byte_in_transit: bool,
     back_never_answers: bool,
+    no_root: bool,
+    root_check_fails: bool,
+    root_way_back_fails: bool,
 }
 
 /// A stand-in device: it records every operation in order, keeps the bytes it was sent, and answers the
@@ -78,6 +81,8 @@ struct Stand {
     ops: Vec<String>,
     faults: Faults,
     held: Vec<u8>,
+    /// the ramdisk's init took the shell with it (a switch_root line was sent)
+    shell_gone: bool,
 }
 
 impl Stand {
@@ -86,6 +91,7 @@ impl Stand {
             ops: Vec::new(),
             faults,
             held: Vec::new(),
+            shell_gone: false,
         }
     }
     fn said(&self) -> String {
@@ -113,6 +119,13 @@ impl Device for Stand {
         Ok(())
     }
     fn shell(&mut self, command: &str, _wait_s: u32) -> Result<Shell, String> {
+        if self.shell_gone {
+            self.ops.push(format!("shell (closed) {command}"));
+            return Err("the shell closed the connection".into());
+        }
+        if command.contains("switch_root") {
+            self.shell_gone = true;
+        }
         self.ops.push(format!("shell {command}"));
         let text = if command.starts_with("sha256sum ") {
             format!(
@@ -151,6 +164,24 @@ impl Device for Stand {
             return Err("it never ended with status 0".into());
         }
         Ok(())
+    }
+    fn connect_root(&mut self, wait_s: u32) -> Result<(), String> {
+        self.ops.push(format!("connect_root within {wait_s}"));
+        if self.faults.no_root {
+            return Err("nothing answered on 22".into());
+        }
+        Ok(())
+    }
+    fn root_shell(&mut self, command: &str, _wait_s: u32) -> Result<Shell, String> {
+        self.ops.push(format!("ssh {command}"));
+        if command.contains("reboot") && self.faults.root_way_back_fails {
+            return Err("ssh: connection refused".into());
+        }
+        let status = i32::from(self.faults.root_check_fails && command.starts_with("test "));
+        Ok(Shell {
+            status,
+            text: String::new(),
+        })
     }
 }
 
@@ -261,11 +292,100 @@ fn an_image_that_is_not_the_packed_one_is_never_sent() {
 }
 
 #[test]
-fn a_plan_that_enters_by_switch_root_is_refused_at_read() {
-    let e = install::read(&plan_text("walleye-switch-root.toml"))
+fn a_plan_that_enters_by_switch_root_and_declares_its_root_connection_reads() {
+    install::read(&plan_text("walleye-switch-root.toml")).expect("the switch-root plan reads");
+}
+
+/// The switch-root fixture with one value changed (its refusal is the test).
+fn switch_refused(from: &str, to: &str) -> String {
+    let text = plan_text("walleye-switch-root.toml");
+    assert!(text.contains(from), "the fixture no longer holds `{from}`");
+    install::read(&text.replace(from, to))
+        .err()
+        .unwrap_or_else(|| panic!("`{to}` was not refused"))
+}
+
+#[test]
+fn a_switch_root_plan_without_a_root_connection_is_refused_naming_it() {
+    let text = plan_text("walleye-switch-root.toml");
+    let (head, rest) = text.split_once("[install.root_connection]").unwrap();
+    let (_, tail) = rest.split_once("[[install.image]]").unwrap();
+    let e = install::read(&format!("{head}[[install.image]]{tail}"))
         .err()
         .expect("refused");
-    assert!(e.contains("refuses") && e.contains("switch-root"), "{e}");
+    assert!(
+        e.contains("refuses") && e.contains("root_connection"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_switch_root_plan_without_its_way_back_from_the_root_a_check_or_with_binds_is_refused() {
+    let e = switch_refused("root_command = \"reboot\"\n", "");
+    assert!(e.contains("root_command"), "{e}");
+    let e = switch_refused("check = \"test -e /etc/alpine-release\"\n", "");
+    assert!(e.contains("check"), "{e}");
+    let e = switch_refused(
+        "how = \"switch-root\"\n",
+        "how = \"switch-root\"\nbinds = [\"proc\"]\n",
+    );
+    assert!(e.contains("binds"), "{e}");
+}
+
+#[test]
+fn a_root_connection_or_a_root_command_with_no_switch_root_is_refused() {
+    let with = |extra: &str| {
+        plan_text("walleye-root-in-ram.toml").replace(
+            "[[install.image]]\nname = \"boot\"",
+            &format!("{extra}\n[[install.image]]\nname = \"boot\""),
+        )
+    };
+    let e = install::read(&with(
+        "[install.root_connection]\naddress = \"172.16.43.1\"\nport = 22\nuser = \"root\"\nkey = \"/k\"\nwait = 60\n",
+    ))
+    .err()
+    .expect("refused");
+    assert!(
+        e.contains("root_connection") && e.contains("switch-root"),
+        "{e}"
+    );
+    let text = plan_text("walleye-root-in-ram.toml")
+        .replace("back_on = ", "root_command = \"reboot\"\nback_on = ");
+    let e = install::read(&text).err().expect("refused");
+    assert!(
+        e.contains("root_command") && e.contains("switch-root"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_step_after_a_switch_root_enter_and_an_ssh_value_that_reads_as_an_option_are_refused() {
+    let e = switch_refused(
+        "[install.way_back]",
+        "[[install.step]]\ndo = \"push\"\nwrite = \"root\"\nvia = \"network\"\nport = 9002\nreceive = \"nc -l -p 9002\"\nto = \"/tmp/b\"\nwait = 5\n\n[install.way_back]",
+    );
+    assert!(e.contains("after") && e.contains("switch-root"), "{e}");
+    for (from, to, named) in [
+        ("user = \"root\"", "user = \"-oProxyCommand=id\"", "user"),
+        (
+            "address = \"172.16.43.1\"\nport = 22",
+            "address = \"-x\"\nport = 22",
+            "address",
+        ),
+        (
+            "key = \"/run/osfact/test-image-key\"",
+            "key = \"relative\"",
+            "key",
+        ),
+        (
+            "root_command = \"reboot\"",
+            "root_command = \"re\\u0000boot\"",
+            "root_command",
+        ),
+    ] {
+        let e = switch_refused(from, to);
+        assert!(e.contains("refuses") && e.contains(named), "{named}: {e}");
+    }
 }
 
 #[test]
@@ -574,6 +694,247 @@ fn a_way_back_that_could_not_be_sent_is_still_confirmed_by_back_on() {
     );
     assert!(
         d.0.ops.last().unwrap().starts_with("back on "),
+        "{}",
+        d.0.said()
+    );
+}
+
+// ---- the enter by switch-root (item osfact-enter-by-switch-root) ----
+
+#[test]
+fn a_switch_root_run_pushes_checks_the_sum_hands_over_and_checks_over_ssh_never_in_the_gone_shell()
+{
+    let w = Work::new("switch-order");
+    let mut s = Stand::new(Faults::default());
+    run(&w.plan("walleye-switch-root.toml"), &mut s)
+        .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+    let order = [
+        s.at("send 9001 root.tar.gz"),
+        s.at("shell sha256sum /tmp/root.tar.gz"),
+        s.at("shell mount -t tmpfs -o size=400m tmpfs /mm"),
+        s.at("gzip -dc /tmp/root.tar.gz | tar -x -C /mm"),
+        s.at("shell setsid switch_root /mm /sbin/init"),
+        s.at("connect_root within 60"),
+        s.at("ssh test -e /etc/alpine-release"),
+    ];
+    assert!(
+        order.windows(2).all(|p| p[0] < p[1]),
+        "{order:?}\n{}",
+        s.said()
+    );
+    assert!(
+        !s.said().contains("(closed)"),
+        "the gone shell was used:\n{}",
+        s.said()
+    );
+    assert!(!s.said().contains("chroot"), "{}", s.said());
+    assert!(!s.said().contains("way back"), "{}", s.said());
+}
+
+#[test]
+fn a_sha256_mismatch_never_hands_a_switch_root_plan_over() {
+    let w = Work::new("switch-mismatch");
+    let mut s = Stand::new(Faults {
+        flip_a_byte_in_transit: true,
+        ..Faults::default()
+    });
+    let e = run(&w.plan("walleye-switch-root.toml"), &mut s).unwrap_err();
+    assert!(e.contains("push root") && e.contains("sha256"), "{e}");
+    assert!(!s.said().contains("switch_root"), "{}", s.said());
+    // not handed over: the way back is the ramdisk shell's, not ssh
+    assert!(!s.said().contains("ssh "), "{}", s.said());
+    assert!(s.said().contains("way back after 240"), "{}", s.said());
+}
+
+#[test]
+fn a_root_whose_sshd_never_answers_goes_back_through_the_root_then_is_confirmed_naming_the_step() {
+    let w = Work::new("switch-no-ssh");
+    let mut s = Stand::new(Faults {
+        no_root: true,
+        ..Faults::default()
+    });
+    let e = run(&w.plan("walleye-switch-root.toml"), &mut s).unwrap_err();
+    assert!(
+        e.contains("step 3") && e.contains("enter root") && e.contains("sshd"),
+        "{e}"
+    );
+    assert!(e.contains("answered: the device is back"), "{e}");
+    assert!(s.at("ssh reboot") < s.at("back on "), "{}", s.said());
+    assert!(
+        !s.said().contains("way back after"),
+        "ssh did not take the way back:\n{}",
+        s.said()
+    );
+}
+
+#[test]
+fn a_check_that_never_holds_over_ssh_runs_the_way_back_over_ssh() {
+    let w = Work::new("switch-check");
+    let text = plan_text("walleye-switch-root.toml").replace(
+        "check = \"test -e /etc/alpine-release\"",
+        "check = \"test -e /etc/alpine-release\"\ncheck_wait = 1",
+    );
+    let mut s = Stand::new(Faults {
+        root_check_fails: true,
+        ..Faults::default()
+    });
+    let e = run(&w.plan_from(&text), &mut s).unwrap_err();
+    assert!(e.contains("the check") && e.contains("did not hold"), "{e}");
+    assert!(s.at("ssh reboot") < s.at("back on "), "{}", s.said());
+}
+
+#[test]
+fn a_way_back_over_ssh_that_is_refused_falls_back_to_the_ramdisk_shell_and_is_still_confirmed() {
+    let w = Work::new("switch-fallback");
+    let mut s = Stand::new(Faults {
+        no_root: true,
+        root_way_back_fails: true,
+        ..Faults::default()
+    });
+    let e = run(&w.plan("walleye-switch-root.toml"), &mut s).unwrap_err();
+    assert!(
+        s.said().contains("ssh reboot") && s.said().contains("way back after 240"),
+        "{}",
+        s.said()
+    );
+    assert!(e.contains("answered"), "{e}");
+}
+
+#[test]
+fn the_dry_run_of_a_switch_root_plan_says_the_handover_and_that_the_check_goes_over_ssh() {
+    let plan =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plans/walleye-switch-root.toml");
+    let out = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["install", "now", "--dry-run", "--plan"])
+        .arg(&plan)
+        .output()
+        .expect("osfact runs");
+    let said = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let at = |n: &str| said.find(n).unwrap_or_else(|| panic!("no `{n}`:\n{said}"));
+    let order = [
+        at("enter root: switch-root /mm /sbin/init"),
+        at("setsid switch_root /mm /sbin/init"),
+        at("wait for the root's sshd at root@172.16.43.1:22"),
+        at("over ssh to root@172.16.43.1:22: test -e /etc/alpine-release"),
+        at("way back once the root has taken over: over ssh to root@172.16.43.1:22 `reboot`"),
+    ];
+    assert!(order.windows(2).all(|p| p[0] < p[1]), "{said}");
+}
+
+#[test]
+fn the_hosts_ssh_gets_the_declared_key_port_and_destination_as_argv_with_the_command_last() {
+    let plan = install::read(&plan_text("walleye-switch-root.toml")).unwrap();
+    let rc = plan.install.root_connection.unwrap();
+    let args = osfact::device::ssh_args(&rc, "test -e /x");
+    let at = args.iter().position(|a| a == "-i").unwrap();
+    assert_eq!(
+        &args[at..at + 4],
+        ["-i", "/run/osfact/test-image-key", "-p", "22"]
+    );
+    assert_eq!(
+        &args[..2],
+        ["-F", "/dev/null"],
+        "the user's ssh config is never read"
+    );
+    assert_eq!(
+        &args[args.len() - 3..],
+        ["--", "root@172.16.43.1", "test -e /x"]
+    );
+    assert!(args.contains(&"BatchMode=yes".to_string()));
+}
+
+#[test]
+fn a_handover_whose_answer_is_lost_to_the_dying_shell_still_goes_on_to_the_root() {
+    // the line that runs switch_root can lose its end marker to the handover itself (review: finding 1)
+    struct Dies(Stand);
+    impl Device for Dies {
+        fn boot(&mut self, f: &str) -> Result<(), String> {
+            self.0.boot(f)
+        }
+        fn connect(&mut self, w: u32) -> Result<(), String> {
+            self.0.connect(w)
+        }
+        fn shell(&mut self, c: &str, w: u32) -> Result<Shell, String> {
+            let r = self.0.shell(c, w);
+            if c.contains("switch_root") {
+                return Err("the shell closed the connection".into());
+            }
+            r
+        }
+        fn send(&mut self, p: u16, f: &str, w: u32) -> Result<u64, String> {
+            self.0.send(p, f, w)
+        }
+        fn way_back(&mut self, b: &install::WayBack) -> Result<(), String> {
+            self.0.way_back(b)
+        }
+        fn back_on(&mut self, a: &[String], w: u32) -> Result<(), String> {
+            self.0.back_on(a, w)
+        }
+        fn connect_root(&mut self, w: u32) -> Result<(), String> {
+            self.0.connect_root(w)
+        }
+        fn root_shell(&mut self, c: &str, w: u32) -> Result<Shell, String> {
+            self.0.root_shell(c, w)
+        }
+    }
+    let w = Work::new("switch-lost-answer");
+    let mut d = Dies(Stand::new(Faults::default()));
+    install::run(&w.plan("walleye-switch-root.toml"), &mut d, &mut |_| {})
+        .unwrap_or_else(|e| panic!("{e}\n{}", d.0.said()));
+    assert!(
+        d.0.said().contains("ssh test -e /etc/alpine-release"),
+        "{}",
+        d.0.said()
+    );
+}
+
+#[test]
+fn an_ssh_way_back_that_ends_with_a_status_is_sent_from_the_ramdisk_shell_too() {
+    // ssh says 255 for a refused connection and for a reboot that cut the link alike: both are sent again
+    struct Ssh255(Stand);
+    impl Device for Ssh255 {
+        fn boot(&mut self, f: &str) -> Result<(), String> {
+            self.0.boot(f)
+        }
+        fn connect(&mut self, w: u32) -> Result<(), String> {
+            self.0.connect(w)
+        }
+        fn shell(&mut self, c: &str, w: u32) -> Result<Shell, String> {
+            self.0.shell(c, w)
+        }
+        fn send(&mut self, p: u16, f: &str, w: u32) -> Result<u64, String> {
+            self.0.send(p, f, w)
+        }
+        fn way_back(&mut self, b: &install::WayBack) -> Result<(), String> {
+            self.0.way_back(b)
+        }
+        fn back_on(&mut self, a: &[String], w: u32) -> Result<(), String> {
+            self.0.back_on(a, w)
+        }
+        fn connect_root(&mut self, w: u32) -> Result<(), String> {
+            self.0.connect_root(w)
+        }
+        fn root_shell(&mut self, c: &str, w: u32) -> Result<Shell, String> {
+            self.0.root_shell(c, w)?;
+            Ok(Shell {
+                status: 255,
+                text: String::new(),
+            })
+        }
+    }
+    let w = Work::new("switch-255");
+    let mut d = Ssh255(Stand::new(Faults {
+        no_root: true,
+        ..Faults::default()
+    }));
+    install::run(&w.plan("walleye-switch-root.toml"), &mut d, &mut |_| {}).unwrap_err();
+    assert!(
+        d.0.said().contains("ssh reboot") && d.0.said().contains("way back after 240"),
         "{}",
         d.0.said()
     );

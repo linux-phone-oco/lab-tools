@@ -219,6 +219,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
             device: decl.device.codename.clone(),
             serial_env,
             connection: None,
+            root_connection: None,
             image: vec![
                 image("rootfs", &packed.rootfs, None),
                 image("boot", &packed.boot, None),
@@ -229,6 +230,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                 action: WayBackAction::Reboot,
                 wait: back_wait,
                 command: None,
+                root_command: None,
                 back_on: None,
             },
         },
@@ -246,6 +248,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                 device: decl.device.codename.clone(),
                 serial_env,
                 connection: Some(connection),
+                root_connection: None,
                 image: vec![
                     image("boot", &packed.boot, None),
                     image("root", &packed.root, Some(Compression::Gzip)),
@@ -260,6 +263,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                     action: WayBackAction::Reboot,
                     wait: back_wait,
                     command: Some(way_back.command.clone()),
+                    root_command: None,
                     back_on: Some(way_back.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good: the way back is confirmed by it)")?),
                 },
             }

@@ -90,4 +90,26 @@ impl Device for Logged<'_> {
         let r = self.inner.back_on(argv, wait_s);
         self.after("< back on", r, |()| "answered".into())
     }
+
+    fn connect_root(&mut self, wait_s: u32) -> Result<(), String> {
+        self.note(&format!(
+            "> connect to the root over ssh (up to {wait_s} s)"
+        ))?;
+        let r = self.inner.connect_root(wait_s);
+        self.after("< connect root", r, |()| "answered".into())
+    }
+
+    fn root_shell(&mut self, command: &str, wait_s: u32) -> Result<Shell, String> {
+        self.note(&format!("> ssh: {command}"))?;
+        let r = self.inner.root_shell(command, wait_s);
+        let r = self.after(&format!("< (up to {wait_s} s) ssh"), r, |s| {
+            format!("status {}", s.status)
+        });
+        if let Ok(s) = &r {
+            for line in s.text.lines().filter(|l| !l.trim().is_empty()) {
+                self.note(&format!("< {}", line.trim_end()))?;
+            }
+        }
+        r
+    }
 }

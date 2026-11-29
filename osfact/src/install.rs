@@ -31,9 +31,33 @@ pub struct Install {
     /// How the host reaches the booted image (a root shell and a port to push to); needed by `push` and `enter`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<Connection>,
+    /// How the host reaches the root once its own init runs (an enter by switch-root ends the telnet shell): ssh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_connection: Option<RootConnection>,
     pub image: Vec<Image>,
     pub step: Vec<Step>,
     pub way_back: WayBack,
+}
+
+/// The root's own sshd: the host's `ssh` is run with these, never through a shell.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "InstallRootConnection")]
+pub struct RootConnection {
+    pub address: String,
+    pub port: u16,
+    pub user: String,
+    /// The private key's absolute path on the host.
+    pub key: String,
+    /// Seconds the root's sshd may take to answer after the handover.
+    pub wait: u32,
+}
+
+impl RootConnection {
+    /// `user@address:port`, as the dry run and the log say it.
+    pub fn destination(&self) -> String {
+        format!("{}@{}:{}", self.user, self.address, self.port)
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
@@ -205,8 +229,10 @@ pub enum Transport {
     Shell,
 }
 
-/// How a pushed root is entered. Only the chroot runs: a switch_root replaces the init the host's shell belongs to
-/// and ends the connection the run reads (decision 2026-11-28-osfact-enter-by-chroot).
+/// How a pushed root is entered. A chroot keeps the ramdisk's shell the run reads; a switch_root replaces the init
+/// that shell belongs to, so the plan names the root's own connection (ssh) and its way back from the root, and the
+/// check and the way back go there (decisions 2026-11-28-osfact-enter-by-chroot, amended by
+/// 2026-11-28-test-image-boots-its-root-by-a-real-init).
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Enter {
@@ -224,6 +250,10 @@ pub struct WayBack {
     /// via shell: the command the booted image is told to restart the device with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// Once the root has taken over (an enter by switch-root) the shell is gone: the command the root is told over
+    /// ssh instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_command: Option<String>,
     /// What the way back is confirmed by: a command run on the host, as argv (`{serial}` is the device's serial),
     /// that ends with status 0 once the device is on its known good again - and only then: the image it came
     /// from must not answer it. Needed when the way back is sent through the shell (a shell that is told to
@@ -286,9 +316,28 @@ pub fn read(text: &str) -> Result<Plan, String> {
                 match s.how {
                     Some(Enter::Chroot) => {}
                     Some(Enter::SwitchRoot) => {
-                        return refuse(format!(
-                            "{at}: how = \"switch-root\" is not run yet (it ends the shell the host reads); use \"chroot\""
-                        ))
+                        need(
+                            i.root_connection.is_some(),
+                            "[install.root_connection] (the root's ssh: once its init runs the shell is gone)",
+                        )?;
+                        need(
+                            i.way_back.root_command.is_some(),
+                            "a way_back root_command (sent over ssh once the root has taken over)",
+                        )?;
+                        need(
+                            s.check.is_some(),
+                            "a check (it answers over ssh: the only proof the root took over)",
+                        )?;
+                        if !s.binds.is_empty() {
+                            return refuse(format!(
+                                "{at}: binds belong to a chroot (the root's own init mounts what it needs after a switch-root)"
+                            ));
+                        }
+                        if n + 1 != i.step.len() {
+                            return refuse(format!(
+                                "{at}: no step may follow a switch-root enter (the shell and the push port are gone after it)"
+                            ));
+                        }
                     }
                     None => need(false, "how")?,
                 }
@@ -311,6 +360,44 @@ pub fn read(text: &str) -> Result<Plan, String> {
                     "a push of the same image before it",
                 )?;
             }
+        }
+    }
+    let switches = i
+        .step
+        .iter()
+        .any(|s| s.action == StepAction::Enter && s.how == Some(Enter::SwitchRoot));
+    if !switches && i.root_connection.is_some() {
+        return refuse(
+            "[install.root_connection] belongs to a plan with a switch-root enter".into(),
+        );
+    }
+    if !switches && i.way_back.root_command.is_some() {
+        return refuse(
+            "the way back's root_command belongs to a plan with a switch-root enter".into(),
+        );
+    }
+    if let Some(rc) = &i.root_connection {
+        for (key, v) in [("address", &rc.address), ("user", &rc.user)] {
+            if v.is_empty()
+                || v.starts_with('-')
+                || v.chars()
+                    .any(|c| c.is_control() || c.is_whitespace() || c == '@')
+            {
+                return refuse(format!(
+                    "root_connection {key} = {v:?}: it is one word that does not start with `-` (ssh would read an option)"
+                ));
+            }
+        }
+        if let Err(why) = path(&rc.key) {
+            return refuse(format!("root_connection key = {:?}: {why}", rc.key));
+        }
+    }
+    if let Some(c) = &i.way_back.root_command {
+        // one shell line of the root, like the way back's own command
+        if c.is_empty() || c.chars().any(char::is_control) {
+            return refuse(format!(
+                "way_back root_command = {c:?}: it is one non-empty shell line"
+            ));
         }
     }
     if i.way_back.via == Transport::Shell && i.way_back.command.is_none() {
@@ -435,8 +522,12 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             }
             StepAction::Enter => {
                 out.push(format!(
-                    "enter {}: chroot {} {} (unpacked into a {} MiB tmpfs)",
+                    "enter {}: {} {} {} (unpacked into a {} MiB tmpfs)",
                     s.write,
+                    match s.how.expect("read checked") {
+                        Enter::Chroot => "chroot",
+                        Enter::SwitchRoot => "switch-root",
+                    },
                     s.root.as_deref().expect("read checked"),
                     s.command.as_deref().expect("read checked"),
                     s.size_mib.expect("read checked"),
@@ -457,6 +548,12 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             i.serial_env, i.way_back.wait, i.device
         ),
     });
+    if let (Some(c), Some(rc)) = (&i.way_back.root_command, &i.root_connection) {
+        out.push(format!(
+            "way back once the root has taken over: over ssh to {} `{c}`",
+            rc.destination()
+        ));
+    }
     if let Some(argv) = &i.way_back.back_on {
         out.push(format!(
             "way back confirmed by: {} (until it ends with status 0, {} s)",
@@ -489,12 +586,47 @@ pub trait Device {
     /// The way back worked: the host command `argv` (`{serial}` the device's serial) ends with status 0 within
     /// `wait_s` seconds, tried again until it does.
     fn back_on(&mut self, argv: &[String], wait_s: u32) -> Result<(), String>;
+    /// The root's own sshd answers within `wait_s` seconds (an enter by switch-root): the root has taken over.
+    fn connect_root(&mut self, _wait_s: u32) -> Result<(), String> {
+        Err("this device has no root connection".into())
+    }
+    /// One command over ssh in the root that took over, ended within `wait_s` seconds.
+    fn root_shell(&mut self, _command: &str, _wait_s: u32) -> Result<Shell, String> {
+        Err("this device has no root connection".into())
+    }
+}
+
+/// Where the run stands for the way back: whether the ramdisk's shell was handed over to the root's own init.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    InRamdisk,
+    HandedOver,
+}
+
+/// The way back sent from where the run stands: the ramdisk's shell, or - after a handover - the root's ssh first
+/// (and the shell if that does not take, a handover that did not happen leaves the ramdisk's shell alive).
+fn send_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<(), String> {
+    match (at, &back.root_command) {
+        (Phase::HandedOver, Some(c)) => {
+            // ssh ends 255 when the reboot cuts the link, so only a status of 0 is a clean send: anything else is also
+            // sent from the ramdisk's shell (the same restart twice is harmless; a handover that did not happen leaves it alive)
+            let said = match device.root_shell(c, 10) {
+                Ok(s) if s.status == 0 => return Ok(()),
+                Ok(s) => format!("ssh ended with status {}", s.status),
+                Err(e) => e,
+            };
+            device
+                .way_back(back)
+                .map_err(|s| format!("{said}; from the ramdisk's shell too: {s}"))
+        }
+        _ => device.way_back(back),
+    }
 }
 
 /// The way back sent, then confirmed by its declared `back_on` within its `wait`: what the error line says of it.
-fn go_back(back: &WayBack, device: &mut dyn Device) -> String {
+fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> String {
     // a send that failed may still have restarted the device (the shell dies with it): confirm either way
-    let sent = device.way_back(back);
+    let sent = send_back(back, device, at);
     match &back.back_on {
         None => match sent {
             Ok(()) => "the way back was run".into(),
@@ -524,11 +656,12 @@ fn go_back(back: &WayBack, device: &mut dyn Device) -> String {
 /// `say` gets one line per step as it starts.
 pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let i = &plan.install;
+    let mut phase = Phase::InRamdisk;
     for (n, s) in i.step.iter().enumerate() {
         let at = format!("step {} ({})", n + 1, step_name(s));
         say(&at);
-        if let Err(why) = step(i, s, device) {
-            let back = go_back(&i.way_back, device);
+        if let Err(why) = step(i, s, device, &mut phase) {
+            let back = go_back(&i.way_back, device, phase);
             return Err(format!("{at} failed: {why}; {back}"));
         }
     }
@@ -561,7 +694,7 @@ fn step_name(s: &Step) -> String {
     }
 }
 
-fn step(i: &Install, s: &Step, d: &mut dyn Device) -> Result<(), String> {
+fn step(i: &Install, s: &Step, d: &mut dyn Device, phase: &mut Phase) -> Result<(), String> {
     let m = image(i, &s.write);
     match s.action {
         StepAction::BootFromRam => {
@@ -573,7 +706,7 @@ fn step(i: &Install, s: &Step, d: &mut dyn Device) -> Result<(), String> {
             Ok(())
         }
         StepAction::Push => push(s, m, d),
-        StepAction::Enter => enter(i, s, d),
+        StepAction::Enter => enter(i, s, d, phase),
     }
 }
 
@@ -647,6 +780,8 @@ struct EnterLines {
     /// Per declared bind: its name, the mkdir of its folder in the root and its mount.
     binds: Vec<(&'static str, String, String)>,
     start: String,
+    /// A switch-root: the root's ssh destination and the seconds its sshd may take; the check is run there.
+    over_ssh: Option<(String, u32)>,
     check: Option<String>,
     check_wait: u32,
 }
@@ -664,9 +799,16 @@ impl EnterLines {
             .chain([&self.start])
             .map(|l| format!("on the device: {l}"))
             .collect();
+        if let Some((to, wait)) = &self.over_ssh {
+            v.push(format!("wait for the root's sshd at {to} ({wait} s)"));
+        }
         if let Some(c) = &self.check {
+            let place = match &self.over_ssh {
+                Some((to, _)) => format!("over ssh to {to}"),
+                None => "on the device".into(),
+            };
             v.push(format!(
-                "on the device: {c} (tried every second for {} s)",
+                "{place}: {c} (tried every second for {} s)",
                 self.check_wait
             ));
         }
@@ -720,7 +862,15 @@ fn enter_lines(i: &Install, s: &Step) -> Result<EnterLines, String> {
         unpack: format!("{unpack} | tar -x -C {root_q}"),
         remove: format!("rm -f {from_q}"),
         binds,
-        start: format!("setsid chroot {root_q} {command} > /dev/null 2>&1 &"),
+        start: match s.how.expect("read checked") {
+            Enter::Chroot => format!("setsid chroot {root_q} {command} > /dev/null 2>&1 &"),
+            Enter::SwitchRoot => {
+                format!("setsid switch_root {root_q} {command} > /dev/null 2>&1 &")
+            }
+        },
+        over_ssh: (s.how == Some(Enter::SwitchRoot))
+            .then(|| i.root_connection.as_ref().expect("read checked"))
+            .map(|rc| (rc.destination(), rc.wait)),
         check: s
             .check
             .as_deref()
@@ -730,13 +880,18 @@ fn enter_lines(i: &Install, s: &Step) -> Result<EnterLines, String> {
     })
 }
 
-/// The pushed root is unpacked into a tmpfs, the file removed, the command started in the chroot, the check run
-/// every second until it holds or its wait is over.
-fn enter(i: &Install, s: &Step, d: &mut dyn Device) -> Result<(), String> {
+/// The pushed root is unpacked into a tmpfs, the file removed, the command started in the chroot (or, by switch-root,
+/// handed the ramdisk's place: the telnet shell is gone, the root's sshd answers), the check run every second until
+/// it holds or its wait is over - over ssh after a switch-root.
+fn enter(i: &Install, s: &Step, d: &mut dyn Device, phase: &mut Phase) -> Result<(), String> {
     let lines = enter_lines(i, s)?;
     let root = s.root.as_deref().expect("read checked");
-    let ok = |d: &mut dyn Device, c: &str| -> Result<(), String> {
-        let r = d.shell(c, 60)?;
+    let ok = |d: &mut dyn Device, c: &str, ssh: bool| -> Result<(), String> {
+        let r = if ssh {
+            d.root_shell(c, 60)?
+        } else {
+            d.shell(c, 60)?
+        };
         if r.status == 0 {
             Ok(())
         } else {
@@ -747,22 +902,43 @@ fn enter(i: &Install, s: &Step, d: &mut dyn Device) -> Result<(), String> {
             ))
         }
     };
-    ok(d, &lines.mkdir)?;
+    ok(d, &lines.mkdir, false)?;
     if d.shell(&lines.is_mounted, 10)?.status == 0 {
         return Err(format!("{root} is already mounted: a root is entered once"));
     }
-    ok(d, &lines.mount)?;
-    ok(d, &lines.unpack)?;
-    ok(d, &lines.remove)?;
+    ok(d, &lines.mount, false)?;
+    ok(d, &lines.unpack, false)?;
+    ok(d, &lines.remove, false)?;
     for (name, mkdir, mount) in &lines.binds {
-        ok(d, mkdir)
-            .and_then(|()| ok(d, mount))
+        ok(d, mkdir, false)
+            .and_then(|()| ok(d, mount, false))
             .map_err(|e| format!("bind {name}: {e}"))?;
     }
-    ok(d, &lines.start)?;
+    if let Some((to, wait)) = &lines.over_ssh {
+        // a line sent may have handed over even when its answer is lost: the way back goes to the root first from here
+        *phase = Phase::HandedOver;
+        // the line that ends the shell may lose its answer to the handover itself: an error here is not a failure,
+        // the sshd answering is the proof; a status the shell did say is
+        if let Ok(r) = d.shell(&lines.start, 60) {
+            if r.status != 0 {
+                return Err(format!(
+                    "`{}` ended with status {}: {}",
+                    lines.start,
+                    r.status,
+                    r.text.trim()
+                ));
+            }
+        }
+        d.connect_root(*wait).map_err(|e| {
+            format!("the root's sshd at {to} did not answer after the handover: {e}")
+        })?;
+    } else {
+        ok(d, &lines.start, false)?;
+    }
+    let ssh = lines.over_ssh.is_some();
     if let Some(check) = &lines.check {
         let until = Instant::now() + Duration::from_secs(lines.check_wait.into());
-        while let Err(last) = ok(d, check) {
+        while let Err(last) = ok(d, check, ssh) {
             if Instant::now() >= until {
                 return Err(format!(
                     "the check `{check}` did not hold within {} s of the start (its last try: {last})",

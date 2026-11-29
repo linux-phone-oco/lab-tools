@@ -1,11 +1,13 @@
-# The refused case: how = "switch-root", which osfact does not run yet (it ends the shell the host reads; decision 2026-11-28-osfact-enter-by-chroot).
-# An install.toml whose image boots from RAM and then takes its root image over the device's USB network, nothing
-# written to the phone. Sources of every value (google-walleye-lab at a14f7704):
+# An install.toml whose test image boots its pushed root by switch_root into the root's own init, reached by ssh
+# over the gadget's network (decision 2026-11-28-test-image-boots-its-root-by-a-real-init, amending
+# 2026-11-28-osfact-enter-by-chroot). Nothing is written to the phone. Sources of every value (google-walleye-lab at a14f7704):
 #   connection: build/initramfs-modem (the gadget's address 172.16.43.1, telnetd's shell on 23), procedures/steps/src/modem_boot.rs
 #     (PUSH: ROOTFS_PORT 9001, CONNECT_WAIT_S 20, the receiver `nc -l -p 9001`)
 #   receive, root, size: build/initramfs-modem/rootfs-recv (MM_ROOT /mm, MM_TAR /tmp/..., MM_SIZE 400m, nc -l -p 9001)
-#   how = chroot: decision 2026-11-27-walleye-mm-runs-in-a-pushed-alpine-rootfs; the compressed push: decision
-#   2026-11-28-walleye-modem-push-the-rootfs-compressed; back_wait 240: device.toml [boot].
+#   how = switch-root: the decision above; the init /sbin/init is OpenRC's on Alpine (decision 2026-11-27-walleye-mm-runs-in-a-pushed-alpine-rootfs)
+#   root_connection: the same gadget address; port 22 is sshd's; the key's path is a stand-in - no test image bakes a key in yet
+#     (the root-image item that does names it); wait 60 is the connection's own.
+#   back_wait 240: device.toml [boot].
 [install]
 device = "google-walleye"
 serial_env = "WALLEYE_SERIAL"
@@ -13,6 +15,13 @@ serial_env = "WALLEYE_SERIAL"
 [install.connection]
 address = "172.16.43.1"
 shell_port = 23
+wait = 60
+
+[install.root_connection]
+address = "172.16.43.1"
+port = 22
+user = "root"
+key = "/run/osfact/test-image-key"
 wait = 60
 
 [[install.image]]
@@ -48,13 +57,16 @@ how = "switch-root"
 root = "/mm"
 size_mib = 400
 command = "/sbin/init"
-check = "test -e /mm/sbin/init"
+# once the root's own init runs, the telnet shell is gone: the check answers over ssh
+check = "test -e /etc/alpine-release"
 
 [install.way_back]
-# after the boot the device is no longer in fastboot: the image is told to restart (its init ends its window with sync and sysrq b: device.toml [boot])
+# before the handover the ramdisk's shell restarts the device (its init ends its window with sync and sysrq b: device.toml [boot]);
+# after it the root's own sshd answers, so the restart is sent there
 via = "shell"
 do = "reboot"
 wait = 240
 command = "sync; echo b > /proc/sysrq-trigger"
+root_command = "reboot"
 # the known good is Android: it answers adb (google-walleye-lab device.toml [connections.android] transport = "adb"); a test image does not
 back_on = ["adb", "-s", "{serial}", "get-state"]
