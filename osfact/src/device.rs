@@ -3,7 +3,7 @@
 //! (a telnetd with no login: one command at a time, its end marked), and a file pushed as a stream to a port.
 //! Nothing here is written to the device beyond what the plan's own commands do in its RAM.
 
-use crate::install::{Connection, Device, Shell, WayBack};
+use crate::install::{Connection, Device, RootConnection, Shell, WayBack};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
@@ -19,6 +19,7 @@ const FASTBOOT_S: u64 = 60;
 pub struct Live {
     serial: String,
     connection: Option<Connection>,
+    root: Option<RootConnection>,
     session: Option<TcpStream>,
     pending: Vec<u8>,
     booted: bool,
@@ -29,10 +30,17 @@ impl Live {
         Live {
             serial,
             connection,
+            root: None,
             session: None,
             pending: Vec::new(),
             booted: false,
         }
+    }
+
+    /// The root's ssh connection (an enter by switch-root).
+    pub fn with_root(mut self, root: Option<RootConnection>) -> Live {
+        self.root = root;
+        self
     }
 
     fn fastboot(&self, args: &[&str]) -> Result<(), String> {
@@ -174,6 +182,36 @@ fn marked(text: &str) -> Option<(i32, String)> {
 }
 
 impl Device for Live {
+    fn connect_root(&mut self, wait_s: u32) -> Result<(), String> {
+        let rc = self
+            .root
+            .clone()
+            .ok_or("the plan declares no root connection")?;
+        let args = ssh_args(&rc, "true");
+        let until = Instant::now() + Duration::from_secs(wait_s.into());
+        loop {
+            let why = match try_once("ssh", &args, SSH_TRY_S) {
+                Ok(()) => return Ok(()),
+                Err(why) => why,
+            };
+            if Instant::now() >= until {
+                return Err(format!(
+                    "{} did not answer within {wait_s} s: {why}",
+                    rc.destination()
+                ));
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    }
+
+    fn root_shell(&mut self, command: &str, wait_s: u32) -> Result<Shell, String> {
+        let rc = self
+            .root
+            .clone()
+            .ok_or("the plan declares no root connection")?;
+        run_captured("ssh", &ssh_args(&rc, command), u64::from(wait_s))
+    }
+
     fn boot(&mut self, file: &str) -> Result<(), String> {
         self.fastboot(&["boot", file])?;
         self.booted = true;
@@ -285,4 +323,87 @@ impl Device for Live {
             std::thread::sleep(Duration::from_secs(2));
         }
     }
+}
+
+/// Seconds one try of the root's ssh may take (ConnectTimeout is 5).
+const SSH_TRY_S: u64 = 15;
+
+/// The host `ssh`'s arguments for one command in the root: argv, never a shell line. The root is a throwaway image on
+/// a point-to-point link, so its host key is neither checked nor kept; the key is the declared one and nothing else.
+pub fn ssh_args(rc: &RootConnection, command: &str) -> Vec<String> {
+    let mut v: Vec<String> = [
+        "-F",
+        "/dev/null",
+        "-i",
+        rc.key.as_str(),
+        "-p",
+        &rc.port.to_string(),
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "StrictHostKeyChecking=no",
+        "-o",
+        "UserKnownHostsFile=/dev/null",
+        "-o",
+        "LogLevel=ERROR",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "IdentityAgent=none",
+        "-o",
+        "ServerAliveInterval=2",
+        "-o",
+        "ServerAliveCountMax=2",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    v.push("--".to_string());
+    v.push(format!("{}@{}", rc.user, rc.address));
+    v.push(command.to_string());
+    v
+}
+
+/// A host command run to its end within `limit_s` seconds: its status and its text (stdout then stderr).
+fn run_captured(program: &str, args: &[String], limit_s: u64) -> Result<Shell, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    // both pipes are drained while the child runs: a child that writes more than a pipe holds would block for ever
+    let drain = |mut p: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = p.read_to_end(&mut v);
+            v
+        })
+    };
+    let out = drain(Box::new(child.stdout.take().expect("piped")));
+    let err = drain(Box::new(child.stderr.take().expect("piped")));
+    let until = Instant::now() + Duration::from_secs(limit_s);
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(|e| format!("{program}: {e}"))? {
+            break s;
+        }
+        if Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("{program} did not end within {limit_s} s"));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let text = |h: std::thread::JoinHandle<Vec<u8>>| {
+        String::from_utf8_lossy(&h.join().unwrap_or_default()).into_owned()
+    };
+    Ok(Shell {
+        status: status.code().unwrap_or(-1),
+        text: format!("{}{}", text(out), text(err)),
+    })
 }

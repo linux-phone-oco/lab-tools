@@ -33,6 +33,17 @@
             }
           ]
         },
+        "root_connection": {
+          "description": "How the host reaches the root once its own init runs (an enter by switch-root ends the telnet shell): ssh.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallRootConnection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "image": {
           "type": "array",
           "items": {
@@ -82,6 +93,42 @@
       "required": [
         "address",
         "shell_port",
+        "wait"
+      ]
+    },
+    "InstallRootConnection": {
+      "description": "The root's own sshd: the host's `ssh` is run with these, never through a shell.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "user": {
+          "type": "string"
+        },
+        "key": {
+          "description": "The private key's absolute path on the host.",
+          "type": "string"
+        },
+        "wait": {
+          "description": "Seconds the root's sshd may take to answer after the handover.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "port",
+        "user",
+        "key",
         "wait"
       ]
     },
@@ -257,7 +304,7 @@
       ]
     },
     "Enter": {
-      "description": "How a pushed root is entered. Only the chroot runs: a switch_root replaces the init the host's shell belongs to\nand ends the connection the run reads (decision 2026-11-28-osfact-enter-by-chroot).",
+      "description": "How a pushed root is entered. A chroot keeps the ramdisk's shell the run reads; a switch_root replaces the init\nthat shell belongs to, so the plan names the root's own connection (ssh) and its way back from the root, and the\ncheck and the way back go there (decisions 2026-11-28-osfact-enter-by-chroot, amended by\n2026-11-28-test-image-boots-its-root-by-a-real-init).",
       "type": "string",
       "enum": [
         "chroot",
@@ -310,6 +357,13 @@
         },
         "command": {
           "description": "via shell: the command the booted image is told to restart the device with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "root_command": {
+          "description": "Once the root has taken over (an enter by switch-root) the shell is gone: the command the root is told over\nssh instead.",
           "type": [
             "string",
             "null"
