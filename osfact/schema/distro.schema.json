@@ -19,6 +19,13 @@
       "items": {
         "$ref": "#/definitions/LinkList"
       }
+    },
+    "enable": {
+      "description": "Links that switch services on (the ones their init system's tool would make, which a script-less install does not).",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Enable"
+      }
     }
   },
   "additionalProperties": false,
@@ -120,6 +127,25 @@
       "additionalProperties": false,
       "required": [
         "list",
+        "target"
+      ]
+    },
+    "Enable": {
+      "description": "One link the profile declares for the root: a service switched on in a runlevel is the link its init system's\nown tool (`rc-update add`) would make, so the profile says it as data - the link's path in the root and what it\npoints to - and osfact knows no init system.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The link's path in the root, relative to it (e.g. etc/runlevels/default/sshd).",
+          "type": "string"
+        },
+        "target": {
+          "description": "What it points to, an absolute path in the root (e.g. /etc/init.d/sshd).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
         "target"
       ]
     }

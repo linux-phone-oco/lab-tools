@@ -2,7 +2,7 @@
 //! What a root made without running the packages' install scripts still needs: the links such a script would make
 //! (the root is built on one machine kind for another, so no script of it can run). The profile names each list a
 //! package ships (`[[link_list]]`: the list's path in the root and the target every listed path links to) and the
-//! paths the root must have (`required_paths`); this module only reads, links and checks. Source of the first
+//! paths the root must have (`required_paths`), and the links that switch a service on (`[[enable]]`, shape in tests/services.rs); this module only reads, links and checks. Source of the first
 //! list's shape and target: tests/root_links.rs (its header).
 
 use serde::Deserialize;
@@ -81,4 +81,36 @@ fn inside(tree: &Path, rel: &str) -> Result<PathBuf, String> {
         at.push(part);
     }
     Ok(at)
+}
+
+/// One link the profile declares for the root: a service switched on in a runlevel is the link its init system's
+/// own tool (`rc-update add`) would make, so the profile says it as data - the link's path in the root and what it
+/// points to - and osfact knows no init system.
+#[derive(Deserialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Enable {
+    /// The link's path in the root, relative to it (e.g. etc/runlevels/default/sshd).
+    pub path: String,
+    /// What it points to, an absolute path in the root (e.g. /etc/init.d/sshd).
+    pub target: String,
+}
+
+/// Makes the link; returns whether it made one. A path that already is a link to the target is left (false); anything
+/// else already there is refused naming it, so a service is never left unwired to the script the profile named.
+pub fn enable(tree: &Path, spec: &Enable) -> Result<bool, String> {
+    let at = inside(tree, &spec.path)?;
+    if fs::symlink_metadata(&at).is_ok() {
+        return match fs::read_link(&at) {
+            Ok(t) if t == Path::new(&spec.target) => Ok(false),
+            _ => Err(format!(
+                "{} exists in the root and is not a link to {}",
+                spec.path, spec.target
+            )),
+        };
+    }
+    if let Some(parent) = at.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    symlink(&spec.target, &at).map_err(|e| format!("{}: {e}", at.display()))?;
+    Ok(true)
 }

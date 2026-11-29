@@ -133,6 +133,18 @@ fn link_what_the_scripts_would(sh: &Shell, profile: &Profile, tree: &Path) -> Re
             ));
         }
     }
+    for spec in &profile.enable {
+        if sh.dry {
+            say(&format!("enable {} -> {}", spec.path, spec.target));
+        } else {
+            let made = root_links::enable(tree, spec)?;
+            say(&format!(
+                "{} {}",
+                if made { "enabled" } else { "kept" },
+                spec.path
+            ));
+        }
+    }
     sh.check(
         &format!("the root has {}", profile.distro.required_paths.join(", ")),
         || root_links::require(tree, &profile.distro.required_paths),

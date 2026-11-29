@@ -156,6 +156,19 @@ fn the_profile_builds_an_ext4_root_image_twice_with_the_same_bytes() {
         init.contains("Type: symlink") && init.contains("/bin/busybox"),
         "/sbin/init: {init}"
     );
+    // each enabled service is a link in its runlevel to its init script (tests/services.rs)
+    for name in ["sshd", "dbus", "modemmanager", "rmtfs", "tqftpserv"] {
+        let script = stat_in_image(&img, &format!("/etc/init.d/{name}"));
+        assert!(
+            script.contains("Type: regular"),
+            "{name} has no init script: {script}"
+        );
+        let link = stat_in_image(&img, &format!("/etc/runlevels/default/{name}"));
+        assert!(
+            link.contains("Type: symlink") && link.contains(&format!("/etc/init.d/{name}")),
+            "{name}: {link}"
+        );
+    }
     let db = file_in_image(&img, "/lib/apk/db/installed");
     assert!(
         db.lines().any(|l| l == "P:alpine-base"),
