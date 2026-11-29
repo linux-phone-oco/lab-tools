@@ -10,7 +10,13 @@ release = "3.24"
 mirror = "https://dl-cdn.alpinelinux.org/alpine"
 repositories = ["main", "community"]
 init = "openrc"
-packages = ["alpine-base", "openssh", "e2fsprogs"]
+packages = [
+  "alpine-base", "openssh", "e2fsprogs",
+  # the services the test root runs (decision 2026-11-28-test-image-boots-its-root-by-a-real-init): the daemon and its OpenRC script
+  "eudev", "udev-init-scripts", "udev-init-scripts-openrc", "eudev-openrc",
+  "dbus", "dbus-openrc", "modemmanager", "modemmanager-openrc",
+  "qrtr", "rmtfs", "rmtfs-openrc", "tqftpserv", "tqftpserv-openrc",
+]
 # The package that carries the distro's signing keys; the format's tool checks every other package against them.
 keys_package = "alpine-keys"
 required_paths = ["sbin/init"]
@@ -34,3 +40,44 @@ sha256 = "dd211936d544f4050924ce8aec078d24e7b1b036ae70b30bd07867349587c708"
 [[link_list]]
 list = "etc/busybox-paths.d/busybox"
 target = "/bin/busybox"
+
+# Services switched on, as `rc-update add NAME RUNLEVEL` would (a root built without scripts has empty runlevels).
+# Each target is an init script a package above ships (tests/fixtures/apk/init-scripts, captured 2026-11-29); the runlevels
+# are Alpine's own habit: device manager in sysinit, the rest in default. Not yet: pd-mapper and neard (no Alpine package:
+# items alpine-pd-mapper-packaged, alpine-neard-packaged) and the usb0 address and DHCP (item alpine-test-root-usb0-network).
+
+[[enable]]
+path = "etc/runlevels/sysinit/udev"
+target = "/etc/init.d/udev"
+
+[[enable]]
+path = "etc/runlevels/sysinit/udev-trigger"
+target = "/etc/init.d/udev-trigger"
+
+[[enable]]
+path = "etc/runlevels/sysinit/udev-settle"
+target = "/etc/init.d/udev-settle"
+
+[[enable]]
+path = "etc/runlevels/default/udev-postmount"
+target = "/etc/init.d/udev-postmount"
+
+[[enable]]
+path = "etc/runlevels/default/dbus"
+target = "/etc/init.d/dbus"
+
+[[enable]]
+path = "etc/runlevels/default/sshd"
+target = "/etc/init.d/sshd"
+
+[[enable]]
+path = "etc/runlevels/default/modemmanager"
+target = "/etc/init.d/modemmanager"
+
+[[enable]]
+path = "etc/runlevels/default/rmtfs"
+target = "/etc/init.d/rmtfs"
+
+[[enable]]
+path = "etc/runlevels/default/tqftpserv"
+target = "/etc/init.d/tqftpserv"

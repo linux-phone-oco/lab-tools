@@ -2,7 +2,7 @@
 //! A distro profile: the data that says which package format a base uses, where its packages are and which ones
 //! the image holds. osfact's code names a format (`apk`), never a distro: the distro is this file.
 
-use crate::root_links::LinkList;
+use crate::root_links::{Enable, LinkList};
 use serde::Deserialize;
 
 #[derive(Deserialize, Debug, schemars::JsonSchema)]
@@ -16,6 +16,9 @@ pub struct Profile {
     /// must link itself.
     #[serde(default)]
     pub link_list: Vec<LinkList>,
+    /// Links that switch services on (the ones their init system's tool would make, which a script-less install does not).
+    #[serde(default)]
+    pub enable: Vec<Enable>,
 }
 
 #[derive(Deserialize, Debug, schemars::JsonSchema)]

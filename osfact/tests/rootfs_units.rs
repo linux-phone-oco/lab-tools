@@ -36,7 +36,8 @@ fn the_install_is_rootless_scriptless_and_checked_against_the_keys() {
         .root_tree(&p, &tools, Path::new("/w/tree-1"), "aarch64")
         .join(" ");
     assert!(cmd.starts_with("/w/tools/sbin/apk.static --usermode --root /w/tree-1 --keys-dir /w/keys-pkg/usr/share/apk/keys --initdb --no-scripts"));
-    assert!(cmd.ends_with(" add alpine-base openssh e2fsprogs"));
+    assert!(cmd.ends_with(&format!(" add {}", p.distro.packages.join(" "))));
+    assert!(cmd.contains(" add alpine-base openssh e2fsprogs eudev "));
 }
 
 #[test]
