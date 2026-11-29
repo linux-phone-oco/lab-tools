@@ -26,6 +26,13 @@
       "items": {
         "$ref": "#/definitions/Enable"
       }
+    },
+    "file": {
+      "description": "Files the root needs that no package ships, written after the install (the boot reads them).",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/File"
+      }
     }
   },
   "additionalProperties": false,
@@ -147,6 +154,32 @@
       "required": [
         "path",
         "target"
+      ]
+    },
+    "File": {
+      "description": "One file the profile puts in the root that no package ships (the distro's own tools would write it at install or\nby hand): its path, its text and its mode. A file a package did ship is replaced, so the profile's is the one the\nroot boots with.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The file's path in the root, relative to it (e.g. etc/network/interfaces).",
+          "type": "string"
+        },
+        "content": {
+          "description": "What the file holds.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "Its permission bits (default 0o644).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 420
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "content"
       ]
     }
   }

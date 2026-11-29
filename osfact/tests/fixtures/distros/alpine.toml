@@ -16,6 +16,8 @@ packages = [
   "eudev", "udev-init-scripts", "udev-init-scripts-openrc", "eudev-openrc",
   "dbus", "dbus-openrc", "modemmanager", "modemmanager-openrc",
   "qrtr", "rmtfs", "rmtfs-openrc", "tqftpserv", "tqftpserv-openrc",
+  # usb0: the lease for the lab host (networking, which sets the address, is openrc's own script)
+  "dnsmasq", "dnsmasq-openrc",
 ]
 # The package that carries the distro's signing keys; the format's tool checks every other package against them.
 keys_package = "alpine-keys"
@@ -44,7 +46,7 @@ target = "/bin/busybox"
 # Services switched on, as `rc-update add NAME RUNLEVEL` would (a root built without scripts has empty runlevels).
 # Each target is an init script a package above ships (tests/fixtures/apk/init-scripts, captured 2026-11-29); the runlevels
 # are Alpine's own habit: device manager in sysinit, the rest in default. Not yet: pd-mapper and neard (no Alpine package:
-# items alpine-pd-mapper-packaged, alpine-neard-packaged) and the usb0 address and DHCP (item alpine-test-root-usb0-network).
+# items alpine-pd-mapper-packaged, alpine-neard-packaged).
 
 [[enable]]
 path = "etc/runlevels/sysinit/udev"
@@ -81,3 +83,50 @@ target = "/etc/init.d/rmtfs"
 [[enable]]
 path = "etc/runlevels/default/tqftpserv"
 target = "/etc/init.d/tqftpserv"
+
+# usb0 (item alpine-test-root-usb0-network): the phone is 172.16.43.1 on the cable and leases the lab host one address,
+# 172.16.43.2, as the bring-up init did (google-walleye-lab build/initramfs-mainline/init-display). OpenRC's networking
+# service reads /etc/network/interfaces (boot runlevel); dnsmasq serves DHCP on usb0 only, no DNS (default runlevel, after
+# (networking; usb0 is made by the gadget the switch_root init binds before it hands over, so it exists at boot). The address is walleye's: a phone on another subnet takes its own profile (surya answers on 172.16.42.1).
+[[enable]]
+path = "etc/runlevels/boot/networking"
+target = "/etc/init.d/networking"
+
+[[enable]]
+path = "etc/runlevels/default/dnsmasq"
+target = "/etc/init.d/dnsmasq"
+
+[[file]]
+path = "etc/network/interfaces"
+content = """
+auto lo
+iface lo inet loopback
+
+auto usb0
+iface usb0 inet static
+    address 172.16.43.1
+    netmask 255.255.255.0
+"""
+
+[[file]]
+path = "etc/dnsmasq.conf"
+content = """
+# usb0 only, DHCP only: one lease for the lab host
+interface=usb0
+bind-dynamic
+port=0
+user=root
+# no router and no DNS server offered: this cable is not the host's way out
+dhcp-option=3
+dhcp-option=6
+dhcp-range=172.16.43.2,172.16.43.2,255.255.255.0,12h
+"""
+
+# dnsmasq's install script would add the dnsmasq user; none runs here, so the service runs as root (the init script's
+# own `user` and `group` settings, read from dnsmasq-openrc-2.92_p2-r0 etc/init.d/dnsmasq, 2026-11-29).
+[[file]]
+path = "etc/conf.d/dnsmasq"
+content = """
+user="root"
+group="root"
+"""

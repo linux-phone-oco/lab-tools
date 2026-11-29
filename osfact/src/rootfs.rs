@@ -145,6 +145,18 @@ fn link_what_the_scripts_would(sh: &Shell, profile: &Profile, tree: &Path) -> Re
             ));
         }
     }
+    for spec in &profile.file {
+        if sh.dry {
+            say(&format!("write {}", spec.path));
+        } else {
+            let made = root_links::place(tree, spec)?;
+            say(&format!(
+                "{} {}",
+                if made { "wrote" } else { "kept" },
+                spec.path
+            ));
+        }
+    }
     sh.check(
         &format!("the root has {}", profile.distro.required_paths.join(", ")),
         || root_links::require(tree, &profile.distro.required_paths),
