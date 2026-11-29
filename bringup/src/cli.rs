@@ -35,7 +35,10 @@
 //!                                                the record checks of one list (every topic has an upstream-item row, every carried subject its item's tag; exit 1 on a miss), then rhizoid assemble makes int/DEVICE/LIST/BASE/N
 //!   lpoco-bringup kernel publish TAG --repo DIR [--device device.toml] [--rhizoid PROGRAM]
 //!                                                once an [images.NAME] kernel_tag names TAG: push the tag, end rhizoid's worktree for it (--force)
-//!   lpoco-bringup --version                      this program's version (the lpoco family's one version)
+//!   lpoco-bringup kernel propose LIST --topic BRANCH --lists FILE --repo DIR --records DIR --build PROGRAM [--health FILE] [--device device.toml --image-name NAME]
+//!                                                a topic change enters the proven list LIST only when the list with it assembles, builds and every health result passes:
+//!                                                else the list stays at N and the refusal names the topics and the check; a pass is tag N+1, the entries known-good with the run id, the image naming it
+//!   lpoco-bringup --version                     this program's version (the lpoco family's one version)
 
 use argenv_resolve::*;
 
@@ -87,12 +90,13 @@ pub enum Verb {
     Dtbs,
     Assemble,
     Publish,
+    Propose,
 }
 
 impl Verb {
     pub const TOKENS: &'static [&'static str] = &[
         "info", "unpack", "pack", "check", "swap", "bisect", "ensure", "build", "init", "files",
-        "capture", "diff", "binding", "dtbs", "assemble", "publish",
+        "capture", "diff", "binding", "dtbs", "assemble", "publish", "propose",
     ];
 }
 
@@ -115,6 +119,7 @@ impl FromRaw for Verb {
             "dtbs" => Verb::Dtbs,
             "assemble" => Verb::Assemble,
             "publish" => Verb::Publish,
+            "propose" => Verb::Propose,
             _ => return None,
         })
     }
@@ -399,6 +404,43 @@ contract! {
         arg: Some(Arg { value_name: "COMMIT", ..Arg::long("reproduces") }),
         env: Some(Env::new("LPOCO_KERNEL_REPRODUCES")),
         summary: "kernel assemble: a commit whose tree the tag must equal (rhizoid assemble --reproduces); its equal or differs verdict is printed and a difference ends 1.",
+        ..Input::EMPTY
+    };
+
+    TOPIC: String, Command = Input {
+        key: "topic",
+        ty: Type::String,
+        subcommands: &[Command::Kernel],
+        arg: Some(Arg { value_name: "BRANCH", ..Arg::long("topic") }),
+        summary: "kernel propose: the topic branch whose change asks to enter the list (a topic already in it is proven again at its new commit).",
+        ..Input::EMPTY
+    };
+
+    KERNEL_BUILD: String, Command = Input {
+        key: "kernel_build",
+        ty: Type::String,
+        subcommands: &[Command::Kernel],
+        arg: Some(Arg { value_name: "PROGRAM", ..Arg::long("build") }),
+        env: Some(Env::new("LPOCO_KERNEL_BUILD")),
+        summary: "kernel propose: the program that builds the kernel and dtbs (dtbs_check, W=1), run in the assembled worktree; a non-zero exit refuses the topic with what it printed.",
+        ..Input::EMPTY
+    };
+
+    HEALTH: String, Command = Input {
+        key: "health",
+        ty: Type::String,
+        subcommands: &[Command::Kernel],
+        arg: Some(Arg { value_name: "FILE", ..Arg::long("health") }),
+        summary: "kernel propose: the keeper's results for the boot of this list (csv with header check,result,run: one row per proven part, result pass or fail); none: nothing is proven and the list stays.",
+        ..Input::EMPTY
+    };
+
+    IMAGE_NAME: String, Command = Input {
+        key: "image_name",
+        ty: Type::String,
+        subcommands: &[Command::Kernel],
+        arg: Some(Arg { value_name: "NAME", ..Arg::long("image-name") }),
+        summary: "kernel propose: the [images.NAME] of --device whose kernel_tag becomes the new proven tag.",
         ..Input::EMPTY
     };
 

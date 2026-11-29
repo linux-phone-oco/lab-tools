@@ -75,7 +75,7 @@ pub fn entries(lists_text: &str, list: &str) -> Result<(String, Vec<String>), St
     Ok((base.to_string(), branches))
 }
 
-fn run(program: &str, dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run(program: &str, dir: &Path, args: &[&str]) -> Result<String, String> {
     let o = Command::new(program)
         .current_dir(dir)
         .args(args)

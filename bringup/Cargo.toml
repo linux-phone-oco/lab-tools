@@ -13,6 +13,8 @@ name = "lpoco_bringup"
 # the header layer of the images osfact reads and writes (bringup keeps it for `image swap`, swap.rs)
 abootimg-oxide = "0.5"
 toml = "0.8"
+# the lists file and device.toml are edited where they are, their comments kept
+toml_edit = "0.22"
 lpoco-manifest = { path = "../manifest" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

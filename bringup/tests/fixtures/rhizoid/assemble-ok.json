@@ -1,0 +1,21 @@
+{
+  "name": "w",
+  "list": "proven",
+  "base": "v7.3",
+  "base_sha": "a24d6256995ea2d091839b8525a378d9f1a6581e",
+  "entries": [
+    {
+      "branch": "topic/a",
+      "for": "a",
+      "state": "trying",
+      "sha": "68f4a7cedab30a5f44210297274096670aec2b38",
+      "source": "local",
+      "merged": "merged"
+    }
+  ],
+  "worktree": "WORKTREE",
+  "n": 1,
+  "tag": "TAG",
+  "tag_sha": "036469638c34cd7ef3f16b1f1397bde3c18a1f25",
+  "commit": "6959220a25aa82521bd9f5794a951fcd83ba1f29"
+}
