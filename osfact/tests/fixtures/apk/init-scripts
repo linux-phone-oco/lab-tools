@@ -17,3 +17,7 @@ etc/init.d/rmtfs
 etc/init.d/tqftpserv
 == dhcpcd-openrc-10.5.2-r1
 etc/init.d/dhcpcd
+== openrc-0.63.2-r0
+etc/init.d/networking
+== dnsmasq-openrc-2.92_p2-r0
+etc/init.d/dnsmasq

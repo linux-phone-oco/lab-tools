@@ -114,3 +114,46 @@ pub fn enable(tree: &Path, spec: &Enable) -> Result<bool, String> {
     symlink(&spec.target, &at).map_err(|e| format!("{}: {e}", at.display()))?;
     Ok(true)
 }
+
+fn plain_mode() -> u32 {
+    0o644
+}
+
+/// One file the profile puts in the root that no package ships (the distro's own tools would write it at install or
+/// by hand): its path, its text and its mode. A file a package did ship is replaced, so the profile's is the one the
+/// root boots with.
+#[derive(Deserialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    /// The file's path in the root, relative to it (e.g. etc/network/interfaces).
+    pub path: String,
+    /// What the file holds.
+    pub content: String,
+    /// Its permission bits (default 0o644).
+    #[serde(default = "plain_mode")]
+    pub mode: u32,
+}
+
+/// Writes the file; returns whether it changed anything. A file already holding the text with the mode is left (false).
+pub fn place(tree: &Path, spec: &File) -> Result<bool, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let at = inside(tree, &spec.path)?;
+    let plain = fs::symlink_metadata(&at).is_ok_and(|m| m.is_file());
+    let same = plain
+        && fs::read_to_string(&at).is_ok_and(|t| t == spec.content)
+        && fs::metadata(&at).is_ok_and(|m| m.permissions().mode() & 0o7777 == spec.mode);
+    if same {
+        return Ok(false);
+    }
+    if let Some(parent) = at.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    // replace, never write through a link a package left there
+    if fs::symlink_metadata(&at).is_ok() {
+        fs::remove_file(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+    }
+    fs::write(&at, &spec.content).map_err(|e| format!("{}: {e}", at.display()))?;
+    fs::set_permissions(&at, fs::Permissions::from_mode(spec.mode))
+        .map_err(|e| format!("{}: {e}", at.display()))?;
+    Ok(true)
+}
