@@ -1,0 +1,43 @@
+# neard, the NFC daemon (Linux NFC project): not in Alpine v3.24 (checked 2026-11-29 in main, community and testing),
+# so it is packaged here with an OpenRC script, as Alpine's own packages ship theirs (neard-openrc). Published by the
+# package conveyor (packaging/neard/conveyor.toml) beside lpoco-health in one signed repository.
+# Origin: upstream neard 0.20, https://git.kernel.org/pub/scm/network/nfc/neard.git (tag v0.20); the APKBUILD and neard.initd are written in this repository (linux-phone-oco/lab-tools)
+pkgname=neard
+pkgver=0.20
+pkgrel=0
+pkgdesc="Near Field Communication manager daemon (linux-phone-oco)"
+url="https://git.kernel.org/pub/scm/network/nfc/neard.git"
+arch="aarch64 x86_64"
+license="GPL-2.0-only"
+depends="dbus"
+makedepends="autoconf autoconf-archive automake libtool glib-dev dbus-dev libnl3-dev"
+subpackages="$pkgname-doc $pkgname-openrc $pkgname-dev"
+source="$pkgname-$pkgver.tar.gz::https://github.com/linux-nfc/neard/archive/refs/tags/v$pkgver.tar.gz
+	neard.initd
+	"
+options="!check"
+
+prepare() {
+	default_prepare
+	./bootstrap
+}
+
+build() {
+	./configure \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--localstatedir=/var \
+		--disable-systemd \
+		--enable-tools
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+	install -Dm755 "$srcdir"/neard.initd "$pkgdir"/etc/init.d/neard
+}
+
+sha512sums="
+5048a618be096753ef7f22b57770a7e1c0450878f0b75632668c72935f9e1b2945041cfd5733e824e8883cf9e4e2bc83c6c2597430cc356858f6de60947a47b9  neard-0.20.tar.gz
+7bc1ae370ad7ad62632c8a114f96ebc641b7621177616bf0a11c9566e6d1a62ef27987511379f61ef594e34bdbfc385b2929c89b92070a83afa344fb7c509b9a  neard.initd
+"

@@ -1,0 +1,17 @@
+# How the neard apk is delivered: read by the package conveyor
+# (https://github.com/linux-package-distribution-oco/conveyor), as another package of the same repository as
+# lpoco-health (packaging/conveyor.toml). The APKBUILD and every file beside it stay here; the conveyor copies the
+# whole folder, builds, signs with the one key of this repository and merges the package into the pages.
+[package]
+name = "neard"
+tag-prefix = "neard-v"     # the tag neard-v0.20 is the APKBUILD's pkgver
+
+[alpine]
+apkbuild = "packaging/neard/APKBUILD"
+key = "packaging/alpine/linux-phone-oco-lab-tools-20261117.rsa.pub"
+release = "3.24"        # postmarketOS v26.06, as surya runs it
+repo = "lab-tools"      # the same repository as lpoco-health: one index, every package
+archs = ["aarch64"]
+
+[site]
+title = "lab-tools packages"
