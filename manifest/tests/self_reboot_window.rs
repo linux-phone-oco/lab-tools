@@ -74,3 +74,42 @@ fn a_run_ending_exactly_at_the_window_passes_and_one_second_more_is_refused() {
         .unwrap_err();
     assert!(e.contains("nfc_read"), "{e}");
 }
+
+// Item attended-window-bounds-fit-the-image: an image names its own boot wait, below its window.
+
+#[test]
+fn an_image_declares_its_own_boot_wait_below_its_window() {
+    let m = manifest_with("boot_wait = 60\nself_reboot_window = 180\n");
+    let image = &m.images.as_ref().unwrap().named["test"];
+    assert_eq!(image.boot_wait, Some(60));
+    // not known yet: none declared
+    let m = manifest_with("");
+    assert_eq!(m.images.as_ref().unwrap().named["test"].boot_wait, None);
+}
+
+#[test]
+fn a_boot_wait_past_the_window_or_of_zero_is_refused_at_read() {
+    let e = Manifest::parse(
+        "[device]\ncodename = \"p\"\n[images.test]\npath = \"t.img\"\nboot_wait = 181\nself_reboot_window = 180\n",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("boot_wait") && e.contains("self_reboot_window"),
+        "{e}"
+    );
+    let e = Manifest::parse(
+        "[device]\ncodename = \"p\"\n[images.test]\npath = \"t.img\"\nboot_wait = 0\n",
+    )
+    .unwrap_err();
+    assert!(e.contains("boot_wait"), "{e}");
+}
+
+#[test]
+fn a_boot_wait_equal_to_the_window_is_read() {
+    // the edge: 180 is the item's window; 181 (the window plus one) is refused above. The 60 s of the first test is made up.
+    let m = manifest_with("boot_wait = 180\nself_reboot_window = 180\n");
+    assert_eq!(
+        m.images.as_ref().unwrap().named["test"].boot_wait,
+        Some(180)
+    );
+}

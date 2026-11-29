@@ -25,6 +25,10 @@ pub struct Image {
     pub kernel_tag: Option<String>,
     /// how the image is made when no store or cache holds it (`lpoco-bringup image ensure`)
     pub recipe: Option<Recipe>,
+    /// seconds this image takes to bring up its gadget after its boot, when it differs from `[boot] device_wait`
+    /// (the device's wait for any test image): the boot waits this long for it, and it is the first of the run's
+    /// bounds inside the `self_reboot_window`, so it is at most the window; none says the device's applies
+    pub boot_wait: Option<u32>,
     /// seconds after its boot that the image's own init reboots the phone (a deadman), when it has one: a run
     /// whose step bounds pass it is refused ([`Image::check_bounds`]); none says it is not known yet
     pub self_reboot_window: Option<u32>,
@@ -108,6 +112,16 @@ impl Images {
             }
             if i.self_reboot_window == Some(0) {
                 return Err(format!("{at} self_reboot_window must be at least 1 second"));
+            }
+            if i.boot_wait == Some(0) {
+                return Err(format!("{at} boot_wait must be at least 1 second"));
+            }
+            if let (Some(w), Some(win)) = (i.boot_wait, i.self_reboot_window) {
+                if w > win {
+                    return Err(format!(
+                        "{at} boot_wait {w} is past its self_reboot_window {win}: the image reboots before the wait ends"
+                    ));
+                }
             }
             if let Some(s) = &i.sha256 {
                 if !is_sha256(s) {
