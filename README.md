@@ -386,6 +386,23 @@ ends rhizoid's worktree for it (`--done TAG --force`) only when an `[images.NAME
 ends 1 and pushes nothing. `--rhizoid` / `LPOCO_RHIZOID` and `--tad` / `LPOCO_TAD` name the programs. rhizoid is a host tool of
 the lab (`lab.toml`); it is not installed by hand, and `lpoco host` cannot yet install a cargo-built tool at a pin.
 
+#### kernel propose: a topic enters a device's proven list through four gates
+
+    lpoco bringup kernel propose LIST --topic BRANCH --lists kernel/topics.toml --repo CLONE --records DOCS \
+        --build PROGRAM [--health FILE] [--device device.toml --image-name NAME]
+
+Decision 2026-11-29-walleye-kernel-work-in-topics-one-proven-list, point 2. The topic (a new entry, or an entry set back to
+`trying` so its new tip is taken) is put in a scratch copy of the list, then: (1) the record checks of `assemble`; (2) rhizoid
+assembles the list into the next tag N+1 - a conflict names both topics and the paths, and its merge-in-progress worktree is
+removed; (3) `--build` (`LPOCO_KERNEL_BUILD`: kernel, dtbs, dtbs_check, W=1) runs in rhizoid's worktree - a non-zero exit is
+refused with the last lines it printed; (4) `--health` is the keeper's results of booting that image, a csv `check,result,run,tag`
+with one `pass` or `fail` row per proven part, all of one run and all naming the tag N+1 that was booted (a stale file proves nothing); none yet proves nothing. Any refusal ends 1, deletes the tag
+N+1 and ends its worktree, and leaves the lists file and device.toml untouched. All four passing: the topic's entry is written
+`known-good` with `test_run` the run id and `tested_commit` the commit rhizoid assembled (rhizoid takes known-good only with
+both), the tag stays, and `--image-name` names it as that `[images.NAME] kernel_tag`. Queueing the boot for the keeper and
+reading its results are the walleye lane's (backlog google-walleye-lab walleye-proven-list); this program takes the results
+as a file. Proof: `bringup/tests/propose.rs`; rhizoid's reports there are captured (`tests/fixtures/rhizoid`).
+
 ## Install on a lab host
 
 From the release tags, with cargo; the family has one version, so the tags of one release agree:

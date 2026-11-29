@@ -93,8 +93,10 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
     if (command == Some(Command::DtCheck)) != matches!(verb, Verb::Binding | Verb::Dtbs) {
         return Err("binding and dtbs are for dt-check: lpoco-bringup dt-check binding|dtbs SRC --image NAME@sha256:DIGEST --out SCRATCH".into());
     }
-    if (command == Some(Command::Kernel)) != matches!(verb, Verb::Assemble | Verb::Publish) {
-        return Err("assemble and publish are for the kernel: lpoco-bringup kernel assemble LIST --lists FILE --repo DIR --records DIR | kernel publish TAG --repo DIR".into());
+    if (command == Some(Command::Kernel))
+        != matches!(verb, Verb::Assemble | Verb::Publish | Verb::Propose)
+    {
+        return Err("assemble, publish and propose are for the kernel: lpoco-bringup kernel assemble LIST --lists FILE --repo DIR --records DIR | kernel publish TAG --repo DIR | kernel propose LIST --topic BRANCH --lists FILE --repo DIR --records DIR --build PROGRAM".into());
     }
     if command == Some(Command::Kernel) {
         return kernel(verb, r);
@@ -261,7 +263,8 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
         | Verb::Binding
         | Verb::Dtbs
         | Verb::Assemble
-        | Verb::Publish => {
+        | Verb::Publish
+        | Verb::Propose => {
             unreachable!("handled above")
         }
         Verb::Check => {
@@ -350,6 +353,42 @@ fn kernel(verb: Verb, r: &argenv_resolve::Resolution) -> Result<i32, String> {
     let tad = Contract::TAD.get_from(r).unwrap_or_else(|| "tad".into());
     let text = fs::read_to_string(&lists).map_err(|e| format!("cannot read {lists}: {e}"))?;
     let carried = k::carried_from(&tad, Path::new(&records))?;
+    if verb == Verb::Propose {
+        use lpoco_bringup::propose as pr;
+        let topic = need(Contract::TOPIC.get_from(r), "--topic BRANCH")?;
+        let build = need(Contract::KERNEL_BUILD.get_from(r), "--build PROGRAM")?;
+        let health = Contract::HEALTH.get_from(r);
+        let device = Contract::DEVICE.get_from(r);
+        let image = Contract::IMAGE_NAME.get_from(r);
+        let named = match (&device, &image) {
+            (Some(d), Some(i)) => Some((Path::new(d.as_str()), i.as_str())),
+            (None, None) => None,
+            _ => return Err("--device and --image-name go together: the file and the [images.NAME] to name the new tag in".into()),
+        };
+        let plan = pr::Plan {
+            list: &name,
+            topic: &topic,
+            lists: Path::new(&lists),
+            repo: Path::new(&repo),
+            rhizoid: &rhizoid,
+            build: &build,
+            health: health.as_deref().map(Path::new),
+            device: named,
+        };
+        return Ok(match pr::propose(&plan, &carried)? {
+            pr::Outcome::Proven(tag) => {
+                println!("{topic}: proven in {name}: {tag}");
+                0
+            }
+            pr::Outcome::Refused(lines) => {
+                for l in &lines {
+                    println!("{l}");
+                }
+                println!("{topic}: refused, {name} stays at its tag");
+                1
+            }
+        });
+    }
     let refused = k::check(&text, &name, Path::new(&repo), &carried)?;
     if !refused.is_empty() {
         for l in &refused {

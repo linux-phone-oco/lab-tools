@@ -21,5 +21,6 @@ pub mod init;
 pub mod initramfs;
 pub mod kernel;
 pub mod pin;
+pub mod propose;
 pub mod reference;
 pub mod swap;
