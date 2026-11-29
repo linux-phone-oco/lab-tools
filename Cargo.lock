@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-attended"
-version = "0.46.23"
+version = "0.46.24"
 dependencies = [
  "argenv-resolve",
  "lpoco-manifest 0.58.2 (git+https://github.com/linux-phone-oco/lab-tools?tag=lpoco-manifest-v0.58.2)",
