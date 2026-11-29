@@ -481,3 +481,34 @@ fn a_tail_limit_that_is_not_a_number_of_seconds_is_refused_before_any_step() {
     assert!(said.contains("tail-limit"), "{said}");
     assert!(!dir.join("calls").exists(), "a step ran: {said}");
 }
+
+#[test]
+// Item attended-bounds-enforced-at-run-time: a call inside a bounded step gets the time the step has left.
+fn a_call_in_a_bounded_step_is_cut_at_the_steps_bound_naming_it_and_the_way_backs_run() {
+    let dir = tmp("bound");
+    fs::write(dir.join("bound-here"), "3\n").unwrap();
+    let began = std::time::Instant::now();
+    let (o, said, log) = run(&dir, &[]);
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(30),
+        "the call was waited out: {said}"
+    );
+    assert_eq!(o.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("a bounded step") && said.contains("bound of 3 s"),
+        "the step and its bound are not named: {said}"
+    );
+    assert!(!said.contains("all done"), "the run went on: {said}");
+    assert_eq!(waybacks(&dir), "inner\nouter\n", "{said}");
+    assert!(
+        log.contains("FAIL a bounded step") && log.contains("bound of 3 s"),
+        "{log}"
+    );
+}
+
+#[test]
+fn an_unbounded_step_keeps_its_calls_unlimited() {
+    let dir = tmp("unbound");
+    let (o, said, _) = run(&dir, &[]);
+    assert_eq!(o.status.code(), Some(0), "{said}");
+}

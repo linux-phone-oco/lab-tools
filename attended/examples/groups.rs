@@ -106,5 +106,10 @@ fn main() {
             .way_back(marks("wrapper")),
         );
     }
+    // with bound-here (holding whole seconds): a step bounded so, whose call would take 40 s
+    if let Ok(s) = std::fs::read_to_string("bound-here") {
+        let bound: u32 = s.trim().parse().expect("bound-here holds whole seconds");
+        run_step(Step::new(Kind::Do, "a bounded step", || phone().sh("sleep 40")).within(bound));
+    }
     step("all done", || phone().sh("true"));
 }
