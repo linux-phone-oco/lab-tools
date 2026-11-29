@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.55.2...lpoco-v0.55.3) - 2026-11-29
+
+### Added
+
+- *(osfact)* install enters a pushed root by switch-root, checked over ssh ([#543](https://github.com/linux-phone-oco/lab-tools/pull/543))
+
 ## [0.55.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.55.1...lpoco-v0.55.2) - 2026-11-28
 
 ### Added
