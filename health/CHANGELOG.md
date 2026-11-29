@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.55.3...lpoco-health-v0.55.4) - 2026-11-29
+
+### Added
+
+- *(bringup)* kernel propose gates a topic into the proven list ([#547](https://github.com/linux-phone-oco/lab-tools/pull/547))
+
 ## [0.55.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.55.2...lpoco-health-v0.55.3) - 2026-11-29
 
 ### Added
