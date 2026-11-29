@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.5.0...osfact-v0.6.0) - 2026-11-29
+
+### Added
+
+- *(osfact)* a profile enables services as runlevel links, the test root's services ([#553](https://github.com/linux-phone-oco/lab-tools/pull/553))
+
 ## [0.5.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.4.3...osfact-v0.5.0) - 2026-11-29
 
 ### Added
