@@ -287,7 +287,7 @@ struct FromMemory {
     usb_id: String,
     serial: String,
     tries: u32,
-    /// `[boot] device_wait`: the seconds the boot waits for the image's gadget
+    /// `[images.NAME] boot_wait`, else `[boot] device_wait`: the seconds the boot waits for the image's gadget
     wait: u32,
     /// `[boot.to_bootloader]`: the helper that takes a phone running Linux to its bootloader, when one is declared
     to_bootloader: Option<ToBootloader>,
@@ -321,7 +321,14 @@ fn memory_boot_of(name: &str) -> Option<FromMemory> {
             .find_map(|g| g.usb_id.clone().map(|id| (id, g.serial.clone())))
     });
     let folder = c.device.parent().unwrap_or(std::path::Path::new("."));
-    let wait = m.boot.as_ref().and_then(|b| b.device_wait).unwrap_or(60);
+    // the image says its own wait when it declares one (below its self_reboot_window); else the device's
+    let wait = m
+        .images
+        .as_ref()
+        .and_then(|i| i.named.get(name))
+        .and_then(|i| i.boot_wait)
+        .or_else(|| m.boot.as_ref().and_then(|b| b.device_wait))
+        .unwrap_or(60);
     Some(FromMemory {
         gates: m
             .kernels
