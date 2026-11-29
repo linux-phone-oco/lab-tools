@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.6.0...osfact-v0.7.0) - 2026-11-29
+
+### Added
+
+- *(osfact)* the test root brings usb0 up by a [[file]] table, networking and dnsmasq ([#555](https://github.com/linux-phone-oco/lab-tools/pull/555))
+
 ## [0.6.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.5.0...osfact-v0.6.0) - 2026-11-29
 
 ### Added
