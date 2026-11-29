@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.24](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.23...lpoco-attended-v0.46.24) - 2026-11-29
+
+### Added
+
+- *(attended)* a step's bound is its deadline at run time ([#559](https://github.com/linux-phone-oco/lab-tools/pull/559))
+
 ## [0.46.23](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.22...lpoco-attended-v0.46.23) - 2026-11-29
 
 ### Other
