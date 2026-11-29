@@ -27,7 +27,7 @@ pub struct Image {
     pub recipe: Option<Recipe>,
     /// seconds this image takes to bring up its gadget after its boot, when it differs from `[boot] device_wait`
     /// (the device's wait for any test image): the boot waits this long for it, and it is the first of the run's
-    /// bounds inside the `self_reboot_window`, so it must be below the window; none says the device's applies
+    /// bounds inside the `self_reboot_window`, so it is at most the window; none says the device's applies
     pub boot_wait: Option<u32>,
     /// seconds after its boot that the image's own init reboots the phone (a deadman), when it has one: a run
     /// whose step bounds pass it is refused ([`Image::check_bounds`]); none says it is not known yet

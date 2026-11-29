@@ -103,3 +103,13 @@ fn a_boot_wait_past_the_window_or_of_zero_is_refused_at_read() {
     .unwrap_err();
     assert!(e.contains("boot_wait"), "{e}");
 }
+
+#[test]
+fn a_boot_wait_equal_to_the_window_is_read() {
+    // the edge: 180 is the item's window; 181 (the window plus one) is refused above. The 60 s of the first test is made up.
+    let m = manifest_with("boot_wait = 180\nself_reboot_window = 180\n");
+    assert_eq!(
+        m.images.as_ref().unwrap().named["test"].boot_wait,
+        Some(180)
+    );
+}
