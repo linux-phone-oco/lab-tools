@@ -33,6 +33,13 @@
       "items": {
         "$ref": "#/definitions/File"
       }
+    },
+    "emulator": {
+      "description": "The user-mode emulators that run the scripts of a root for another machine kind, one per machine kind.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Emulator"
+      }
     }
   },
   "additionalProperties": false,
@@ -80,6 +87,14 @@
         },
         "required_paths": {
           "description": "Paths the finished root must have (relative to it), else the build stops naming the first one missing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "per_machine": {
+          "description": "Files a package script makes that name one machine, not the image (a machine id): emptied after the scripts, so\neach device makes its own at its first boot.",
           "type": "array",
           "items": {
             "type": "string"
@@ -180,6 +195,35 @@
       "required": [
         "path",
         "content"
+      ]
+    },
+    "Emulator": {
+      "description": "The program that runs the programs of a root for another machine kind: a pinned package of the format.",
+      "type": "object",
+      "properties": {
+        "arch": {
+          "description": "The machine kind of the root's programs it runs (the `--arch` of rootfs).",
+          "type": "string"
+        },
+        "package": {
+          "description": "The package that carries it (pinned in [[pin]]).",
+          "type": "string"
+        },
+        "repository": {
+          "description": "The repository the package is in (it is downloaded for the host's machine kind).",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program's path in the unpacked package, relative to it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "arch",
+        "package",
+        "repository",
+        "program"
       ]
     }
   }

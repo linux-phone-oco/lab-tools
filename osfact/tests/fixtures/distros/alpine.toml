@@ -22,6 +22,8 @@ packages = [
 # The package that carries the distro's signing keys; the format's tool checks every other package against them.
 keys_package = "alpine-keys"
 required_paths = ["sbin/init"]
+# made by dbus's script, one per machine: emptied, the init makes it at the first boot
+per_machine = ["etc/machine-id"]
 
 # The two downloads nothing can check before they run (apk checks every other package against the keys), so the
 # build checks them: a download whose sha256 is not here stops the build. Source: google-walleye-lab rootfs/pins.
@@ -35,14 +37,8 @@ name = "alpine-keys"
 version = "2.6-r0"
 sha256 = "dd211936d544f4050924ce8aec078d24e7b1b036ae70b30bd07867349587c708"
 
-# Install scripts cannot run when the root is built for another machine kind, so what the first boot needs from them is
-# declared here. busybox's post-install script runs `busybox --install -s`: a link to /bin/busybox for each applet the
-# package lists (read from its scripts, 2026-11-28; see tests/root_links.rs). The root must then have /sbin/init.
-# The package set's other scripts were surveyed the same day (alpine-baselayout, openrc, openssh): none needs a boot step.
-[[link_list]]
-list = "etc/busybox-paths.d/busybox"
-target = "/bin/busybox"
-
+# The packages' own install scripts run (decision 2026-11-30-osfact-runs-package-scripts-under-qemu-user-in-a-user-namespace):
+# busybox's makes the applet links and /sbin/init, dbus's and dnsmasq's add their users. Nothing of them is copied by hand here.
 # Services switched on, as `rc-update add NAME RUNLEVEL` would (a root built without scripts has empty runlevels).
 # Each target is an init script a package above ships (tests/fixtures/apk/init-scripts, captured 2026-11-29); the runlevels
 # are Alpine's own habit: device manager in sysinit, the rest in default. Not yet: pd-mapper and neard (no Alpine package:
@@ -122,11 +118,15 @@ dhcp-option=6
 dhcp-range=172.16.43.2,172.16.43.2,255.255.255.0,12h
 """
 
-# dnsmasq's install script would add the dnsmasq user; none runs here, so the service runs as root (the init script's
-# own `user` and `group` settings, read from dnsmasq-openrc-2.92_p2-r0 etc/init.d/dnsmasq, 2026-11-29).
-[[file]]
-path = "etc/conf.d/dnsmasq"
-content = """
-user="root"
-group="root"
-"""
+# The user-mode emulator the scripts of an aarch64 root run under on another machine kind: static-pie, one package with no
+# dependencies, in the community repository for the host's machine kind (docs research osfact-install-scripts-under-qemu, 2026-11-30).
+[[pin]]
+name = "qemu-aarch64"
+version = "11.0.3-r0"
+sha256 = "64715ab0ae3f9f1e82325c2fa0855113495aa61a71a5e309a1df5798ac01d1e4"
+
+[[emulator]]
+arch = "aarch64"
+package = "qemu-aarch64"
+repository = "community"
+program = "usr/bin/qemu-aarch64"
