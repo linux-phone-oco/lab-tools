@@ -17,6 +17,7 @@ pub mod device;
 pub mod distro;
 pub mod fdt;
 pub mod init;
+pub mod initsys;
 pub mod install;
 pub mod log;
 pub mod namespace;

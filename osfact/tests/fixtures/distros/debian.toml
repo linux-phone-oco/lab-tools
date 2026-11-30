@@ -9,3 +9,11 @@ mirror = "https://deb.debian.org/debian"
 repositories = ["main", "non-free-firmware"]
 init = "systemd"
 packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
+
+# A neutral name is the word a part uses; a name with no entry is the distribution's own (design.md section 4).
+# Source: design.md section 4's Debian example (qrtr is the package qrtr-tools; ModemManager is the unit's own spelling, systemd.unit(5)).
+[names.packages]
+qrtr = ["qrtr-tools"]
+
+[names.services]
+modemmanager = "ModemManager"

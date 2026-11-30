@@ -16,6 +16,14 @@
         }
       }
     },
+    "names": {
+      "description": "The distribution's own words for what a part names neutrally. A name with no entry is its own name here.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Names"
+        }
+      ]
+    },
     "pin": {
       "description": "Downloads the format's tools come from, each checked by its sha256 before it is unpacked.",
       "type": "array",
@@ -134,6 +142,30 @@
         "init",
         "packages"
       ]
+    },
+    "Names": {
+      "description": "A distribution's words for the neutral names parts use (design.md section 4); a name with no entry is the\ndistribution's own name for it.",
+      "type": "object",
+      "properties": {
+        "packages": {
+          "description": "A neutral package name to the distribution's packages (one or more): `qrtr = [\"qrtr-tools\"]`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "services": {
+          "description": "A neutral service name to the name its init knows it by: `modemmanager = \"ModemManager\"`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "Pin": {
       "type": "object",
