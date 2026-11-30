@@ -226,6 +226,17 @@
       "description": "How the packed root image reaches the booted image's RAM and is entered (nothing is written to the device).\nA key osfact does not know is refused, naming it.",
       "type": "object",
       "properties": {
+        "after": {
+          "description": "Where a run that succeeded leaves the device: `stay` (when not declared) or `way-back` (the way back is run after\nthe good run too, and confirmed by its `back_on`).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/After"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "connection": {
           "description": "How the host reaches the booted image: a root shell with no login, its address and port.",
           "anyOf": [
@@ -281,6 +292,14 @@
         }
       },
       "additionalProperties": false
+    },
+    "After": {
+      "description": "Where a run that succeeded leaves the device.",
+      "type": "string",
+      "enum": [
+        "stay",
+        "way-back"
+      ]
     },
     "InstallConnection": {
       "type": "object",

@@ -571,3 +571,59 @@ fn a_chroot_declaration_with_switch_root_keys_is_refused_naming_how() {
         "{said}"
     );
 }
+
+/// Item osfact-pack-declares-after. Where the expected values come from: osfact's own plan field `after`
+/// (src/install.rs `After`, kebab-case `stay` | `way-back`, read since osfact 0.9.0, lab-tools #570) and the ask of the
+/// walleye coordinator (google-walleye-lab #1533): device.toml's `[install] after = "way-back"` packs into a plan
+/// with `after = "way-back"`. The declaration is the walleye fixture with the key added under `[install]`.
+fn with_after(value: &str) -> String {
+    let text = fs::read_to_string(device()).expect("fixture");
+    let anchor = "[install.connection]";
+    assert!(text.contains(anchor), "the fixture's `{anchor}` moved");
+    text.replace(
+        anchor,
+        &format!("[install]\nafter = \"{value}\"\n\n{anchor}"),
+    )
+}
+
+#[test]
+fn a_declared_after_way_back_packs_into_a_plan_that_runs_the_way_back_after_a_good_run() {
+    let made = made_from(&with_after("way-back")).expect("the plan");
+    let plan = osfact::install::read(&made).expect("read");
+    assert_eq!(plan.install.after, osfact::install::After::WayBack);
+    let value: toml::Value = toml::from_str(&made).expect("toml");
+    assert_eq!(value["install"]["after"].as_str(), Some("way-back"));
+}
+
+#[test]
+fn a_declared_after_stay_and_no_after_both_pack_as_stay() {
+    for text in [
+        with_after("stay"),
+        fs::read_to_string(device()).expect("fixture"),
+    ] {
+        let made = made_from(&text).expect("the plan");
+        let plan = osfact::install::read(&made).expect("read");
+        assert_eq!(plan.install.after, osfact::install::After::Stay);
+    }
+}
+
+#[test]
+fn an_unknown_after_is_refused_naming_the_field() {
+    let said = made_from(&with_after("forever")).expect_err("refused");
+    assert!(
+        said.contains("forever") && said.contains("stay") && said.contains("way-back"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_declared_after_way_back_on_a_boot_only_declaration_is_refused_naming_after_and_the_shell() {
+    let text = without_table(&with_after("way-back"), "[install.connection]");
+    let text = without_table(&text, "[install.root]");
+    let text = without_table(&text, "[install.way_back]");
+    let said = made_from(&text).expect_err("refused");
+    assert!(
+        said.contains("after = way-back") && said.contains("via shell"),
+        "{said}"
+    );
+}
