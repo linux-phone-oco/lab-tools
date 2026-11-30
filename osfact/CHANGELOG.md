@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.7.2...osfact-v0.8.0) - 2026-11-30
+
+### Added
+
+- *(osfact)* pack writes switch-root plans from the device declaration ([#566](https://github.com/linux-phone-oco/lab-tools/pull/566))
+
 ## [0.7.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.7.1...osfact-v0.7.2) - 2026-11-30
 
 ### Fixed
