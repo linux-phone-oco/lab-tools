@@ -37,3 +37,21 @@ jobs:
           sudo apt-get install -y -qq gcc-aarch64-linux-gnu
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc cargo build --release --locked -p lpoco-ffs-acm --target aarch64-unknown-linux-musl
       - run: cargo test --workspace
+  # osfact's script-running build on a hosted runner (backlog osfact-scripts-on-ci-and-older-hosts; proof: osfact/tests/root_scripts.rs).
+  # First a measurement: what the runner says (kernel, the apparmor userns sysctl, subordinate ids, unshare), then the
+  # ignored real build. continue-on-error until the first run is read; then it is made a required job, or the refusal is recorded.
+  osfact-scripts:
+    name: osfact builds a foreign root (scripts in a user namespace)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: what the runner says
+        run: |
+          uname -r
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
+          id; grep "^$(id -un):" /etc/subuid /etc/subgid || echo "no subordinate ids for $(id -un)"
+          unshare --version; command -v newuidmap debugfs sha256sum
+          unshare --map-auto --map-root-user --mount id || echo "unshare refused"
+      - run: cargo test -p osfact --test root_scripts -- --ignored --nocapture
