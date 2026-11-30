@@ -1,0 +1,39 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
+# The one shared Alpine distribution (item osfact-part-unit): walleye's profile (tests/fixtures/walleye-today/osfact-alpine.toml,
+# captured at google-walleye-lab ff6e148a) with what belongs to parts taken out - the modem's packages and services, dnsmasq and
+# the usb0 files - and its base services said by runlevel in [services].
+[distro]
+name = "alpine"
+format = "apk"
+release = "3.24"
+mirror = "https://dl-cdn.alpinelinux.org/alpine"
+repositories = ["main", "community"]
+init = "openrc"
+packages = [
+  "alpine-base", "openssh", "e2fsprogs",
+  "eudev", "udev-init-scripts", "udev-init-scripts-openrc", "eudev-openrc",
+  "dbus", "dbus-openrc",
+]
+keys_package = "alpine-keys"
+required_paths = ["sbin/init"]
+# neard is in neither Alpine's index nor this map yet (item osfact-own-apk-repository): a part that wants it is refused, naming both
+unpackaged = ["neard"]
+
+[services]
+sysinit = ["udev", "udev-trigger", "udev-settle"]
+boot = ["networking"]
+default = ["udev-postmount", "dbus", "sshd"]
+
+[[pin]]
+name = "apk-tools-static"
+version = "3.0.9-r0"
+sha256 = "0a1a0682375f66a83b7b903f6e4638ccfe312547d50d336b5f2be9fc391281be"
+
+[[pin]]
+name = "alpine-keys"
+version = "2.6-r0"
+sha256 = "dd211936d544f4050924ce8aec078d24e7b1b036ae70b30bd07867349587c708"
+
+[[link_list]]
+list = "etc/busybox-paths.d/busybox"
+target = "/bin/busybox"

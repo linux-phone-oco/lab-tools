@@ -6,40 +6,55 @@
     "distro": {
       "$ref": "#/definitions/Distro"
     },
+    "services": {
+      "description": "The distribution's own base services by runlevel (`sysinit = [\"udev\"]`): each becomes the link its init's tool\nwould make, as `[[enable]]` says by hand. A part's services go to the `default` level.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
     "pin": {
       "description": "Downloads the format's tools come from, each checked by its sha256 before it is unpacked.",
       "type": "array",
       "items": {
         "$ref": "#/definitions/Pin"
-      }
+      },
+      "default": []
     },
     "link_list": {
       "description": "Lists of paths a package ships that its install script would link, which a root built without running scripts\nmust link itself.",
       "type": "array",
       "items": {
         "$ref": "#/definitions/LinkList"
-      }
+      },
+      "default": []
     },
     "enable": {
       "description": "Links that switch services on (the ones their init system's tool would make, which a script-less install does not).",
       "type": "array",
       "items": {
         "$ref": "#/definitions/Enable"
-      }
+      },
+      "default": []
     },
     "file": {
       "description": "Files the root needs that no package ships, written after the install (the boot reads them).",
       "type": "array",
       "items": {
         "$ref": "#/definitions/File"
-      }
+      },
+      "default": []
     },
     "emulator": {
       "description": "The user-mode emulators that run the scripts of a root for another machine kind, one per machine kind.",
       "type": "array",
       "items": {
         "$ref": "#/definitions/Emulator"
-      }
+      },
+      "default": []
     }
   },
   "additionalProperties": false,
@@ -100,6 +115,13 @@
             "type": "string"
           },
           "default": []
+        },
+        "unpackaged": {
+          "description": "Names a part may want that this distribution has no package for yet (not in its index, not mapped): a part that\nwants one is refused naming the part and the distribution, before any build.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,

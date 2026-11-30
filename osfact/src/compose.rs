@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Composing: a pure function of one distribution and the parts read to one resolved image, or every refusal found
+//! (design.md section 7). Lists add up, each item once; a value is set in one place, and anything set twice is refused
+//! naming both; `needs` pulls a part in once; the order of everything ordered is derived (needs first, then name).
+//! Nothing is built here: the result is the profile the root build reads, and what the parts ask of the kernel.
+
+use crate::distro::Profile;
+use crate::part::{KernelNeeds, PartName};
+use crate::root_links::{Enable, File};
+use crate::tree::Loaded;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The service level a part's services go to.
+const PART_LEVEL: &str = "default";
+
+/// One image's resolved declaration.
+#[derive(Debug)]
+pub struct Image {
+    /// What the root build reads: the distribution with the parts' packages, service links and files added.
+    pub profile: Profile,
+    /// The parts in the order composing derived: needs first, then name.
+    pub parts: Vec<String>,
+    pub kernel: KernelNeeds,
+    pub health: Vec<String>,
+    pub firmware_from_partitions: Vec<String>,
+}
+
+/// The image of `profile` with the device's proven parts (those not under `lab/`) and the `named` ones, each with the
+/// parts it needs.
+pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Image, Vec<String>> {
+    let index: BTreeMap<&PartName, &Loaded> = loaded.iter().map(|l| (&l.name, l)).collect();
+    let mut refused = Vec::new();
+    let order = selection(&index, loaded, named, &mut refused);
+    let mut image = Image {
+        profile,
+        parts: Vec::new(),
+        kernel: KernelNeeds::default(),
+        health: Vec::new(),
+        firmware_from_partitions: Vec::new(),
+    };
+    let mut files = Files::of(&image.profile);
+    base_services(&mut image.profile, &mut refused);
+    for l in order {
+        add_part(&mut image, &mut files, l, &mut refused);
+    }
+    if refused.is_empty() {
+        Ok(image)
+    } else {
+        Err(refused)
+    }
+}
+
+/// The parts the image holds, in derived order; a name that is not there, an unknown need and a loop are refusals.
+fn selection<'a>(
+    index: &BTreeMap<&PartName, &'a Loaded>,
+    loaded: &'a [Loaded],
+    named: &[String],
+    refused: &mut Vec<String>,
+) -> Vec<&'a Loaded> {
+    let mut wanted: BTreeSet<&PartName> = loaded
+        .iter()
+        .filter(|l| {
+            l.origin == "device" && l.part.proven.is_some() && !l.name.as_str().starts_with("lab/")
+        })
+        .map(|l| &l.name)
+        .collect();
+    for n in named {
+        match PartName::new(n)
+            .ok()
+            .and_then(|n| index.get_key_value(&n).map(|(k, _)| *k))
+        {
+            Some(known) => {
+                wanted.insert(known);
+            }
+            None => refused.push(format!("part {n} is named but is in no parts tree")),
+        }
+    }
+    // pull in what is needed, once each
+    let mut all: BTreeSet<&PartName> = BTreeSet::new();
+    let mut queue: Vec<&PartName> = wanted.into_iter().collect();
+    while let Some(name) = queue.pop() {
+        if !all.insert(name) {
+            continue;
+        }
+        for need in &index[name].part.needs {
+            match index.get_key_value(need) {
+                Some((known, _)) => queue.push(known),
+                None => refused.push(format!(
+                    "part {} ({}) needs {}, which is in no parts tree",
+                    name.as_str(),
+                    index[name].file,
+                    need.as_str()
+                )),
+            }
+        }
+    }
+    // needs first, ties by name: take, each round, the first part whose needs are all placed
+    let mut placed: Vec<&PartName> = Vec::new();
+    let mut left: BTreeSet<&PartName> = all;
+    while !left.is_empty() {
+        let ready = left.iter().copied().find(|n| {
+            index[*n]
+                .part
+                .needs
+                .iter()
+                .all(|need| placed.contains(&need) || !index.contains_key(need))
+        });
+        match ready {
+            Some(n) => {
+                left.remove(n);
+                placed.push(n);
+            }
+            None => {
+                refused.push(needs_loop(index, &left));
+                break;
+            }
+        }
+    }
+    placed.into_iter().map(|n| index[n]).collect()
+}
+
+/// Where each file of the image came from, so a second place that sets it differently is refused naming both.
+struct Files {
+    by_path: BTreeMap<String, (String, File)>,
+}
+
+impl Files {
+    fn of(profile: &Profile) -> Files {
+        Files {
+            by_path: profile
+                .file
+                .iter()
+                .map(|f| (f.path.clone(), ("the distribution".to_string(), f.clone())))
+                .collect(),
+        }
+    }
+}
+
+fn add_part(image: &mut Image, files: &mut Files, l: &Loaded, refused: &mut Vec<String>) {
+    let who = format!("part {}", l.name.as_str());
+    image.parts.push(l.name.as_str().to_string());
+    let dist = image.profile.distro.name.clone();
+    for p in &l.part.packages {
+        if image.profile.distro.unpackaged.contains(p) {
+            refused.push(format!(
+                "{who} ({}) wants {p}; {dist} neither maps it nor has it ([distro] unpackaged)",
+                l.file
+            ));
+        } else {
+            push_once(&mut image.profile.distro.packages, p);
+        }
+    }
+    for s in &l.part.services {
+        if !plain_name(s) {
+            refused.push(format!(
+                "{who} ({}) has service '{s}': not a plain name",
+                l.file
+            ));
+            continue;
+        }
+        service(image, &who, &l.file, s, refused);
+    }
+    for f in &l.part.file {
+        if !plain_path(&f.path) {
+            refused.push(format!(
+                "{who} ({}) has file '{}': not a path of plain names relative to the root",
+                l.file, f.path
+            ));
+            continue;
+        }
+        match files.by_path.get(&f.path) {
+            Some((other, existing)) if existing.content != f.content || existing.mode != f.mode => {
+                refused.push(format!(
+                    "file {} is set two ways: by {other} and by {who} ({})",
+                    f.path, l.file
+                ))
+            }
+            Some(_) => {}
+            None => {
+                files
+                    .by_path
+                    .insert(f.path.clone(), (who.clone(), f.clone()));
+                image.profile.file.push(f.clone());
+            }
+        }
+    }
+    if let Some(k) = &l.part.kernel {
+        for t in &k.topics {
+            push_once(&mut image.kernel.topics, t);
+        }
+        for c in &k.config {
+            push_once(&mut image.kernel.config, c);
+        }
+        for o in &k.overlays {
+            push_once(&mut image.kernel.overlays, o);
+        }
+    }
+    for h in &l.part.health {
+        push_once(&mut image.health, h);
+    }
+    if let Some(f) = &l.part.firmware {
+        for p in &f.from_partitions {
+            push_once(&mut image.firmware_from_partitions, p);
+        }
+    }
+}
+
+/// A part's service: the link the init's tool would make at the default level, and the init's own subpackage for it.
+/// A service the distribution runs at another level is refused naming both.
+fn service(image: &mut Image, who: &str, file: &str, name: &str, refused: &mut Vec<String>) {
+    let dist = image.profile.distro.name.clone();
+    if image.profile.distro.init != "openrc" {
+        refused.push(format!(
+            "{who} ({file}) has service {name}; {dist}'s init {} has no adapter yet (item osfact-services-and-names-neutral)",
+            image.profile.distro.init
+        ));
+        return;
+    }
+    let path = |level: &str| format!("etc/runlevels/{level}/{name}");
+    let elsewhere = image
+        .profile
+        .enable
+        .iter()
+        .find(|e| e.path.ends_with(&format!("/{name}")) && e.path != path(PART_LEVEL));
+    if let Some(e) = elsewhere {
+        refused.push(format!(
+            "service {name} is set two ways: {dist} runs it at {} and {who} ({file}) at {}",
+            e.path,
+            path(PART_LEVEL)
+        ));
+        return;
+    }
+    link(
+        &mut image.profile,
+        &path(PART_LEVEL),
+        name,
+        &format!("{who} ({file})"),
+        refused,
+    );
+    push_once(
+        &mut image.profile.distro.packages,
+        &format!("{name}-openrc"),
+    );
+}
+
+/// The distribution's base services by runlevel, as the links its init's tool makes; its `[services]` table is
+/// then spent (the written profile holds the links).
+fn base_services(profile: &mut Profile, refused: &mut Vec<String>) {
+    let services = std::mem::take(&mut profile.services);
+    for (level, names) in services {
+        for name in names {
+            link(
+                profile,
+                &format!("etc/runlevels/{level}/{name}"),
+                &name,
+                "the distribution",
+                refused,
+            );
+        }
+    }
+}
+
+fn link(profile: &mut Profile, path: &str, name: &str, by: &str, refused: &mut Vec<String>) {
+    let target = format!("/etc/init.d/{name}");
+    match profile.enable.iter().find(|e| e.path == path) {
+        Some(e) if e.target != target => refused.push(format!(
+            "link {path} is set two ways: by the distribution to {} and by {by} to {target}",
+            e.target
+        )),
+        Some(_) => {}
+        None => profile.enable.push(Enable {
+            path: path.to_string(),
+            target,
+        }),
+    }
+}
+
+fn push_once(list: &mut Vec<String>, item: &str) {
+    if !list.iter().any(|i| i == item) {
+        list.push(item.to_string());
+    }
+}
+
+/// What `osfact check` holds of a tree: every part composed alone (with its needs) into the distribution when one is
+/// given, else only read with its needs found. Every refusal is returned.
+pub fn each(profile: Option<Profile>, loaded: &[Loaded]) -> Result<(), Vec<String>> {
+    let mut refused = Vec::new();
+    let index: BTreeMap<&PartName, &Loaded> = loaded.iter().map(|l| (&l.name, l)).collect();
+    for l in loaded {
+        let name = vec![l.name.as_str().to_string()];
+        match &profile {
+            Some(p) => {
+                if let Err(e) = image(p.clone(), loaded, &name) {
+                    refused.extend(e);
+                }
+            }
+            None => {
+                for need in &l.part.needs {
+                    if !index.contains_key(need) {
+                        refused.push(format!(
+                            "part {} ({}) needs {}, which is in no parts tree",
+                            l.name.as_str(),
+                            l.file,
+                            need.as_str()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        let mut seen = BTreeSet::new();
+        refused.retain(|r| seen.insert(r.clone()));
+        Err(refused)
+    }
+}
+
+/// A service name: one plain word (the init's script name), never a path.
+fn plain_name(word: &str) -> bool {
+    !word.is_empty()
+        && !word.starts_with('.')
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '@'))
+}
+
+/// A path in the root: plain names only, relative (the rule root_links applies when it writes).
+fn plain_path(path: &str) -> bool {
+    use std::path::{Component, Path};
+    let parts: Vec<Component> = Path::new(path).components().collect();
+    !parts.is_empty() && parts.iter().all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// The loop in the parts left unplaced, as it is: walk needs among them from the first until a part repeats, and name
+/// each part of the loop with its file.
+fn needs_loop(index: &BTreeMap<&PartName, &Loaded>, left: &BTreeSet<&PartName>) -> String {
+    let mut walk: Vec<&PartName> = Vec::new();
+    let mut at = *left.iter().next().expect("a loop has parts");
+    while !walk.contains(&at) {
+        walk.push(at);
+        at = index[at]
+            .part
+            .needs
+            .iter()
+            .find(|n| left.contains(n))
+            .expect("an unplaced part needs an unplaced part");
+    }
+    let from = walk.iter().position(|n| *n == at).unwrap_or(0);
+    let cycle: Vec<String> = walk[from..]
+        .iter()
+        .map(|n| format!("{} ({})", n.as_str(), index[*n].file))
+        .collect();
+    format!("needs loop: {} -> {}", cycle.join(" -> "), at.as_str())
+}

@@ -1,0 +1,10 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: osfact/docs/design.md section 4; health id nfc-device is lab-tools' health/suite/checks/base/85-parts.sh.
+for = "the Pixel 2's NFC controller (NXP PN553 over I2C): nfc0 up"
+packages = ["neard"]
+services = ["neard"]
+health = ["nfc-device"]
+
+[kernel]
+config = ["build/walleye-nfc.config"]
+overlays = ["dt/msm8998-google-walleye-nfc.dtso"]

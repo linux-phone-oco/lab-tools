@@ -1,0 +1,46 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: google-walleye-lab rootfs/osfact-alpine.toml (tests/fixtures/walleye-today/osfact-alpine.toml, captured at google-walleye-lab ff6e148a):
+# the usb0 network, the lease for the lab host and root's way in over it; the lab's own, never taken by default.
+for = "the lab's way into the test root: usb0 172.16.43.1/24, one DHCP lease for the lab host, root's ssh key"
+packages = ["dnsmasq"]
+services = ["dnsmasq"]
+
+[[file]]
+path = "etc/network/interfaces"
+content = """
+auto lo
+iface lo inet loopback
+
+auto usb0
+iface usb0 inet static
+    address 172.16.43.1
+    netmask 255.255.255.0
+"""
+
+[[file]]
+path = "etc/dnsmasq.conf"
+content = """
+# usb0 only, DHCP only: one lease for the lab host
+interface=usb0
+bind-dynamic
+port=0
+user=root
+# no router and no DNS server offered: this cable is not the host's way out
+dhcp-option=3
+dhcp-option=6
+dhcp-range=172.16.43.2,172.16.43.2,255.255.255.0,12h
+"""
+
+[[file]]
+path = "etc/conf.d/dnsmasq"
+content = """
+user="root"
+group="root"
+"""
+
+[[file]]
+path = "root/.ssh/authorized_keys"
+mode = 0o600
+content = """
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIABDgtKBSUKzdJhommQadLse8FP4c6WT9ZsAoRAch5CD walleye-test-image-key (replaceable)
+"""

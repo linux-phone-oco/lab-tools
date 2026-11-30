@@ -1,0 +1,6 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: google-walleye-lab build/walleye-display.config (its header: the display path of item walleye-display-s6e3fa5, merged after walleye.config).
+for = "the Pixel 2's display: the panel's DRM path, built in"
+
+[kernel]
+config = ["build/walleye-display.config"]

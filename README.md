@@ -25,11 +25,12 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `host/` | `lpoco host`: the lab machine prepared from declarations |
 | `layer/` | `lpoco layer`: a phone's device layer packed as distribution packages |
 | `tone/` | `lpoco tone`: a test tone made, and found in a recording |
-| `osfact/` | osfact (os-factory): a device's installable image from its declaration, a distro profile and the proven parts - depends on no lpoco crate, extractable (its own docs/) |
+| `osfact/` | osfact (os-factory): one distribution built for one device from parts - the device's declaration, the distribution file and the parts composed into the image; depends on no lpoco crate, extractable (its own docs/) |
+| `parts/` | osfact parts shared by many phones (data, not a crate): one file is one part, its name its path (`qcom/modem-userland`); a device's own parts are in its lab's `parts/` |
 | `ffs-acm/` | phone-side helpers: a serial console through FunctionFS (`ffs-acm`), and `restart2`, which restarts the phone into its bootloader |
 | `packaging/` | the Alpine package and signed repository key; the release conveyor |
 
-One crate per folder, each with its README and CHANGELOG. Never at the top: run outputs, recordings, worktrees.
+One crate per folder, each with its README and CHANGELOG, and `parts/`: osfact parts shared by many phones. Never at the top: run outputs, recordings, worktrees.
 
 ## devlab (lpoco lab)
 
