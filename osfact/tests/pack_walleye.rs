@@ -451,3 +451,123 @@ fn the_binds_a_declaration_makes_reach_the_enter_step_in_order() {
         ]
     );
 }
+
+/// Item osfact-pack-writes-switch-root-plans. Where the expected values come from (a check names its source):
+/// the plan is tests/fixtures/plans/walleye-switch-root.toml (its header names its sources: decision
+/// 2026-11-28-test-image-boots-its-root-by-a-real-init, google-walleye-lab's build/initramfs-modem); after a
+/// switch_root the root is / , so the check looks at /sbin/init (the walleye coordinator's ask, google-walleye-lab #1522).
+/// The declaration is the chroot fixture with the lines a switch-root needs: how, [install.root_connection], root_command.
+fn switch_root_declaration() -> String {
+    let text = fs::read_to_string(device()).expect("fixture");
+    let root = "command = \"/sbin/init\"";
+    let check = "check = \"test -e /mm/sbin/init\"";
+    let way = "[install.way_back]";
+    for anchor in [root, check, way] {
+        assert!(text.contains(anchor), "the fixture's `{anchor}` moved");
+    }
+    text.replace(root, &format!("how = \"switch-root\"\n{root}"))
+        .replace(check, "check = \"test -e /sbin/init\"")
+        .replace(
+            way,
+            &format!(
+                "[install.root_connection]\naddress = \"172.16.43.1\"\nport = 22\nuser = \"root\"\nkey = \"/run/osfact/test-image-key\"\nwait = 60\n\n{way}\nroot_command = \"reboot\""
+            ),
+        )
+}
+
+fn made_from(declaration: &str) -> Result<String, String> {
+    osfact::pack::plan_text(declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+}
+
+#[test]
+fn a_switch_root_declaration_packs_into_the_switch_root_plan_checked_at_sbin_init() {
+    let made = made_from(&switch_root_declaration()).expect("the plan");
+    let plan = osfact::install::read(&made).expect("read");
+    let enter = plan.install.step.last().expect("a step");
+    assert_eq!(enter.how, Some(osfact::install::Enter::SwitchRoot));
+    assert_eq!(enter.check.as_deref(), Some("test -e /sbin/init"));
+    let want = fs::read_to_string(fixtures().join("plans/walleye-switch-root.toml")).expect("plan");
+    let (made, want): (toml::Value, toml::Value) = (
+        toml::from_str(&made).expect("made"),
+        toml::from_str(&want).expect("want"),
+    );
+    // the fixture plan's check is the lab's other proof (/etc/alpine-release): every other value is the same
+    let drop_check = |mut v: toml::Value| {
+        v["install"]["step"][2]
+            .as_table_mut()
+            .expect("enter")
+            .remove("check");
+        v
+    };
+    assert_eq!(drop_check(made), drop_check(want));
+}
+
+#[test]
+fn the_switch_root_plan_runs_on_the_stand_in() {
+    let made = made_from(&switch_root_declaration()).expect("the plan");
+    let plan = osfact::install::read(&made).expect("read");
+    let said = osfact::install::commands(&plan).expect("commands");
+    assert!(
+        said.iter().any(|l| l.contains("switch_root")),
+        "no switch_root in {said:?}"
+    );
+}
+
+#[test]
+fn a_chroot_declaration_still_packs_as_before() {
+    let made = made_from(&fs::read_to_string(device()).expect("fixture")).expect("the plan");
+    let plan = osfact::install::read(&made).expect("read");
+    let enter = plan.install.step.last().expect("a step");
+    assert_eq!(enter.how, Some(osfact::install::Enter::Chroot));
+    assert!(plan.install.root_connection.is_none());
+    assert!(plan.install.way_back.root_command.is_none());
+}
+
+#[test]
+fn a_switch_root_declaration_without_root_connection_is_refused_naming_it() {
+    let declaration = without_table(&switch_root_declaration(), "[install.root_connection]");
+    let said = made_from(&declaration).expect_err("refused");
+    assert!(said.contains("[install.root_connection]"), "{said}");
+}
+
+#[test]
+fn a_switch_root_check_that_looks_under_the_old_root_is_refused_naming_the_path() {
+    let declaration =
+        switch_root_declaration().replace("test -e /sbin/init", "test -e /mm/sbin/init");
+    let said = made_from(&declaration).expect_err("refused");
+    assert!(
+        said.contains("/mm/sbin/init") && said.contains("/sbin/init"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_switch_root_check_naming_the_old_root_is_refused_in_each_spelling_and_other_paths_pass() {
+    // The refused forms: the old root with and without a trailing path, in quotes; the kept: a path that only contains it.
+    for refused in ["test -d /mm", "ls '/mm/sbin'", "test -e /mm/sbin/init"] {
+        let d = switch_root_declaration().replace("test -e /sbin/init", refused);
+        let said = made_from(&d).expect_err(refused);
+        assert!(said.contains("/mm"), "{refused}: {said}");
+    }
+    for kept in ["test -e /var/mm/x", "test -e /mmc/x"] {
+        let d = switch_root_declaration().replace("test -e /sbin/init", kept);
+        made_from(&d).unwrap_or_else(|e| panic!("{kept} was refused: {e}"));
+    }
+}
+
+#[test]
+fn a_switch_root_declaration_without_root_command_is_refused_naming_it() {
+    let d = switch_root_declaration().replace("root_command = \"reboot\"\n", "");
+    let said = made_from(&d).expect_err("refused");
+    assert!(said.contains("root_command"), "{said}");
+}
+
+#[test]
+fn a_chroot_declaration_with_switch_root_keys_is_refused_naming_how() {
+    let d = switch_root_declaration().replace("how = \"switch-root\"\n", "");
+    let said = made_from(&d).expect_err("refused");
+    assert!(
+        said.contains("how") && said.contains("switch-root"),
+        "{said}"
+    );
+}

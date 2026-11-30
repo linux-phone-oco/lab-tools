@@ -6,7 +6,7 @@
 //! `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of `[device]` no
 //! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse).
 
-use crate::install::Connection;
+use crate::install::{Connection, Enter, RootConnection};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -49,6 +49,8 @@ impl Arch {
 pub struct InstallTables {
     /// How the host reaches the booted image: a root shell with no login, its address and port.
     pub connection: Option<Connection>,
+    /// The root's own ssh once its init runs (an enter by switch-root ends the telnet shell).
+    pub root_connection: Option<RootConnection>,
     pub root: Option<Root>,
     pub way_back: Option<WayBackCommand>,
     /// The steps that write an image to the device: declared by item osfact-device-declaration, not read here yet.
@@ -72,7 +74,9 @@ pub struct Root {
     /// The folder the root is unpacked into (a tmpfs).
     pub path: String,
     pub size_mib: u64,
-    /// Started in the chroot.
+    /// How the pushed root is entered: a chroot (when not declared) or a switch-root into its own init.
+    pub how: Option<Enter>,
+    /// Started in the chroot, or the init the switch_root hands over to.
     pub command: String,
     /// Must succeed once the command is started.
     pub check: Option<String>,
@@ -88,6 +92,8 @@ pub struct Root {
 #[serde(deny_unknown_fields)]
 pub struct WayBackCommand {
     pub command: String,
+    /// An enter by switch-root: the command the root is told over ssh once it has taken over (the shell is gone).
+    pub root_command: Option<String>,
     /// The host command, as argv (`{serial}` is the device's serial), that ends with status 0 once the device is on its
     /// known good again: the way back is confirmed by it. Needed: a restart that is only sent is never known to have worked.
     pub back_on: Option<Vec<String>>,
