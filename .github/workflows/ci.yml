@@ -37,3 +37,36 @@ jobs:
           sudo apt-get install -y -qq gcc-aarch64-linux-gnu
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc cargo build --release --locked -p lpoco-ffs-acm --target aarch64-unknown-linux-musl
       - run: cargo test --workspace
+  # osfact's script-running build on a hosted runner (backlog osfact-scripts-on-ci-and-older-hosts; proof: osfact/tests/root_scripts.rs).
+  # Measured 2026-11-30 (runs 46480338350, 46481360444, 46483303205): the runner needs three things, set below. First what the runner says (kernel, the apparmor userns sysctl, subordinate ids, unshare), then the
+  # ignored real build, which passes (34 s).
+  osfact-scripts:
+    name: osfact builds a foreign root (scripts in a user namespace)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: what the runner says
+        run: |
+          uname -r
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
+          id; grep "^$(id -un):" /etc/subuid /etc/subgid || echo "no subordinate ids for $(id -un)"
+          unshare --version; command -v newuidmap debugfs sha256sum
+          unshare --map-auto --map-root-user --mount id || echo "unshare refused"
+      # measured on run 46480338350 (kernel 7.0.0-1020-azure): the sysctl is 1 and unshare is refused ("cannot change root
+      # filesystem propagation"); subordinate ids, newuidmap and debugfs are there. The runner has passwordless sudo.
+      - name: allow unprivileged user namespaces (the runner's apparmor restriction)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: unshare --map-auto --map-root-user --mount id
+      # measured on run 46481360444: with the namespace open the scripts run and the build reaches the image, where the
+      # runner's mke2fs (1.47.0) refuses a tar for -d ("Not a directory"); the lab host's 1.47.4 takes it. Built here,
+      # from the hash copied from kernel.org sha256sums.asc (signature not verified), put first on PATH.
+      - name: e2fsprogs 1.47.2 (mke2fs -d takes a tar)
+        run: |
+          curl --retry 3 -fsSLO https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz
+          echo "08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c  e2fsprogs-1.47.2.tar.xz" | sha256sum -c -
+          tar xf e2fsprogs-1.47.2.tar.xz
+          cd e2fsprogs-1.47.2 && ./configure --prefix="$HOME/e2fs" --without-udev-rules-dir --without-crond-dir --without-systemd-unit-dir --disable-fsck --disable-e2initrd-helper -q && make -j"$(nproc)" -s && make -s install
+          echo "$HOME/e2fs/sbin" >> "$GITHUB_PATH"; echo "$HOME/e2fs/bin" >> "$GITHUB_PATH"
+      - run: cargo test -p osfact --test root_scripts -- --ignored --nocapture
