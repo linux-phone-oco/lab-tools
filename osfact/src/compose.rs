@@ -466,9 +466,13 @@ fn add_ramdisk(
     files: &mut Files,
     who: &str,
     file: &str,
-    r: &crate::ramdisk::Ramdisk,
+    r: &Ramdisk,
     refused: &mut Vec<String>,
 ) {
+    if let Err(e) = crate::ramdisk::check(r) {
+        refused.push(format!("{who} ({file}): {e}"));
+        return;
+    }
     for m in &r.modules {
         push_once(&mut image.ramdisk.modules, m);
     }

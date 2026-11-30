@@ -247,3 +247,52 @@ fn the_command_writes_the_spec_and_the_list_the_library_makes() {
         .unwrap();
     assert!(!run.status.success());
 }
+
+#[test]
+fn compose_refuses_what_the_spec_cannot_hold_naming_the_part() {
+    let dir = std::env::temp_dir().join(format!("osfact-ramdisk-bad-{}", std::process::id()));
+    fs::create_dir_all(dir.join("parts")).unwrap();
+    for (name, body) in [
+        ("up", "modules = [\"kernel/../x.ko\"]"),
+        ("fixed", "file = [{ path = \"dev/null\", from = \"n\" }]"),
+        (
+            "mode",
+            "file = [{ path = \"bin/t\", from = \"t\", mode = 0o17777 }]",
+        ),
+        (
+            "list",
+            "file = [{ path = \"early-modules.list\", from = \"l\" }]",
+        ),
+    ] {
+        fs::write(
+            dir.join("parts").join(format!("{name}.toml")),
+            format!("for = \"x\"\n[ramdisk]\n{body}\n"),
+        )
+        .unwrap();
+    }
+    let alpine =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml");
+    for name in ["up", "fixed", "mode", "list"] {
+        let loaded = tree::load(&Roots {
+            device: Some(dir.clone()),
+            distro: None,
+            commons: None,
+        })
+        .unwrap();
+        let profile = distro::read(&fs::read_to_string(&alpine).unwrap()).unwrap();
+        let said = osfact::compose::image(profile, &loaded, &[name.to_string()])
+            .expect_err(name)
+            .join("\n");
+        assert!(said.contains(&format!("part {name}")), "{name}: {said}");
+    }
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_command_without_a_release_says_so() {
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["ramdisk", "now", "--out", "/nonexistent-out"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&run.stderr).contains("--release"));
+}

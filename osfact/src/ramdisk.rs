@@ -60,6 +60,64 @@ fn plain(path: &str) -> bool {
             .all(|s| !s.is_empty() && s != "." && s != ".." && !s.contains(char::is_whitespace))
 }
 
+/// What the spec itself writes: a part's path may not be one of these.
+const FIXED: [&str; 12] = [
+    "bin",
+    "sbin",
+    "etc",
+    "dev",
+    "proc",
+    "sys",
+    "tmp",
+    "run",
+    "lib",
+    "dev/console",
+    "dev/null",
+    LIST,
+];
+
+/// Every value of `ramdisk` is one the spec can hold, or the first that is not is the refusal.
+pub fn check(ramdisk: &Ramdisk) -> Result<(), String> {
+    for l in &ramdisk.link {
+        if !plain(&l.path) || !plain(&l.target) {
+            return Err(format!("link {} -> {}: not plain", l.path, l.target));
+        }
+    }
+    for f in &ramdisk.file {
+        if !plain(&f.path) || !plain(&f.from) || f.from.contains('/') {
+            return Err(format!(
+                "file {} from {}: a path of plain names, from one name in the build's folder",
+                f.path, f.from
+            ));
+        }
+        if f.mode.is_some_and(|m| m > 0o7777) {
+            return Err(format!(
+                "file {}: mode {:o} is no mode",
+                f.path,
+                f.mode.unwrap_or(0)
+            ));
+        }
+    }
+    for p in ramdisk
+        .file
+        .iter()
+        .map(|f| &f.path)
+        .chain(ramdisk.link.iter().map(|l| &l.path))
+    {
+        if FIXED.contains(&p.as_str()) {
+            return Err(format!("ramdisk path {p} is written by the spec itself"));
+        }
+    }
+    for m in &ramdisk.modules {
+        if !plain(m) || !m.ends_with(".ko") {
+            return Err(format!(
+                "module '{m}': a path of plain names under lib/modules/RELEASE/, ending .ko"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The spec's lines, directories made before what is in them.
 struct Spec {
     text: String,
@@ -93,6 +151,7 @@ pub fn generate(ramdisk: &Ramdisk, release: &str) -> Result<Generated, String> {
     if !plain(release) || release.contains('/') {
         return Err(format!("'{release}' is not a kernel release"));
     }
+    check(ramdisk)?;
     let mut spec = Spec {
         text: String::new(),
         dirs: BTreeSet::new(),

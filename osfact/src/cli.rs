@@ -62,7 +62,7 @@ contract! {
         ty: Type::Enum,
         allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check", "ramdisk"],
         arg: Some(Arg::positional(0)),
-        summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile).",
+        summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile; pack, ramdisk, init, schema, check: see the usage above).",
         ..Input::EMPTY
     };
 
@@ -92,7 +92,7 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check, Command::Ramdisk],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("distro") }),
-        summary: "rootfs, pack, check: the distribution file (its package format, repositories, base packages and services); init: the new distribution's name.",
+        summary: "rootfs, pack, check, ramdisk: the distribution file (its package format, repositories, base packages and services); init: the new distribution's name.",
         ..Input::EMPTY
     };
 
@@ -139,7 +139,7 @@ contract! {
         required: true,
         subcommands: &[Command::Rootfs, Command::Pack, Command::Init, Command::Ramdisk],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("out") }),
-        summary: "rootfs, pack: the folder that gets the images (and the work of the build); init: the folder the new tree is written in.",
+        summary: "rootfs, pack, ramdisk: the folder that gets the images (and the work of the build); init: the folder the new tree is written in.",
         ..Input::EMPTY
     };
 
@@ -158,7 +158,7 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Pack, Command::Check, Command::Init, Command::Ramdisk],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
-        summary: "pack, check: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
+        summary: "pack, check, ramdisk: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
         ..Input::EMPTY
     };
 
@@ -185,7 +185,7 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Pack, Command::Check, Command::Ramdisk],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("commons") }),
-        summary: "pack, check: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
+        summary: "pack, check, ramdisk: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
         ..Input::EMPTY
     };
 
@@ -194,7 +194,7 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Pack, Command::Ramdisk],
         arg: Some(Arg { value_name: "PARTS", ..Arg::long("with") }),
-        summary: "pack: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
+        summary: "pack, ramdisk: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
         ..Input::EMPTY
     };
 

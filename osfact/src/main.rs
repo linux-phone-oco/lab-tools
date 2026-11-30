@@ -154,15 +154,15 @@ fn parts_tree(
 
 fn ramdisk(r: &Resolution) -> Result<(), String> {
     let need = |v: Option<String>, flag: &str| v.ok_or(format!("ramdisk needs {flag}"));
+    let release = need(Contract::RELEASE.get_from(r), "--release RELEASE")?;
+    let out = out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?;
     let image = osfact::pack::compose_image(&osfact::pack::ImageRequest {
         device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
         commons: Contract::COMMONS.get_from(r).map(Into::into),
         with: with_list(Contract::WITH.get_from(r)),
     })?;
-    let release = need(Contract::RELEASE.get_from(r), "--release RELEASE")?;
     let made = osfact::ramdisk::generate(&image.ramdisk, &release)?;
-    let out = out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?;
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     for (name, text) in [
         ("ramdisk.spec", &made.spec),
