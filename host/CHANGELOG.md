@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.55.8...lpoco-host-v0.55.9) - 2026-11-30
+
+### Fixed
+
+- *(packaging)* neard is delivered by a manual run on main, a pushed tag cannot deploy ([#563](https://github.com/linux-phone-oco/lab-tools/pull/563))
+
 ## [0.55.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.55.7...lpoco-host-v0.55.8) - 2026-11-30
 
 ### Added
