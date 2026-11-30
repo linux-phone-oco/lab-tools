@@ -48,6 +48,7 @@ fn run(r: &Resolution) -> Result<(), String> {
         Command::Tree => tree(r),
         Command::Pack => pack(r),
         Command::Init => init(r),
+        Command::Ramdisk => ramdisk(r),
         Command::Schema | Command::Check => unreachable!("answered above"),
     }
 }
@@ -151,6 +152,29 @@ fn parts_tree(
     osfact::compose::each(profile, &loaded).map_err(|e| e.join("\n"))
 }
 
+fn ramdisk(r: &Resolution) -> Result<(), String> {
+    let need = |v: Option<String>, flag: &str| v.ok_or(format!("ramdisk needs {flag}"));
+    let image = osfact::pack::compose_image(&osfact::pack::ImageRequest {
+        device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
+        distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
+        commons: Contract::COMMONS.get_from(r).map(Into::into),
+        with: with_list(Contract::WITH.get_from(r)),
+    })?;
+    let release = need(Contract::RELEASE.get_from(r), "--release RELEASE")?;
+    let made = osfact::ramdisk::generate(&image.ramdisk, &release)?;
+    let out = out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?;
+    std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    for (name, text) in [
+        ("ramdisk.spec", &made.spec),
+        (osfact::ramdisk::LIST, &made.list),
+    ] {
+        let at = out.join(name);
+        std::fs::write(&at, text).map_err(|e| format!("{}: {e}", at.display()))?;
+        println!("wrote {}", at.display());
+    }
+    Ok(())
+}
+
 fn init(r: &Resolution) -> Result<(), String> {
     use osfact::init::Kind;
     let out = Contract::OUT.get_from(r).ok_or("init needs --out DIR")?;
@@ -166,6 +190,18 @@ fn init(r: &Resolution) -> Result<(), String> {
         println!("wrote {file}");
     }
     Ok(())
+}
+
+/// The part names of `--with`, comma-separated.
+fn with_list(given: Option<String>) -> Vec<String> {
+    given
+        .map(|w| {
+            w.split(',')
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn read(file: &str) -> Result<String, String> {
@@ -202,15 +238,7 @@ fn pack(r: &Resolution) -> Result<(), String> {
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
         built: need(Contract::BUILT.get_from(r), "--built DIR")?.into(),
         commons: Contract::COMMONS.get_from(r).map(Into::into),
-        with: Contract::WITH
-            .get_from(r)
-            .map(|w| {
-                w.split(',')
-                    .map(|n| n.trim().to_string())
-                    .filter(|n| !n.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default(),
+        with: with_list(Contract::WITH.get_from(r)),
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
         size_mib: Contract::SIZE_MIB
             .get_from(r)

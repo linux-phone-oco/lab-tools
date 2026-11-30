@@ -24,6 +24,7 @@ pub mod namespace;
 pub mod pack;
 pub mod part;
 pub mod pkgformat;
+pub mod ramdisk;
 pub mod relations;
 pub mod root_links;
 pub mod rootfs;

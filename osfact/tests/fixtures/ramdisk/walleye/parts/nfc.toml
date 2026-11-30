@@ -1,0 +1,6 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: hand-display-nfc.spec: its walleye-nfc-up line.
+for = "the Pixel 2's NFC controller up before the root"
+
+[ramdisk]
+file = [{ path = "bin/walleye-nfc-up", from = "walleye-nfc-up" }]

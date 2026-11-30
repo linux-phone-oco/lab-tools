@@ -73,6 +73,17 @@
         "$ref": "#/definitions/File"
       },
       "default": []
+    },
+    "ramdisk": {
+      "description": "What the part needs in the ramdisk: early modules, files, links (the image's ramdisk is generated from the union).",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Ramdisk"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "additionalProperties": false,
@@ -150,6 +161,80 @@
       "required": [
         "path",
         "content"
+      ]
+    },
+    "Ramdisk": {
+      "description": "What a part asks of the ramdisk.",
+      "type": "object",
+      "properties": {
+        "modules": {
+          "description": "Modules loaded before the root, in load order: each a path under the kernel's `lib/modules/RELEASE/`\n(`kernel/drivers/gpu/drm/drm.ko`). A module listed by two parts is loaded once, where the first lists it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "file": {
+          "description": "Files: PATH in the ramdisk, FROM a file of the folder the ramdisk is built from, and the mode (default 755).",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RamdiskFile"
+          },
+          "default": []
+        },
+        "link": {
+          "description": "Symbolic links: PATH in the ramdisk pointing at TARGET.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RamdiskLink"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "RamdiskFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its path in the ramdisk, relative to the root of it.",
+          "type": "string"
+        },
+        "from": {
+          "description": "Its name in the folder the ramdisk is built from.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "The mode, written 0o644 (default 0o755).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "from"
+      ]
+    },
+    "RamdiskLink": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "target"
       ]
     }
   }

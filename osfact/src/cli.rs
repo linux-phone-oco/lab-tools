@@ -7,6 +7,7 @@
 //!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts
 //!   osfact init now (--device NAME | --distribution NAME) --out DIR   write the tree of a new device or distribution: its file, parts/core.toml, each with its #:schema line; refuses a file that exists
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install, part), projected from the types that read it
+//!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
 //!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--built DIR] [--commons DIR]   check each file given: it is read and what it refers to exists, and the parts beside the device and the distribution and in the commons read, resolve their needs and compose; changes nothing
 
 use argenv_resolve::*;
@@ -21,6 +22,7 @@ pub enum Command {
     Init,
     Schema,
     Check,
+    Ramdisk,
 }
 
 impl FromRaw for Command {
@@ -33,6 +35,7 @@ impl FromRaw for Command {
             "init" => Some(Command::Init),
             "schema" => Some(Command::Schema),
             "check" => Some(Command::Check),
+            "ramdisk" => Some(Command::Ramdisk),
             _ => None,
         }
     }
@@ -57,7 +60,7 @@ contract! {
     COMMAND: Command = Input {
         key: "command",
         ty: Type::Enum,
-        allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check"],
+        allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check", "ramdisk"],
         arg: Some(Arg::positional(0)),
         summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile).",
         ..Input::EMPTY
@@ -67,7 +70,7 @@ contract! {
         key: "verb",
         ty: Type::Enum,
         allowed: &["now"],
-        subcommands: &[Command::Install, Command::Rootfs, Command::Tree, Command::Pack, Command::Init],
+        subcommands: &[Command::Install, Command::Rootfs, Command::Tree, Command::Pack, Command::Init, Command::Ramdisk],
         arg: Some(Arg::positional(0)),
         summary: "now: say it means to act (a command that changes state needs an explicit verb).",
         ..Input::EMPTY
@@ -87,7 +90,7 @@ contract! {
     DISTRO: String, Command = Input {
         key: "distro",
         ty: Type::String,
-        subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check],
+        subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check, Command::Ramdisk],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("distro") }),
         summary: "rootfs, pack, check: the distribution file (its package format, repositories, base packages and services); init: the new distribution's name.",
         ..Input::EMPTY
@@ -134,7 +137,7 @@ contract! {
         key: "out",
         ty: Type::String,
         required: true,
-        subcommands: &[Command::Rootfs, Command::Pack, Command::Init],
+        subcommands: &[Command::Rootfs, Command::Pack, Command::Init, Command::Ramdisk],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("out") }),
         summary: "rootfs, pack: the folder that gets the images (and the work of the build); init: the folder the new tree is written in.",
         ..Input::EMPTY
@@ -153,7 +156,7 @@ contract! {
     DEVICE: String, Command = Input {
         key: "device",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check, Command::Init],
+        subcommands: &[Command::Pack, Command::Check, Command::Init, Command::Ramdisk],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
         summary: "pack, check: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
         ..Input::EMPTY
@@ -180,7 +183,7 @@ contract! {
     COMMONS: String, Command = Input {
         key: "commons",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check],
+        subcommands: &[Command::Pack, Command::Check, Command::Ramdisk],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("commons") }),
         summary: "pack, check: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
         ..Input::EMPTY
@@ -189,9 +192,18 @@ contract! {
     WITH: String, Command = Input {
         key: "with",
         ty: Type::String,
-        subcommands: &[Command::Pack],
+        subcommands: &[Command::Pack, Command::Ramdisk],
         arg: Some(Arg { value_name: "PARTS", ..Arg::long("with") }),
         summary: "pack: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
+        ..Input::EMPTY
+    };
+
+    RELEASE: String, Command = Input {
+        key: "release",
+        ty: Type::String,
+        subcommands: &[Command::Ramdisk],
+        arg: Some(Arg { value_name: "RELEASE", ..Arg::long("release") }),
+        summary: "ramdisk: the kernel release the modules sit under (lib/modules/RELEASE) in the ramdisk.",
         ..Input::EMPTY
     };
 

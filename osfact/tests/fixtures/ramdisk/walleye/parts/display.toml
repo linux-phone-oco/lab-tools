@@ -1,0 +1,26 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: hand-display-nfc.spec and hand-display-modules.list (the 13 modules, in load order, under kernel/).
+for = "the Pixel 2's display: the DRM and panel modules loaded early, and what loads and then hands over"
+
+[ramdisk]
+file = [
+  { path = "bin/display-load", from = "display-load" },
+  { path = "bin/walleye-switch-root", from = "walleye-switch-root" },
+  { path = "bin/walleye-handover", from = "walleye-handover" },
+  { path = "display-delay", from = "display-delay", mode = 0o644 },
+]
+modules = [
+  "kernel/drivers/gpu/drm/drm.ko",
+  "kernel/drivers/gpu/drm/drm_kms_helper.ko",
+  "kernel/drivers/gpu/drm/clients/drm_client_lib.ko",
+  "kernel/drivers/media/cec/core/cec.ko",
+  "kernel/drivers/gpu/drm/display/drm_display_helper.ko",
+  "kernel/drivers/gpu/drm/display/drm_dp_aux_bus.ko",
+  "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko",
+  "kernel/drivers/gpu/drm/drm_exec.ko",
+  "kernel/drivers/gpu/drm/drm_gpuvm.ko",
+  "kernel/drivers/soc/qcom/mdt_loader.ko",
+  "kernel/drivers/soc/qcom/ubwc_config.ko",
+  "kernel/drivers/gpu/drm/msm/msm.ko",
+  "kernel/drivers/gpu/drm/panel/panel-samsung-s6e3fa5.ko",
+]
