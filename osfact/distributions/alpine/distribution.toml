@@ -1,0 +1,55 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
+# The one Alpine every device is built with (item osfact-profile-is-only-the-distro, design.md sections 2 and 7): the
+# distribution and nothing else - format, release, mirror, keys, init, base set, base services, pins, the emulator.
+# No device value, no lab value: a file, a service link or a package a part wants is refused (`osfact check`, `pack`);
+# the modem's packages and services are the modem part's, the usb0 address and lease the lab part's.
+# Source: walleye's profile (tests/fixtures/walleye-today/osfact-alpine.toml, google-walleye-lab ff6e148a) with what
+# belongs to parts taken out, and its script glue replaced by running the packages' own scripts (decision
+# 2026-11-30-osfact-runs-package-scripts-under-qemu-user-in-a-user-namespace; pins and emulator as
+# tests/fixtures/distros/alpine-scripts.toml, whose versions the research osfact-install-scripts-under-qemu measured).
+[distro]
+name = "alpine"
+format = "apk"
+release = "3.24"
+mirror = "https://dl-cdn.alpinelinux.org/alpine"
+repositories = ["main", "community"]
+init = "openrc"
+packages = [
+  "alpine-base", "openssh", "e2fsprogs",
+  "eudev", "udev-init-scripts", "udev-init-scripts-openrc", "eudev-openrc",
+  "dbus", "dbus-openrc",
+]
+keys_package = "alpine-keys"
+required_paths = ["sbin/init"]
+# made by dbus's script, one per machine: emptied, the init makes it at the first boot
+per_machine = ["etc/machine-id"]
+# neard is in neither Alpine's index nor this map yet (item osfact-own-apk-repository): a part that wants it is refused, naming both
+unpackaged = ["neard"]
+
+[services]
+sysinit = ["udev", "udev-trigger", "udev-settle"]
+boot = ["networking"]
+default = ["udev-postmount", "dbus", "sshd"]
+
+[[pin]]
+name = "apk-tools-static"
+version = "3.0.9-r0"
+sha256 = "0a1a0682375f66a83b7b903f6e4638ccfe312547d50d336b5f2be9fc391281be"
+
+[[pin]]
+name = "alpine-keys"
+version = "2.6-r0"
+sha256 = "dd211936d544f4050924ce8aec078d24e7b1b036ae70b30bd07867349587c708"
+
+# The user-mode emulator the scripts of an aarch64 root run under on another machine kind (static-pie, one package
+# with no dependencies, in the community repository for the host's arch).
+[[pin]]
+name = "qemu-aarch64"
+version = "11.0.3-r0"
+sha256 = "64715ab0ae3f9f1e82325c2fa0855113495aa61a71a5e309a1df5798ac01d1e4"
+
+[[emulator]]
+arch = "aarch64"
+package = "qemu-aarch64"
+repository = "community"
+program = "usr/bin/qemu-aarch64"

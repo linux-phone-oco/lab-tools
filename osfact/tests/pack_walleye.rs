@@ -44,7 +44,7 @@ fn pack(device: &Path, parts: &Path, out: &Path, extra: &[&str]) -> Output {
         .args(["pack", "now", "--device"])
         .arg(device)
         .arg("--distro")
-        .arg(fixtures().join("distros/alpine.toml"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml"))
         .arg("--built")
         .arg(parts)
         .arg("--out")

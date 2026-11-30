@@ -102,3 +102,23 @@ pub fn read(text: &str) -> Result<Profile, String> {
 pub fn write(profile: &Profile) -> Result<String, String> {
     toml::to_string(profile).map_err(|e| format!("the composed distribution: {e}"))
 }
+
+/// What a distribution file may not carry: a file or a service link is a device's or a lab's, never the distribution's
+/// (design.md section 2). A file is placed by a part (`[[file]]`), a service is named by a part and linked by the init
+/// adapter or said in `[services]` (`[[enable]]`). Every one found is returned, naming its path. What `pack` composes
+/// carries both, so this is asked of the file as written, not of a composed profile.
+pub fn only_the_distro(profile: &Profile) -> Vec<String> {
+    let files = profile.file.iter().map(|f| {
+        format!(
+            "[[file]] {}: a file is a part's (the lab's usb0 address, a service's config), never the distribution's",
+            f.path
+        )
+    });
+    let links = profile.enable.iter().map(|e| {
+        format!(
+            "[[enable]] {}: a service is named by a part and linked by the init, or said in [services] when it is the distribution's own",
+            e.path
+        )
+    });
+    files.chain(links).collect()
+}
