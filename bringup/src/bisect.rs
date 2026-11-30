@@ -9,7 +9,7 @@
 use crate::avb;
 use crate::fdt;
 use crate::image;
-use crate::swap::{self, Parts};
+use crate::swap::{self, Inputs};
 use serde::Deserialize;
 use std::fs;
 use std::path::Path;
@@ -159,7 +159,7 @@ pub fn run(series_path: &Path, out: &Path) -> Result<Report, String> {
         if e.lz4 {
             kernel = Some(lz4_frame(&kernel.unwrap(), "lz4")?);
         }
-        let parts = Parts {
+        let parts = Inputs {
             kernel,
             dtb: opt(&e.dtb)?,
             ramdisk: opt(&e.ramdisk)?,

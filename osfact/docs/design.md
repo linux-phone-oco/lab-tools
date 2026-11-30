@@ -26,7 +26,7 @@ the same thing; a dash means the tool has no such thing.
 |---|---|---|---|---|---|---|---|
 | **device** | one product model that runs an image: `google-walleye`. Its arch, how it boots (`[boot]`, the dtb with it), how an image gets onto it (`[install]`), which kernel list its images use, and the parts proven on it | one unit of it (that is a serial, `serial_env`); the SoC (a part shared by a SoC family is named by the family, §4) | a host (`nixosConfigurations.HOST`) with a hardware module | `MACHINE` (`conf/machine/*.conf`) | a device (`device-*` package, `deviceinfo`) | - (`flash-kernel`'s machine db comes closest) | - (`Architecture=` only) |
 | **board** | not an osfact word. The chips base (docs) says *board* for the product that carries a chip; osfact says *device* for it. What every image of a device needs beyond `[boot]` - the base kernel config - is its **core** part | - | - | the BSP | the `device-*` package | - | - |
-| **part** | one declared unit of an image: what one piece of the system needs, listed once - kernel topics and config fragments, dt overlays, firmware sources, packages and services by neutral name, files, health checks, the parts it needs, and the run that proved it. A part with no proving run is **unproven**: it enters an image only when named | a package (a part may later be *packed* as one, decision point 8); a component (docs' `component` is what can work or not, measured; a part is what osfact installs so that it works); a kernel module; the built kernel, ramdisk and dtb files (today's `--parts DIR`, renamed `--built DIR`). Other meanings of "part" in our places today (§9): a device base's `parts` table (a claim per component, `tad q parts`), lab-tools' `[part_builds.NAME]` (a static binary), a boot image recipe's parts (`manifest/src/images.rs`), a piece of hardware (`85-parts.sh`), a piece of an attended procedure (`--part`), a part number in docs' chips | a module (merged) | a kernel feature (`.scc`) + a packagegroup | a package (`msm-modem`) or subpackage | a package with its `Depends` | a drop-in (`mkosi.conf.d/`) |
+| **part** | one declared unit of an image: what one piece of the system needs, listed once - kernel topics and config fragments, dt overlays, firmware sources, packages and services by neutral name, files, health checks, the parts it needs, and the run that proved it. A part with no proving run is **unproven**: it enters an image only when named | a package (a part may later be *packed* as one, decision point 8); a component (docs' `component` is what can work or not, measured; a part is what osfact installs so that it works); a kernel module; the built kernel, ramdisk and dtb files (today's `--parts DIR`, renamed `--built DIR`). Other meanings of "part" in our places today (§9): a device base's `parts` table (a claim per component, `tad q parts`), lab-tools' `[static_builds.NAME]` (a static binary), a boot image recipe's parts (`manifest/src/images.rs`), a piece of hardware (`85-components.sh`), a piece of an attended procedure (`--stage`), a part number in docs' chips | a module (merged) | a kernel feature (`.scc`) + a packagegroup | a package (`msm-modem`) or subpackage | a package with its `Depends` | a drop-in (`mkosi.conf.d/`) |
 | **distribution** (keys and flags: `distro`) | an operating system as others make it: its package format and names, init and its base services, filesystem layout, release, mirror, keys, base set - and the parts of its own (a desktop). One tree serves every device | a device's or the lab's choices (those are parts); a release (`release` is one of its values) | NixOS itself (one only) | `DISTRO` (`conf/distro/*.conf`) | Alpine + pmOS (one only) | Debian itself | `Distribution=` |
 | **profile** | **retired**. Today's "distro profile" is renamed *distribution*: OpenWrt's profile is a device, mkosi's a variant, Gentoo's a distribution's policy, Nix's a user's environment - four meanings, none ours alone, and sxmo-deviceprofiles' a fifth | - | (a user profile) | - | - | - | `Profiles=` (a variant) |
 | **variant** | a distribution based on another that only adds or leaves out parts: `cachy-like/lab` is `cachy-like` plus the lab's part. It sets no value; a distribution that changes a value is a distribution of its own | a copy; a subclass that overrides | a module imported into many hosts | a `DISTRO` that `require`s another | a UI choice | - | a profile |
@@ -154,7 +154,7 @@ from_partitions = ["modem", "mba"]            # the phone's own, read at install
 for = "the Pixel 2's NFC controller (NXP PN553 over I2C): nfc0 up"
 packages = ["neard"]
 services = ["neard"]
-health = ["nfc-device"]                       # lab-tools health/suite/checks/base/85-parts.sh: /sys/class/nfc has a device
+health = ["nfc-device"]                       # lab-tools health/suite/checks/base/85-components.sh: /sys/class/nfc has a device
 
 [kernel]
 config = ["build/walleye-nfc.config"]         # NFC, NCI, nxp-nci, its i2c part: built in
@@ -359,23 +359,18 @@ its look-up are osfact's, in its types, not a TOML extension.
 - `kiss`, `yagni`: data now; the program when its first computed value is met, its shape set and its check left to that day.
 - `the-why-needs-a-carrier-that-cannot-drift`: every part carries its `for` and its proving run.
 
-## 9. One choice for the author: the word "part"
+## 9. The word "part" (settled by the author, 2026-11-30)
 
-"part" already means six things in our places (§1): a device base's `parts` table (a claim per component), lab-tools'
-`[part_builds]` (a static binary), a boot image recipe's inputs, a piece of hardware in `85-parts.sh`, a piece of an attended
-procedure (`--part`), a part number in docs' chips - and osfact's own `--parts DIR`. Two ways:
-
-- **Keep "part" for the declared unit** (recommended), and send each other use to its owner as an item: `--parts` →
-  `--built` (osfact, item `osfact-part-unit`), `[part_builds]` → `[static_builds]` and recipe parts → inputs (lab-tools),
-  `--part` → `--stage` (attended), `85-parts.sh` → `85-components.sh` (the health suite). The device base's `parts` table is
-  the same nature seen from the other side - a device's claim per component - so a device's osfact part is named by that
-  component's id where it has one (`nfc`, `modem`), and `osfact check` refuses a device part whose component the device
-  base does not list; parts that are no component (`core`, `lab/...`, the commons') keep their own names. Why: it is the
-  reader's plain word for "the modem part of walleye", the decision and the explainer already use it, and the other uses
-  are each in one place and narrower.
-- **Another word for the unit** (*piece*, *unit*, *bundle*): no rename elsewhere, but every candidate is weaker - *unit* is
-  systemd's, *bundle* says nothing of hardware, *piece* is vague - and the decision, the explainer and the backlog items
-  change their words instead.
+"part" kept one meaning: the declared unit of an image. Each other use went to its owner (lab-tools item
+`part-word-renames`): osfact's `--parts DIR` is `--built`, lab-tools' static-binary table is `[static_builds]`, a boot
+image recipe's pieces are its inputs (and the `[boot.hooks]` key is `inputs`), an attended procedure's piece is a
+`--stage`, and the health suite's hardware check is `85-components.sh`; each old word is refused naming the new one. The
+device base's `parts` table is the same nature seen from the other side - a device's claim per component - so a device's
+osfact part is named by that component's id where it has one (`nfc`, `modem`), and `osfact check` refuses a device part
+whose component the device base does not list; parts that are no component (`core`, `lab/...`, the commons') keep their
+own names, and a part number in docs' chips stays. Why: it is the reader's plain word for "the modem part of walleye",
+the decision and the explainer already use it, and the other uses were each in one place and narrower. Rejected: another
+word for the unit (*piece*, *unit*, *bundle*): *unit* is systemd's, *bundle* says nothing of hardware, *piece* is vague.
 
 ## What this amends, and what comes next
 
@@ -413,5 +408,5 @@ Debian packages qrtr-tools, rmtfs, tqftpserv: https://packages.debian.org/sid/qr
 our own: docs research `osfact-design-review` and its explainer, decisions `2026-11-27-osfact-own-rust-in-lab-tools`,
 `2026-11-19-device-layer-declared-once`, `2026-11-29-walleye-kernel-work-in-topics-one-proven-list`,
 `2026-11-30-osfact-runs-package-scripts-under-qemu-user-in-a-user-namespace`; lab-tools osfact 0.11.0 (77d728e),
-`health/suite/checks/base/60-modem.sh`, `85-parts.sh`; google-walleye-lab `device.toml`, `rootfs/osfact-alpine.toml`,
+`health/suite/checks/base/60-modem.sh`, `85-components.sh`; google-walleye-lab `device.toml`, `rootfs/osfact-alpine.toml`,
 `kernel/topics.toml`, `build/walleye-modem.config`, `build/walleye-nfc.config`, `build/initramfs-osfact-*`.

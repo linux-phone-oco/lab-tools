@@ -1,5 +1,5 @@
 #!/usr/bin/env rust-script
-//! An attended procedure with parts: the whole session by default, `--part NAME` for one named part of it
+//! An attended procedure with stages: the whole session by default, `--stage NAME` for one named stage of it
 //! (one that needs no prompt and no risky step, so a keeper can run it alone).
 //!
 //! ```cargo
@@ -11,8 +11,8 @@
 use lpoco_attended::prelude::*;
 
 fn main() {
-    let _run = procedure("a session with parts", "xiaomi-surya");
-    match part().as_deref() {
+    let _run = procedure("a session with stages", "xiaomi-surya");
+    match stage().as_deref() {
         None => {
             step("the phone answers", || phone().sh("true"));
             ask_author("press the button / the light comes on");
@@ -21,6 +21,6 @@ fn main() {
         Some("checks") => check_from("only the checks", "research:2026-11-23-checks", || {
             phone().sh("true")
         }),
-        Some(other) => unknown_part(other, &["checks"]),
+        Some(other) => unknown_stage(other, &["checks"]),
     }
 }

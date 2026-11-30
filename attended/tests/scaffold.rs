@@ -164,13 +164,13 @@ fn run_passes_the_procedures_arguments_through_and_its_exit_code_back() {
             "--dry-run",
             "--log",
             "x.log",
-            "--part",
+            "--stage",
             "boot",
         ],
     );
     assert_eq!(o.status.code(), Some(3), "{}", text(&o));
     assert!(
-        text(&o).contains("ran with --dry-run --log x.log --part boot"),
+        text(&o).contains("ran with --dry-run --log x.log --stage boot"),
         "{}",
         text(&o)
     );

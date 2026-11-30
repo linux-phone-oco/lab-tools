@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The family's pin and the manifest's step hooks: a manifest's `[tools] lpoco = "X.Y"` stops a different
-//! family version in one line; a `[boot.hooks]` step runs an executable on the parts before they are packed.
+//! family version in one line; a `[boot.hooks]` step runs an executable on the inputs before they are packed.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -97,10 +97,10 @@ fn a_matching_pin_lets_the_job_run() {
 }
 
 #[test]
-fn a_parts_hook_changes_the_ramdisk_before_packing() {
+fn an_inputs_hook_changes_the_ramdisk_before_packing() {
     let dir = tmp("hook");
     script(&dir, "grow.sh", "printf 'X' >> \"$2\"");
-    let dev = manifest(&dir, "", "[boot.hooks]\nparts = \"grow.sh\"\n");
+    let dev = manifest(&dir, "", "[boot.hooks]\ninputs = \"grow.sh\"\n");
     let (a, b) = (dir.join("a.img"), dir.join("b.img"));
     let o = pack(&dev, a.to_str().unwrap());
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -125,7 +125,7 @@ fn a_failing_or_missing_hook_stops_the_job() {
     let dir = tmp("hookfail");
     script(&dir, "bad.sh", "exit 3");
     let out = dir.join("a.img");
-    let dev = manifest(&dir, "", "[boot.hooks]\nparts = \"bad.sh\"\n");
+    let dev = manifest(&dir, "", "[boot.hooks]\ninputs = \"bad.sh\"\n");
     let o = pack(&dev, out.to_str().unwrap());
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("bad.sh"));
@@ -133,7 +133,7 @@ fn a_failing_or_missing_hook_stops_the_job() {
 
     let dir = tmp("hookmissing");
     let out = dir.join("a.img");
-    let dev = manifest(&dir, "", "[boot.hooks]\nparts = \"nope.sh\"\n");
+    let dev = manifest(&dir, "", "[boot.hooks]\ninputs = \"nope.sh\"\n");
     let o = pack(&dev, out.to_str().unwrap());
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("nope.sh"));

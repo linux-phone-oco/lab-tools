@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `[part_builds.NAME]`: a static aarch64 binary made from a crate at a git commit in Nix's sandbox, so the same
+//! `[static_builds.NAME]`: a static aarch64 binary made from a crate at a git commit in Nix's sandbox, so the same
 //! declaration gives the same bytes on any machine (item recipe-static-binary-part; decision
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths). Everything the build reads is declared: the repository and
 //! the commit, the crate's folder in it, the binary's name; the crate's own `Cargo.lock` pins its dependencies.
@@ -9,10 +9,10 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// `[part_builds.NAME]`: one binary and how it is made.
+/// `[static_builds.NAME]`: one binary and how it is made.
 #[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PartBuild {
+pub struct StaticBuild {
     /// the git repository holding the crate (an https://, file:// or ssh:// address); with `rev`, the crate form
     pub repo: Option<String>,
     /// the commit the crate is read at, 40 lowercase hex digits (a tag can be moved, a commit cannot)
@@ -31,7 +31,7 @@ pub struct PartBuild {
 
 /// Where a part's bytes come from: the one source its declaration names.
 #[derive(Debug, PartialEq)]
-pub enum PartSource<'a> {
+pub enum StaticSource<'a> {
     /// a crate at a commit of a git repository (`crate` is the folder in it, "." for its root)
     Crate {
         repo: &'a str,
@@ -54,12 +54,12 @@ fn word(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
 }
 
-impl PartBuild {
+impl StaticBuild {
     /// The source this declaration names; an error when it names none.
-    pub fn source(&self) -> Result<PartSource<'_>, String> {
+    pub fn source(&self) -> Result<StaticSource<'_>, String> {
         match (&self.nixpkgs, &self.repo, &self.rev) {
-            (Some(n), _, _) => Ok(PartSource::Nixpkgs(n)),
-            (None, Some(repo), Some(rev)) => Ok(PartSource::Crate {
+            (Some(n), _, _) => Ok(StaticSource::Nixpkgs(n)),
+            (None, Some(repo), Some(rev)) => Ok(StaticSource::Crate {
                 repo,
                 rev,
                 krate: self.krate.as_deref().unwrap_or("."),
@@ -69,7 +69,7 @@ impl PartBuild {
     }
 
     pub(crate) fn validate(&self, name: &str) -> Result<(), String> {
-        let at = format!("part_builds.{name}");
+        let at = format!("static_builds.{name}");
         if !crate::is_kernel_name(name) {
             return Err(format!(
                 "{at}: not a name (lowercase letters, digits and -)"

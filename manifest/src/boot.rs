@@ -34,7 +34,7 @@ pub struct Boot {
     pub kernel_compression: Option<String>,
     pub ramdisk_compression: Option<String>,
     pub avb_footer: Option<bool>,
-    /// step name to executable (relative to the manifest): `parts` runs on kernel and ramdisk before packing
+    /// step name to executable (relative to the manifest): `inputs` runs on kernel and ramdisk before packing
     pub hooks: Option<std::collections::BTreeMap<String, String>>,
     /// the USB gadget the bring-up init (`lpoco-bringup initramfs init`) raises: how the phone names itself on the cable
     pub gadget: Option<BootGadget>,

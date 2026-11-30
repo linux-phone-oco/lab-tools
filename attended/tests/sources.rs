@@ -54,7 +54,7 @@ fn repo(name: &str) -> PathBuf {
 fn dry(dir: &Path, part: &str) -> (Output, String) {
     let o = common::quiet("rust-script")
         .arg(dir.join("sources.rs"))
-        .args(["--dry-run", "--part", part, "--log"])
+        .args(["--dry-run", "--stage", part, "--log"])
         .arg(dir.join("run.log"))
         .current_dir(dir)
         .stdin(Stdio::null())

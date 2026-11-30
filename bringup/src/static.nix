@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# One binary of `[part_builds.NAME]` as a fixed-output derivation: the crate at a commit, its unit tests run first,
+# One binary of `[static_builds.NAME]` as a fixed-output derivation: the crate at a commit, its unit tests run first,
 # then built for aarch64-unknown-linux-gnu with the C library linked static (+crt-static) so it runs in a ramdisk with
 # no libraries. The std library is built from the pinned toolchain's own source (-Zbuild-std), the crates from the
 # vendored Cargo.lock, the paths remapped: the same declaration gives the same bytes on any machine, and Nix refuses

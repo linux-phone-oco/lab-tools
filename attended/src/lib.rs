@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! lpoco-attended: a lane's attended procedure as a plain list of named steps. The entry file reads like a
-//! shell script; the plumbing lives here: the arguments (`--dry-run`, `--log`, `--device`, `--until FIRST_PROMPT`, `--part`, `--help`), running each step,
+//! shell script; the plumbing lives here: the arguments (`--dry-run`, `--log`, `--device`, `--until FIRST_PROMPT`, `--stage`, `--help`), running each step,
 //! stopping the run at the first that fails and naming it, the prompt-and-wait point, the log a lane files.
 //! The phone is reached through devlab (`devlab --device FILE phone sh|root`, the script on its standard input).
 //! `procedure(name, device)` finds that device's `device.toml` (`--device FILE`, else from the folder upwards), refuses a
@@ -50,8 +50,8 @@ pub mod prelude {
     pub use crate::bench::{bench, Act, ActKind, Bench};
     pub use crate::{
         ask_author, check, check_from, check_from_within, confirm, dev, group, hold_button,
-        listen_for, look_for, part, phone, phone_on, press_power, proc, procedure, replug_usb,
-        retry, run_group, run_step, step, swipe, touch, unknown_part, unplug_usb, Group, Item,
+        listen_for, look_for, phone, phone_on, press_power, proc, procedure, replug_usb, retry,
+        run_group, run_step, stage, step, swipe, touch, unknown_stage, unplug_usb, Group, Item,
         Kind, Outcome, Step, Val,
     };
 }
@@ -205,7 +205,7 @@ struct Config {
     /// `--export`: a dry run that also runs each check, its phone scripts logged and not sent
     export: bool,
     until_first_prompt: bool,
-    part: Option<String>,
+    stage: Option<String>,
     /// start at the step of this name; the steps before it are skipped
     from: Option<String>,
     /// the device.toml of the procedure's device, the one devlab is handed
@@ -249,8 +249,8 @@ struct State {
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
-/// whether the entry file asked for its part: a `--part` it never looks at must not run the whole procedure
-static PART_ASKED: AtomicBool = AtomicBool::new(false);
+/// whether the entry file asked for its stage: a `--stage` it never looks at must not run the whole procedure
+static STAGE_ASKED: AtomicBool = AtomicBool::new(false);
 static NEXT_GROUP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -380,10 +380,11 @@ impl Drop for Run {
     }
 }
 
-/// Begin the procedure: read the arguments (`--dry-run`, `--log FILE`, `--device FILE`, `--until FIRST_PROMPT`, `--part NAME`, `--from STEP`, `--help`), load the device's manifest, open the log. Call it once,
+/// Begin the procedure: read the arguments (`--dry-run`, `--log FILE`, `--device FILE`, `--until FIRST_PROMPT`, `--stage NAME`, `--from STEP`, `--help`), load the device's manifest, open the log. Call it once,
 /// first, and keep what it returns until the end of main. Exits 0 for `--help`; 1 for a wrong argument (as
-/// argenv does in every lpoco program); 2 when the device's device.toml is missing, invalid or another phone's (even in a dry run; only its schema and codename are checked, devlab judges the rest), when the log cannot be written, or when `--part` names a part the procedure has not got (a run stopped by `--until` exits 0 and leaves the log without an `end` line); 3 when a third signal ended a way back that hung (the run ends at once, naming the way back left unfinished).
+/// argenv does in every lpoco program); 2 when the device's device.toml is missing, invalid or another phone's (even in a dry run; only its schema and codename are checked, devlab judges the rest), when the log cannot be written, or when `--stage` names a part the procedure has not got (a run stopped by `--until` exits 0 and leaves the log without an `end` line); 3 when a third signal ended a way back that hung (the run ends at once, naming the way back left unfinished).
 pub fn procedure(name: &str, device: &str) -> Run {
+    refuse_renamed_flags();
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
         print!("{}", cli::usage(name));
@@ -409,7 +410,7 @@ pub fn procedure(name: &str, device: &str) -> Run {
             std::process::exit(2)
         });
     let until_first_prompt = cli::Contract::UNTIL.get_from(&r).as_deref() == Some("FIRST_PROMPT");
-    let part = cli::Contract::PART.get_from(&r);
+    let stage = cli::Contract::STAGE.get_from(&r);
     let from = cli::Contract::FROM.get_from(&r);
     let devlab = cli::Contract::DEVLAB
         .get_from(&r)
@@ -469,7 +470,7 @@ pub fn procedure(name: &str, device: &str) -> Run {
         dry,
         export,
         until_first_prompt,
-        part,
+        stage,
         from,
         device: device_file,
         manifest,
@@ -497,11 +498,11 @@ pub fn procedure(name: &str, device: &str) -> Run {
 /// failure name it, log it and end the process with exit 1.
 pub fn run_step(s: Step) {
     let c = config();
-    if c.part.is_some() && !PART_ASKED.load(Ordering::Relaxed) {
+    if c.stage.is_some() && !STAGE_ASKED.load(Ordering::Relaxed) {
         eprintln!(
-            "{}: this procedure has no parts (--part {:?} was given); nothing was run",
+            "{}: this procedure has no stages (--stage {:?} was given); nothing was run",
             c.name,
-            c.part.as_deref().unwrap_or_default()
+            c.stage.as_deref().unwrap_or_default()
         );
         std::process::exit(2);
     }
@@ -540,11 +541,11 @@ pub fn run_step(s: Step) {
         let resume = if repeated {
             format!("no --from resumes here: an earlier step is also called {name:?}")
         } else {
-            let part = c
-                .part
+            let stage = c
+                .stage
                 .as_deref()
-                .map_or(String::new(), |p| format!(" --part {p}"));
-            format!("resume with{part} --from {name:?}")
+                .map_or(String::new(), |p| format!(" --stage {p}"));
+            format!("resume with{stage} --from {name:?}")
         };
         note(
             "stop",
@@ -1016,11 +1017,11 @@ pub fn listen_for(what: &str) {
     run_step(steps::listen_for(what));
 }
 
-/// The part of the procedure asked for with `--part NAME`, none for the whole: the entry file matches on it, one
-/// checklist per part, and sends a name it does not know to [`unknown_part`].
-pub fn part() -> Option<String> {
-    PART_ASKED.store(true, Ordering::Relaxed);
-    config().part.clone()
+/// The stage of the procedure asked for with `--stage NAME`, none for the whole: the entry file matches on it, one
+/// checklist per stage, and sends a name it does not know to [`unknown_stage`].
+pub fn stage() -> Option<String> {
+    STAGE_ASKED.store(true, Ordering::Relaxed);
+    config().stage.clone()
 }
 
 /// End the run with exit 2 and the reason: a procedure that cannot know a value it needs must not start.
@@ -1057,10 +1058,10 @@ fn words(name: &str) -> String {
         .join("-")
 }
 
-/// A `--part` the procedure has not got: name it and the known ones, end the run with exit 2.
-pub fn unknown_part(asked: &str, known: &[&str]) -> ! {
+/// A `--stage` the procedure has not got: name it and the known ones, end the run with exit 2.
+pub fn unknown_stage(asked: &str, known: &[&str]) -> ! {
     eprintln!(
-        "{}: no part {asked:?}; the parts are: {}",
+        "{}: no stage {asked:?}; the stages are: {}",
         config().name,
         known.join(", ")
     );
@@ -1254,6 +1255,18 @@ impl Phone {
                 &format!("the phone's script on connection {name}"),
             ),
         }
+    }
+}
+
+/// Refuse the flags that were renamed so that "part" keeps one meaning (item part-word-renames): the old word is
+/// named with the new one, exit 1 as a wrong argument does everywhere in lpoco; never read as an alias.
+pub fn refuse_renamed_flags() {
+    if std::env::args()
+        .skip(1)
+        .any(|a| a == "--part" || a.starts_with("--part="))
+    {
+        eprintln!("--part is now --stage: pass the stage's name to --stage");
+        std::process::exit(1);
     }
 }
 

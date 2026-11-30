@@ -10,7 +10,7 @@ use lpoco_bringup::boot::Boot;
 use lpoco_bringup::ensure::{self, Sources};
 use lpoco_bringup::image::{self, Verdict};
 use lpoco_bringup::initramfs;
-use lpoco_bringup::swap::{self, Parts};
+use lpoco_bringup::swap::{self, Inputs};
 use std::fs;
 use std::path::Path;
 
@@ -156,8 +156,8 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
                 kernel.extend(read(&dtb)?);
             }
             let mut ramdisk = read(&need(Contract::RAMDISK.get_from(r), "--ramdisk FILE")?)?;
-            if let Some(exe) = boot.hooks.as_ref().and_then(|h| h.get("parts")) {
-                (kernel, ramdisk) = hook_parts(exe, Path::new(&device), kernel, ramdisk)?;
+            if let Some(exe) = boot.hooks.as_ref().and_then(|h| h.get("inputs")) {
+                (kernel, ramdisk) = hook_inputs(exe, Path::new(&device), kernel, ramdisk)?;
             }
             let out = need(Contract::OUT.get_from(r), "--out IMG")?;
             let img = image::pack(&boot, &kernel, &ramdisk)?;
@@ -179,14 +179,14 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
             )?)?;
             let out = need(Contract::OUT.get_from(r), "--out IMG")?;
             let opt = |v: Option<String>| v.map(|p| read(&p)).transpose();
-            let parts = Parts {
+            let inputs = Inputs {
                 kernel: opt(Contract::KERNEL.get_from(r))?,
                 dtb: opt(Contract::DTB.get_from(r))?,
                 ramdisk: opt(Contract::RAMDISK.get_from(r))?,
                 cmdline: Contract::CMDLINE.get_from(r),
                 no_footer: false,
             };
-            let (img, said) = swap::swap(&control, &parts)?;
+            let (img, said) = swap::swap(&control, &inputs)?;
             fs::write(&out, &img).map_err(|e| format!("cannot write {out}: {e}"))?;
             for line in said {
                 println!("{line}");
@@ -287,16 +287,16 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
     }
 }
 
-/// The `parts` hook: the kernel and ramdisk are put in a scratch folder (the user's files stay as they are),
+/// The `inputs` hook: the kernel and ramdisk are put in a scratch folder (the user's files stay as they are),
 /// the manifest's executable is called with their two paths (kernel, ramdisk) and may change them, and what
 /// they hold afterwards is what gets packed.
-fn hook_parts(
+fn hook_inputs(
     exe: &str,
     device: &Path,
     kernel: Vec<u8>,
     ramdisk: Vec<u8>,
 ) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let dir = std::env::temp_dir().join(format!("lpoco-bringup-parts-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lpoco-bringup-inputs-{}", std::process::id()));
     fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let (k, rd) = (dir.join("kernel"), dir.join("ramdisk"));
     let result = (|| {
@@ -306,7 +306,7 @@ fn hook_parts(
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        lpoco_bringup::hooks::run("parts", exe, mdir, &[&k, &rd])?;
+        lpoco_bringup::hooks::run("inputs", exe, mdir, &[&k, &rd])?;
         Ok((read(k.to_str().unwrap())?, read(rd.to_str().unwrap())?))
     })();
     let _ = fs::remove_dir_all(&dir);

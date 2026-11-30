@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Image swap: a control image with one part replaced - ramdisk, kernel, device tree or command line - the
+//! Image swap: a control image with one input replaced - ramdisk, kernel, device tree or command line - the
 //! header's other facts kept and the AVB hash footer rebuilt over the new image (written by [`avb`]: algorithm NONE, the control's partition size, name, salt and properties). The result says which regions differ from the control.
 
 use crate::avb;
@@ -8,9 +8,9 @@ use crate::image::{self, pad_to, v0_id};
 use abootimg_oxide::Header;
 use std::fs;
 
-/// The parts to put in; `None` keeps the control's.
+/// The inputs to put in; `None` keeps the control's.
 #[derive(Default)]
-pub struct Parts {
+pub struct Inputs {
     pub kernel: Option<Vec<u8>>,
     pub dtb: Option<Vec<u8>>,
     pub ramdisk: Option<Vec<u8>>,
@@ -27,8 +27,8 @@ pub(crate) fn scratch(what: &str) -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-/// The control with `parts` swapped in, and a line per region that differs from the control.
-pub fn swap(control: &[u8], parts: &Parts) -> Result<(Vec<u8>, Vec<String>), String> {
+/// The control with `inputs` swapped in, and a line per region that differs from the control.
+pub fn swap(control: &[u8], inputs: &Inputs) -> Result<(Vec<u8>, Vec<String>), String> {
     let footer = avb::read(control)?;
     let body = match &footer {
         Some(f) => &control[..f.original],
@@ -41,16 +41,16 @@ pub fn swap(control: &[u8], parts: &Parts) -> Result<(Vec<u8>, Vec<String>), Str
         Some((at, _)) => img.kernel.split_at(at),
         None => (img.kernel, &[][..]),
     };
-    let mut kernel = parts.kernel.clone().unwrap_or_else(|| old_kernel.to_vec());
-    kernel.extend_from_slice(parts.dtb.as_deref().unwrap_or(old_dtb));
-    let ramdisk = parts
+    let mut kernel = inputs.kernel.clone().unwrap_or_else(|| old_kernel.to_vec());
+    kernel.extend_from_slice(inputs.dtb.as_deref().unwrap_or(old_dtb));
+    let ramdisk = inputs
         .ramdisk
         .clone()
         .unwrap_or_else(|| img.ramdisk.to_vec());
     h.kernel_size = kernel.len() as u32;
     h.ramdisk_size = ramdisk.len() as u32;
     h.hash_digest = v0_id(&kernel, &ramdisk, img.second);
-    if let Some(c) = &parts.cmdline {
+    if let Some(c) = &inputs.cmdline {
         if c.contains('\0') {
             return Err("the command line has a NUL byte".into());
         }
@@ -75,7 +75,7 @@ pub fn swap(control: &[u8], parts: &Parts) -> Result<(Vec<u8>, Vec<String>), Str
     pad_to(&mut out, page);
     let said = said(body, &img, &out)?;
     let out = match &footer {
-        Some(_) if parts.no_footer => out,
+        Some(_) if inputs.no_footer => out,
         Some(f) => avb::add_footer(&out, control.len(), f)?,
         None => {
             // the dumped partition's size is kept: what trailed the image is zero here

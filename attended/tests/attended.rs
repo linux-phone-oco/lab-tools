@@ -649,7 +649,7 @@ fn wait_for_usb_is_keyed_to_the_bring_up_step_gadget_enumerates() {
 
 fn run_parts(dir: &Path, devlab: &Path, args: &[&str], stdin: &str) -> Output {
     let mut c = common::quiet("rust-script")
-        .arg(example_named(dir, "parts"))
+        .arg(example_named(dir, "stages"))
         .args(args)
         .env("LPOCO_ATTENDED_DEVLAB", devlab)
         .current_dir(dir)
@@ -708,30 +708,30 @@ fn until_takes_only_the_point_it_knows() {
 }
 
 #[test]
-fn a_part_runs_alone_and_an_unknown_part_is_refused_naming_the_known_ones() {
-    let dir = tmp("part");
+fn a_stage_runs_alone_and_an_unknown_stage_is_refused_naming_the_known_ones() {
+    let dir = tmp("stage");
     let devlab = stand_in(&dir, "x");
-    let o = run_parts(&dir, &devlab, &["--part", "checks"], "");
+    let o = run_parts(&dir, &devlab, &["--stage", "checks"], "");
     let t = said(&o);
     assert_eq!(o.status.code(), Some(0), "{t}");
     assert!(
         t.contains("only the checks") && !t.contains("the phone answers"),
         "{t}"
     );
-    let o = run_parts(&dir, &devlab, &["--part", "nope"], "");
+    let o = run_parts(&dir, &devlab, &["--stage", "nope"], "");
     let t = said(&o);
     assert_eq!(o.status.code(), Some(2), "{t}");
     assert!(t.contains("nope") && t.contains("checks"), "{t}");
 }
 
 #[test]
-fn a_part_asked_of_a_procedure_that_has_none_runs_nothing() {
-    let dir = tmp("no-parts");
+fn a_stage_asked_of_a_procedure_that_has_none_runs_nothing() {
+    let dir = tmp("no-stages");
     let devlab = stand_in(&dir, "pmicwdt 16384 0");
-    let o = run(&dir, &devlab, &["--part", "x"], "ok\n");
+    let o = run(&dir, &devlab, &["--stage", "x"], "ok\n");
     let t = said(&o);
     assert_eq!(o.status.code(), Some(2), "{t}");
-    assert!(t.contains("no parts"), "{t}");
+    assert!(t.contains("no stages"), "{t}");
     assert!(!dir.join("calls").exists(), "the phone was reached: {t}");
 }
 
@@ -1112,7 +1112,7 @@ fn a_dry_run_lists_the_doer_of_each_act_and_asks_no_one() {
 fn a_bench_that_claims_an_act_does_it_instead_of_the_person_and_only_that_act() {
     let dir = tmp("phys-rig");
     // the person answers eight times: the nine acts less the one the relay claims
-    let o = run_physical(&dir, &["--part", "rig"], &"ok\n".repeat(8));
+    let o = run_physical(&dir, &["--stage", "rig"], &"ok\n".repeat(8));
     let t = said(&o);
     assert_eq!(o.status.code(), Some(0), "{t}");
     assert!(t.contains("the relay did: unplug the USB cable"), "{t}");
@@ -1124,7 +1124,7 @@ fn a_bench_that_claims_an_act_does_it_instead_of_the_person_and_only_that_act() 
         t.contains("ATTENDED - please plug the USB cable back in"),
         "{t}"
     );
-    let dry = run_physical(&dir, &["--part", "rig", "--dry-run"], "");
+    let dry = run_physical(&dir, &["--stage", "rig", "--dry-run"], "");
     let d = said(&dry);
     let unplug = d
         .lines()
@@ -1147,7 +1147,7 @@ fn a_run_stopped_at_the_first_prompt_passes_an_act_a_bench_does_and_stops_at_the
     let o = run_physical(
         &dir,
         &[
-            "--part",
+            "--stage",
             "rig-power",
             "--until",
             "FIRST_PROMPT",
@@ -1181,7 +1181,7 @@ fn the_log_says_who_did_each_act_and_a_plain_ask_keeps_its_old_lines() {
     let log = dir.join("l.log");
     let o = run_physical(
         &dir,
-        &["--part", "rig", "--log", log.to_str().unwrap()],
+        &["--stage", "rig", "--log", log.to_str().unwrap()],
         &"ok\n".repeat(8),
     );
     assert_eq!(o.status.code(), Some(0), "{}", said(&o));
@@ -2304,4 +2304,24 @@ fn an_images_boot_wait_is_the_wait_for_its_gadget() {
     let o = devlab_calls(&dir, "boot-once", "z21", 0);
     t.join().unwrap();
     assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+}
+
+/// Item part-word-renames: `--part` is `--stage` ("part" keeps one meaning); the old flag is refused naming the new one.
+#[test]
+fn the_old_part_flag_is_refused_naming_stage() {
+    let dir = tmp("old-part");
+    let devlab = stand_in(&dir, "x");
+    let o = run_parts(&dir, &devlab, &["--part", "checks"], "");
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(t.contains("--part") && t.contains("--stage"), "{t}");
+    assert!(!dir.join("calls").exists(), "the phone was reached: {t}");
+}
+
+#[test]
+fn the_old_part_flag_with_an_equals_sign_is_refused_too() {
+    let dir = tmp("old-part-eq");
+    let devlab = stand_in(&dir, "x");
+    let t = said(&run_parts(&dir, &devlab, &["--part=checks"], ""));
+    assert!(t.contains("--stage"), "{t}");
 }

@@ -8,7 +8,7 @@ pub mod boot;
 pub mod images;
 pub mod kernel_build;
 pub mod layer;
-pub mod part_build;
+pub mod static_build;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -20,7 +20,7 @@ pub use layer::{
     BootMethod, FileKind, FirmwareFile, FirmwareMethod, FirmwareSource, Layer, LayerBoot,
     LayerFile, LayerFirmware, LayerInitramfs, LayerKernel,
 };
-pub use part_build::{PartBuild, PartSource};
+pub use static_build::{StaticBuild, StaticSource};
 
 /// The whole manifest. A program asks for the tables it needs; a table nobody declared is an error.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, JsonSchema)]
@@ -72,7 +72,7 @@ pub struct Manifest {
     pub kernel_builds: std::collections::BTreeMap<String, KernelBuild>,
     /// The static aarch64 binaries made from a crate at a commit in the sandbox, by name
     #[serde(default)]
-    pub part_builds: std::collections::BTreeMap<String, PartBuild>,
+    pub static_builds: std::collections::BTreeMap<String, StaticBuild>,
     /// The images a procedure puts on the phone, by name
     pub images: Option<Images>,
     /// Values only one procedure uses, per procedure (a free table of numbers and words)
@@ -83,6 +83,7 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn parse(text: &str) -> Result<Manifest, String> {
+        refuse_renamed_words(text)?;
         let mut m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
         for (i, g) in m.host.gadget.iter_mut().enumerate() {
             if let Some(id) = &mut g.usb_id {
@@ -139,22 +140,22 @@ impl Manifest {
                 ));
             }
         }
-        for (n, p) in &m.part_builds {
+        for (n, p) in &m.static_builds {
             p.validate(n)?;
             if m.images.as_ref().is_some_and(|i| i.named.contains_key(n))
                 || m.kernel_builds.contains_key(n)
             {
                 return Err(format!(
-                    "part_builds.{n} and an image or kernel build of the same name: one name, two meanings (image ensure {n} would take one of them)"
+                    "static_builds.{n} and an image or kernel build of the same name: one name, two meanings (image ensure {n} would take one of them)"
                 ));
             }
             if let Some((o, _)) = m
-                .part_builds
+                .static_builds
                 .iter()
                 .find(|(o, q)| *o != n && q.sha256 == p.sha256)
             {
                 return Err(format!(
-                    "part_builds.{n} and part_builds.{o} declare the same sha256"
+                    "static_builds.{n} and static_builds.{o} declare the same sha256"
                 ));
             }
         }
@@ -890,4 +891,22 @@ impl Health {
             _ => Ok(()),
         }
     }
+}
+
+/// The words renamed so that "part" keeps one meaning (item part-word-renames): the old one is refused naming the new,
+/// never read as an alias.
+fn refuse_renamed_words(text: &str) -> Result<(), String> {
+    let Ok(v) = text.parse::<toml::Table>() else {
+        return Ok(()); // a text that is not TOML is the typed read's refusal
+    };
+    if v.contains_key("part_builds") {
+        return Err("[part_builds] is now [static_builds]: rename the table".into());
+    }
+    if v.get("boot")
+        .and_then(|b| b.get("hooks"))
+        .is_some_and(|h| h.get("parts").is_some())
+    {
+        return Err("[boot.hooks] parts is now inputs: rename the key".into());
+    }
+    Ok(())
 }
