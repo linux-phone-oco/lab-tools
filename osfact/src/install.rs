@@ -34,6 +34,10 @@ pub struct Install {
     /// How the host reaches the root once its own init runs (an enter by switch-root ends the telnet shell): ssh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_connection: Option<RootConnection>,
+    /// How a phone that is in Android is brought to fastboot before step 1 (a run started in Android stops there
+    /// otherwise); a phone already in fastboot is left as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_android: Option<FromAndroid>,
     pub image: Vec<Image>,
     pub step: Vec<Step>,
     /// What a run that went through every step leaves: the device where the last step put it (`stay`, the default:
@@ -58,6 +62,32 @@ pub enum After {
 impl After {
     fn is_default(&self) -> bool {
         *self == After::Stay
+    }
+}
+
+/// How a phone in Android reaches fastboot: three host commands, each as argv (`{serial}` is the device's serial),
+/// never run through a shell.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "InstallFromAndroid")]
+pub struct FromAndroid {
+    /// Ends with status 0 while the phone answers in Android (adb get-state).
+    pub probe: Vec<String>,
+    /// Sends the phone to its bootloader (adb reboot bootloader).
+    pub reboot: Vec<String>,
+    /// Ends with status 0 while the phone answers in fastboot (fastboot getvar product).
+    pub fastboot: Vec<String>,
+    /// Seconds the phone may take to answer in fastboot after `reboot`.
+    pub wait: u32,
+}
+
+impl FromAndroid {
+    fn argvs(&self) -> [(&'static str, &Vec<String>); 3] {
+        [
+            ("probe", &self.probe),
+            ("reboot", &self.reboot),
+            ("fastboot", &self.fastboot),
+        ]
     }
 }
 
@@ -430,9 +460,24 @@ pub fn read(text: &str) -> Result<Plan, String> {
             "the way back via shell needs back_on (the host command that ends with status 0 once the device is on its known good: a restart that is only sent is never known to have worked)".into(),
         );
     }
-    if i.way_back.back_on.as_ref().is_some_and(|c| {
-        c.is_empty() || c[0].is_empty() || c.iter().any(|w| w.chars().any(char::is_control))
-    }) {
+    if let Some(f) = &i.from_android {
+        for (key, argv) in f.argvs() {
+            if !argv_ok(argv) {
+                return refuse(format!(
+                    "from_android {key} is empty (it names a command and its arguments)"
+                ));
+            }
+            if !argv.iter().any(|w| w.contains("{serial}")) {
+                return refuse(format!(
+                    "from_android {key} does not name {{serial}} (a second device on the bus must never be touched)"
+                ));
+            }
+        }
+        if f.wait == 0 {
+            return refuse("from_android wait is at least 1 second".into());
+        }
+    }
+    if i.way_back.back_on.as_ref().is_some_and(|c| !argv_ok(c)) {
         return refuse(
             "the way back's back_on is empty (it names a command and its arguments)".into(),
         );
@@ -479,6 +524,11 @@ pub fn read(text: &str) -> Result<Plan, String> {
     Ok(plan)
 }
 
+/// A host command as argv: a program and its arguments, no control character in any word.
+fn argv_ok(argv: &[String]) -> bool {
+    !argv.is_empty() && !argv[0].is_empty() && !argv.iter().any(|w| w.chars().any(char::is_control))
+}
+
 /// One value as one literal word of a device shell line. A newline would end the line the shell reads and a NUL
 /// cannot be said: both are refused.
 fn word(v: &str) -> Result<String, String> {
@@ -523,6 +573,15 @@ fn basename(file: &str) -> &str {
 pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
     let i = &plan.install;
     let mut out = Vec::new();
+    if let Some(f) = &i.from_android {
+        out.push(format!(
+            "bring the phone to fastboot: if `{}` ends with status 0 (in Android) run `{}`, then wait for `{}` (until status 0, {} s); a phone already in fastboot is left",
+            f.probe.join(" "),
+            f.reboot.join(" "),
+            f.fastboot.join(" "),
+            f.wait
+        ));
+    }
     for s in &i.step {
         let m = image(i, &s.write);
         match s.action {
@@ -621,6 +680,15 @@ pub trait Device {
     /// The way back worked: the host command `argv` (`{serial}` the device's serial) ends with status 0 within
     /// `wait_s` seconds, tried again until it does.
     fn back_on(&mut self, argv: &[String], wait_s: u32) -> Result<(), String>;
+    /// A host command, as argv (`{serial}` the device's serial), run once and ended with status 0 within `limit_s` seconds.
+    fn once(&mut self, _argv: &[String], _limit_s: u32) -> Result<(), String> {
+        Err("this device runs no host commands".into())
+    }
+    /// A host command, as argv (`{serial}` the device's serial), ends with status 0 within `wait_s` seconds, tried
+    /// again until it does.
+    fn host(&mut self, _argv: &[String], _wait_s: u32) -> Result<(), String> {
+        Err("this device runs no host commands".into())
+    }
     /// The root's own sshd answers within `wait_s` seconds (an enter by switch-root): the root has taken over.
     fn connect_root(&mut self, _wait_s: u32) -> Result<(), String> {
         Err("this device has no root connection".into())
@@ -689,11 +757,46 @@ fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<String,
     }
 }
 
+/// A phone that answers fastboot is left; one that answers adb is sent to its bootloader and waited for; one that
+/// answers neither stops the run, naming both. Nothing was booted yet, so there is no way back to run.
+/// Seconds one look at where the phone is (fastboot or adb answering) may take.
+const PROBE_S: u32 = 5;
+
+fn reach_fastboot(f: &FromAndroid, device: &mut dyn Device) -> Result<(), String> {
+    let said = |argv: &[String]| argv.join(" ");
+    if device.once(&f.fastboot, PROBE_S).is_ok() {
+        return Ok(());
+    }
+    if device.once(&f.probe, PROBE_S).is_err() {
+        return Err(format!(
+            "the phone answers neither fastboot (`{}`) nor adb (`{}`): put it in Android or in its bootloader",
+            said(&f.fastboot),
+            said(&f.probe)
+        ));
+    }
+    device
+        .once(&f.reboot, 10)
+        .map_err(|e| format!("`{}` failed: {e}", said(&f.reboot)))?;
+    device.host(&f.fastboot, f.wait).map_err(|e| {
+        format!(
+            "the phone did not answer in fastboot (`{}`) within {} s of `{}`: {e}",
+            said(&f.fastboot),
+            f.wait,
+            said(&f.reboot)
+        )
+    })
+}
+
 /// Runs the plan's steps in order. A failing step runs the way back and the error names the step and why.
 /// `say` gets one line per step as it starts.
 pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let i = &plan.install;
     let mut phase = Phase::InRamdisk;
+    if let Some(f) = &i.from_android {
+        say("bring the phone to fastboot");
+        reach_fastboot(f, device)
+            .map_err(|why| format!("before step 1 (bring the phone to fastboot) failed: {why}"))?;
+    }
     for (n, s) in i.step.iter().enumerate() {
         let at = format!("step {} ({})", n + 1, step_name(s));
         say(&at);

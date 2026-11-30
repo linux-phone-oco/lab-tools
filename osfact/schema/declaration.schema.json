@@ -103,6 +103,17 @@
             }
           ]
         },
+        "from_android": {
+          "description": "How a phone that is in Android is brought to fastboot before the boot (adb reboot bootloader).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallFromAndroid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "root": {
           "anyOf": [
             {
@@ -205,6 +216,46 @@
         "port",
         "user",
         "key",
+        "wait"
+      ]
+    },
+    "InstallFromAndroid": {
+      "description": "How a phone in Android reaches fastboot: three host commands, each as argv (`{serial}` is the device's serial),\nnever run through a shell.",
+      "type": "object",
+      "properties": {
+        "probe": {
+          "description": "Ends with status 0 while the phone answers in Android (adb get-state).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reboot": {
+          "description": "Sends the phone to its bootloader (adb reboot bootloader).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fastboot": {
+          "description": "Ends with status 0 while the phone answers in fastboot (fastboot getvar product).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "wait": {
+          "description": "Seconds the phone may take to answer in fastboot after `reboot`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "probe",
+        "reboot",
+        "fastboot",
         "wait"
       ]
     },

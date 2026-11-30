@@ -305,8 +305,18 @@ impl Device for Live {
     }
 
     fn back_on(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
+        self.host(argv, wait_s)
+    }
+
+    fn once(&mut self, argv: &[String], limit_s: u32) -> Result<(), String> {
         let argv = back_on_argv(argv, &self.serial);
-        let (program, args) = argv.split_first().ok_or("back_on names no command")?;
+        let (program, args) = argv.split_first().ok_or("no command named")?;
+        try_once(program, args, limit_s.into())
+    }
+
+    fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
+        let argv = back_on_argv(argv, &self.serial);
+        let (program, args) = argv.split_first().ok_or("no command named")?;
         let until = Instant::now() + Duration::from_secs(wait_s.into());
         loop {
             let left = until

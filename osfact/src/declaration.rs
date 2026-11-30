@@ -6,7 +6,7 @@
 //! `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of `[device]` no
 //! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse).
 
-use crate::install::{After, Connection, Enter, RootConnection};
+use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -54,6 +54,8 @@ pub struct InstallTables {
     pub connection: Option<Connection>,
     /// The root's own ssh once its init runs (an enter by switch-root ends the telnet shell).
     pub root_connection: Option<RootConnection>,
+    /// How a phone that is in Android is brought to fastboot before the boot (adb reboot bootloader).
+    pub from_android: Option<FromAndroid>,
     pub root: Option<Root>,
     pub way_back: Option<WayBackCommand>,
     /// The steps that write an image to the device: declared by item osfact-device-declaration, not read here yet.

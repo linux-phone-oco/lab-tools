@@ -91,6 +91,21 @@ impl Device for Logged<'_> {
         self.after("< back on", r, |()| "answered".into())
     }
 
+    fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
+        self.note(&format!("> host: {} (up to {wait_s} s)", argv.join(" ")))?;
+        let r = self.inner.host(argv, wait_s);
+        self.after("< host", r, |()| "ended with status 0".into())
+    }
+
+    fn once(&mut self, argv: &[String], limit_s: u32) -> Result<(), String> {
+        self.note(&format!(
+            "> host once: {} (up to {limit_s} s)",
+            argv.join(" ")
+        ))?;
+        let r = self.inner.once(argv, limit_s);
+        self.after("< host once", r, |()| "ended with status 0".into())
+    }
+
     fn connect_root(&mut self, wait_s: u32) -> Result<(), String> {
         self.note(&format!(
             "> connect to the root over ssh (up to {wait_s} s)"
