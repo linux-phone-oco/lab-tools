@@ -138,12 +138,3 @@ fn a_link_a_package_left_is_replaced_not_written_through_and_a_mode_change_count
     assert!(place(&tree, &looser).expect("mode"));
     let _ = std::fs::remove_dir_all(&tree);
 }
-
-#[test]
-fn dnsmasq_runs_as_root_because_no_install_script_adds_its_user() {
-    let text = content("etc/conf.d/dnsmasq");
-    assert!(
-        text.contains("user=\"root\"") && text.contains("group=\"root\""),
-        "{text}"
-    );
-}

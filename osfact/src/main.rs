@@ -45,6 +45,7 @@ fn run(r: &Resolution) -> Result<(), String> {
     match command {
         Command::Install => install(r),
         Command::Rootfs => rootfs(r),
+        Command::Tree => tree(r),
         Command::Pack => pack(r),
         Command::Schema | Command::Check => unreachable!("answered above"),
     }
@@ -149,6 +150,18 @@ fn pack(r: &Resolution) -> Result<(), String> {
             .get_from(r)
             .ok_or("pack needs --size-mib (declared with a default)")?,
         dry_run: Contract::DRY_RUN.get_from(r).unwrap_or(false),
+    })
+}
+
+/// Inside the namespace the build entered: the tree of the profile with its scripts run, tidied and tarred.
+fn tree(r: &Resolution) -> Result<(), String> {
+    let need = |v: Option<String>, flag: &str| v.ok_or(format!("tree needs {flag}"));
+    osfact::rootfs::tree(&osfact::rootfs::TreeJob {
+        distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
+        arch: need(Contract::ARCH.get_from(r), "--arch ARCH")?,
+        work: need(Contract::WORK.get_from(r), "--work DIR")?.into(),
+        tree: need(Contract::TREE.get_from(r), "--tree DIR")?.into(),
+        tarball: need(Contract::TARBALL.get_from(r), "--tarball FILE")?.into(),
     })
 }
 

@@ -6,12 +6,15 @@
 use crate::distro::Profile;
 use std::path::{Path, PathBuf};
 
+/// Under WORK, where the emulator's package is unpacked.
+pub const EMULATOR_DIR: &str = "emulator";
+
 /// One download the format's tools come from: a pinned package, unpacked into `WORK/into`.
 pub struct Fetch {
     pub package: String,
     pub file: String,
     pub url: String,
-    pub into: &'static str,
+    pub into: String,
 }
 
 /// The tools a root tree is made with, once their downloads are unpacked under WORK.
@@ -21,15 +24,19 @@ pub struct Tools {
 }
 
 pub trait PackageFormat {
-    /// The downloads (each must be pinned in the profile), for a host of the given machine kind.
-    fn fetches(&self, profile: &Profile, host_arch: &str) -> Result<Vec<Fetch>, String>;
+    /// The downloads (each must be pinned in the profile), for a host of the given machine kind: the format's tools and
+    /// keys, and, when the root is for another machine kind (TARGET_ARCH), the profile's emulator for it.
+    fn fetches(
+        &self,
+        profile: &Profile,
+        host_arch: &str,
+        target_arch: &str,
+    ) -> Result<Vec<Fetch>, String>;
     /// Where the tools are after the downloads were unpacked under WORK.
     fn tools(&self, work: &Path) -> Tools;
-    /// The command (program first) that installs the profile's packages into an empty TREE, as an ordinary user.
+    /// The command (program first) that installs the profile's packages into an empty TREE, scripts included: it is run
+    /// as the root of a user namespace of the build (rootfs.rs), with the emulator registered when the arch differs.
     fn root_tree(&self, profile: &Profile, tools: &Tools, tree: &Path, arch: &str) -> Vec<String>;
-    /// The owners and modes the install could not apply as an ordinary user (a setuid file came out 0111), read from
-    /// the format's own database in the tree: commands (program first) to run under fakeroot, in order.
-    fn owners_and_modes(&self, tree: &Path) -> Result<Vec<Vec<String>>, String>;
     /// Files the install leaves that name the build, not the system: removed from the tree, relative to it.
     fn build_records(&self) -> &'static [&'static str];
 }

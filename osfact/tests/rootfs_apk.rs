@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-root-tree-apk: a distro profile whose package format is apk becomes a rootless root
-//! tree (apk --root --initdb --usermode) and an ext4 image of it (mke2fs -d under fakeroot), built twice and compared.
+//! tree (apk --root --initdb, as the root of a user namespace, scripts run) and an ext4 image of its tar (mke2fs -d), built twice and compared.
 //!
 //! Where each expected value comes from (a check names its source):
 //! The apk arguments and the mke2fs/fakeroot steps: google-walleye-lab tools/walleye-rootfs/src/main.rs, install_packages and make_image (origin/main of 2026-11-28);
@@ -42,16 +42,16 @@ fn a_dry_run_lists_the_rootless_apk_commands_and_runs_none() {
     );
     let said = String::from_utf8_lossy(&run.stdout);
     for want in [
-        // walleye-rootfs install_packages: the rootless install
-        "--usermode",
+        // the install, as the root of the build's user namespace, its scripts run (research osfact-install-scripts-under-qemu)
+        "unshare --map-auto --map-root-user --mount",
+        "register",
+        "qemu-aarch64",
         "--initdb",
-        "--no-scripts",
         "--arch aarch64",
         "-X https://dl-cdn.alpinelinux.org/alpine/v3.24/main",
         "-X https://dl-cdn.alpinelinux.org/alpine/v3.24/community",
         " add alpine-base openssh e2fsprogs",
-        // walleye-rootfs make_image: ext4 from a tar, owned by root through fakeroot
-        "fakeroot",
+        // the tar is made inside the namespace, so the owners are the scripts': no fakeroot
         "mke2fs",
         "-d ",
         // the reproducibility knobs (walleye-rootfs make_image): fixed id, hash seed, time, tar order
@@ -62,13 +62,20 @@ fn a_dry_run_lists_the_rootless_apk_commands_and_runs_none() {
         "--mtime=@1767225600",
         "chmod 0755",
         "check: the two builds are the same bytes",
-        // the profile's link list and required paths (tests/root_links.rs)
-        "link every path of etc/busybox-paths.d/busybox to /bin/busybox",
+        // what the scripts leave is tidied (tests/rootfs_units.rs)
+        "empty the files that name one machine: etc/machine-id",
+        "set the shadow file's last-change day to 20454",
         "check: the root has sbin/init",
         "-sSfL",
     ] {
         assert!(said.contains(want), "the dry run lacks `{want}`:\n{said}");
     }
+    assert!(
+        !said.contains("--usermode")
+            && !said.contains("--no-scripts")
+            && !said.contains("fakeroot"),
+        "the dry run still skips the scripts or fakes the owners:\n{said}"
+    );
     assert!(!out.exists(), "a dry run made {}", out.display());
 }
 

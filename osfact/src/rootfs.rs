@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The root file system of an image, made without root: a root tree installed by the profile's package format,
-//! an ext4 image of it (mke2fs -d from a tar read under fakeroot, so every file is root's), built twice and
-//! compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
+//! The root file system of an image, made without root: a root tree installed by the profile's package format as the
+//! root of a user namespace of the build, its packages' install scripts run (under the profile's user-mode emulator
+//! when the root is of another machine kind), an ext4 image of its tar (mke2fs -d), built twice and compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
 use crate::distro::{self, Profile};
-use crate::pkgformat::{self, PackageFormat, Tools};
-use crate::root_links;
+use crate::pkgformat::{self, PackageFormat};
+use crate::{after_scripts, namespace, root_links};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,9 +33,9 @@ pub fn make(req: &Request) -> Result<(), String> {
     let sh = Shell { dry: req.dry_run };
     let work = req.out.join("work");
     sh.run(&["mkdir", "-p", path(&work)], &[])?;
-    let tools = fetch_tools(&sh, &*format, &profile, &work)?;
-    let first = build_image(&sh, &*format, &profile, &tools, req, 1)?;
-    let second = build_image(&sh, &*format, &profile, &tools, req, 2)?;
+    fetch_tools(&sh, &*format, &profile, &work, &req.arch)?;
+    let first = build_image(&sh, &*format, &profile, req, 1)?;
+    let second = build_image(&sh, &*format, &profile, req, 2)?;
     publish(&sh, req, &first, &second)
 }
 
@@ -45,10 +45,11 @@ fn fetch_tools(
     format: &dyn PackageFormat,
     profile: &Profile,
     work: &Path,
-) -> Result<Tools, String> {
+    arch: &str,
+) -> Result<(), String> {
     let dl = work.join("dl");
     sh.run(&["mkdir", "-p", path(&dl)], &[])?;
-    for f in format.fetches(profile, std::env::consts::ARCH)? {
+    for f in format.fetches(profile, std::env::consts::ARCH, arch)? {
         let file = dl.join(&f.file);
         let pin = profile.pinned(&f.package)?;
         if !sh.dry && file.exists() && sha256(&file)? == pin.sha256 {
@@ -78,47 +79,189 @@ fn fetch_tools(
                 f.file, pin.sha256
             ))
         })?;
-        let into = work.join(f.into);
+        let into = work.join(&f.into);
         sh.run(&["rm", "-rf", path(&into)], &[])?;
         sh.run(&["mkdir", "-p", path(&into)], &[])?;
         sh.run(&["tar", "-xzf", path(&file), "-C", path(&into)], &[])?;
     }
-    Ok(format.tools(work))
+    Ok(())
 }
 
-/// One whole build: the tree, then the image of it. Returns the image's path.
+/// Where one root tree is made, from what, and into which tar.
+pub struct TreeJob {
+    pub distro_file: PathBuf,
+    pub arch: String,
+    pub work: PathBuf,
+    pub tree: PathBuf,
+    pub tarball: PathBuf,
+}
+
+/// One whole build: the tree and its tar (in the build's user namespace), then the image of the tar. Returns the image's path.
 fn build_image(
     sh: &Shell,
     format: &dyn PackageFormat,
     profile: &Profile,
-    tools: &Tools,
     req: &Request,
     n: u32,
 ) -> Result<PathBuf, String> {
     let work = req.out.join("work");
     let tree = work.join(format!("tree-{n}"));
     let img = work.join(format!("build-{n}.ext4"));
+    let job = TreeJob {
+        distro_file: req.distro_file.clone(),
+        arch: req.arch.clone(),
+        work,
+        tarball: PathBuf::from(format!("{}.tar", tree.display())),
+        tree,
+    };
     say(&format!(
         "build {n}: install the packages into {}",
-        tree.display()
+        job.tree.display()
     ));
-    sh.run(&["rm", "-rf", path(&tree)], &[])?;
-    sh.run(&["mkdir", "-p", path(&tree)], &[])?;
-    // the root directory's mode goes into the image: fixed, never the caller's umask
-    sh.run(&["chmod", "0755", path(&tree)], &[])?;
-    let install = format.root_tree(profile, tools, &tree, &req.arch);
-    sh.run_all(&install, &[])?;
-    link_what_the_scripts_would(sh, profile, &tree)?;
-    for record in format.build_records() {
-        sh.run(&["rm", "-f", path(&tree.join(record))], &[])?;
-    }
+    tree_in_namespace(sh, format, profile, &job)?;
     say(&format!("build {n}: make the ext4 image"));
-    make_image(sh, format, profile, &tree, &img, req.size_mib, n)?;
+    make_image(sh, profile, &job.tarball, &img, req.size_mib)?;
     Ok(img)
 }
 
-/// The install ran without the packages' scripts: make the links the profile names, then require the paths it names.
-fn link_what_the_scripts_would(sh: &Shell, profile: &Profile, tree: &Path) -> Result<(), String> {
+/// The tree and its tar are made as the root of a user namespace of the build: osfact itself, run there (`osfact tree
+/// now`), so the package tool, its scripts and the tar all see the owners the scripts set. A dry run says the steps
+/// the namespace would run, and runs none.
+fn tree_in_namespace(
+    sh: &Shell,
+    format: &dyn PackageFormat,
+    profile: &Profile,
+    job: &TreeJob,
+) -> Result<(), String> {
+    if sh.dry {
+        say("in a user namespace of the build (unshare --map-auto --map-root-user --mount), as its root:");
+        return make_tree(sh, format, profile, job);
+    }
+    let me = std::env::current_exe().map_err(|e| format!("osfact's own path: {e}"))?;
+    let inner = [
+        path(&me),
+        "tree",
+        "now",
+        "--distro",
+        path(&job.distro_file),
+        "--arch",
+        &job.arch,
+        "--work",
+        path(&job.work),
+        "--tree",
+        path(&job.tree),
+        "--tarball",
+        path(&job.tarball),
+    ]
+    .map(String::from);
+    let command = namespace::enter(&inner);
+    if sh.dry {
+        say(&format!(
+            "in a user namespace of the build, as its root: {}",
+            command.join(" ")
+        ));
+        return make_tree(sh, format, profile, job);
+    }
+    sh.run_through(&command)
+}
+
+/// `osfact tree now`: inside the namespace, the root tree of the profile with its scripts run, tidied and tarred.
+pub fn tree(job: &TreeJob) -> Result<(), String> {
+    namespace::require_own()?;
+    // the scripts create files: their modes never depend on the caller's umask
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
+    let text = fs::read_to_string(&job.distro_file)
+        .map_err(|e| format!("{}: {e}", job.distro_file.display()))?;
+    let profile = distro::read(&text)?;
+    let format = pkgformat::for_format(&profile.distro.format)?;
+    make_tree(&Shell { dry: false }, &*format, &profile, job)
+}
+
+/// The steps in the namespace, in order: the empty tree, the emulator for another machine kind, the packages with
+/// their scripts, what the scripts leave tidied, what the profile declares, the tar.
+fn make_tree(
+    sh: &Shell,
+    format: &dyn PackageFormat,
+    profile: &Profile,
+    job: &TreeJob,
+) -> Result<(), String> {
+    let tools = format.tools(&job.work);
+    sh.run(&["rm", "-rf", path(&job.tree)], &[])?;
+    sh.run(&["mkdir", "-p", path(&job.tree)], &[])?;
+    // the root directory's mode goes into the image: fixed, never the caller's umask
+    sh.run(&["chmod", "0755", path(&job.tree)], &[])?;
+    register_emulator(sh, profile, &job.work, &job.arch)?;
+    let install = format.root_tree(profile, &tools, &job.tree, &job.arch);
+    // a fixed environment for the scripts: the same bytes whoever builds
+    sh.run_all(
+        &install,
+        &[
+            ("SOURCE_DATE_EPOCH", FILE_EPOCH),
+            ("TZ", "UTC"),
+            ("LC_ALL", "C"),
+        ],
+    )?;
+    tidy_after_scripts(sh, format, profile, &job.tree)?;
+    link_what_the_profile_declares(sh, profile, &job.tree)?;
+    tar_tree(sh, &job.tree, &job.tarball)
+}
+
+/// A root for another machine kind than the host's: the namespace's own binfmt_misc gets the profile's emulator
+/// (flag F). Same machine kind: nothing to register.
+fn register_emulator(sh: &Shell, profile: &Profile, work: &Path, arch: &str) -> Result<(), String> {
+    if arch == std::env::consts::ARCH {
+        return Ok(());
+    }
+    let emulator = profile.emulator_for(arch).ok_or_else(|| {
+        format!("the profile has no [[emulator]] for {arch}: its scripts cannot run on this machine kind")
+    })?;
+    let program = work.join(pkgformat::EMULATOR_DIR).join(&emulator.program);
+    sh.step(
+        &format!(
+            "mount the namespace's own binfmt_misc and register {} for {arch} (flag F)",
+            program.display()
+        ),
+        || namespace::register_emulator(arch, &program),
+    )
+}
+
+/// The scripts ran: what they leave that names the build or one machine goes, the shadow file's last-change day is fixed.
+fn tidy_after_scripts(
+    sh: &Shell,
+    format: &dyn PackageFormat,
+    profile: &Profile,
+    tree: &Path,
+) -> Result<(), String> {
+    sh.step(
+        "remove the build's records and the tools' backup files",
+        || after_scripts::remove_leftovers(tree, format.build_records()),
+    )?;
+    sh.step(
+        &format!(
+            "empty the files that name one machine: {}",
+            profile.distro.per_machine.join(", ")
+        ),
+        || {
+            for done in after_scripts::empty_per_machine(tree, &profile.distro.per_machine)? {
+                say(&format!("emptied {done}"));
+            }
+            Ok(())
+        },
+    )?;
+    let day = after_scripts::day_of(FILE_EPOCH.parse().map_err(|e| format!("{e}"))?);
+    sh.step(
+        &format!("set the shadow file's last-change day to {day}"),
+        || after_scripts::fix_last_change(tree, day).map(|_| ()),
+    )
+}
+
+/// What the profile declares and no script makes: the links it names, the services it switches on, the files it
+/// writes; then the paths it requires.
+fn link_what_the_profile_declares(
+    sh: &Shell,
+    profile: &Profile,
+    tree: &Path,
+) -> Result<(), String> {
     for spec in &profile.link_list {
         if sh.dry {
             say(&format!(
@@ -163,21 +306,10 @@ fn link_what_the_scripts_would(sh: &Shell, profile: &Profile, tree: &Path) -> Re
     )
 }
 
-/// ext4 from the tree, every file root's (fakeroot), every time fixed: the same bytes twice.
-fn make_image(
-    sh: &Shell,
-    format: &dyn PackageFormat,
-    profile: &Profile,
-    tree: &Path,
-    img: &Path,
-    size_mib: u64,
-    n: u32,
-) -> Result<(), String> {
-    let work = tree.parent().unwrap_or(tree);
-    let state = work.join(format!("fakeroot-{n}.state"));
-    let tarball = PathBuf::from(format!("{}.tar", tree.display()));
+/// Every file's time fixed, then the tar (owner, mode, mtime, no ctime): the same bytes every time. Run in the namespace,
+/// so the owners in the tar are the ones the scripts set.
+fn tar_tree(sh: &Shell, tree: &Path, tarball: &Path) -> Result<(), String> {
     let epoch = format!("@{FILE_EPOCH}");
-    sh.run(&["rm", "-f", path(img), path(&state)], &[])?;
     sh.run(
         &[
             "find",
@@ -192,29 +324,9 @@ fn make_image(
         ],
         &[],
     )?;
-    sh.run(
-        &[
-            "fakeroot",
-            "-s",
-            path(&state),
-            "--",
-            "chown",
-            "-R",
-            "-h",
-            "0:0",
-            path(tree),
-        ],
-        &[],
-    )?;
-    apply_owners_and_modes(sh, format, tree, &state)?;
-    // a tar carries owner, mode and mtime and no ctime: mke2fs copies from it, the same bytes every time
     let mtime = format!("--mtime={epoch}");
     sh.run(
         &[
-            "fakeroot",
-            "-i",
-            path(&state),
-            "--",
             "tar",
             "-C",
             path(tree),
@@ -223,11 +335,22 @@ fn make_image(
             "--format=gnu",
             &mtime,
             "-cf",
-            path(&tarball),
+            path(tarball),
             ".",
         ],
         &[],
-    )?;
+    )
+}
+
+/// ext4 from the tar, every time fixed: the same bytes twice (mke2fs -d reads the tar, so no root is needed).
+fn make_image(
+    sh: &Shell,
+    profile: &Profile,
+    tarball: &Path,
+    img: &Path,
+    size_mib: u64,
+) -> Result<(), String> {
+    sh.run(&["rm", "-f", path(img)], &[])?;
     sh.run(&["truncate", "-s", &format!("{size_mib}M"), path(img)], &[])?;
     let seed = format!("hash_seed={FS_UUID}");
     sh.run(
@@ -246,30 +369,11 @@ fn make_image(
             "-E",
             &seed,
             "-d",
-            path(&tarball),
+            path(tarball),
             path(img),
         ],
         &[("E2FSPROGS_FAKE_TIME", FILE_EPOCH)],
     )
-}
-
-/// What the package tool could not apply as an ordinary user, applied through fakeroot's record of the tree.
-fn apply_owners_and_modes(
-    sh: &Shell,
-    format: &dyn PackageFormat,
-    tree: &Path,
-    state: &Path,
-) -> Result<(), String> {
-    if sh.dry {
-        say("fakeroot -i STATE -s STATE -- chown and chmod, per the package database's owner and mode groups");
-        return Ok(());
-    }
-    for cmd in format.owners_and_modes(tree)? {
-        let mut argv = vec!["fakeroot", "-i", path(state), "-s", path(state), "--"];
-        argv.extend(cmd.iter().map(String::as_str));
-        sh.run(&argv, &[])?;
-    }
-    Ok(())
 }
 
 /// The two builds must be the same bytes; the first becomes OUT/rootfs.img and its sha256 is printed.
@@ -279,18 +383,18 @@ fn publish(sh: &Shell, req: &Request, first: &Path, second: &Path) -> Result<(),
         let (a, b) = (sha256(first)?, sha256(second)?);
         (a == b)
             .then_some(())
-            .ok_or(format!("the two builds differ: {a} and {b}"))
+            .ok_or(format!(
+                "the two builds differ: {a} and {b}; the trees are kept (files of the namespace's other ids): {} removes them",
+                namespace::enter(&["rm".to_string(), "-rf".to_string(), req.out.join("work/tree-1").to_string_lossy().into_owned(), req.out.join("work/tree-2").to_string_lossy().into_owned()]).join(" ")
+            ))
     })?;
     sh.run(&["cp", path(first), path(&image)], &[])?;
-    sh.run(
-        &[
-            "rm",
-            "-rf",
-            path(&req.out.join("work/tree-1")),
-            path(&req.out.join("work/tree-2")),
-        ],
-        &[],
-    )?;
+    // the trees hold files of the namespace's other ids: only its root can remove them
+    let trees =
+        ["work/tree-1", "work/tree-2"].map(|t| req.out.join(t).to_string_lossy().into_owned());
+    let mut rm = vec!["rm".to_string(), "-rf".to_string()];
+    rm.extend(trees);
+    sh.run_all(&namespace::enter(&rm), &[])?;
     if !sh.dry {
         say("built twice: equal");
         say(&format!("rootfs.img sha256 {}", sha256(&image)?));
@@ -307,6 +411,19 @@ impl Shell {
     fn run(&self, argv: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
         let owned: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
         self.run_all(&owned, env)
+    }
+
+    /// Runs a command whose own output is the run's output (it says its steps as they happen).
+    fn run_through(&self, argv: &[String]) -> Result<(), String> {
+        let (program, args) = argv.split_first().ok_or("an empty command")?;
+        let status = Command::new(program)
+            .args(args)
+            .status()
+            .map_err(|e| format!("{program}: {e}"))?;
+        status
+            .success()
+            .then_some(())
+            .ok_or(format!("{} failed ({status})", argv.join(" ")))
     }
 
     fn run_all(&self, argv: &[String], env: &[(&str, &str)]) -> Result<(), String> {
@@ -333,6 +450,15 @@ impl Shell {
             };
             said.trim().to_string()
         }))
+    }
+
+    /// A step the run makes itself, in Rust: said as it is in a dry run, run (and fatal when it fails) otherwise.
+    fn step(&self, what: &str, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        if self.dry {
+            say(what);
+            return Ok(());
+        }
+        f()
     }
 
     /// A check the run makes itself: said as a step in a dry run, run (and fatal when false) otherwise.

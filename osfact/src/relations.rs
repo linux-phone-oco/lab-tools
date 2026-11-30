@@ -18,7 +18,7 @@ fn is_digest(word: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// A distro profile: read, its package format an adapter osfact has, its pins' digests digests.
+/// A distro profile: read, its package format an adapter osfact has, its pins' digests digests, each emulator's package pinned.
 pub fn profile(file: &str, text: &str) -> Result<(), String> {
     let p = distro::read(text).map_err(|e| format!("{file}: {e}"))?;
     pkgformat::for_format(&p.distro.format).map_err(|e| refusal(file, "distro.format", e))?;
@@ -33,6 +33,10 @@ pub fn profile(file: &str, text: &str) -> Result<(), String> {
                 ),
             ));
         }
+    }
+    for e in &p.emulator {
+        p.pinned(&e.package)
+            .map_err(|why| refusal(file, &format!("emulator[{}].package", e.arch), why))?;
     }
     Ok(())
 }

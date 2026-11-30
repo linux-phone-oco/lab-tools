@@ -3,7 +3,7 @@
 //! 2026-11-30-osfact-runs-package-scripts-under-qemu-user-in-a-user-namespace): a root built for another machine kind
 //! gets what its packages' install scripts make - users, groups, owners, links - because the scripts run, under
 //! qemu-user, in a user namespace of the build with its own binfmt_misc; and it is still the same bytes twice.
-//! It fails until osfact runs the scripts (today `--no-scripts`, and the profile's [[emulator]] is refused).
+//! It failed until osfact ran the scripts (seen failing 2026-11-30: the profile's [[emulator]] was refused).
 //!
 //! Where each expected value comes from: the scripts of Alpine v3.24 read from lib/apk/db/scripts.tar.gz of a root
 //! built that way by hand on the lab host, 2026-11-30 (docs research osfact-install-scripts-under-qemu, its material):
@@ -56,7 +56,7 @@ fn id_of(text: &str, name: &str, file: &str) -> String {
 }
 
 #[test]
-#[ignore = "fails until osfact runs the packages' scripts (item osfact-scripts-in-user-namespace); needs the network, unshare with subordinate ids, Linux >= 6.7, debugfs"]
+#[ignore = "builds for real: needs the network, unshare with subordinate ids, Linux >= 6.7, debugfs"]
 fn a_foreign_root_gets_what_its_packages_scripts_make_and_is_the_same_twice() {
     let out = std::env::temp_dir().join(format!("osfact-root-scripts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
@@ -91,9 +91,10 @@ fn a_foreign_root_gets_what_its_packages_scripts_make_and_is_the_same_twice() {
         "/etc/shadow is not root:shadow: {shadow}"
     );
     let helper = stat_in_image(&img, "/usr/libexec/dbus-daemon-launch-helper");
+    // debugfs prints the id right-aligned in five columns (captured 2026-11-30: `Group:   102`)
     let messagebus = id_of(&group, "messagebus", "/etc/group");
     assert!(
-        helper.contains("Mode:  04750") && helper.contains(&format!("Group: {messagebus:>4}")),
+        helper.contains("Mode:  04750") && helper.contains(&format!("Group: {messagebus:>5}")),
         "the launch helper is not 4750 root:messagebus ({messagebus}): {helper}"
     );
 

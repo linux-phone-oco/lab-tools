@@ -3,6 +3,7 @@
 //!
 //!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure); --dry-run lists its commands and changes nothing
 //!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image, built twice and compared
+//!   osfact tree now --distro FILE --arch ARCH --work DIR --tree DIR --tarball FILE   (run inside the build's user namespace by rootfs, not by hand) the root tree with its packages' scripts run, tidied, and its tar
 //!   osfact pack now --device FILE --distro FILE --parts DIR --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one device and one distro
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install), projected from the types that read it
 //!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--parts DIR]   check each file given: it is read and what it refers to exists; changes nothing
@@ -14,6 +15,7 @@ use argenv_resolve::*;
 pub enum Command {
     Install,
     Rootfs,
+    Tree,
     Pack,
     Schema,
     Check,
@@ -24,6 +26,7 @@ impl FromRaw for Command {
         match s.trim() {
             "install" => Some(Command::Install),
             "rootfs" => Some(Command::Rootfs),
+            "tree" => Some(Command::Tree),
             "pack" => Some(Command::Pack),
             "schema" => Some(Command::Schema),
             "check" => Some(Command::Check),
@@ -51,7 +54,7 @@ contract! {
     COMMAND: Command = Input {
         key: "command",
         ty: Type::Enum,
-        allowed: &["install", "rootfs", "pack", "schema", "check"],
+        allowed: &["install", "rootfs", "tree", "pack", "schema", "check"],
         arg: Some(Arg::positional(0)),
         summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile).",
         ..Input::EMPTY
@@ -61,7 +64,7 @@ contract! {
         key: "verb",
         ty: Type::Enum,
         allowed: &["now"],
-        subcommands: &[Command::Install, Command::Rootfs, Command::Pack],
+        subcommands: &[Command::Install, Command::Rootfs, Command::Tree, Command::Pack],
         arg: Some(Arg::positional(0)),
         summary: "now: say it means to act (a command that changes state needs an explicit verb).",
         ..Input::EMPTY
@@ -81,7 +84,7 @@ contract! {
     DISTRO: String, Command = Input {
         key: "distro",
         ty: Type::String,
-        subcommands: &[Command::Rootfs, Command::Pack, Command::Check],
+        subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("distro") }),
         summary: "rootfs, pack, check: the distro profile (its package format, repositories and packages).",
         ..Input::EMPTY
@@ -91,9 +94,36 @@ contract! {
         key: "arch",
         ty: Type::String,
         required: true,
-        subcommands: &[Command::Rootfs],
+        subcommands: &[Command::Rootfs, Command::Tree],
         arg: Some(Arg { value_name: "ARCH", ..Arg::long("arch") }),
         summary: "rootfs: the machine kind of the image's packages (the device's, e.g. aarch64).",
+        ..Input::EMPTY
+    };
+
+    WORK: String, Command = Input {
+        key: "work",
+        ty: Type::String,
+        subcommands: &[Command::Tree],
+        arg: Some(Arg { value_name: "DIR", ..Arg::long("work") }),
+        summary: "tree: the build's work folder (the unpacked tools and emulator are in it).",
+        ..Input::EMPTY
+    };
+
+    TREE: String, Command = Input {
+        key: "tree",
+        ty: Type::String,
+        subcommands: &[Command::Tree],
+        arg: Some(Arg { value_name: "DIR", ..Arg::long("tree") }),
+        summary: "tree: the folder the root tree is made in.",
+        ..Input::EMPTY
+    };
+
+    TARBALL: String, Command = Input {
+        key: "tarball",
+        ty: Type::String,
+        subcommands: &[Command::Tree],
+        arg: Some(Arg { value_name: "FILE", ..Arg::long("tarball") }),
+        summary: "tree: the tar the root tree is written to, with the owners the scripts set.",
         ..Input::EMPTY
     };
 
