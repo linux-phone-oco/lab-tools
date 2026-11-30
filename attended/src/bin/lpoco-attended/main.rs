@@ -16,6 +16,7 @@ use std::process::Command;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
+    lpoco_attended::refuse_renamed_flags();
     let r = Contract::parse_and_lint(OnProblems::FailOnError);
     if Contract::HELP.get_from(&r).unwrap_or(false) {
         print!("{}", cli::usage("lpoco-attended"));
@@ -90,7 +91,7 @@ fn passed_on(r: &Resolution) -> Vec<String> {
         ("--log", Contract::LOG.get_from(r)),
         ("--device", Contract::DEVICE.get_from(r)),
         ("--until", Contract::UNTIL.get_from(r)),
-        ("--part", Contract::PART.get_from(r)),
+        ("--stage", Contract::STAGE.get_from(r)),
         ("--from", Contract::FROM.get_from(r)),
         ("--call-limit", Contract::CALL_LIMIT.get_from(r)),
         ("--tail-limit", Contract::TAIL_LIMIT.get_from(r)),

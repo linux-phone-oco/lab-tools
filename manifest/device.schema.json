@@ -148,11 +148,11 @@
         "$ref": "#/definitions/KernelBuild"
       }
     },
-    "part_builds": {
+    "static_builds": {
       "description": "The static aarch64 binaries made from a crate at a commit in the sandbox, by name",
       "type": "object",
       "additionalProperties": {
-        "$ref": "#/definitions/PartBuild"
+        "$ref": "#/definitions/StaticBuild"
       }
     },
     "images": {
@@ -1283,7 +1283,7 @@
           ]
         },
         "hooks": {
-          "description": "step name to executable (relative to the manifest): `parts` runs on kernel and ramdisk before packing",
+          "description": "step name to executable (relative to the manifest): `inputs` runs on kernel and ramdisk before packing",
           "type": [
             "object",
             "null"
@@ -1896,8 +1896,8 @@
         "sha256"
       ]
     },
-    "PartBuild": {
-      "description": "`[part_builds.NAME]`: one binary and how it is made.",
+    "StaticBuild": {
+      "description": "`[static_builds.NAME]`: one binary and how it is made.",
       "type": "object",
       "properties": {
         "repo": {

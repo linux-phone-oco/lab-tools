@@ -2,7 +2,7 @@
 //! The invocation surface every attended procedure has, declared once with argenv: its arguments and the
 //! environment variables the library reads. A lane's entry file declares none of it.
 //!
-//!   PROCEDURE [--dry-run] [--log FILE] [--device DEVICE] [--until FIRST_PROMPT] [--part NAME]
+//!   PROCEDURE [--dry-run] [--log FILE] [--device DEVICE] [--until FIRST_PROMPT] [--stage NAME]
 //!   PROCEDURE --help
 
 use argenv_resolve::*;
@@ -59,11 +59,11 @@ contract! {
         ..Input::EMPTY
     };
 
-    PART: String = Input {
-        key: "part",
+    STAGE: String = Input {
+        key: "stage",
         ty: Type::String,
-        arg: Some(Arg { value_name: "NAME", ..Arg::long("part") }),
-        summary: "Run one named part of the procedure instead of the whole (the entry file says which it has).",
+        arg: Some(Arg { value_name: "NAME", ..Arg::long("stage") }),
+        summary: "Run one named stage of the procedure instead of the whole (the entry file says which it has).",
         ..Input::EMPTY
     };
 

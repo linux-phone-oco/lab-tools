@@ -462,7 +462,7 @@ fn a_firmware_declaration_that_would_break_the_extractors_toml_or_leave_its_fold
     assert!(Manifest::parse(&t).unwrap_err().contains("firmware"));
 }
 
-/// `[part_builds.NAME]` (item recipe-static-binary-part): a static aarch64 binary made from a crate at a commit in
+/// `[static_builds.NAME]` (item recipe-static-binary-part): a static aarch64 binary made from a crate at a commit in
 /// the sandbox. The repository and the commit name what is read, the crate's folder and the binary what is built,
 /// the sha256 what it must be.
 #[test]
@@ -471,7 +471,7 @@ fn a_part_build_names_its_repository_commit_crate_and_binary_and_the_sha256_it_m
     let rev = "0e20c7a89ac5748fbd38f59a2b66324aad84cbbb";
     let row = |name: &str, extra: &str, sha: &str| {
         format!(
-            "[part_builds.{name}]\nrepo = \"https://github.com/linux-phone-oco/google-walleye-lab.git\"\nrev = \"{rev}\"\nbin = \"walleye-reboot\"\nsha256 = \"{sha}\"\n{extra}"
+            "[static_builds.{name}]\nrepo = \"https://github.com/linux-phone-oco/google-walleye-lab.git\"\nrev = \"{rev}\"\nbin = \"walleye-reboot\"\nsha256 = \"{sha}\"\n{extra}"
         )
     };
     let one = |extra: &str| Manifest::parse(&format!("{HEAD}{}", row("p", extra, &sha)));
@@ -502,7 +502,7 @@ fn a_part_build_names_its_repository_commit_crate_and_binary_and_the_sha256_it_m
         "a binary named like a cargo option"
     );
     assert!(
-        bad("[part_builds.p]", "[part_builds.P]").is_err(),
+        bad("[static_builds.p]", "[static_builds.P]").is_err(),
         "a name with a capital"
     );
     assert!(
@@ -518,7 +518,7 @@ fn a_part_build_names_its_repository_commit_crate_and_binary_and_the_sha256_it_m
     assert!(e.contains("same sha256"), "{e}");
 }
 
-/// `[part_builds.NAME]` with `nixpkgs` (item part-busybox-recipe): a program that is not a crate, as busybox is not,
+/// `[static_builds.NAME]` with `nixpkgs` (item part-busybox-recipe): a program that is not a crate, as busybox is not,
 /// is the pinned nixpkgs' own static aarch64 build of it. It names the package and the file it leaves, and the sha256
 /// it must have; a repository, a commit or a crate folder next to it would be a second source and is refused.
 #[test]
@@ -526,7 +526,7 @@ fn a_part_build_of_a_nixpkgs_program_names_the_package_and_the_binary_and_has_no
     let sha = "cd".repeat(32);
     let one = |body: &str| {
         Manifest::parse(&format!(
-            "{HEAD}[part_builds.busybox]\n{body}sha256 = \"{sha}\"\n"
+            "{HEAD}[static_builds.busybox]\n{body}sha256 = \"{sha}\"\n"
         ))
     };
     assert!(one("nixpkgs = \"busybox\"\nbin = \"busybox\"\n").is_ok());
@@ -559,4 +559,20 @@ fn a_part_build_of_a_nixpkgs_program_names_the_package_and_the_binary_and_has_no
     ] {
         assert!(one(body).is_err(), "{what} was accepted");
     }
+}
+
+/// Item part-word-renames: `[part_builds]` is `[static_builds]` and the boot hook `parts` is `inputs` ("part" keeps one
+/// meaning, osfact's declared unit; decision 2026-11-30-osfact-declarations-stay-data-distribution-x-device): each old
+/// word is refused naming the new one, not read as an alias.
+#[test]
+fn the_old_part_builds_table_and_parts_hook_are_refused_naming_the_new_words() {
+    let body = "bin = \"b\"\nnixpkgs = \"busybox\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n";
+    let e = Manifest::parse(&format!("{HEAD}[part_builds.busybox]\n{body}")).unwrap_err();
+    assert!(
+        e.contains("part_builds") && e.contains("static_builds"),
+        "{e}"
+    );
+    assert!(Manifest::parse(&format!("{HEAD}[static_builds.busybox]\n{body}")).is_ok());
+    let e = Manifest::parse(&format!("{HEAD}[boot.hooks]\nparts = \"x.sh\"\n")).unwrap_err();
+    assert!(e.contains("parts") && e.contains("inputs"), "{e}");
 }

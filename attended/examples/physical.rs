@@ -1,6 +1,6 @@
 #!/usr/bin/env rust-script
 //! Physical acts as a lane writes them: the step names the act, a bench does it. Nothing here declares a rig, so a person
-//! does each act; `--part rig` puts a stand-in relay on the bench that claims unplug_usb and none other, `--part rig-power`
+//! does each act; `--stage rig` puts a stand-in relay on the bench that claims unplug_usb and none other, `--stage rig-power`
 //! one that also claims press_power.
 //!
 //! ```cargo
@@ -32,7 +32,7 @@ impl Bench for Relay {
 
 fn main() {
     let _run = procedure("press, plug and look", "xiaomi-surya");
-    match part().as_deref() {
+    match stage().as_deref() {
         Some("rig") => bench(Relay { power: false }),
         Some("rig-power") => bench(Relay { power: true }),
         _ => {}

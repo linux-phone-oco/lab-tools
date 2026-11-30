@@ -291,7 +291,7 @@ Prints the Nix store path of `[images.NAME]` (its `sha256` and the file name of 
 `LPOCO_IMAGE_CACHE`). Else a file under `--seed` (`LPOCO_IMAGE_SEED`) whose sha256 it is is taken into the store - how a
 hand-built image enters once. Else it is built from `[images.NAME.recipe]` in Nix's sandbox as a fixed-output derivation
 whose `outputHash` is the declared sha256, so Nix refuses a build that is not that image, and the result is copied to the
-cache. A recipe is another image of the manifest with parts swapped in, each part named by its file's sha256:
+cache. A recipe is another image of the manifest with inputs swapped in, each named by its file's sha256:
 
     [images.z21]
     path = "images-z21/boot-z21.img"
@@ -307,7 +307,7 @@ and no Python. Proof: `bringup/tests/ensure.rs` (where nix or avbtool, which mak
 absent it says "not measured"); measured on the lab 2026-11-23 for walleye's z21 from z20 and its dtb.
 
 `--rebuild` proves a declared sha256 against its recipe (decision 2026-11-24-a-recipe-sha-is-proved-by-a-rebuild): it
-builds the recipe in the sandbox as a plain derivation, ignoring the store, the cache and the seed (the recipe's parts are
+builds the recipe in the sandbox as a plain derivation, ignoring the store, the cache and the seed (the recipe's inputs are
 still found by their sha256; `nix-build --check`, no substituters), and fails unless the result is the declared sha256, naming the image and both. It publishes
 no image and is refused with `--dry-run`, and a kernel build name is refused. Each input (control, kernel, dtb, ramdisk) that is an image with a recipe of its own is rebuilt first, once, the same way, and fails the run naming itself; one with no recipe (a seed) is said `not proved, it has no recipe (a seed)`, not failed. A lab's CI calls it per image whose recipe or sha256 a change touches; plain
 `ensure` serves by sha256 and does not prove it. Proof: `bringup/tests/ensure.rs`
@@ -338,22 +338,22 @@ image-recipes-how-it-stands, measurement 4). A recipe whose `kernel` sha256 a `[
 when nothing holds it. Proof: `bringup/tests/ensure_kernel.rs` (a stand-in tree with the kernel's make interface; the real
 tree is measured on the lab and recorded as research).
 
-A program for the phone is a part: `[part_builds.NAME]` makes a static aarch64 binary from a crate at a commit, and `image
+A program for the phone is a part: `[static_builds.NAME]` makes a static aarch64 binary from a crate at a commit, and `image
 ensure NAME` takes it the same ways (store, cache, seed) before building it. `--rebuild NAME` builds it again, ignoring
 those, runs `nix-build --check` on it and fails unless it is the declared sha256:
 
-    [part_builds.walleye-reboot]
+    [static_builds.walleye-reboot]
     repo = "https://github.com/linux-phone-oco/google-walleye-lab.git"
     rev = "41f3b5fd..."          # the commit the crate is read at (on a branch or tag of the repo): a tag can move
     crate = "tools/walleye-reboot"  # the folder with its Cargo.toml and Cargo.lock; "." when none
     bin = "walleye-reboot"       # the binary the crate builds
     sha256 = "..."               # what the build must be: Nix refuses any other bytes
 
-`bringup/src/part.nix` runs the crate's unit tests first (a failing one stops the build), then builds it for
+`bringup/src/static.nix` runs the crate's unit tests first (a failing one stops the build), then builds it for
 `aarch64-unknown-linux-gnu` with `+crt-static` and `-Zbuild-std` (the std library from the pinned toolchain's own source),
 the crates vendored from the crate's `Cargo.lock`, the paths remapped, and the store paths the static glibc carries
 overwritten in place, so the file refers to nothing. The result is a plain, non-executable file: the ramdisk that packs it
-gives the mode. A failure names the part. Proof: `bringup/tests/ensure_part.rs` (a stand-in crate; the compiler, std and
+gives the mode. A failure names the part. Proof: `bringup/tests/ensure_static.rs` (a stand-in crate; the compiler, std and
 linker are the real ones). Whether the ramdisk that packs such binaries is itself a recipe is not decided here (backlog).
 Limits, measured by reading nixpkgs' `importCargoLock`: the crate is a standalone one (its own `Cargo.lock`; not a member of
 a workspace), with crates.io dependencies only (a git dependency fails offline, loudly, naming the part). `--rebuild
@@ -366,12 +366,12 @@ A program that is not a crate (busybox is C) is a part of the other form: `nixpk
 or `crate` beside it (the manifest refuses a second source). The file is copied, its one store path overwritten as above, and
 held to the declared `sha256` the same way; `--rebuild` proves it the same way:
 
-    [part_builds.busybox]
+    [static_builds.busybox]
     nixpkgs = "busybox"          # the pinned nixpkgs' static aarch64 busybox (1.37.0, musl at the pin of 2026-11)
     bin = "busybox"
     sha256 = "7593d31b..."       # busybox's own bytes, as Nix measured them; a pin bump changes them, as for a crate
 
-Proof: `a_part_of_a_nixpkgs_program_...` in `bringup/tests/ensure_part.rs`. This is not walleye's `build-busybox.sh` (1.36.1,
+Proof: `a_part_of_a_nixpkgs_program_...` in `bringup/tests/ensure_static.rs`. This is not walleye's `build-busybox.sh` (1.36.1,
 glibc, a defconfig): the ramdisk's busybox changes with the declaration, and walleye adopts it in its own item.
 
 ### lpoco bringup kernel: a phone's test kernel from its named list
@@ -506,11 +506,11 @@ A device that runs `boot_once(NAME)` or `back_to_known_good()` declares `[kernel
 `phone().root(..)` run a script on the phone through `lpoco lab phone sh|root` (`LPOCO_ATTENDED_DEVLAB` names another
 program). The first failing step stops the run, is named, and the run exits 1; `ask_author` waits for "ok" (anything
 else stops the run and is logged); `--dry-run` walks the list and touches nothing; `--log FILE` is the log a lane
-files (appended to). `--until FIRST_PROMPT` runs the steps before the first `ask_author` and stops there with exit 0, never asking, so a keeper runs everything that needs no author; `--call-limit SECONDS` (or `LPOCO_ATTENDED_CALL_LIMIT`; no limit unless given, since devlab itself waits ten minutes or more for a boot) cuts a call to the phone that hangs, with what it started, and fails its step naming the limit; `--tail-limit SECONDS` (or `LPOCO_ATTENDED_TAIL_LIMIT`; 30 s unless given) bounds how long the output of a call that has ended may take to end (a daemon it left on the pipes, or a signal, ends the wait) and fails its step naming the bound; `--part NAME` runs one named part of a procedure (`part()` in the entry file, `unknown_part(name, &[..])` refuses the rest, exit 2; `examples/parts.rs`) - the parts a keeper may run alone hold no prompt and no risky step. A step may say the most it takes (`Step::within(SECONDS)`): after a boot from memory of an image whose `[images.NAME]` declares `self_reboot_window`, the boot's wait (the image's own `boot_wait`, below its window, else `[boot] device_wait`) and the bounds of the steps after it are summed, and the run (a dry run too) is refused, naming the steps, before the first step that would end past the window (a real run is judged as its steps come, so the phone is already booted then: the dry run is the gate before the phone is touched; a step with no bound counts as not known yet, 0 s; `check_from_within(NAME, SOURCE, SECONDS, ..)` is `check_from` with a bound; a step that reboots the phone another way ends the window). A `Step` is the one step type for this runner and the unattended one; library steps (`steps::`)
+files (appended to). `--until FIRST_PROMPT` runs the steps before the first `ask_author` and stops there with exit 0, never asking, so a keeper runs everything that needs no author; `--call-limit SECONDS` (or `LPOCO_ATTENDED_CALL_LIMIT`; no limit unless given, since devlab itself waits ten minutes or more for a boot) cuts a call to the phone that hangs, with what it started, and fails its step naming the limit; `--tail-limit SECONDS` (or `LPOCO_ATTENDED_TAIL_LIMIT`; 30 s unless given) bounds how long the output of a call that has ended may take to end (a daemon it left on the pipes, or a signal, ends the wait) and fails its step naming the bound; `--stage NAME` runs one named part of a procedure (`part()` in the entry file, `unknown_part(name, &[..])` refuses the rest, exit 2; `examples/parts.rs`) - the parts a keeper may run alone hold no prompt and no risky step. A step may say the most it takes (`Step::within(SECONDS)`): after a boot from memory of an image whose `[images.NAME]` declares `self_reboot_window`, the boot's wait (the image's own `boot_wait`, below its window, else `[boot] device_wait`) and the bounds of the steps after it are summed, and the run (a dry run too) is refused, naming the steps, before the first step that would end past the window (a real run is judged as its steps come, so the phone is already booted then: the dry run is the gate before the phone is touched; a step with no bound counts as not known yet, 0 s; `check_from_within(NAME, SOURCE, SECONDS, ..)` is `check_from` with a bound; a step that reboots the phone another way ends the window). A `Step` is the one step type for this runner and the unattended one; library steps (`steps::`)
 return a `Step`. Not covered: a step whose call has not ended and no `--call-limit` is given (the log names the step that began).
 
 A procedure reads its device's values by name, never from constants (decision 2026-11-19-attended-keys-in-the-manifest): `dev("health.battery_floor_mv")` is a key of the table that owns the fact, `proc("window")` a key of its own `[procedures.NAME]` (NAME is the procedure's name in lowercase words joined by `-`, `boot the pmicwdt kernel` is `boot-the-pmicwdt-kernel`); both give a `Val` (`.int()`, `.float()`, `.text()`). A missing key, or one of another kind, ends the run with exit 2 naming it, so `--dry-run` finds it before any step. The homes: `[connection]` `shell_port`, `shell_address`; `[tools]` `adb`, `fastboot` beside `lpoco`; `[health]` `battery_floor_mv` with `battery_source = "fastboot-getvar"`; `[boot]` `device_wait`, `back_wait` (seconds); `[images]` `dir` and `[images.NAME]` `path` (relative to the device repo) and `sha256`; `[procedures.NAME]` numbers and words only for what no other table owns (a second procedure that needs one lifts it to the owning table).
-A device repo keeps its procedures as `procedures/NAME.rs` beside its `device.toml` (decision 2026-11-19-procedures-one-shape), and `lpoco attended` is their front door: `lpoco attended new NAME` writes `procedures/NAME.rs` for the repo's device (codename read from its device.toml; the repo's own `procedures/steps` crate, when there is one, is already in the cargo block; it refuses an existing file or a name that is not lowercase words, digits and hyphens), `lpoco attended run NAME [--dry-run] [--log FILE] [--device FILE] [--until FIRST_PROMPT] [--part NAME] [--call-limit SECONDS] [--tail-limit SECONDS]` hands those options to the procedure and returns its exit code, and `lpoco attended check` dry-runs every procedure (each with its own throw-away log) and names each that fails, exit 1. `check --host` also runs the lab's installed lab program (`LPOCO_ATTENDED_DEVLAB`, devlab when none) on the repo's device.toml - `lpoco lab --version`, then `lpoco lab --device FILE keeper status`, each cut after 30 s - so a procedure is ready only when the host's own tools read its manifest; a refusal names the binary, its version and what it said. `LPOCO_ATTENDED_LIB=PATH` makes `new` depend on a checkout instead of this release's tag; `LPOCO_ATTENDED_RUST_SCRIPT` names the rust-script program.
+A device repo keeps its procedures as `procedures/NAME.rs` beside its `device.toml` (decision 2026-11-19-procedures-one-shape), and `lpoco attended` is their front door: `lpoco attended new NAME` writes `procedures/NAME.rs` for the repo's device (codename read from its device.toml; the repo's own `procedures/steps` crate, when there is one, is already in the cargo block; it refuses an existing file or a name that is not lowercase words, digits and hyphens), `lpoco attended run NAME [--dry-run] [--log FILE] [--device FILE] [--until FIRST_PROMPT] [--stage NAME] [--call-limit SECONDS] [--tail-limit SECONDS]` hands those options to the procedure and returns its exit code, and `lpoco attended check` dry-runs every procedure (each with its own throw-away log) and names each that fails, exit 1. `check --host` also runs the lab's installed lab program (`LPOCO_ATTENDED_DEVLAB`, devlab when none) on the repo's device.toml - `lpoco lab --version`, then `lpoco lab --device FILE keeper status`, each cut after 30 s - so a procedure is ready only when the host's own tools read its manifest; a refusal names the binary, its version and what it said. `LPOCO_ATTENDED_LIB=PATH` makes `new` depend on a checkout instead of this release's tag; `LPOCO_ATTENDED_RUST_SCRIPT` names the rust-script program.
 A check names its source (decision 2026-11-23-a-stop-is-read-before-the-fix): `check_from(what, source, ..)` says where the value it expects came from - `research:ID` (a research row of the base; taken as named), a path ending `.md` (a doc), or a path under a `research` folder (text a phone printed, captured), read from the folder of the device's `device.toml`. The dry run, so `lpoco attended check`, exits 1 naming the check when the source is empty, the file is missing, holds nothing or is not text, is not under a `research` folder (a typed stand-in) or leaves the repository by `..` or an absolute path; `check(what, ..)` names none and is refused the same way, and `lpoco attended new` writes `research:ROW-ID`, which is refused until the row's id replaces it. A real run does not read the source. Not looked up: that a `research:ID` row exists in the base, and that a captured file holds what the check expects.
 
 `lpoco-attended` has its own version, tagged only when `attended/` changes (it names `lpoco-manifest` by a released git tag, not by path). `lpoco-manifest` (`lpoco manifest schema`) is tagged only when `manifest/` changes, so that tag can be pinned with an edge; a manifest change still moves its path dependents, and the family moves together. The lab host does not install it: a procedure is run as a rust-script at that tag, and `lpoco attended` runs at whatever version is on PATH.

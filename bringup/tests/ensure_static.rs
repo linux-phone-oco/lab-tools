@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! recipe-static-binary-part: `lpoco-bringup image ensure NAME` for a `[part_builds.NAME]` builds a static aarch64
+//! recipe-static-binary-part: `lpoco-bringup image ensure NAME` for a `[static_builds.NAME]` builds a static aarch64
 //! binary from a crate at a git commit in Nix's sandbox as a fixed-output derivation (decisions
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths and 2026-11-24-a-recipe-sha-is-proved-by-a-rebuild).
 //! The crate here is a stand-in with no dependencies and one unit test; the compiler, the std library built from
 //! source (-Zbuild-std), the cross linker and the static glibc are the real ones of the pinned nixpkgs. Where nix is
 //! absent the test says "not measured".
 //! The expected sha256 is not read back from a build of this run: it was taken once from the "hash mismatch" Nix
-//! printed for a zero sha256 (2026-11-27, bringup/src/part.nix), and a later run, in another folder with another
+//! printed for a zero sha256 (2026-11-27, bringup/src/static.nix), and a later run, in another folder with another
 //! commit, built the same bytes under it and `nix-build --check` found them again; it holds for any path and any
 //! commit that carries the same three crate files. The file's kind is read from its ELF header, never from the
 //! build's own say-so.
@@ -24,7 +24,7 @@ const MEASURED: &str = "719d74cbdf23510300a968976624a9e7bda944646f1610e5064dbde0
 
 fn tmp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
-        "lpoco-bringup-ensure-part-{}-{name}",
+        "lpoco-bringup-ensure-static-{}-{name}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&d);
@@ -86,7 +86,7 @@ fn manifest(dir: &Path, repo: &Path, rev: &str, sha: &str) -> PathBuf {
     fs::write(
         &p,
         format!(
-            "{base}\n[part_builds.standin]\nrepo = \"file://{}\"\nrev = \"{rev}\"\ncrate = \"crates/standin\"\nbin = \"standin\"\nsha256 = \"{sha}\"\n",
+            "{base}\n[static_builds.standin]\nrepo = \"file://{}\"\nrev = \"{rev}\"\ncrate = \"crates/standin\"\nbin = \"standin\"\nsha256 = \"{sha}\"\n",
             repo.display()
         ),
     )
@@ -112,7 +112,7 @@ fn forget(dir: &Path, sha: &str) {
             "--print-fixed-path",
             "sha256",
             sha,
-            &format!("part-{}", &sha[..12]),
+            &format!("static-{}", &sha[..12]),
         ],
     );
     let _ = Command::new("nix-store")
@@ -251,7 +251,7 @@ fn a_part_whose_unit_test_fails_is_not_built() {
 }
 
 /// The sha256 of the pinned nixpkgs' static aarch64 busybox 1.37.0 (musl) at bin/busybox, its one store path scrubbed
-/// as a part's is. Taken once from the "hash mismatch" Nix printed for a zero sha256 (2026-11-27, bringup/src/part.nix),
+/// as a part's is. Taken once from the "hash mismatch" Nix printed for a zero sha256 (2026-11-27, bringup/src/static.nix),
 /// not from a build of this run; the test's `--rebuild` finds the same bytes again.
 const BUSYBOX: &str = "7593d31b555f67d197296966c05f8474be4e8f073ff4e39ba72aa50476d32ad2";
 
@@ -272,7 +272,7 @@ fn a_part_of_a_nixpkgs_program_is_its_static_aarch64_build_held_to_its_sha256_an
     fs::write(
         &device,
         format!(
-            "{base}\n[part_builds.busybox]\nnixpkgs = \"busybox\"\nbin = \"busybox\"\nsha256 = \"{BUSYBOX}\"\n"
+            "{base}\n[static_builds.busybox]\nnixpkgs = \"busybox\"\nbin = \"busybox\"\nsha256 = \"{BUSYBOX}\"\n"
         ),
     )
     .unwrap();
@@ -328,7 +328,7 @@ fn a_nixpkgs_part_whose_package_does_not_make_the_declared_sha256_fails_naming_t
     fs::write(
         &device,
         format!(
-            "{base}\n[part_builds.busybox]\nnixpkgs = \"busybox\"\nbin = \"busybox\"\nsha256 = \"{wrong}\"\n"
+            "{base}\n[static_builds.busybox]\nnixpkgs = \"busybox\"\nbin = \"busybox\"\nsha256 = \"{wrong}\"\n"
         ),
     )
     .unwrap();

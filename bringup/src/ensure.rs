@@ -5,7 +5,7 @@
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths). What is built or seeded is copied to the cache.
 //! The path an image has in the store is computed from its sha256 and name alone (`nix-store --print-fixed-path`).
 
-use lpoco_manifest::{images::Recipe, KernelBuild, Manifest, PartBuild, PartSource};
+use lpoco_manifest::{images::Recipe, KernelBuild, Manifest, StaticBuild, StaticSource};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use std::process::Command;
 
 const GENERIC_DERIVATION: &str = include_str!("ensure.nix");
 const KERNEL_DERIVATION: &str = include_str!("kernel.nix");
-const PART_DERIVATION: &str = include_str!("part.nix");
+const STATIC_DERIVATION: &str = include_str!("static.nix");
 const KERNEL_REPO: &str = "https://github.com/linux-phone-oco/linux.git";
 const NIXPKGS_PIN: &str = include_str!("../../nixpkgs.nix");
 const NIX: [&str; 2] = ["--extra-experimental-features", "nix-command"];
@@ -60,8 +60,8 @@ pub fn ensure(
         if let Some(k) = manifest.kernel_builds.get(name) {
             return ensure_kernel(name, k, sources, say);
         }
-        if let Some(p) = manifest.part_builds.get(name) {
-            return ensure_part(name, p, sources, say, false);
+        if let Some(p) = manifest.static_builds.get(name) {
+            return ensure_static(name, p, sources, say, false);
         }
     }
     let (wanted, recipe) = image(manifest, name)?;
@@ -128,8 +128,8 @@ fn rebuild_one(
             "{name}: --rebuild is for an image with a recipe; {name} is a kernel build"
         ));
     }
-    if let Some(p) = manifest.part_builds.get(name).filter(|_| !named) {
-        let path = ensure_part(name, p, sources, say, true)?;
+    if let Some(p) = manifest.static_builds.get(name).filter(|_| !named) {
+        let path = ensure_static(name, p, sources, say, true)?;
         proving.done.push(name.to_string());
         return Ok(path);
     }
@@ -309,8 +309,8 @@ pub fn plan(
     if !named && manifest.kernel_builds.contains_key(name) {
         return Ok((Origin::Build, PathBuf::new()));
     }
-    if let Some(p) = manifest.part_builds.get(name).filter(|_| !named) {
-        return plan_held(name, &part_wanted(p), true, sources);
+    if let Some(p) = manifest.static_builds.get(name).filter(|_| !named) {
+        return plan_held(name, &static_wanted(p), true, sources);
     }
     let (wanted, recipe) = image(manifest, name)?;
     plan_held(name, &wanted, recipe.is_some(), sources)
@@ -715,26 +715,26 @@ fn ensure_kernel(
     Ok(path)
 }
 
-/// The name a part's binary has in the store: by its sha256, as a kernel file is.
-fn part_wanted(p: &PartBuild) -> Wanted {
+/// The name a static binary has in the store: by its sha256, as a kernel file is.
+fn static_wanted(p: &StaticBuild) -> Wanted {
     Wanted {
         sha256: p.sha256.clone(),
-        name: format!("part-{}", &p.sha256[..12]),
+        name: format!("static-{}", &p.sha256[..12]),
     }
 }
 
-/// The binary `[part_builds.NAME]`: its store path, held by its sha256 or built from its crate's commit (or taken from a nixpkgs package) in the
+/// The binary `[static_builds.NAME]`: its store path, held by its sha256 or built from its crate's commit (or taken from a nixpkgs package) in the
 /// sandbox (unit tests first). With `rebuild` the store, cache and seed are ignored, the build is held to nothing but
 /// run twice by `nix-build --check`, and its sha256 is compared to the declared one (decision
 /// 2026-11-24-a-recipe-sha-is-proved-by-a-rebuild); nothing is published. Any failure names the part.
-fn ensure_part(
+fn ensure_static(
     name: &str,
-    p: &PartBuild,
+    p: &StaticBuild,
     sources: &Sources,
     say: &mut dyn FnMut(String),
     rebuild: bool,
 ) -> Result<PathBuf, String> {
-    let wanted = part_wanted(p);
+    let wanted = static_wanted(p);
     if !rebuild {
         if let Some(path) = held(&wanted, sources, say, name).map_err(|e| format!("{name}: {e}"))? {
             return Ok(path);
@@ -746,13 +746,13 @@ fn ensure_part(
         ("bin", p.bin.clone()),
     ];
     let from = match p.source().map_err(|e| format!("{name}: {e}"))? {
-        PartSource::Crate { repo, rev, krate } => {
+        StaticSource::Crate { repo, rev, krate } => {
             args.push(("repo", repo.to_string()));
             args.push(("rev", rev.to_string()));
             args.push(("crate", krate.to_string()));
             format!("crate {krate} at {}", &rev[..12])
         }
-        PartSource::Nixpkgs(attr) => {
+        StaticSource::Nixpkgs(attr) => {
             args.push(("nixpkgs", attr.to_string()));
             format!("nixpkgs {attr}")
         }
@@ -761,7 +761,7 @@ fn ensure_part(
         args.push(("rebuild", "1".to_string()));
     }
     let scratch = scratch(name)?;
-    let result = nix_build(&scratch, "part.nix", PART_DERIVATION, &args);
+    let result = nix_build(&scratch, "static.nix", STATIC_DERIVATION, &args);
     let _ = fs::remove_dir_all(&scratch);
     let path = PathBuf::from(result.map_err(|e| format!("{name}: {e}"))?);
     if rebuild {
