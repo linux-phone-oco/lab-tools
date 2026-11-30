@@ -189,6 +189,7 @@ fn the_root_of_the_composed_parts_equals_the_root_of_todays_profile() {
     let with_emulator = |mut p: distro::Profile| {
         p.emulator = alpine.emulator.clone();
         p.distro.per_machine = alpine.distro.per_machine.clone();
+        p.distro.per_machine_form = alpine.distro.per_machine_form;
         p.pin.extend(
             alpine
                 .pin

@@ -22,8 +22,9 @@ packages = [
 # The package that carries the distro's signing keys; the format's tool checks every other package against them.
 keys_package = "alpine-keys"
 required_paths = ["sbin/init"]
-# made by dbus's script, one per machine: emptied, the init makes it at the first boot
+# made by dbus's script, one per machine: removed, dbus-uuidgen --ensure makes it at the first boot
 per_machine = ["etc/machine-id"]
+per_machine_form = "absent"
 
 # The two downloads nothing can check before they run (apk checks every other package against the keys), so the
 # build checks them: a download whose sha256 is not here stops the build. Source: google-walleye-lab rootfs/pins.

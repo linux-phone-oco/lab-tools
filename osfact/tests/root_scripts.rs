@@ -10,7 +10,7 @@
 //! dbus-1.16.2-r2.pre-install `adduser -S ... messagebus`; dnsmasq-2.92_p2-r0.pre-install `adduser -S ... dnsmasq`;
 //! busybox-1.37.0-r31.post-install `busybox --install -s` and `adduser -S ... klogd`;
 //! alpine-baselayout-3.7.2-r1 pre-install `addgroup -S -g 42 shadow`, post-install `chown root:shadow etc/shadow`;
-//! dbus post-install `dbus-uuidgen --ensure=/etc/machine-id` (a per-machine id: the profile's per_machine empties it).
+//! dbus post-install `dbus-uuidgen --ensure=/etc/machine-id` (a per-machine id: the distribution's per_machine removes it).
 //! The setuid helper /usr/libexec/dbus-daemon-launch-helper is 4750 root:messagebus in that root (find -printf).
 //! Needs the network, unshare with a subordinate id range (newuidmap), Linux 6.7 or later (binfmt_misc in a user
 //! namespace), e2fsprogs' debugfs and sha256sum:
@@ -105,11 +105,16 @@ fn a_foreign_root_gets_what_its_packages_scripts_make_and_is_the_same_twice() {
         "/sbin/init: {init}"
     );
 
-    // the machine's own id is made at its first boot, never baked into every image
-    let id = file_in_image(&img, "/etc/machine-id");
+    // the machine's own id is made at its first boot, never baked into every image; absent, not empty (an empty file fails dbus)
+    let id = stat_in_image(&img, "/etc/machine-id");
+    // the measuring path is shown on a known file first: debugfs prints a missing path to stderr, so stdout is empty
     assert!(
-        id.trim().is_empty(),
-        "/etc/machine-id is baked into the image: {id}"
+        stat_in_image(&img, "/etc/passwd").contains("Type: regular"),
+        "debugfs stat does not show a file that is there"
+    );
+    assert!(
+        !id.contains("Type:"),
+        "/etc/machine-id is in the image (absent, so dbus-uuidgen --ensure makes it): {id}"
     );
 
     assert!(

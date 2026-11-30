@@ -3,7 +3,7 @@
 //! root of a user namespace of the build, its packages' install scripts run (under the profile's user-mode emulator
 //! when the root is of another machine kind), an ext4 image of its tar (mke2fs -d), built twice and compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
-use crate::distro::{self, Profile};
+use crate::distro::{self, PerMachineForm, Profile};
 use crate::pkgformat::{self, PackageFormat};
 use crate::{after_scripts, namespace, root_links};
 use sha2::{Digest, Sha256};
@@ -238,12 +238,20 @@ fn tidy_after_scripts(
     )?;
     sh.step(
         &format!(
-            "empty the files that name one machine: {}",
+            "{} the files that name one machine: {}",
+            match profile.distro.per_machine_form {
+                PerMachineForm::Empty => "empty",
+                PerMachineForm::Absent => "remove",
+            },
             profile.distro.per_machine.join(", ")
         ),
         || {
-            for done in after_scripts::empty_per_machine(tree, &profile.distro.per_machine)? {
-                say(&format!("emptied {done}"));
+            for done in after_scripts::settle_per_machine(
+                tree,
+                &profile.distro.per_machine,
+                profile.distro.per_machine_form,
+            )? {
+                say(&format!("settled {done}"));
             }
             Ok(())
         },

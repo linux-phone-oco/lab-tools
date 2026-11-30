@@ -15,8 +15,9 @@ init = "openrc"
 packages = ["alpine-base", "dbus", "dnsmasq"]
 keys_package = "alpine-keys"
 required_paths = ["sbin/init"]
-# a file the scripts make that names one machine, not the image: emptied, so each phone makes its own at first boot
+# a file the scripts make that names one machine, not the image: removed, so each phone makes its own at first boot
 per_machine = ["etc/machine-id"]
+per_machine_form = "absent"
 
 [[pin]]
 name = "apk-tools-static"

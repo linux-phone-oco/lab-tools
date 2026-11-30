@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a root keeps of the packages' install scripts and what it must not: the same bytes twice, and nothing that
 //! names one machine. After the scripts ran, osfact removes the tools' backup files, empties the files the profile
-//! calls per machine and sets the last-change day of the shadow file to the build's fixed day. Unix file formats
+//! calls per machine (emptied or removed, as the distribution says) and sets the last-change day of the shadow file to the build's fixed day. Unix file formats
 //! only (passwd, group and shadow's colon-separated lines), no distribution named. Source: the research
 //! osfact-install-scripts-under-qemu, "What makes a script-run root reproducible" (2026-11-30: two builds differed
 //! only in /etc/machine-id, the build log and, across days, the last-change field of /etc/shadow).
 
+use crate::distro::PerMachineForm;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -74,8 +75,13 @@ pub fn remove_leftovers(tree: &Path, records: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Empties each per-machine file the scripts made (a file that is not there is left absent); returns the ones emptied.
-pub fn empty_per_machine(tree: &Path, files: &[String]) -> Result<Vec<String>, String> {
+/// Leaves each per-machine file the scripts made in FORM - emptied or removed (a file that is not there is left absent);
+/// returns the ones it changed.
+pub fn settle_per_machine(
+    tree: &Path,
+    files: &[String],
+    form: PerMachineForm,
+) -> Result<Vec<String>, String> {
     let mut emptied = Vec::new();
     for rel in files {
         let at = inside(tree, rel)?;
@@ -84,7 +90,11 @@ pub fn empty_per_machine(tree: &Path, files: &[String]) -> Result<Vec<String>, S
                 return Err(format!("{}: {e}", at.display()))
             }
             Ok(m) if m.is_file() => {
-                fs::write(&at, b"").map_err(|e| format!("{}: {e}", at.display()))?;
+                match form {
+                    PerMachineForm::Empty => fs::write(&at, b""),
+                    PerMachineForm::Absent => fs::remove_file(&at),
+                }
+                .map_err(|e| format!("{}: {e}", at.display()))?;
                 emptied.push(rel.clone());
             }
             Ok(_) => return Err(format!("{rel} is per machine and is not a plain file")),
