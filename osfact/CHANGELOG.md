@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.11.0...osfact-v0.11.1) - 2026-11-30
+
+### Other
+
+- *(osfact)* the design note - device, distribution, parts, image, and why they are data ([#584](https://github.com/linux-phone-oco/lab-tools/pull/584))
+
 ## [0.11.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.10.1...osfact-v0.11.0) - 2026-11-30
 
 ### Added

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.15](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.55.14...lpoco-bringup-v0.55.15) - 2026-11-30
+
+### Other
+
+- *(osfact)* the design note - device, distribution, parts, image, and why they are data ([#584](https://github.com/linux-phone-oco/lab-tools/pull/584))
+
 ## [0.55.14](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.55.13...lpoco-bringup-v0.55.14) - 2026-11-30
 
 ### Added
