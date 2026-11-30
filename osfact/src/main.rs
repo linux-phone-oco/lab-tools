@@ -15,7 +15,7 @@ fn main() {
             "{}",
             cli::usage(
                 "osfact",
-                "os-factory: a device's installable image. Commands: install now --plan FILE --dry-run; rootfs now --distro FILE --arch ARCH --out DIR; pack now --device FILE --distro FILE --parts DIR --out DIR."
+                "os-factory: a device's installable image. Commands: install now --plan FILE --dry-run; rootfs now --distro FILE --arch ARCH --out DIR; pack now --device FILE --distro FILE --built DIR --out DIR [--commons DIR] [--with PARTS]; init now --device NAME --out DIR."
             )
         );
         return;
@@ -31,9 +31,9 @@ fn main() {
 }
 
 fn run(r: &Resolution) -> Result<(), String> {
-    let command = Contract::COMMAND
-        .get_from(r)
-        .ok_or("osfact needs a command: install, rootfs, pack, schema or check (see --help)")?;
+    let command = Contract::COMMAND.get_from(r).ok_or(
+        "osfact needs a command: install, rootfs, pack, init, schema or check (see --help)",
+    )?;
     match command {
         Command::Schema => return schema(r),
         Command::Check => return check(r),
@@ -47,6 +47,7 @@ fn run(r: &Resolution) -> Result<(), String> {
         Command::Rootfs => rootfs(r),
         Command::Tree => tree(r),
         Command::Pack => pack(r),
+        Command::Init => init(r),
         Command::Schema | Command::Check => unreachable!("answered above"),
     }
 }
@@ -54,7 +55,7 @@ fn run(r: &Resolution) -> Result<(), String> {
 fn schema(r: &Resolution) -> Result<(), String> {
     let kind = Contract::KIND
         .get_from(r)
-        .ok_or("schema needs --kind KIND (declaration, distro or install)")?;
+        .ok_or("schema needs --kind KIND (declaration, distro, install or part)")?;
     print!(
         "{}",
         osfact::schema::of(osfact::schema::Kind::parse(&kind)?)
@@ -67,10 +68,11 @@ fn check(r: &Resolution) -> Result<(), String> {
     let device = Contract::DEVICE.get_from(r);
     let distro = Contract::DISTRO.get_from(r);
     let plan = Contract::PLAN.get_from(r);
-    let parts = Contract::PARTS.get_from(r);
-    if parts.is_some() && device.is_none() {
+    let built = Contract::BUILT.get_from(r);
+    let commons = Contract::COMMONS.get_from(r);
+    if built.is_some() && device.is_none() {
         return Err(
-            "check --parts says where the declaration's device tree is: it needs --device".into(),
+            "check --built says where the declaration's device tree is: it needs --device".into(),
         );
     }
     if device.is_none() && distro.is_none() && plan.is_none() {
@@ -81,19 +83,19 @@ fn check(r: &Resolution) -> Result<(), String> {
         Ok(()) => println!("ok: {what}"),
         Err(e) => refused.push(e),
     };
-    if let Some(file) = device {
+    if let Some(file) = device.clone() {
         note(
             &file,
             read(&file).and_then(|t| {
                 osfact::relations::declaration(
                     &file,
                     &t,
-                    parts.as_deref().map(std::path::Path::new),
+                    built.as_deref().map(std::path::Path::new),
                 )
             }),
         );
     }
-    if let Some(file) = distro {
+    if let Some(file) = distro.clone() {
         note(
             &file,
             read(&file).and_then(|t| osfact::relations::profile(&file, &t)),
@@ -105,11 +107,65 @@ fn check(r: &Resolution) -> Result<(), String> {
             read(&file).and_then(|t| osfact::relations::plan(&file, &t)),
         );
     }
+    if device.is_some() || distro.is_some() || commons.is_some() {
+        note(
+            "the parts",
+            parts_tree(device.as_deref(), distro.as_deref(), commons.as_deref()),
+        );
+    }
     if refused.is_empty() {
         Ok(())
     } else {
         Err(refused.join("\n"))
     }
+}
+
+/// The parts beside the device and the distribution and in the commons: each read, its needs found, and each one
+/// composed alone with the distribution (when one is given), so a loop, an unknown need or a name the distribution has
+/// no package for is found before a pack.
+fn parts_tree(
+    device: Option<&str>,
+    distro: Option<&str>,
+    commons: Option<&str>,
+) -> Result<(), String> {
+    let beside = |f: Option<&str>| {
+        f.and_then(|f| std::path::Path::new(f).parent().map(|p| p.to_path_buf()))
+            .map(|p| {
+                if p.as_os_str().is_empty() {
+                    ".".into()
+                } else {
+                    p
+                }
+            })
+    };
+    let roots = osfact::tree::Roots {
+        device: beside(device),
+        distro: beside(distro),
+        commons: commons.map(Into::into),
+    };
+    let loaded = osfact::tree::load(&roots).map_err(|e| e.join("\n"))?;
+    let profile = match distro {
+        Some(f) => Some(osfact::distro::read(&read(f)?).map_err(|e| format!("{f}: {e}"))?),
+        None => None,
+    };
+    osfact::compose::each(profile, &loaded).map_err(|e| e.join("\n"))
+}
+
+fn init(r: &Resolution) -> Result<(), String> {
+    use osfact::init::Kind;
+    let out = Contract::OUT.get_from(r).ok_or("init needs --out DIR")?;
+    let (kind, name) = match (
+        Contract::DEVICE.get_from(r),
+        Contract::DISTRIBUTION.get_from(r),
+    ) {
+        (Some(n), None) => (Kind::Device, n),
+        (None, Some(n)) => (Kind::Distribution, n),
+        _ => return Err("init needs --device NAME or --distribution NAME, one of them".into()),
+    };
+    for file in osfact::init::write(kind, &name, std::path::Path::new(&out))? {
+        println!("wrote {file}");
+    }
+    Ok(())
 }
 
 fn read(file: &str) -> Result<String, String> {
@@ -144,7 +200,17 @@ fn pack(r: &Resolution) -> Result<(), String> {
     osfact::pack::make(&osfact::pack::Request {
         device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
-        parts: need(Contract::PARTS.get_from(r), "--parts DIR")?.into(),
+        built: need(Contract::BUILT.get_from(r), "--built DIR")?.into(),
+        commons: Contract::COMMONS.get_from(r).map(Into::into),
+        with: Contract::WITH
+            .get_from(r)
+            .map(|w| {
+                w.split(',')
+                    .map(|n| n.trim().to_string())
+                    .filter(|n| !n.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
         size_mib: Contract::SIZE_MIB
             .get_from(r)

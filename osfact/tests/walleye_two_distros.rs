@@ -61,7 +61,7 @@ fn packs_walleye_for(distro: &str, package_db: &str, layer_entry: &str) {
         .arg(fixtures().join("google-walleye/device.toml"))
         .arg("--distro")
         .arg(fixtures().join(format!("distros/{distro}.toml")))
-        .arg("--parts")
+        .arg("--built")
         .arg(&parts)
         .arg("--out")
         .arg(&out)

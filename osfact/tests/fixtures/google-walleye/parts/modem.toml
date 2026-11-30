@@ -1,0 +1,13 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: osfact/docs/design.md section 4; the health ids are google-walleye-lab's and lab-tools' health/suite/checks/base/60-modem.sh.
+for = "the Pixel 2's modem: mobile data and SMS through ModemManager"
+needs = ["qcom/modem-userland"]
+packages = ["modemmanager"]
+services = ["modemmanager"]
+health = ["modem-seen", "modem-registered"]
+
+[kernel]
+config = ["build/walleye-modem.config"]
+
+[firmware]
+from_partitions = ["modem", "mba"]

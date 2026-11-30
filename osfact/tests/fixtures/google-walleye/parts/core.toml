@@ -1,0 +1,6 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: osfact/docs/design.md section 3 (the base kernel config is named by the core part); the file is google-walleye-lab build/walleye.config.
+for = "the Pixel 2's base kernel config: what every image of the device needs beyond [boot]"
+
+[kernel]
+config = ["build/walleye.config"]

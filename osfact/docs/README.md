@@ -13,7 +13,7 @@ Decided in linux-phone-oco/docs, decision `2026-11-27-osfact-own-rust-in-lab-too
 
 ## What it does
 
-    osfact pack now --device DEVICE.toml --distro PROFILE.toml --parts DIR --out OUT
+    osfact pack now --device DEVICE.toml --distro DISTRIBUTION.toml --built DIR [--commons DIR] [--with PARTS] --out OUT
     -> OUT/rootfs.img, OUT/root.tar.gz (the root tree gzipped, what a RAM install pushes), OUT/boot.img (the device's boot format), OUT/install.toml, and one install command
 
 Three inputs, one output:
@@ -21,10 +21,9 @@ Three inputs, one output:
 - **the device's declaration** - the tables osfact reads of a device.toml: `[layer]` (kernel, dtbs, firmware,
   initramfs modules, files), `[boot]` (the boot format and its values), `[install]` (the steps that put an image on
   the device). The lab's own tables (connections, procedures, health) are not osfact's and it ignores them.
-- **a distro profile** - data, not code: the base's name, its package format (apk, deb, rpm, archlinux), its
+- **a distribution file** - data, not code: the base's name, its package format (apk, deb, rpm, archlinux), its
   repositories and keys, its init and its package set. No distro is named in osfact's code; a format is.
-- **the proven parts** - the packages and files that have passed on the device: the device layer as packages
-  of the profile's format, the kernel, the part builds, each by its sha256.
+- **the parts** - what each piece of the system needs, listed once (`parts/NAME.toml`: packages and services by neutral name, files, kernel config, health checks, the run that proved it). The device's proven parts enter by themselves, the lab's and the unproven ones when named (`--with`); composing adds lists, refuses a value set two ways naming both, and pulls a part's `needs` once (design.md section 7). The built kernel, ramdisk and dtb files are `--built DIR`.
 
 Its stages, each a format- or device-neutral step with one adapter per format or per boot format:
 

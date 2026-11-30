@@ -1,0 +1,5 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: osfact/docs/design.md section 4. Shared by every Qualcomm phone with a modem; walleye names it through its modem part.
+for = "Qualcomm's modem userland: the IPC router, the remote file system, TFTP for the DSPs"
+packages = ["qrtr", "rmtfs", "tqftpserv"]
+services = ["rmtfs", "tqftpserv"]

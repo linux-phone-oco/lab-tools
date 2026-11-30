@@ -11,7 +11,7 @@ use crate::install::{
     self, Compression, Enter, Image, Install, Plan, RootConnection, Step, StepAction, Transport,
     WayBack, WayBackAction,
 };
-use crate::{relations, rootfs};
+use crate::{compose, distro, relations, rootfs, tree};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,7 +19,12 @@ use std::process::Command;
 pub struct Request {
     pub device_file: PathBuf,
     pub distro_file: PathBuf,
-    pub parts: PathBuf,
+    /// The folder of the built files (kernel, ramdisk, the declaration's dtb path): `--built`.
+    pub built: PathBuf,
+    /// The folder whose `parts/` is the commons' (shared by many phones), if any.
+    pub commons: Option<PathBuf>,
+    /// Parts named in addition to the device's proven ones (unproven, the lab's, the distribution's own).
+    pub with: Vec<String>,
     pub out: PathBuf,
     pub size_mib: u64,
     pub dry_run: bool,
@@ -35,8 +40,9 @@ struct Declared {
 /// What the pack does, in order; each step is one named call below.
 pub fn make(req: &Request) -> Result<(), String> {
     let declared = read_declaration(&req.device_file)?;
+    let distro_file = compose_distribution(req)?;
     rootfs::make(&rootfs::Request {
-        distro_file: req.distro_file.clone(),
+        distro_file,
         arch: declared.arch.as_str().to_string(),
         out: req.out.clone(),
         size_mib: req.size_mib,
@@ -73,7 +79,7 @@ fn pack_boot(req: &Request, d: &Declared) -> Result<(PathBuf, String), String> {
     say(&format!(
         "boot image: {} from {} (kernel, ramdisk{}) to {}",
         d.boot.format,
-        req.parts.display(),
+        req.built.display(),
         d.boot
             .dtb
             .as_ref()
@@ -86,8 +92,8 @@ fn pack_boot(req: &Request, d: &Declared) -> Result<(PathBuf, String), String> {
         return Ok((image, String::new()));
     }
     let read = |name: &str| {
-        let p = req.parts.join(name);
-        fs::read(&p).map_err(|e| format!("the parts folder: {}: {e}", p.display()))
+        let p = req.built.join(name);
+        fs::read(&p).map_err(|e| format!("the built folder: {}: {e}", p.display()))
     };
     let mut kernel = read("kernel")?;
     if let Some(dtb) = &d.boot.dtb {
@@ -402,4 +408,54 @@ fn names_path(line: &str, path: &str) -> bool {
             && after
                 .is_none_or(|c| c == '/' || c.is_whitespace() || c == '"' || c == '\'' || c == ';')
     })
+}
+
+/// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
+/// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
+/// distribution file as it is, saying which parts it would add).
+fn compose_distribution(req: &Request) -> Result<PathBuf, String> {
+    let beside = |file: &Path| {
+        file.parent()
+            .map(Path::to_path_buf)
+            .filter(|p| !p.as_os_str().is_empty())
+            .or_else(|| Some(PathBuf::from(".")))
+    };
+    let roots = tree::Roots {
+        device: beside(&req.device_file),
+        distro: beside(&req.distro_file),
+        commons: req.commons.clone(),
+    };
+    let text = fs::read_to_string(&req.distro_file)
+        .map_err(|e| format!("{}: {e}", req.distro_file.display()))?;
+    let profile = distro::read(&text).map_err(|e| format!("{}: {e}", req.distro_file.display()))?;
+    let loaded = tree::load(&roots).map_err(|e| e.join("\n"))?;
+    let image = compose::image(profile, &loaded, &req.with).map_err(|e| e.join("\n"))?;
+    say(&format!(
+        "image: {} parts: {}",
+        image.profile.distro.name,
+        if image.parts.is_empty() {
+            "none".to_string()
+        } else {
+            image.parts.join(", ")
+        }
+    ));
+    say(&format!(
+        "kernel asks: topics [{}], config [{}], overlays [{}]",
+        image.kernel.topics.join(", "),
+        image.kernel.config.join(", "),
+        image.kernel.overlays.join(", ")
+    ));
+    say(&format!(
+        "health after the install: [{}]; firmware read from the phone: [{}]",
+        image.health.join(", "),
+        image.firmware_from_partitions.join(", ")
+    ));
+    if req.dry_run {
+        return Ok(req.distro_file.clone());
+    }
+    fs::create_dir_all(&req.out).map_err(|e| format!("{}: {e}", req.out.display()))?;
+    let composed = req.out.join("distribution.toml");
+    fs::write(&composed, distro::write(&image.profile)?)
+        .map_err(|e| format!("{}: {e}", composed.display()))?;
+    Ok(composed)
 }

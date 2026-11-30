@@ -3,12 +3,17 @@
 //! the image holds. osfact's code names a format (`apk`), never a distro: the distro is this file.
 
 use crate::root_links::{Enable, File, LinkList};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
-#[derive(Deserialize, Debug, schemars::JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub distro: Distro,
+    /// The distribution's own base services by runlevel (`sysinit = ["udev"]`): each becomes the link its init's tool
+    /// would make, as `[[enable]]` says by hand. A part's services go to the `default` level.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub services: BTreeMap<String, Vec<String>>,
     /// Downloads the format's tools come from, each checked by its sha256 before it is unpacked.
     #[serde(default)]
     pub pin: Vec<Pin>,
@@ -28,7 +33,7 @@ pub struct Profile {
 }
 
 /// The program that runs the programs of a root for another machine kind: a pinned package of the format.
-#[derive(Deserialize, Debug, Clone, schemars::JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Emulator {
     /// The machine kind of the root's programs it runs (the `--arch` of rootfs).
@@ -41,7 +46,7 @@ pub struct Emulator {
     pub program: String,
 }
 
-#[derive(Deserialize, Debug, schemars::JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Distro {
     pub name: String,
@@ -61,9 +66,13 @@ pub struct Distro {
     /// each device makes its own at its first boot.
     #[serde(default)]
     pub per_machine: Vec<String>,
+    /// Names a part may want that this distribution has no package for yet (not in its index, not mapped): a part that
+    /// wants one is refused naming the part and the distribution, before any build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unpackaged: Vec<String>,
 }
 
-#[derive(Deserialize, Debug, schemars::JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
     pub name: String,
@@ -87,4 +96,9 @@ impl Profile {
 
 pub fn read(text: &str) -> Result<Profile, String> {
     toml::from_str(text).map_err(|e| format!("osfact refuses this distro profile: {e}"))
+}
+
+/// The profile as the text `read` reads back: what a composed image hands to the root build.
+pub fn write(profile: &Profile) -> Result<String, String> {
+    toml::to_string(profile).map_err(|e| format!("the composed distribution: {e}"))
 }

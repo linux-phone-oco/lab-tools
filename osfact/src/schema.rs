@@ -6,6 +6,7 @@
 use crate::declaration::Declaration;
 use crate::distro::Profile;
 use crate::install::Plan;
+use crate::part::Part;
 
 /// A kind of file osfact reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -16,10 +17,12 @@ pub enum Kind {
     Distro,
     /// install.toml
     Install,
+    /// a part (one file of parts/)
+    Part,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Declaration, Kind::Distro, Kind::Install];
+    pub const ALL: [Kind; 4] = [Kind::Declaration, Kind::Distro, Kind::Install, Kind::Part];
 
     /// The word the command line uses.
     pub fn name(self) -> &'static str {
@@ -27,6 +30,7 @@ impl Kind {
             Kind::Declaration => "declaration",
             Kind::Distro => "distro",
             Kind::Install => "install",
+            Kind::Part => "part",
         }
     }
 
@@ -34,7 +38,9 @@ impl Kind {
         Kind::ALL
             .into_iter()
             .find(|k| k.name() == word.trim())
-            .ok_or_else(|| format!("no schema kind '{word}' (known: declaration, distro, install)"))
+            .ok_or_else(|| {
+                format!("no schema kind '{word}' (known: declaration, distro, install, part)")
+            })
     }
 
     /// The committed file's name in `schema/`.
@@ -50,6 +56,7 @@ pub fn of(kind: Kind) -> String {
         Kind::Declaration => generator.into_root_schema_for::<Declaration>(),
         Kind::Distro => generator.into_root_schema_for::<Profile>(),
         Kind::Install => generator.into_root_schema_for::<Plan>(),
+        Kind::Part => generator.into_root_schema_for::<Part>(),
     };
     let mut text = serde_json::to_string_pretty(&schema).expect("a schema is JSON");
     text.push('\n');

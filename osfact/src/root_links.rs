@@ -5,13 +5,13 @@
 //! paths the root must have (`required_paths`), and the links that switch a service on (`[[enable]]`, shape in tests/services.rs); this module only reads, links and checks. Source of the first
 //! list's shape and target: tests/root_links.rs (its header).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Component, Path, PathBuf};
 
 /// One list of paths a package ships, each becoming a link to `target`.
-#[derive(Deserialize, Debug, Clone, schemars::JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkList {
     /// The list's path in the root, relative to it; one path per line, relative to the root.
@@ -86,7 +86,7 @@ fn inside(tree: &Path, rel: &str) -> Result<PathBuf, String> {
 /// One link the profile declares for the root: a service switched on in a runlevel is the link its init system's
 /// own tool (`rc-update add`) would make, so the profile says it as data - the link's path in the root and what it
 /// points to - and osfact knows no init system.
-#[derive(Deserialize, Debug, Clone, schemars::JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Enable {
     /// The link's path in the root, relative to it (e.g. etc/runlevels/default/sshd).
@@ -122,7 +122,7 @@ fn plain_mode() -> u32 {
 /// One file the profile puts in the root that no package ships (the distro's own tools would write it at install or
 /// by hand): its path, its text and its mode. A file a package did ship is replaced, so the profile's is the one the
 /// root boots with.
-#[derive(Deserialize, Debug, Clone, schemars::JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct File {
     /// The file's path in the root, relative to it (e.g. etc/network/interfaces).

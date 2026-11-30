@@ -25,7 +25,7 @@ fn scratch(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("osfact-{name}-{}", std::process::id()))
 }
 
-/// A parts folder as `pack now --parts` reads it: kernel, ramdisk and the declaration's [boot] dtb path.
+/// A built folder as `pack now --built` reads it: kernel, ramdisk and the declaration's [boot] dtb path.
 fn parts(dir: &Path) -> PathBuf {
     let p = dir.join("parts");
     fs::create_dir_all(p.join("qcom")).expect("parts dir");
@@ -45,7 +45,7 @@ fn pack(device: &Path, parts: &Path, out: &Path, extra: &[&str]) -> Output {
         .arg(device)
         .arg("--distro")
         .arg(fixtures().join("distros/alpine.toml"))
-        .arg("--parts")
+        .arg("--built")
         .arg(parts)
         .arg("--out")
         .arg(out)

@@ -1,0 +1,156 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Part",
+  "type": "object",
+  "properties": {
+    "for": {
+      "description": "Why the part exists, in the reader's words (the one carrier of the why).",
+      "type": "string"
+    },
+    "needs": {
+      "description": "The parts it pulls in, once each.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PartName"
+      },
+      "default": []
+    },
+    "packages": {
+      "description": "Packages by neutral name; the distribution maps each to its own.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "services": {
+      "description": "Services by neutral name; the distribution's init enables each (and installs what the init needs for it).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "health": {
+      "description": "Health checks of lab-tools' suite, by id, run after the install: the part's proof.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "proven": {
+      "description": "The run that proved the part. Absent: the part is unproven and enters an image only when named.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "kernel": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/KernelNeeds"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "firmware": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Firmware"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "file": {
+      "description": "Files the part places in the root: config, a udev rule, by path, mode and content.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/File"
+      },
+      "default": []
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "for"
+  ],
+  "definitions": {
+    "PartName": {
+      "description": "A part's name: its path under `parts/` without `.toml`, plain lower-case words joined by `-` and `/`.",
+      "type": "string"
+    },
+    "KernelNeeds": {
+      "description": "What a part asks of the kernel: topic branches (the device's list says their order), config fragments and device-tree\noverlays, each named by its path in the lab.",
+      "type": "object",
+      "properties": {
+        "topics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "config": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "overlays": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Firmware": {
+      "description": "Firmware a part's hardware loads: the device's own partitions, read at install, never packaged.",
+      "type": "object",
+      "properties": {
+        "from_partitions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "File": {
+      "description": "One file the profile puts in the root that no package ships (the distro's own tools would write it at install or\nby hand): its path, its text and its mode. A file a package did ship is replaced, so the profile's is the one the\nroot boots with.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The file's path in the root, relative to it (e.g. etc/network/interfaces).",
+          "type": "string"
+        },
+        "content": {
+          "description": "What the file holds.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "Its permission bits (default 0o644).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 420
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "content"
+      ]
+    }
+  }
+}
