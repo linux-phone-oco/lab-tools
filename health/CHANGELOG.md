@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.55.12...lpoco-health-v0.55.13) - 2026-11-30
+
+### Other
+
+- *(osfact)* failing test - a foreign root gets what its packages' scripts make ([#577](https://github.com/linux-phone-oco/lab-tools/pull/577))
+
 ## [0.55.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.55.11...lpoco-health-v0.55.12) - 2026-11-30
 
 ### Added
