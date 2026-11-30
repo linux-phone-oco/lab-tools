@@ -1,0 +1,42 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
+# The profile of the failing test tests/root_scripts.rs (item osfact-scripts-in-user-namespace, decision
+# 2026-11-30-osfact-runs-package-scripts-under-qemu-user-in-a-user-namespace): the packages' own install scripts run
+# (no [[link_list]], no user written by hand), so the root's users, groups and links come from the scripts. The
+# packages are the ones whose scripts the research tried (docs research osfact-install-scripts-under-qemu, 2026-11-30):
+# alpine-baselayout (group shadow, owner of /etc/shadow), busybox (applet links, user klogd), dbus (user messagebus,
+# /etc/machine-id), dnsmasq (user dnsmasq). The [[emulator]] and per_machine keys are the ones that item adds.
+[distro]
+name = "alpine"
+format = "apk"
+release = "3.24"
+mirror = "https://dl-cdn.alpinelinux.org/alpine"
+repositories = ["main", "community"]
+init = "openrc"
+packages = ["alpine-base", "dbus", "dnsmasq"]
+keys_package = "alpine-keys"
+required_paths = ["sbin/init"]
+# a file the scripts make that names one machine, not the image: emptied, so each phone makes its own at first boot
+per_machine = ["etc/machine-id"]
+
+[[pin]]
+name = "apk-tools-static"
+version = "3.0.9-r0"
+sha256 = "0a1a0682375f66a83b7b903f6e4638ccfe312547d50d336b5f2be9fc391281be"
+
+[[pin]]
+name = "alpine-keys"
+version = "2.6-r0"
+sha256 = "dd211936d544f4050924ce8aec078d24e7b1b036ae70b30bd07867349587c708"
+
+# The user-mode emulator the scripts of an aarch64 root run under on another machine kind: static-pie (file(1) on
+# usr/bin/qemu-aarch64, 2026-11-30), one package with no dependencies, in the community repository for the host's arch.
+[[pin]]
+name = "qemu-aarch64"
+version = "11.0.3-r0"
+sha256 = "64715ab0ae3f9f1e82325c2fa0855113495aa61a71a5e309a1df5798ac01d1e4"
+
+[[emulator]]
+arch = "aarch64"
+package = "qemu-aarch64"
+repository = "community"
+program = "usr/bin/qemu-aarch64"
