@@ -219,12 +219,14 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
         .as_ref()
         .and_then(|i| i.after)
         .unwrap_or_default();
+    let from_android = decl.install.as_ref().and_then(|i| i.from_android.clone());
     let install = match decl.install.as_ref().and_then(|i| i.connection.clone()) {
         None => Install {
             device: decl.device.codename.clone(),
             serial_env,
             connection: None,
             root_connection: None,
+            from_android,
             image: vec![
                 image("rootfs", &packed.rootfs, None),
                 image("boot", &packed.boot, None),
@@ -257,6 +259,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                 serial_env,
                 connection: Some(connection),
                 root_connection,
+                from_android,
                 image: vec![
                     image("boot", &packed.boot, None),
                     image("root", &packed.root, Some(Compression::Gzip)),
