@@ -274,7 +274,7 @@ parts/lab/NAME.toml                # the lab's parts: never taken by default
 variants/NAME.toml                 # a distribution's variants (§7); its name is DISTRIBUTION/NAME
 ```
 
-**The rules `osfact check` holds**, each refusal naming the file and the rule: a file in `parts/` is a part and nothing else;
+**The rules `osfact check` holds**, each refusal naming the file and the rule: a file in `parts/` is a part and nothing else (a folder's `README.md` is its map);
 a part names no distribution's package name and no init path; a part has `for`; `needs`, `health`, `proven` and `topics` name
 things that exist; a distribution holds no device or lab value; a stray file in the tree is reported, not guessed at. As cargo
 finds `tests/` and `examples/` and Rails finds `app/models/`, anyone who knows one tree reads another.

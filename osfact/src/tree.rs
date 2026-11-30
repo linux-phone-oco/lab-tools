@@ -98,7 +98,8 @@ pub fn load(roots: &Roots) -> Result<Vec<Loaded>, Vec<String>> {
     }
 }
 
-/// The part files under `dir` with their names; anything else is a refusal. A missing folder holds no parts.
+/// The part files under `dir` with their names; a folder's `README.md` is its map and is passed over, anything else is
+/// a refusal. A missing folder holds no parts.
 fn files(parts: &Path, dir: &Path, refused: &mut Vec<String>) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -109,12 +110,14 @@ fn files(parts: &Path, dir: &Path, refused: &mut Vec<String>) -> Vec<(String, Pa
     for path in paths {
         if path.is_dir() {
             out.extend(files(parts, &path, refused));
+        } else if path.file_name().is_some_and(|n| n == "README.md") {
+            continue;
         } else if path.extension().is_some_and(|x| x == "toml") {
             let rel = path.strip_prefix(parts).unwrap_or(&path).with_extension("");
             out.push((rel.to_string_lossy().into_owned(), path));
         } else {
             refused.push(format!(
-                "{}: a file in parts/ is a part (NAME.toml) and nothing else",
+                "{}: a file in parts/ is a part (NAME.toml) and nothing else, but a folder's README.md (its map)",
                 path.display()
             ));
         }
