@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.15.0...osfact-v0.16.0) - 2026-11-30
+
+### Added
+
+- *(osfact)* the ramdisk generated from the parts' early modules ([#609](https://github.com/linux-phone-oco/lab-tools/pull/609))
+
 ## [0.15.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.14.1...osfact-v0.15.0) - 2026-11-30
 
 ### Added
