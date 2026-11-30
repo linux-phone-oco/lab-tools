@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# OpenRC script of the neard package (linux-phone-oco/lab-tools). neard takes its D-Bus name org.neard on the system bus.
+# -n (--nodaemon, src/main.c of neard 0.20): neard would otherwise fork itself, and the pidfile would name the parent.
+
+description="Near Field Communication manager"
+command="/usr/libexec/nfc/neard"
+command_args="${neard_opts:--n}"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+
+depend() {
+	need dbus
+	use logger
+}
