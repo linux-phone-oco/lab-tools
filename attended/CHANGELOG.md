@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.30...lpoco-attended-v0.47.0) - 2026-11-30
+
+### Other
+
+- [**breaking**] "part" keeps one meaning (static_builds, inputs, --stage, 85-components.sh) ([#597](https://github.com/linux-phone-oco/lab-tools/pull/597))
+
 ## [0.46.30](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.46.29...lpoco-attended-v0.46.30) - 2026-11-30
 
 ### Other
