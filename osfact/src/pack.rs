@@ -410,10 +410,16 @@ fn names_path(line: &str, path: &str) -> bool {
     })
 }
 
-/// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
-/// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
-/// distribution file as it is, saying which parts it would add).
-fn compose_distribution(req: &Request) -> Result<PathBuf, String> {
+/// What composes an image: the declaration and distribution files, the commons and the extra parts named.
+pub struct ImageRequest {
+    pub device_file: PathBuf,
+    pub distro_file: PathBuf,
+    pub commons: Option<PathBuf>,
+    pub with: Vec<String>,
+}
+
+/// The device's proven parts, the commons' and the named ones composed with the distribution, or every refusal.
+pub fn compose_image(req: &ImageRequest) -> Result<compose::Image, String> {
     let beside = |file: &Path| {
         file.parent()
             .map(Path::to_path_buf)
@@ -429,7 +435,19 @@ fn compose_distribution(req: &Request) -> Result<PathBuf, String> {
         .map_err(|e| format!("{}: {e}", req.distro_file.display()))?;
     let profile = distro::read(&text).map_err(|e| format!("{}: {e}", req.distro_file.display()))?;
     let loaded = tree::load(&roots).map_err(|e| e.join("\n"))?;
-    let image = compose::image(profile, &loaded, &req.with).map_err(|e| e.join("\n"))?;
+    compose::image(profile, &loaded, &req.with).map_err(|e| e.join("\n"))
+}
+
+/// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
+/// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
+/// distribution file as it is, saying which parts it would add).
+fn compose_distribution(req: &Request) -> Result<PathBuf, String> {
+    let image = compose_image(&ImageRequest {
+        device_file: req.device_file.clone(),
+        distro_file: req.distro_file.clone(),
+        commons: req.commons.clone(),
+        with: req.with.clone(),
+    })?;
     say(&format!(
         "image: {} parts: {}",
         image.profile.distro.name,

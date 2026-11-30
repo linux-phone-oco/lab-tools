@@ -1,0 +1,4 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/declaration.schema.json
+# The parts of this folder are the fixtures of tests/ramdisk_from_parts.rs (the command reads the folder beside the declaration).
+[device]
+codename = "ramdisk-fixture"

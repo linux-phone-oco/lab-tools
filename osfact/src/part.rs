@@ -95,6 +95,8 @@ pub struct Part {
     /// Files the part places in the root: config, a udev rule, by path, mode and content.
     #[serde(default)]
     pub file: Vec<File>,
+    /// What the part needs in the ramdisk: early modules, files, links (the image's ramdisk is generated from the union).
+    pub ramdisk: Option<crate::ramdisk::Ramdisk>,
 }
 
 pub fn read(text: &str) -> Result<Part, String> {

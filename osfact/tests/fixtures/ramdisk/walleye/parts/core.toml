@@ -1,0 +1,11 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: hand-display-nfc.spec (google-walleye-lab build/initramfs-osfact-display-nfc/spec at 7f803bd6): its busybox, init and udhcpd.conf lines.
+for = "the Pixel 2's ramdisk base: busybox and its sh, the init, the gadget's DHCP config"
+
+[ramdisk]
+link = [{ path = "bin/sh", target = "busybox" }]
+file = [
+  { path = "bin/busybox", from = "busybox" },
+  { path = "init", from = "init" },
+  { path = "etc/udhcpd.conf", from = "udhcpd.conf", mode = 0o644 },
+]

@@ -7,6 +7,7 @@
 use crate::distro::{self, Names, Profile};
 use crate::initsys::{self, Wiring};
 use crate::part::{KernelNeeds, PartName};
+use crate::ramdisk::Ramdisk;
 use crate::root_links::File;
 use crate::tree::Loaded;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +22,8 @@ pub struct Image {
     pub kernel: KernelNeeds,
     pub health: Vec<String>,
     pub firmware_from_partitions: Vec<String>,
+    /// The ramdisk the parts ask for, joined.
+    pub ramdisk: Ramdisk,
 }
 
 /// The image of `profile` with the device's proven parts (those not under `lab/`) and the `named` ones, each with the
@@ -36,6 +39,7 @@ pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Im
         kernel: KernelNeeds::default(),
         health: Vec::new(),
         firmware_from_partitions: Vec::new(),
+        ramdisk: Ramdisk::default(),
     };
     let mut files = Files::of(&image.profile);
     let mut wires = Wires::default();
@@ -145,11 +149,14 @@ fn selection<'a>(
 /// Where each file of the image came from, so a second place that sets it differently is refused naming both.
 struct Files {
     by_path: BTreeMap<String, (String, File)>,
+    /// The ramdisk's paths (files and links) to who set them and to what: a source and mode, or a link target.
+    ramdisk: BTreeMap<String, (String, String)>,
 }
 
 impl Files {
     fn of(profile: &Profile) -> Files {
         Files {
+            ramdisk: BTreeMap::new(),
             by_path: profile
                 .file
                 .iter()
@@ -214,6 +221,9 @@ fn add_part(
                 image.profile.file.push(f.clone());
             }
         }
+    }
+    if let Some(r) = &l.part.ramdisk {
+        add_ramdisk(image, files, &who, &l.file, r, refused);
     }
     if let Some(k) = &l.part.kernel {
         for t in &k.topics {
@@ -447,4 +457,52 @@ fn needs_loop(index: &BTreeMap<&PartName, &Loaded>, left: &BTreeSet<&PartName>) 
         .map(|n| format!("{} ({})", n.as_str(), index[*n].file))
         .collect();
     format!("needs loop: {} -> {}", cycle.join(" -> "), at.as_str())
+}
+
+/// A part's ramdisk needs joined into the image's: modules once each in the order met, a path set once - the same
+/// again is the same, another source, mode or target is refused naming both parts.
+fn add_ramdisk(
+    image: &mut Image,
+    files: &mut Files,
+    who: &str,
+    file: &str,
+    r: &Ramdisk,
+    refused: &mut Vec<String>,
+) {
+    if let Err(e) = crate::ramdisk::check(r) {
+        refused.push(format!("{who} ({file}): {e}"));
+        return;
+    }
+    for m in &r.modules {
+        push_once(&mut image.ramdisk.modules, m);
+    }
+    // true when the path is new
+    let mut set = |path: &str, what: String, refused: &mut Vec<String>| -> bool {
+        match files.ramdisk.get(path) {
+            Some((other, existing)) if *existing != what => {
+                refused.push(format!(
+                    "ramdisk path {path} is set two ways: by {other} ({existing}) and by {who} ({file}: {what})"
+                ));
+                false
+            }
+            Some(_) => false,
+            None => {
+                files
+                    .ramdisk
+                    .insert(path.to_string(), (who.to_string(), what));
+                true
+            }
+        }
+    };
+    for f in &r.file {
+        let mode = f.mode.unwrap_or(0o755);
+        if set(&f.path, format!("{} mode {mode:o}", f.from), refused) {
+            image.ramdisk.file.push(f.clone());
+        }
+    }
+    for l in &r.link {
+        if set(&l.path, format!("link to {}", l.target), refused) {
+            image.ramdisk.link.push(l.clone());
+        }
+    }
 }
