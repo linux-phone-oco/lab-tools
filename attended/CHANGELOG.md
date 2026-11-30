@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.2...lpoco-attended-v0.47.3) - 2026-11-30
+
+### Other
+
+- measure osfact's script-running build on a hosted runner ([#603](https://github.com/linux-phone-oco/lab-tools/pull/603))
+
 ## [0.47.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.1...lpoco-attended-v0.47.2) - 2026-11-30
 
 ### Other
