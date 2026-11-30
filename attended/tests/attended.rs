@@ -1358,14 +1358,18 @@ fn a_call_that_outlasts_the_limit_is_cut_and_fails_its_step_naming_the_limit() {
     let dir = tmp("limit");
     let devlab = dir.join("devlab");
     // a phone that hangs: the call never answers, and what it started stays on the pipes
-    fs::write(&devlab, "#!/bin/sh\nsleep 60\n").unwrap();
+    let started = dir.join("hang-started");
+    fs::write(
+        &devlab,
+        format!("#!/bin/sh\ndate +%s > {}\nsleep 600\n", started.display()),
+    )
+    .unwrap();
     Command::new("chmod")
         .arg("+x")
         .arg(&devlab)
         .status()
         .unwrap();
     let log = dir.join("limit.log");
-    let began = std::time::Instant::now();
     let o = run(
         &dir,
         &devlab,
@@ -1374,8 +1378,8 @@ fn a_call_that_outlasts_the_limit_is_cut_and_fails_its_step_naming_the_limit() {
     );
     let t = said(&o);
     assert!(
-        began.elapsed().as_secs() < 45,
-        "the hang was waited out: {t}"
+        hang_lasted(&started) < 300,
+        "the hang (600 s) was waited out: {t}"
     );
     assert_eq!(o.status.code(), Some(1), "{t}");
     assert!(
@@ -2324,4 +2328,19 @@ fn the_old_part_flag_with_an_equals_sign_is_refused_too() {
     let devlab = stand_in(&dir, "x");
     let t = said(&run_parts(&dir, &devlab, &["--part=checks"], ""));
     assert!(t.contains("--stage"), "{t}");
+}
+
+/// Seconds from the hanging call's own start (the second its stand-in wrote) to now: the run's compile of the example
+/// under rust-script, slow on a cold or loaded runner, is not part of it.
+fn hang_lasted(started: &Path) -> u64 {
+    let at: u64 = fs::read_to_string(started)
+        .expect("the hanging call started")
+        .trim()
+        .parse()
+        .expect("a second count");
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .saturating_sub(at)
 }
