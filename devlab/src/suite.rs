@@ -215,6 +215,7 @@ move /var/lib/devlab/health /var/lib/lpoco-health\n\
 move /var/lib/devlab/health-data /var/lib/lpoco-health/data\n\
 move /var/lib/devlab/health-once /var/lib/lpoco-health/once\n\
 rm -rf /usr/lib/devlab/health /etc/devlab/health.env /usr/bin/devlab-health\n\
+rm -f /usr/lib/lpoco-health/checks/base/85-parts.sh\n\
 ";
 
 /// `devlab-health` and `/usr/lib/devlab/health`, kept as other names of the program and its library until

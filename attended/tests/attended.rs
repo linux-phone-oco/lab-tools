@@ -2317,3 +2317,11 @@ fn the_old_part_flag_is_refused_naming_stage() {
     assert!(t.contains("--part") && t.contains("--stage"), "{t}");
     assert!(!dir.join("calls").exists(), "the phone was reached: {t}");
 }
+
+#[test]
+fn the_old_part_flag_with_an_equals_sign_is_refused_too() {
+    let dir = tmp("old-part-eq");
+    let devlab = stand_in(&dir, "x");
+    let t = said(&run_parts(&dir, &devlab, &["--part=checks"], ""));
+    assert!(t.contains("--stage"), "{t}");
+}
