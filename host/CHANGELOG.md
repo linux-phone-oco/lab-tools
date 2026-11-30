@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.56.0...lpoco-host-v0.56.1) - 2026-11-30
+
+### Added
+
+- *(osfact)* a distribution holds only the distribution; one shared Alpine ([#601](https://github.com/linux-phone-oco/lab-tools/pull/601))
+
 ## [0.56.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.55.18...lpoco-host-v0.56.0) - 2026-11-30
 
 ### Other

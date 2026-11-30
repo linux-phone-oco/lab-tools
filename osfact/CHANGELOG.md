@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.14.0...osfact-v0.14.1) - 2026-11-30
+
+### Added
+
+- *(osfact)* a distribution holds only the distribution; one shared Alpine ([#601](https://github.com/linux-phone-oco/lab-tools/pull/601))
+
 ## [0.14.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.13.1...osfact-v0.14.0) - 2026-11-30
 
 ### Other
