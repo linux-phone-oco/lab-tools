@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.16.0...osfact-v0.16.1) - 2026-11-30
+
+### Fixed
+
+- *(osfact)* a parts folder's README.md is its map, not a refused part ([#613](https://github.com/linux-phone-oco/lab-tools/pull/613))
+
 ## [0.16.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.15.0...osfact-v0.16.0) - 2026-11-30
 
 ### Added
