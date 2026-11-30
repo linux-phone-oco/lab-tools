@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.16](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.55.15...lpoco-tone-v0.55.16) - 2026-11-30
+
+### Added
+
+- *(osfact)* install brings a phone in Android to fastboot first ([#587](https://github.com/linux-phone-oco/lab-tools/pull/587))
+
 ## [0.55.15](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.55.14...lpoco-tone-v0.55.15) - 2026-11-30
 
 ### Other
