@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.55.7...lpoco-layer-v0.55.8) - 2026-11-30
+
+### Added
+
+- *(packaging)* neard 0.20 packaged with its OpenRC script, delivered beside lpoco-health ([#561](https://github.com/linux-phone-oco/lab-tools/pull/561))
+
 ## [0.55.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.55.6...lpoco-layer-v0.55.7) - 2026-11-29
 
 ### Added
