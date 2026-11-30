@@ -6,10 +6,10 @@
 //! `--dry-run` says each step and writes nothing.
 
 use crate::boot::{self, Boot};
-use crate::declaration::{self, Arch, Root};
+use crate::declaration::{self, Arch, InstallTables, Root};
 use crate::install::{
-    self, Compression, Enter, Image, Install, Plan, Step, StepAction, Transport, WayBack,
-    WayBackAction,
+    self, Compression, Enter, Image, Install, Plan, RootConnection, Step, StepAction, Transport,
+    WayBack, WayBackAction,
 };
 use crate::{relations, rootfs};
 use std::fs;
@@ -244,11 +244,13 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                 .way_back
                 .as_ref()
                 .ok_or("[install.connection] is declared and [install.way_back] is not (its command: after the boot the device is no longer in fastboot)")?;
+            let how = root.how.unwrap_or(Enter::Chroot);
+            let root_connection = root_connection_for(root, how, i)?;
             Install {
                 device: decl.device.codename.clone(),
                 serial_env,
                 connection: Some(connection),
-                root_connection: None,
+                root_connection,
                 image: vec![
                     image("boot", &packed.boot, None),
                     image("root", &packed.root, Some(Compression::Gzip)),
@@ -256,14 +258,14 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                 step: vec![
                     Step::boot_from_ram("boot"),
                     push_step(root),
-                    enter_step(root),
+                    enter_step(root, how),
                 ],
                 way_back: WayBack {
                     via: Transport::Shell,
                     action: WayBackAction::Reboot,
                     wait: back_wait,
                     command: Some(way_back.command.clone()),
-                    root_command: None,
+                    root_command: way_back.root_command.clone(),
                     back_on: Some(way_back.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good: the way back is confirmed by it)")?),
                 },
             }
@@ -288,11 +290,11 @@ fn push_step(r: &Root) -> Step {
 }
 
 /// The entry of the pushed root: a chroot in a tmpfs, the command started, the check that it runs.
-fn enter_step(r: &Root) -> Step {
+fn enter_step(r: &Root, how: Enter) -> Step {
     Step {
         action: StepAction::Enter,
         via: Transport::Shell,
-        how: Some(Enter::Chroot),
+        how: Some(how),
         root: Some(r.path.clone()),
         size_mib: Some(r.size_mib),
         command: Some(r.command.clone()),
@@ -340,4 +342,54 @@ impl Packed {
             root: named("root.tar.gz"),
         }
     }
+}
+
+/// What a declaration must say beyond a chroot's for a switch-root enter, each refusal naming the declaration's key:
+/// the root's ssh, the command sent over it, and a check that does not look under the old root (after the handover
+/// the root is `/`). A chroot declaration that sets the switch-root keys is refused too. Returns the root's ssh.
+fn root_connection_for(
+    root: &Root,
+    how: Enter,
+    i: &InstallTables,
+) -> Result<Option<RootConnection>, String> {
+    let root_command = i.way_back.as_ref().and_then(|w| w.root_command.as_ref());
+    if how == Enter::Chroot {
+        for (key, set) in [
+            ("[install.root_connection]", i.root_connection.is_some()),
+            ("[install.way_back] root_command", root_command.is_some()),
+        ] {
+            if set {
+                return Err(format!("{key} is declared and [install.root] how is not \"switch-root\" (it belongs to a switch-root enter)"));
+            }
+        }
+        return Ok(None);
+    }
+    if i.root_connection.is_none() {
+        return Err("[install.root] says how = \"switch-root\" and [install.root_connection] is not declared (the root's ssh: once its init runs the shell is gone)".into());
+    }
+    if root_command.is_none() {
+        return Err("[install.root] says how = \"switch-root\" and [install.way_back] declares no root_command (sent over ssh once the root has taken over)".into());
+    }
+    let Some(check) = root.check.as_ref() else {
+        return Err("[install.root] says how = \"switch-root\" and declares no check (it answers over ssh: the only proof the root took over)".into());
+    };
+    if names_path(check, &root.path) {
+        return Err(format!(
+            "[install.root] check = {check:?} looks at {}: after a switch-root the root is / (e.g. /sbin/init)",
+            root.path
+        ));
+    }
+    Ok(i.root_connection.clone())
+}
+
+/// Whether a command line names `path` as a path of its own: at a word's start and followed by `/`, a quote, a
+/// blank or the line's end - `/mm/sbin/init` and `/mm` name it, `/var/mm/x` and `/mmc` do not.
+fn names_path(line: &str, path: &str) -> bool {
+    line.match_indices(path).any(|(at, _)| {
+        let before = line[..at].chars().next_back();
+        let after = line[at + path.len()..].chars().next();
+        before.is_none_or(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '=')
+            && after
+                .is_none_or(|c| c == '/' || c.is_whitespace() || c == '"' || c == '\'' || c == ';')
+    })
 }
