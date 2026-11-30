@@ -49,7 +49,9 @@ fn id_of(text: &str, name: &str, file: &str) -> String {
     text.lines()
         .find(|l| l.split(':').next() == Some(name))
         .and_then(|l| l.split(':').nth(2))
-        .unwrap_or_else(|| panic!("{file} has no {name}: the install script that adds it did not run\n{text}"))
+        .unwrap_or_else(|| {
+            panic!("{file} has no {name}: the install script that adds it did not run\n{text}")
+        })
         .to_string()
 }
 
@@ -84,7 +86,10 @@ fn a_foreign_root_gets_what_its_packages_scripts_make_and_is_the_same_twice() {
 
     // owners a script sets, which no package database records: kept into the image
     let shadow = stat_in_image(&img, "/etc/shadow");
-    assert!(shadow.contains("Group:    42"), "/etc/shadow is not root:shadow: {shadow}");
+    assert!(
+        shadow.contains("Group:    42"),
+        "/etc/shadow is not root:shadow: {shadow}"
+    );
     let helper = stat_in_image(&img, "/usr/libexec/dbus-daemon-launch-helper");
     let messagebus = id_of(&group, "messagebus", "/etc/group");
     assert!(
@@ -101,7 +106,10 @@ fn a_foreign_root_gets_what_its_packages_scripts_make_and_is_the_same_twice() {
 
     // the machine's own id is made at its first boot, never baked into every image
     let id = file_in_image(&img, "/etc/machine-id");
-    assert!(id.trim().is_empty(), "/etc/machine-id is baked into the image: {id}");
+    assert!(
+        id.trim().is_empty(),
+        "/etc/machine-id is baked into the image: {id}"
+    );
 
     assert!(
         said.lines().any(|l| l == "built twice: equal"),
