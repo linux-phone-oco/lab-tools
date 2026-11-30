@@ -4,6 +4,13 @@ Decided in linux-phone-oco/docs, decision `2026-11-27-osfact-own-rust-in-lab-too
 `osfact-how-it-stands`, `osfact-image-builders-landscape`); the author's words in session log rows
 `2026-11-27-author-image-factory-any-distro` and `2026-11-27-author-os-factory-any-device`.
 
+## Map
+
+| file | what it holds |
+|---|---|
+| `README.md` | what osfact is, its boundary, its way out |
+| [`design.md`](design.md) | the design of what it reads: device, distribution, parts, image - the words, the files, and why they are data |
+
 ## What it does
 
     osfact pack now --device DEVICE.toml --distro PROFILE.toml --parts DIR --out OUT

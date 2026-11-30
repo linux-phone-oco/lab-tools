@@ -10,4 +10,4 @@ and its own docs folder (`docs/`). Why it is so, and when it leaves for its own 
 | `schema/` | the JSON Schema of each file osfact reads (declaration, distro, install), generated from the types (`osfact schema --kind K`), held byte-equal by tests/schema.rs; each file pins it in `#:schema`; `osfact check` checks what the files refer to (`relations`) |
 | `tests/` | the boundary, and the failing walleye test the first build makes pass |
 | `tests/fixtures/` | google-walleye's declaration, two distro profiles, and `plans/` (install.toml cases, each refused one named so), the tests' inputs |
-| `docs/` | osfact's own docs: its shape, its boundary, its way out |
+| `docs/` | osfact's own docs: its shape, boundary and way out, and the design of what it reads |
