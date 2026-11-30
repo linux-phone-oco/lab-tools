@@ -939,3 +939,101 @@ fn an_ssh_way_back_that_ends_with_a_status_is_sent_from_the_ramdisk_shell_too() 
         d.0.said()
     );
 }
+
+// ---- the way back after a good run (item osfact-way-back-after-success) ----
+// Source of the two words: the item's note (a real install stays in the root; a test run returns), walleye's keeper's
+// run 2026-11-30 (google-walleye-lab #1528), where the phone stayed in the switch-root after a good install.
+
+/// The switch-root fixture with `after = ...` added under `[install]` (None: as the fixture is).
+fn switch_plan_after(w: &Work, after: Option<&str>) -> install::Plan {
+    let text = plan_text("walleye-switch-root.toml");
+    let text = match after {
+        Some(a) => text.replacen(
+            "serial_env = \"WALLEYE_SERIAL\"\n",
+            &format!("serial_env = \"WALLEYE_SERIAL\"\nafter = \"{a}\"\n"),
+            1,
+        ),
+        None => text,
+    };
+    w.plan_from(&text)
+}
+
+#[test]
+fn a_plan_that_asks_for_the_way_back_after_success_runs_it_over_the_root_connection_and_confirms_back_on(
+) {
+    let w = Work::new("after-back");
+    let mut s = Stand::new(Faults::default());
+    let mut said = Vec::new();
+    install::run(&switch_plan_after(&w, Some("way-back")), &mut s, &mut |l| {
+        said.push(l.to_string())
+    })
+    .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+    let check = s.at("ssh test -e");
+    let back = s.at("ssh reboot");
+    let confirmed = s.at("back on adb");
+    assert!(check < back && back < confirmed, "{}", s.said());
+    assert!(
+        s.said()
+            .contains("back on adb -s {serial} get-state within 240"),
+        "{}",
+        s.said()
+    );
+    assert!(
+        said.last()
+            .is_some_and(|l| l.contains("way back") && l.contains("back")),
+        "the report does not say the phone went back: {said:?}"
+    );
+}
+
+#[test]
+fn a_plan_that_stays_leaves_the_root_running_and_says_so_in_its_report() {
+    let w = Work::new("after-stay");
+    for after in [None, Some("stay")] {
+        let mut s = Stand::new(Faults::default());
+        let mut said = Vec::new();
+        install::run(&switch_plan_after(&w, after), &mut s, &mut |l| {
+            said.push(l.to_string())
+        })
+        .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+        assert!(
+            !s.said().contains("ssh reboot") && !s.said().contains("back on"),
+            "{}",
+            s.said()
+        );
+        assert!(
+            said.last().is_some_and(|l| l.contains("stays in the root")),
+            "{after:?}: the report does not say the root stays: {said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_way_back_after_success_that_is_not_confirmed_fails_the_run_naming_it() {
+    let w = Work::new("after-unconfirmed");
+    let mut s = Stand::new(Faults {
+        back_never_answers: true,
+        ..Faults::default()
+    });
+    let e = install::run(
+        &switch_plan_after(&w, Some("way-back")),
+        &mut s,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("way back") && e.contains("get-state") && e.contains("did not answer"),
+        "{e}"
+    );
+}
+
+#[test]
+fn an_unknown_word_for_after_is_refused() {
+    let w = Work::new("after-bad");
+    let text = plan_text("walleye-switch-root.toml").replacen(
+        "serial_env = \"WALLEYE_SERIAL\"\n",
+        "serial_env = \"WALLEYE_SERIAL\"\nafter = \"later\"\n",
+        1,
+    );
+    let _ = &w;
+    assert!(install::read(&text).is_err());
+}
