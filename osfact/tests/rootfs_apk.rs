@@ -63,7 +63,7 @@ fn a_dry_run_lists_the_rootless_apk_commands_and_runs_none() {
         "chmod 0755",
         "check: the two builds are the same bytes",
         // what the scripts leave is tidied (tests/rootfs_units.rs)
-        "empty the files that name one machine: etc/machine-id",
+        "remove the files that name one machine: etc/machine-id",
         "set the shadow file's last-change day to 20454",
         "check: the root has sbin/init",
         "-sSfL",

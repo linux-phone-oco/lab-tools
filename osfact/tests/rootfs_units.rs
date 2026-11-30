@@ -136,7 +136,7 @@ fn a_last_line_without_a_newline_stays_without_one() {
 }
 
 #[test]
-fn the_per_machine_files_are_emptied_and_backups_and_records_removed_inside_the_tree() {
+fn the_per_machine_files_are_emptied_when_empty_and_backups_and_records_removed_inside_the_tree() {
     let tree = std::env::temp_dir().join(format!("osfact-tidy-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tree);
     std::fs::create_dir_all(tree.join("etc")).unwrap();
@@ -145,9 +145,10 @@ fn the_per_machine_files_are_emptied_and_backups_and_records_removed_inside_the_
     std::fs::write(tree.join("etc/passwd-"), "x").unwrap();
     std::fs::write(tree.join("var/log/apk.log"), "x").unwrap();
     osfact::after_scripts::remove_leftovers(&tree, &["var/log/apk.log"]).unwrap();
-    let done = osfact::after_scripts::empty_per_machine(
+    let done = osfact::after_scripts::settle_per_machine(
         &tree,
         &["etc/machine-id".to_string(), "etc/not-there".to_string()],
+        osfact::distro::PerMachineForm::Empty,
     )
     .unwrap();
     assert_eq!(done, ["etc/machine-id"]);
@@ -156,7 +157,11 @@ fn the_per_machine_files_are_emptied_and_backups_and_records_removed_inside_the_
         ""
     );
     assert!(!tree.join("etc/passwd-").exists() && !tree.join("var/log/apk.log").exists());
-    let out = osfact::after_scripts::empty_per_machine(&tree, &["../outside".to_string()]);
+    let out = osfact::after_scripts::settle_per_machine(
+        &tree,
+        &["../outside".to_string()],
+        osfact::distro::PerMachineForm::Empty,
+    );
     assert!(out.unwrap_err().contains("../outside"));
     let _ = std::fs::remove_dir_all(&tree);
 }
@@ -166,4 +171,72 @@ fn the_tree_command_refuses_to_run_as_the_host_own_user() {
     // a test process is not in the build's namespace: its uid map is the host's (research osfact-install-scripts-under-qemu)
     let e = osfact::namespace::require_own().unwrap_err();
     assert!(e.contains("user namespace"), "{e}");
+}
+
+// The form of a per-machine file is the distribution's to say (item osfact-machine-id-absent-for-openrc, author's look
+// 2026-11-30: dbus failed on walleye with "UUID file /etc/machine-id should contain a hex string of length 32, not
+// length 0" - an empty file is read as a broken id, an absent one is made by `dbus-uuidgen --ensure` at the first boot;
+// systemd instead takes an empty /etc/machine-id as "make one at this boot").
+#[test]
+fn a_per_machine_file_is_made_absent_where_the_distribution_says_absent_and_empty_where_it_says_empty(
+) {
+    use osfact::distro::PerMachineForm;
+    let tree = std::env::temp_dir().join(format!("osfact-form-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tree);
+    std::fs::create_dir_all(tree.join("etc")).unwrap();
+    let files = ["etc/machine-id".to_string(), "etc/not-there".to_string()];
+
+    std::fs::write(tree.join("etc/machine-id"), "0123\n").unwrap();
+    let done =
+        osfact::after_scripts::settle_per_machine(&tree, &files, PerMachineForm::Absent).unwrap();
+    assert_eq!(done, ["etc/machine-id"]);
+    assert!(
+        std::fs::symlink_metadata(tree.join("etc/machine-id")).is_err(),
+        "the file is still there"
+    );
+
+    std::fs::write(tree.join("etc/machine-id"), "0123\n").unwrap();
+    let done =
+        osfact::after_scripts::settle_per_machine(&tree, &files, PerMachineForm::Empty).unwrap();
+    assert_eq!(done, ["etc/machine-id"]);
+    assert_eq!(
+        std::fs::read_to_string(tree.join("etc/machine-id")).unwrap(),
+        ""
+    );
+
+    let out = osfact::after_scripts::settle_per_machine(
+        &tree,
+        &["../outside".to_string()],
+        PerMachineForm::Absent,
+    );
+    assert!(out.unwrap_err().contains("../outside"));
+    let _ = std::fs::remove_dir_all(&tree);
+}
+
+#[test]
+fn a_distribution_file_without_the_form_reads_as_empty_and_alpine_says_absent() {
+    let p: osfact::distro::Profile = toml::from_str(
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/distros/debian.toml"
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        p.distro.per_machine_form,
+        osfact::distro::PerMachineForm::Empty
+    );
+    let a: osfact::distro::Profile = toml::from_str(
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/distributions/alpine/distribution.toml"
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        a.distro.per_machine_form,
+        osfact::distro::PerMachineForm::Absent
+    );
 }

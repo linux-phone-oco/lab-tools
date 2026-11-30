@@ -69,10 +69,25 @@ pub struct Distro {
     /// each device makes its own at its first boot.
     #[serde(default)]
     pub per_machine: Vec<String>,
+    /// The form those files are left in: `empty` (a systemd distribution reads an empty machine id as "make one at this
+    /// boot") or `absent` (OpenRC's dbus reads an empty one as broken and makes an absent one with `dbus-uuidgen --ensure`).
+    #[serde(default)]
+    pub per_machine_form: PerMachineForm,
     /// Names a part may want that this distribution has no package for yet (not in its index, not mapped): a part that
     /// wants one is refused naming the part and the distribution, before any build.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unpackaged: Vec<String>,
+}
+
+/// How a per-machine file is left in the finished root (the distribution says; empty where it says nothing).
+#[derive(
+    Deserialize, Serialize, Debug, Clone, Copy, Default, PartialEq, Eq, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum PerMachineForm {
+    #[default]
+    Empty,
+    Absent,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]

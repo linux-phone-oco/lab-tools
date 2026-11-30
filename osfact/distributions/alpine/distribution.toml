@@ -21,8 +21,9 @@ packages = [
 ]
 keys_package = "alpine-keys"
 required_paths = ["sbin/init"]
-# made by dbus's script, one per machine: emptied, the init makes it at the first boot
+# made by dbus's script, one per machine: removed, dbus-uuidgen --ensure makes it at the first boot (an empty file fails dbus: walleye, 2026-11-30)
 per_machine = ["etc/machine-id"]
+per_machine_form = "absent"
 # neard is in neither Alpine's index nor this map yet (item osfact-own-apk-repository): a part that wants it is refused, naming both
 unpackaged = ["neard"]
 
