@@ -468,6 +468,11 @@ pub fn read(text: &str) -> Result<Plan, String> {
             "with a connection the way back is via shell: after the boot the device is not in fastboot".into(),
         );
     }
+    if i.after == After::WayBack && i.way_back.via != Transport::Shell {
+        return refuse(
+            "after = way-back needs a way back via shell: a good run has left fastboot, and a fastboot reboot there fails (declare [install.connection])".into(),
+        );
+    }
     if i.way_back.via == Transport::Network {
         return refuse("the way back cannot be via network".into());
     }

@@ -610,16 +610,20 @@ fn a_declared_after_stay_and_no_after_both_pack_as_stay() {
 #[test]
 fn an_unknown_after_is_refused_naming_the_field() {
     let said = made_from(&with_after("forever")).expect_err("refused");
-    assert!(said.contains("after") && said.contains("forever"), "{said}");
+    assert!(
+        said.contains("forever") && said.contains("stay") && said.contains("way-back"),
+        "{said}"
+    );
 }
 
 #[test]
-fn a_declared_after_way_back_on_a_boot_only_declaration_still_packs_a_plan_install_reads() {
+fn a_declared_after_way_back_on_a_boot_only_declaration_is_refused_naming_after_and_the_shell() {
     let text = without_table(&with_after("way-back"), "[install.connection]");
     let text = without_table(&text, "[install.root]");
     let text = without_table(&text, "[install.way_back]");
-    match made_from(&text) {
-        Ok(made) => assert!(osfact::install::read(&made).is_ok(), "{made}"),
-        Err(said) => assert!(said.contains("after"), "{said}"),
-    }
+    let said = made_from(&text).expect_err("refused");
+    assert!(
+        said.contains("after = way-back") && said.contains("via shell"),
+        "{said}"
+    );
 }

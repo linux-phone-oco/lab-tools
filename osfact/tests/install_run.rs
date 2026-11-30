@@ -1082,3 +1082,19 @@ fn a_plan_that_enters_in_the_ramdisk_and_asks_for_the_way_back_sends_it_from_the
     assert!(s.at("way back after") < s.at("back on"), "{}", s.said());
     assert!(!s.said().contains("ssh reboot"), "{}", s.said());
 }
+
+#[test]
+fn a_plan_that_goes_back_after_a_good_run_by_fastboot_is_refused_at_read() {
+    // a good boot-only run has left fastboot: the reboot would fail (review of osfact-pack-declares-after)
+    let text =
+        plan_text("walleye-ram.toml").replace("[install]\n", "[install]\nafter = \"way-back\"\n");
+    assert!(
+        text.contains("after = \"way-back\""),
+        "the fixture's [install] moved"
+    );
+    let e = install::read(&text).err().expect("refused");
+    assert!(
+        e.contains("after = way-back") && e.contains("via shell"),
+        "{e}"
+    );
+}
