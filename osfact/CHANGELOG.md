@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.7.1...osfact-v0.7.2) - 2026-11-30
+
+### Fixed
+
+- *(packaging)* neard is delivered by a manual run on main, a pushed tag cannot deploy ([#563](https://github.com/linux-phone-oco/lab-tools/pull/563))
+
 ## [0.7.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.7.0...osfact-v0.7.1) - 2026-11-30
 
 ### Added
