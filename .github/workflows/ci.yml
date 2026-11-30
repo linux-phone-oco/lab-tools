@@ -43,6 +43,7 @@ jobs:
   osfact-scripts:
     name: osfact builds a foreign root (scripts in a user namespace)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -60,10 +61,10 @@ jobs:
       - run: unshare --map-auto --map-root-user --mount id
       # measured on run 46481360444: with the namespace open the scripts run and the build reaches the image, where the
       # runner's mke2fs (1.47.0) refuses a tar for -d ("Not a directory"); the lab host's 1.47.4 takes it. Built here,
-      # from the release's own checksum (kernel.org sha256sums.asc), put first on PATH.
+      # from the hash copied from kernel.org sha256sums.asc (signature not verified), put first on PATH.
       - name: e2fsprogs 1.47.2 (mke2fs -d takes a tar)
         run: |
-          curl -fsSLO https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz
+          curl --retry 3 -fsSLO https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz
           echo "08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c  e2fsprogs-1.47.2.tar.xz" | sha256sum -c -
           tar xf e2fsprogs-1.47.2.tar.xz
           cd e2fsprogs-1.47.2 && ./configure --prefix="$HOME/e2fs" --without-udev-rules-dir --without-crond-dir --without-systemd-unit-dir --disable-fsck --disable-e2initrd-helper -q && make -j"$(nproc)" -s && make -s install
