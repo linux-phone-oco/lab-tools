@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.55.9...lpoco-host-v0.55.10) - 2026-11-30
+
+### Added
+
+- *(osfact)* pack writes switch-root plans from the device declaration ([#566](https://github.com/linux-phone-oco/lab-tools/pull/566))
+
 ## [0.55.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.55.8...lpoco-host-v0.55.9) - 2026-11-30
 
 ### Fixed
