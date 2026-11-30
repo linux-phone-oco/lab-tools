@@ -18,6 +18,8 @@ packages = [
   "qrtr", "rmtfs", "rmtfs-openrc", "tqftpserv", "tqftpserv-openrc",
   # usb0: the lease for the lab host (networking, which sets the address, is openrc's own script)
   "dnsmasq", "dnsmasq-openrc",
+  # NFC: neard is not Alpine's: our repository below (item osfact-own-apk-repository), with its OpenRC script
+  "neard", "neard-openrc",
 ]
 # The package that carries the distro's signing keys; the format's tool checks every other package against them.
 keys_package = "alpine-keys"
@@ -42,8 +44,8 @@ sha256 = "dd211936d544f4050924ce8aec078d24e7b1b036ae70b30bd07867349587c708"
 # busybox's makes the applet links and /sbin/init, dbus's and dnsmasq's add their users. Nothing of them is copied by hand here.
 # Services switched on, as `rc-update add NAME RUNLEVEL` would (a root built without scripts has empty runlevels).
 # Each target is an init script a package above ships (tests/fixtures/apk/init-scripts, captured 2026-11-29); the runlevels
-# are Alpine's own habit: device manager in sysinit, the rest in default. Not yet: pd-mapper and neard (no Alpine package:
-# items alpine-pd-mapper-packaged, alpine-neard-packaged).
+# are Alpine's own habit: device manager in sysinit, the rest in default. Not yet: pd-mapper (no Alpine package: item
+# alpine-pd-mapper-packaged); neard is in our repository (neard-openrc: tests/fixtures/apk/init-scripts).
 
 [[enable]]
 path = "etc/runlevels/sysinit/udev"
@@ -131,3 +133,30 @@ arch = "aarch64"
 package = "qemu-aarch64"
 repository = "community"
 program = "usr/bin/qemu-aarch64"
+
+# One more repository, ours (item osfact-own-apk-repository): the conveyor's signed Alpine repository, where neard is
+# delivered (its front page, https://linux-phone-oco.github.io/lab-tools/). Its key is the file the page serves
+# (packaging/alpine/linux-phone-oco-lab-tools-20261117.rsa.pub), carried here so a composed profile is whole.
+[[repository]]
+url = "https://linux-phone-oco.github.io/lab-tools/alpine/v3.24/lab-tools"
+key_name = "linux-phone-oco-lab-tools-20261117.rsa.pub"
+key = """
+-----BEGIN PUBLIC KEY-----
+MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEArlmc0lUhJZGZvCxLUAE7
+D0lAii4aJODe1tWMMjBWh78JQYF2qQs+uN1VMmjEO/FTD0AVHC/PeagWzm/oPh31
+jlXVN61Znaba1sHAEACqSwCiMqndFvs/cAhQj5tvteiSnoJ+7Ee1PQyrgxQRPyge
+oIg4HBJM/aOfGyvvp+GcdGoWlQOdpo6MPdN7wgS/2Gy3jrAkI0nKEBBhv3BqGmgC
+GvL96ZSkQib43HNpIBsiQyBUThhwdcaUyEmyFGmejaO6o4WMJU194N3rv+qHzXNq
+QYca724BwAm7gxBnn1ECVBTqElOvHmKgdGm9gta687Z86we4S3xVWQXWY9SYOmsP
+zteEh2oNTHN46EavPrlFqe/R5yaSudZx4d+8ogTNYKj3FnOa/DEDhEvKJL5m2EVv
+ptV7QMVP1CBdGSMDyEp1z9LYuUNO+jLxYK+ytZjz6IeLELDjOlDF+hE7+xgQFXWa
+fUCfa58g1SMlXGdxz568tHMNoHsqAyKr4fgtPs4SWoyDC1cPi9o2jf4ti0HxpPk4
+DDq3ZwbxxiYefvI0abf7RrIVpkdkdXX60agQqmOqND/ygwbg4gA3tTuha0kwyWY2
+Cn5HCPXtuc78sgfPRLxdq5rqaDLToORbBAzFvLp3fgR12gBIgz08s+uBCcyWnJ0y
+NtUqGovFhIA6H8D4DtofpskCAwEAAQ==
+-----END PUBLIC KEY-----
+"""
+
+[[enable]]
+path = "etc/runlevels/default/neard"
+target = "/etc/init.d/neard"

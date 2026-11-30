@@ -89,6 +89,10 @@ impl PackageFormat for Apk {
             cmd.push("-X".into());
             cmd.push(format!("{}/v{}/{repo}", d.mirror, d.release));
         }
+        for repo in &p.repository {
+            cmd.push("-X".into());
+            cmd.push(repo.url.clone());
+        }
         cmd.push("add".into());
         cmd.extend(d.packages.iter().cloned());
         cmd

@@ -42,6 +42,7 @@ fn every_service_the_profile_enables_is_a_link_in_its_runlevel_to_its_init_scrip
         "modemmanager",
         "rmtfs",
         "tqftpserv",
+        "neard",
     ] {
         assert!(
             profile

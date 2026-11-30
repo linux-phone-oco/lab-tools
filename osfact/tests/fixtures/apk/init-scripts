@@ -21,3 +21,5 @@ etc/init.d/dhcpcd
 etc/init.d/networking
 == dnsmasq-openrc-2.92_p2-r0
 etc/init.d/dnsmasq
+== neard-openrc-0.20-r0 (our repository https://linux-phone-oco.github.io/lab-tools/alpine/v3.24/lab-tools, aarch64; captured 2026-11-30)
+etc/init.d/neard

@@ -33,6 +33,47 @@ pub struct Profile {
     /// The user-mode emulators that run the scripts of a root for another machine kind, one per machine kind.
     #[serde(default)]
     pub emulator: Vec<Emulator>,
+    /// More package repositories of ours, each with the public key its index is signed with: given to the package tool
+    /// after the distribution's own repositories, the key added to the keys it trusts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repository: Vec<Repository>,
+}
+
+/// One more repository of packages, signed by a key the distribution's own keys do not hold.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Repository {
+    /// Its address (https): the one a device's `/etc/apk/repositories` names; the format's index is below it.
+    pub url: String,
+    /// The file name of its public key (a name, no directory): what the key is called among the keys trusted.
+    pub key_name: String,
+    /// The public key as its file holds it: carried by the profile, so a composed profile is whole. Missing is refused.
+    #[serde(default)]
+    pub key: String,
+}
+
+impl Repository {
+    /// What a repository must say before any build: an https address, a key file name that is a name, and the key.
+    pub fn check(&self) -> Result<(), String> {
+        let url = &self.url;
+        if !url.starts_with("https://") {
+            return Err(format!("repository {url}: its address is not https"));
+        }
+        let name = &self.key_name;
+        if name.is_empty() || name.contains('/') || name.starts_with('.') {
+            return Err(format!(
+                "repository {url}: key_name {name:?} is not a file name (no directory, not hidden)"
+            ));
+        }
+        if !(self.key.contains("-----BEGIN PUBLIC KEY-----")
+            && self.key.contains("-----END PUBLIC KEY-----"))
+        {
+            return Err(format!(
+                "repository {url}: its public key (key = \"-----BEGIN PUBLIC KEY-----...-----END PUBLIC KEY-----\") is missing or cut"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// The program that runs the programs of a root for another machine kind: a pinned package of the format.
@@ -113,7 +154,13 @@ impl Profile {
 }
 
 pub fn read(text: &str) -> Result<Profile, String> {
-    toml::from_str(text).map_err(|e| format!("osfact refuses this distro profile: {e}"))
+    let profile: Profile =
+        toml::from_str(text).map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    for r in &profile.repository {
+        r.check()
+            .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    }
+    Ok(profile)
 }
 
 /// The profile as the text `read` reads back: what a composed image hands to the root build.

@@ -164,7 +164,14 @@ fn the_profile_builds_an_ext4_root_image_twice_with_the_same_bytes() {
         "/sbin/init: {init}"
     );
     // each enabled service is a link in its runlevel to its init script (tests/services.rs)
-    for name in ["sshd", "dbus", "modemmanager", "rmtfs", "tqftpserv"] {
+    for name in [
+        "sshd",
+        "dbus",
+        "modemmanager",
+        "rmtfs",
+        "tqftpserv",
+        "neard",
+    ] {
         let script = stat_in_image(&img, &format!("/etc/init.d/{name}"));
         assert!(
             script.contains("Type: regular"),
@@ -219,8 +226,9 @@ fn a_relative_out_gives_apk_the_keys_by_an_absolute_path() {
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .expect("the dry run names --keys-dir");
+    // the fixture has a repository of ours: its keys dir is the copy (tests/own_repository.rs)
     assert!(
-        keys.starts_with('/') && keys.ends_with("rel/work/keys-pkg/usr/share/apk/keys"),
+        keys.starts_with('/') && keys.ends_with("rel/work/keys"),
         "--keys-dir is not absolute under the out dir: {keys}"
     );
     let _ = std::fs::remove_dir_all(&cwd);
