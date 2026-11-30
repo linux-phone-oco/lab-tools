@@ -151,3 +151,29 @@ fn a_distribution_file_that_carries_a_file_is_refused_by_pack_and_by_check() {
     assert!(!o.status.success(), "{said}");
     assert!(said.contains("etc/dnsmasq.conf"), "{said}");
 }
+
+#[test]
+fn pack_refuses_a_distribution_file_that_carries_a_file() {
+    let dir = std::env::temp_dir().join(format!("osfact-only-pack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("distribution.toml");
+    std::fs::write(&file, today_text()).unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["pack", "now", "--device"])
+        .arg(manifest().join("tests/fixtures/google-walleye/device.toml"))
+        .arg("--distro")
+        .arg(&file)
+        .arg("--built")
+        .arg(manifest().join("tests/fixtures/boot"))
+        .args(["--dry-run", "--out"])
+        .arg(dir.join("out"))
+        .output()
+        .expect("osfact runs");
+    let said = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(!o.status.success(), "{said}");
+    assert!(
+        said.contains("etc/dnsmasq.conf") && said.contains("[[file]]"),
+        "{said}"
+    );
+}
