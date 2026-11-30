@@ -214,6 +214,11 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
             }
         }
     }
+    let after = decl
+        .install
+        .as_ref()
+        .and_then(|i| i.after)
+        .unwrap_or_default();
     let install = match decl.install.as_ref().and_then(|i| i.connection.clone()) {
         None => Install {
             device: decl.device.codename.clone(),
@@ -225,7 +230,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                 image("boot", &packed.boot, None),
             ],
             step: vec![Step::boot_from_ram("boot")],
-            after: install::After::Stay,
+            after,
             way_back: WayBack {
                 via: Transport::Fastboot,
                 action: WayBackAction::Reboot,
@@ -261,7 +266,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                     push_step(root),
                     enter_step(root, how),
                 ],
-                after: install::After::Stay,
+                after,
                 way_back: WayBack {
                     via: Transport::Shell,
                     action: WayBackAction::Reboot,

@@ -6,7 +6,7 @@
 //! `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of `[device]` no
 //! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse).
 
-use crate::install::{Connection, Enter, RootConnection};
+use crate::install::{After, Connection, Enter, RootConnection};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -47,6 +47,9 @@ impl Arch {
 #[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstallTables {
+    /// Where a run that succeeded leaves the device: `stay` (when not declared) or `way-back` (the way back is run after
+    /// the good run too, and confirmed by its `back_on`).
+    pub after: Option<After>,
     /// How the host reaches the booted image: a root shell with no login, its address and port.
     pub connection: Option<Connection>,
     /// The root's own ssh once its init runs (an enter by switch-root ends the telnet shell).
