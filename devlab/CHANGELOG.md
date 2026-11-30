@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.55.11...lpoco-lab-v0.55.12) - 2026-11-30
+
+### Added
+
+- *(osfact)* the declaration takes [install] after and pack writes it into the plan ([#572](https://github.com/linux-phone-oco/lab-tools/pull/572))
+
 ## [0.55.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.55.10...lpoco-lab-v0.55.11) - 2026-11-30
 
 ### Added
