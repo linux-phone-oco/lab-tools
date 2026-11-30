@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.11.1...osfact-v0.12.0) - 2026-11-30
+
+### Added
+
+- *(osfact)* install brings a phone in Android to fastboot first ([#587](https://github.com/linux-phone-oco/lab-tools/pull/587))
+
 ## [0.11.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.11.0...osfact-v0.11.1) - 2026-11-30
 
 ### Other
