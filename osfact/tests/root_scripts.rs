@@ -107,8 +107,13 @@ fn a_foreign_root_gets_what_its_packages_scripts_make_and_is_the_same_twice() {
 
     // the machine's own id is made at its first boot, never baked into every image; absent, not empty (an empty file fails dbus)
     let id = stat_in_image(&img, "/etc/machine-id");
+    // the measuring path is shown on a known file first: debugfs prints a missing path to stderr, so stdout is empty
     assert!(
-        id.contains("File not found"),
+        stat_in_image(&img, "/etc/passwd").contains("Type: regular"),
+        "debugfs stat does not show a file that is there"
+    );
+    assert!(
+        !id.contains("Type:"),
         "/etc/machine-id is in the image (absent, so dbus-uuidgen --ensure makes it): {id}"
     );
 
