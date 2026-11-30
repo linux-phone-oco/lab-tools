@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.56.2...lpoco-tone-v0.56.3) - 2026-11-30
+
+### Added
+
+- *(osfact)* the ramdisk generated from the parts' early modules ([#609](https://github.com/linux-phone-oco/lab-tools/pull/609))
+
 ## [0.56.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.56.1...lpoco-tone-v0.56.2) - 2026-11-30
 
 ### Added
