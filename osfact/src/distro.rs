@@ -14,6 +14,9 @@ pub struct Profile {
     /// would make, as `[[enable]]` says by hand. A part's services go to the `default` level.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, Vec<String>>,
+    /// The distribution's own words for what a part names neutrally. A name with no entry is its own name here.
+    #[serde(default, skip_serializing_if = "Names::is_empty")]
+    pub names: Names,
     /// Downloads the format's tools come from, each checked by its sha256 before it is unpacked.
     #[serde(default)]
     pub pin: Vec<Pin>,
@@ -121,4 +124,36 @@ pub fn only_the_distro(profile: &Profile) -> Vec<String> {
         )
     });
     files.chain(links).collect()
+}
+
+/// A distribution's words for the neutral names parts use (design.md section 4); a name with no entry is the
+/// distribution's own name for it.
+#[derive(Deserialize, Serialize, Debug, Clone, Default, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Names {
+    /// A neutral package name to the distribution's packages (one or more): `qrtr = ["qrtr-tools"]`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub packages: BTreeMap<String, Vec<String>>,
+    /// A neutral service name to the name its init knows it by: `modemmanager = "ModemManager"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub services: BTreeMap<String, String>,
+}
+
+impl Names {
+    pub fn is_empty(&self) -> bool {
+        self.packages.is_empty() && self.services.is_empty()
+    }
+
+    /// The distribution's packages for a neutral package name.
+    pub fn packages_of(&self, neutral: &str) -> Vec<String> {
+        self.packages
+            .get(neutral)
+            .cloned()
+            .unwrap_or_else(|| vec![neutral.to_string()])
+    }
+
+    /// The name the init knows a neutral service name by.
+    pub fn service_of<'a>(&'a self, neutral: &'a str) -> &'a str {
+        self.services.get(neutral).map_or(neutral, String::as_str)
+    }
 }

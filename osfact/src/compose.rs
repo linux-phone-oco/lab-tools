@@ -4,14 +4,12 @@
 //! naming both; `needs` pulls a part in once; the order of everything ordered is derived (needs first, then name).
 //! Nothing is built here: the result is the profile the root build reads, and what the parts ask of the kernel.
 
-use crate::distro::{self, Profile};
+use crate::distro::{self, Names, Profile};
+use crate::initsys::{self, Wiring};
 use crate::part::{KernelNeeds, PartName};
-use crate::root_links::{Enable, File};
+use crate::root_links::File;
 use crate::tree::Loaded;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// The service level a part's services go to.
-const PART_LEVEL: &str = "default";
 
 /// One image's resolved declaration.
 #[derive(Debug)]
@@ -40,10 +38,14 @@ pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Im
         firmware_from_partitions: Vec::new(),
     };
     let mut files = Files::of(&image.profile);
-    base_services(&mut image.profile, &mut refused);
+    let mut wires = Wires::default();
+    base_services(&mut image.profile, &mut wires, &mut refused);
     for l in order {
-        add_part(&mut image, &mut files, l, &mut refused);
+        add_part(&mut image, &mut files, &mut wires, l, &mut refused);
     }
+    preset_file(&mut image.profile, &wires, &mut refused);
+    // the names are spent: the written profile holds the packages, links and files they resolved to
+    image.profile.names = Names::default();
     if refused.is_empty() {
         Ok(image)
     } else {
@@ -157,7 +159,13 @@ impl Files {
     }
 }
 
-fn add_part(image: &mut Image, files: &mut Files, l: &Loaded, refused: &mut Vec<String>) {
+fn add_part(
+    image: &mut Image,
+    files: &mut Files,
+    wires: &mut Wires,
+    l: &Loaded,
+    refused: &mut Vec<String>,
+) {
     let who = format!("part {}", l.name.as_str());
     image.parts.push(l.name.as_str().to_string());
     let dist = image.profile.distro.name.clone();
@@ -168,7 +176,9 @@ fn add_part(image: &mut Image, files: &mut Files, l: &Loaded, refused: &mut Vec<
                 l.file
             ));
         } else {
-            push_once(&mut image.profile.distro.packages, p);
+            for own in image.profile.names.packages_of(p) {
+                push_once(&mut image.profile.distro.packages, &own);
+            }
         }
     }
     for s in &l.part.services {
@@ -179,7 +189,7 @@ fn add_part(image: &mut Image, files: &mut Files, l: &Loaded, refused: &mut Vec<
             ));
             continue;
         }
-        service(image, &who, &l.file, s, refused);
+        service(image, wires, &who, &l.file, s, refused);
     }
     for f in &l.part.file {
         if !plain_path(&f.path) {
@@ -226,74 +236,137 @@ fn add_part(image: &mut Image, files: &mut Files, l: &Loaded, refused: &mut Vec<
     }
 }
 
-/// A part's service: the link the init's tool would make at the default level, and the init's own subpackage for it.
-/// A service the distribution runs at another level is refused naming both.
-fn service(image: &mut Image, who: &str, file: &str, name: &str, refused: &mut Vec<String>) {
-    let dist = image.profile.distro.name.clone();
-    if image.profile.distro.init != "openrc" {
-        refused.push(format!(
-            "{who} ({file}) has service {name}; {dist}'s init {} has no adapter yet (item osfact-services-and-names-neutral)",
-            image.profile.distro.init
-        ));
-        return;
-    }
-    let path = |level: &str| format!("etc/runlevels/{level}/{name}");
-    let elsewhere = image
-        .profile
-        .enable
-        .iter()
-        .find(|e| e.path.ends_with(&format!("/{name}")) && e.path != path(PART_LEVEL));
-    if let Some(e) = elsewhere {
-        refused.push(format!(
-            "service {name} is set two ways: {dist} runs it at {} and {who} ({file}) at {}",
-            e.path,
-            path(PART_LEVEL)
-        ));
-        return;
-    }
-    link(
-        &mut image.profile,
-        &path(PART_LEVEL),
-        name,
-        &format!("{who} ({file})"),
-        refused,
-    );
-    push_once(
-        &mut image.profile.distro.packages,
-        &format!("{name}-openrc"),
-    );
+/// Where each service is wired, so a part's service wired another way than the distribution's is refused naming both,
+/// and the lines of the preset file.
+#[derive(Default)]
+struct Wires {
+    /// The init's name of a service to who wired it and where (a distribution may wire one at several levels).
+    by_service: BTreeMap<String, Vec<(String, String)>>,
+    presets: BTreeSet<String>,
 }
 
-/// The distribution's base services by runlevel, as the links its init's tool makes; its `[services]` table is
-/// then spent (the written profile holds the links).
-fn base_services(profile: &mut Profile, refused: &mut Vec<String>) {
+/// A part's service: wired by the distribution's init at the part level, with the package the init needs for it.
+/// A service the distribution runs elsewhere is refused naming both.
+fn service(
+    image: &mut Image,
+    wires: &mut Wires,
+    by: &str,
+    file: &str,
+    neutral: &str,
+    refused: &mut Vec<String>,
+) {
+    let who = format!("{by} ({file})");
+    let dist = image.profile.distro.name.clone();
+    let name = image.profile.names.service_of(neutral).to_string();
+    if !plain_name(&name) {
+        refused.push(format!(
+            "{who} has service {neutral}, which {dist} names '{name}': not a plain name"
+        ));
+        return;
+    }
+    let Some(package) = image.profile.names.packages_of(neutral).into_iter().next() else {
+        refused.push(format!(
+            "{who} has service {neutral}, whose package {dist} maps to none"
+        ));
+        return;
+    };
+    let init = match initsys::for_init(&image.profile.distro.init) {
+        Ok(init) => init,
+        Err(e) => {
+            refused.push(format!("{who} has service {neutral} ({dist}): {e}"));
+            return;
+        }
+    };
+    match init.enable(&name, &package, initsys::PART_LEVEL) {
+        Ok(wiring) => {
+            wires.wire(&name, &who, false, &wiring, refused);
+            add_wiring(&mut image.profile, wires, wiring);
+        }
+        Err(e) => refused.push(format!("{who} has service {neutral} ({dist}): {e}")),
+    }
+}
+
+/// The distribution's base services by runlevel, wired by its init; its `[services]` table is then spent (the
+/// written profile holds the links). The init's package for each is the distribution's own base set's to list.
+fn base_services(profile: &mut Profile, wires: &mut Wires, refused: &mut Vec<String>) {
     let services = std::mem::take(&mut profile.services);
+    if services.is_empty() {
+        return;
+    }
+    let dist = format!("the {} distribution", profile.distro.name);
+    let init = match initsys::for_init(&profile.distro.init) {
+        Ok(init) => init,
+        Err(e) => {
+            refused.push(format!("{dist}: {e}"));
+            return;
+        }
+    };
     for (level, names) in services {
         for name in names {
-            link(
-                profile,
-                &format!("etc/runlevels/{level}/{name}"),
-                &name,
-                "the distribution",
-                refused,
-            );
+            match init.enable(&name, &name, &level) {
+                Ok(mut w) => {
+                    w.package = None; // the distribution's base set lists what its own services need
+                    wires.wire(&name, &dist, true, &w, refused);
+                    add_wiring(profile, wires, w);
+                }
+                Err(e) => refused.push(format!("{dist}: {e}")),
+            }
         }
     }
 }
 
-fn link(profile: &mut Profile, path: &str, name: &str, by: &str, refused: &mut Vec<String>) {
-    let target = format!("/etc/init.d/{name}");
-    match profile.enable.iter().find(|e| e.path == path) {
-        Some(e) if e.target != target => refused.push(format!(
-            "link {path} is set two ways: by the distribution to {} and by {by} to {target}",
-            e.target
-        )),
-        Some(_) => {}
-        None => profile.enable.push(Enable {
-            path: path.to_string(),
-            target,
-        }),
+impl Wires {
+    /// Records that WHO wired SERVICE at the wiring's place. A part's wiring of a service the distribution wires
+    /// elsewhere is refused naming both; the same place again is the same wiring.
+    fn wire(&mut self, name: &str, who: &str, base: bool, w: &Wiring, refused: &mut Vec<String>) {
+        let wired = self.by_service.entry(name.to_string()).or_default();
+        if wired.iter().any(|(_, place)| *place == w.place) {
+            return;
+        }
+        if let (false, Some((other, place))) = (base, wired.first()) {
+            refused.push(format!(
+                "service {name} is set two ways: {other} runs it at {place} and {who} at {}",
+                w.place
+            ));
+        }
+        wired.push((who.to_string(), w.place.clone()));
     }
+}
+
+/// Puts a wiring in the profile: its link, its preset line and the package its init needs, each once.
+fn add_wiring(profile: &mut Profile, wires: &mut Wires, w: Wiring) {
+    if let Some(link) = w.link {
+        if !profile.enable.iter().any(|e| e.path == link.path) {
+            profile.enable.push(link);
+        }
+    }
+    if let Some(line) = w.preset {
+        wires.presets.insert(line);
+    }
+    if let Some(p) = w.package {
+        push_once(&mut profile.distro.packages, &p);
+    }
+}
+
+/// The preset file of the image: one line per service, in name order, as the init's own file. A part that places
+/// a file at the same path is refused: the path has one owner.
+fn preset_file(profile: &mut Profile, wires: &Wires, refused: &mut Vec<String>) {
+    if wires.presets.is_empty() {
+        return;
+    }
+    if profile.file.iter().any(|f| f.path == initsys::PRESET_FILE) {
+        refused.push(format!(
+            "file {} is set two ways: by the init's presets and by a file of a part or the distribution",
+            initsys::PRESET_FILE
+        ));
+        return;
+    }
+    let content: String = wires.presets.iter().map(|l| format!("{l}\n")).collect();
+    profile.file.push(File {
+        path: initsys::PRESET_FILE.to_string(),
+        content,
+        mode: 0o644,
+    });
 }
 
 fn push_once(list: &mut Vec<String>, item: &str) {
