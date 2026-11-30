@@ -653,14 +653,16 @@ fn send_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<(), S
     }
 }
 
-/// The way back sent, then confirmed by its declared `back_on` within its `wait`: what the error line says of it.
-fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> String {
+/// The way back sent, then confirmed by its declared `back_on` within its `wait`: Ok with what the report says when it
+/// is known to have worked, Err with what the error line says when it is not (the send may have failed and the device
+/// still restarted: it is confirmed either way). Used after a failed step, and after a good run that asks for it.
+fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<String, String> {
     // a send that failed may still have restarted the device (the shell dies with it): confirm either way
     let sent = send_back(back, device, at);
     match &back.back_on {
         None => match sent {
-            Ok(()) => "the way back was run".into(),
-            Err(why) => format!("the way back failed too: {why}"),
+            Ok(()) => Ok("the way back was run".into()),
+            Err(why) => Err(format!("the way back failed too: {why}")),
         },
         Some(argv) => {
             let said = match sent {
@@ -668,15 +670,15 @@ fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> String {
                 Err(why) => format!("sending the way back failed ({why})"),
             };
             match device.back_on(argv, back.wait) {
-                Ok(()) => format!(
+                Ok(()) => Ok(format!(
                     "the way back was run; {said}, and `{}` answered: the device is back",
                     argv.join(" ")
-                ),
-                Err(why) => format!(
+                )),
+                Err(why) => Err(format!(
                     "{said} but `{}` did not answer within {} s: {why}",
                     argv.join(" "),
                     back.wait
-                ),
+                )),
             }
         }
     }
@@ -691,7 +693,7 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
         let at = format!("step {} ({})", n + 1, step_name(s));
         say(&at);
         if let Err(why) = step(i, s, device, &mut phase) {
-            let back = go_back(&i.way_back, device, phase);
+            let (Ok(back) | Err(back)) = go_back(&i.way_back, device, phase);
             return Err(format!("{at} failed: {why}; {back}"));
         }
     }
@@ -702,30 +704,10 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
         }
         After::WayBack => {
             say("the run is done: taking the device back (after = \"way-back\")");
-            let said = take_back(&i.way_back, device, phase)?;
+            let said = go_back(&i.way_back, device, phase)?;
             say(&said);
             Ok(())
         }
-    }
-}
-
-/// The way back after a run that went through every step: sent, and confirmed by its `back_on` when it declares one.
-/// A way back that is not confirmed is an error: the device is not known to be where the plan says.
-fn take_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<String, String> {
-    send_back(back, device, at)
-        .map_err(|why| format!("the way back after the run could not be sent: {why}"))?;
-    match &back.back_on {
-        None => Ok("the way back was sent (the plan declares nothing that confirms it)".into()),
-        Some(argv) => device
-            .back_on(argv, back.wait)
-            .map(|()| format!("the way back was run and `{}` answered: the device is back", argv.join(" ")))
-            .map_err(|why| {
-                format!(
-                    "the way back after the run was sent but `{}` did not answer within {} s: {why}",
-                    argv.join(" "),
-                    back.wait
-                )
-            }),
     }
 }
 

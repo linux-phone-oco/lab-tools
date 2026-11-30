@@ -73,6 +73,10 @@ struct Faults {
     no_root: bool,
     root_check_fails: bool,
     root_way_back_fails: bool,
+    /// the reboot sent over ssh cuts the link: ssh ends 255
+    ssh_reboot_cuts_the_link: bool,
+    /// the ramdisk's shell is gone when the way back is sent from it
+    ramdisk_way_back_fails: bool,
 }
 
 /// A stand-in device: it records every operation in order, keeps the bytes it was sent, and answers the
@@ -155,6 +159,9 @@ impl Device for Stand {
     }
     fn way_back(&mut self, back: &install::WayBack) -> Result<(), String> {
         self.ops.push(format!("way back after {} s", back.wait));
+        if self.faults.ramdisk_way_back_fails {
+            return Err("the shell closed the connection".into());
+        }
         Ok(())
     }
     fn back_on(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
@@ -176,6 +183,12 @@ impl Device for Stand {
         self.ops.push(format!("ssh {command}"));
         if command.contains("reboot") && self.faults.root_way_back_fails {
             return Err("ssh: connection refused".into());
+        }
+        if command.contains("reboot") && self.faults.ssh_reboot_cuts_the_link {
+            return Ok(Shell {
+                status: 255,
+                text: String::new(),
+            });
         }
         let status = i32::from(self.faults.root_check_fails && command.starts_with("test "));
         Ok(Shell {
@@ -1028,12 +1041,44 @@ fn a_way_back_after_success_that_is_not_confirmed_fails_the_run_naming_it() {
 
 #[test]
 fn an_unknown_word_for_after_is_refused() {
-    let w = Work::new("after-bad");
     let text = plan_text("walleye-switch-root.toml").replacen(
         "serial_env = \"WALLEYE_SERIAL\"\n",
         "serial_env = \"WALLEYE_SERIAL\"\nafter = \"later\"\n",
         1,
     );
-    let _ = &w;
     assert!(install::read(&text).is_err());
+}
+
+#[test]
+fn a_reboot_that_cuts_the_link_after_a_good_run_is_confirmed_by_back_on_whatever_the_send_said() {
+    // ssh ends 255 when the reboot cuts the link and the ramdisk's shell is gone after a switch-root: the send
+    // reports failure but the phone is restarting, so back_on decides (the same as after a failed step)
+    let w = Work::new("after-255");
+    let mut s = Stand::new(Faults {
+        ssh_reboot_cuts_the_link: true,
+        ramdisk_way_back_fails: true,
+        ..Faults::default()
+    });
+    install::run(
+        &switch_plan_after(&w, Some("way-back")),
+        &mut s,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+    assert!(s.said().contains("back on adb"), "{}", s.said());
+}
+
+#[test]
+fn a_plan_that_enters_in_the_ramdisk_and_asks_for_the_way_back_sends_it_from_the_ramdisk_shell() {
+    let w = Work::new("after-ramdisk");
+    let text = plan_text("walleye-root-in-ram.toml").replacen(
+        "serial_env = \"WALLEYE_SERIAL\"\n",
+        "serial_env = \"WALLEYE_SERIAL\"\nafter = \"way-back\"\n",
+        1,
+    );
+    let mut s = Stand::new(Faults::default());
+    install::run(&w.plan_from(&text), &mut s, &mut |_| {})
+        .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+    assert!(s.at("way back after") < s.at("back on"), "{}", s.said());
+    assert!(!s.said().contains("ssh reboot"), "{}", s.said());
 }
