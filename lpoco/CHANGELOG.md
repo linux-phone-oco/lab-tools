@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.55.10...lpoco-v0.55.11) - 2026-11-30
+
+### Added
+
+- *(osfact)* install runs the way back after a good run when the plan says after = way-back ([#570](https://github.com/linux-phone-oco/lab-tools/pull/570))
+
 ## [0.55.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.55.9...lpoco-v0.55.10) - 2026-11-30
 
 ### Added
