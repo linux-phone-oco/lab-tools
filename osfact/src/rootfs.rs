@@ -4,7 +4,7 @@
 //! when the root is of another machine kind), an ext4 image of its tar (mke2fs -d), built twice and compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
 use crate::distro::{self, PerMachineForm, Profile};
-use crate::pkgformat::{self, PackageFormat};
+use crate::pkgformat::{self, PackageFormat, Tools};
 use crate::{after_scripts, namespace, root_links};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -185,7 +185,7 @@ fn make_tree(
     profile: &Profile,
     job: &TreeJob,
 ) -> Result<(), String> {
-    let tools = format.tools(&job.work);
+    let tools = trust_our_repositories(sh, profile, format.tools(&job.work), &job.work)?;
     sh.run(&["rm", "-rf", path(&job.tree)], &[])?;
     sh.run(&["mkdir", "-p", path(&job.tree)], &[])?;
     // the root directory's mode goes into the image: fixed, never the caller's umask
@@ -204,6 +204,48 @@ fn make_tree(
     tidy_after_scripts(sh, format, profile, &job.tree)?;
     link_what_the_profile_declares(sh, profile, &job.tree)?;
     tar_tree(sh, &job.tree, &job.tarball)
+}
+
+/// apk trusts one keys dir: with repositories of ours, a copy of the format's keys with each repository's key written
+/// into it (WORK/keys). With none, the format's own keys stay as they are.
+fn trust_our_repositories(
+    sh: &Shell,
+    profile: &Profile,
+    tools: Tools,
+    work: &Path,
+) -> Result<Tools, String> {
+    if profile.repository.is_empty() {
+        return Ok(tools);
+    }
+    let keys = work.join("keys");
+    sh.run(&["rm", "-rf", path(&keys)], &[])?;
+    sh.run(&["cp", "-r", path(&tools.keys), path(&keys)], &[])?;
+    for repo in &profile.repository {
+        sh.step(
+            &format!("write the key {} into the keys dir", repo.key_name),
+            || add_key(&keys, repo),
+        )?;
+    }
+    Ok(Tools { keys, ..tools })
+}
+
+/// One repository's key into the keys dir: never over a key already there (the distribution's, or another repository's).
+pub fn add_key(keys: &Path, repo: &distro::Repository) -> Result<(), String> {
+    use std::io::Write;
+    let target = keys.join(&repo.key_name);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => format!(
+                "repository {}: a key named {} is already among the keys apk trusts, and a key never replaces one",
+                repo.url, repo.key_name
+            ),
+            _ => format!("repository {}: {}: {e}", repo.url, target.display()),
+        })?;
+    file.write_all(repo.key.as_bytes())
+        .map_err(|e| format!("{}: {e}", target.display()))
 }
 
 /// A root for another machine kind than the host's: the namespace's own binfmt_misc gets the profile's emulator

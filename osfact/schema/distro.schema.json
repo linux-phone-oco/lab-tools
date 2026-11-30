@@ -63,6 +63,13 @@
         "$ref": "#/definitions/Emulator"
       },
       "default": []
+    },
+    "repository": {
+      "description": "More package repositories of ours, each with the public key its index is signed with: given to the package tool\nafter the distribution's own repositories, the key added to the keys it trusts.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Repository"
+      }
     }
   },
   "additionalProperties": false,
@@ -295,6 +302,30 @@
         "package",
         "repository",
         "program"
+      ]
+    },
+    "Repository": {
+      "description": "One more repository of packages, signed by a key the distribution's own keys do not hold.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "description": "Its address (https): the one a device's `/etc/apk/repositories` names; the format's index is below it.",
+          "type": "string"
+        },
+        "key_name": {
+          "description": "The file name of its public key (a name, no directory): what the key is called among the keys trusted.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The public key as its file holds it: carried by the profile, so a composed profile is whole. Missing is refused.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "key_name"
       ]
     }
   }
