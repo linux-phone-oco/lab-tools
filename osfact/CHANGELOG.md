@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.16.1...osfact-v0.17.0) - 2026-11-30
+
+### Added
+
+- *(osfact)* a distribution says if per-machine files are left empty or absent ([#617](https://github.com/linux-phone-oco/lab-tools/pull/617))
+
 ## [0.16.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.16.0...osfact-v0.16.1) - 2026-11-30
 
 ### Fixed
