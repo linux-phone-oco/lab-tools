@@ -416,3 +416,38 @@ fn a_service_or_file_that_is_a_path_out_of_the_root_is_refused_at_compose() {
         "{e}"
     );
 }
+
+/// Source: lab-tools' own parts/ holds README.md beside its parts (item osfact-commons-readme-refused: osfact 0.16.0
+/// refused it as "a file in parts/ is a part and nothing else").
+#[test]
+fn a_parts_folders_readme_is_its_map_and_not_refused() {
+    let lab_tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    assert!(lab_tools.join("parts/README.md").is_file());
+    let r = Roots {
+        device: None,
+        distro: None,
+        commons: Some(lab_tools),
+    };
+    let loaded = tree::load(&r).expect("lab-tools' parts/ with its README.md reads");
+    assert!(loaded
+        .iter()
+        .any(|l| l.name.as_str() == "qcom/modem-userland"));
+}
+
+#[test]
+fn only_a_folders_readme_md_is_passed_over_in_parts() {
+    let scratch = std::env::temp_dir().join(format!("osfact-readme-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(scratch.join("parts/sub")).unwrap();
+    std::fs::write(scratch.join("parts/README.md"), "map").unwrap();
+    std::fs::write(scratch.join("parts/sub/README.md"), "map").unwrap();
+    std::fs::write(scratch.join("parts/readme.md"), "x").unwrap();
+    let r = Roots {
+        device: Some(scratch),
+        distro: None,
+        commons: None,
+    };
+    let e = tree::load(&r).unwrap_err().join("\n");
+    assert!(e.contains("parts/readme.md"), "{e}");
+    assert!(!e.contains("README.md:"), "{e}");
+}
