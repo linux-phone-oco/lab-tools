@@ -38,12 +38,11 @@ jobs:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc cargo build --release --locked -p lpoco-ffs-acm --target aarch64-unknown-linux-musl
       - run: cargo test --workspace
   # osfact's script-running build on a hosted runner (backlog osfact-scripts-on-ci-and-older-hosts; proof: osfact/tests/root_scripts.rs).
-  # First a measurement: what the runner says (kernel, the apparmor userns sysctl, subordinate ids, unshare), then the
-  # ignored real build. continue-on-error until the first run is read; then it is made a required job, or the refusal is recorded.
+  # Measured 2026-11-30 (runs 46480338350, 46481360444, 46483303205): the runner needs three things, set below. First what the runner says (kernel, the apparmor userns sysctl, subordinate ids, unshare), then the
+  # ignored real build, which passes (34 s).
   osfact-scripts:
     name: osfact builds a foreign root (scripts in a user namespace)
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
