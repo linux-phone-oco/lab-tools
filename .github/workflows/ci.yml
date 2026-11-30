@@ -54,4 +54,9 @@ jobs:
           id; grep "^$(id -un):" /etc/subuid /etc/subgid || echo "no subordinate ids for $(id -un)"
           unshare --version; command -v newuidmap debugfs sha256sum
           unshare --map-auto --map-root-user --mount id || echo "unshare refused"
+      # measured on run 46480338350 (kernel 7.0.0-1020-azure): the sysctl is 1 and unshare is refused ("cannot change root
+      # filesystem propagation"); subordinate ids, newuidmap and debugfs are there. The runner has passwordless sudo.
+      - name: allow unprivileged user namespaces (the runner's apparmor restriction)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: unshare --map-auto --map-root-user --mount id
       - run: cargo test -p osfact --test root_scripts -- --ignored --nocapture
