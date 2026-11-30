@@ -124,3 +124,70 @@ fn a_service_the_distribution_runs_at_another_level_is_still_refused_naming_both
         "{all}"
     );
 }
+
+#[test]
+fn a_part_naming_a_service_the_distribution_already_wires_still_gets_its_openrc_package() {
+    // sshd is wired by the distribution at default; a part naming it adds only what the init needs for it
+    let dir = std::env::temp_dir().join(format!("osfact-sshd-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::write(
+        dir.join("parts/ssh.toml"),
+        "for = \"ssh\"\nservices = [\"sshd\"]\n",
+    )
+    .unwrap();
+    let l = tree::load(&Roots {
+        device: Some(dir.clone()),
+        distro: None,
+        commons: None,
+    })
+    .expect("reads");
+    let image = compose::image(alpine(), &l, &["ssh".to_string()]).expect("composes");
+    assert!(image
+        .profile
+        .distro
+        .packages
+        .contains(&"sshd-openrc".to_string()));
+    assert_eq!(
+        image
+            .profile
+            .enable
+            .iter()
+            .filter(|e| e.path == "etc/runlevels/default/sshd")
+            .count(),
+        1
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_distribution_may_run_one_service_at_two_levels() {
+    let mut p = alpine();
+    p.services.insert("default".into(), vec!["udev".into()]);
+    let image = compose::image(p, &loaded(), &[]).expect("openrc allows it");
+    let at = |level: &str| {
+        image
+            .profile
+            .enable
+            .iter()
+            .any(|e| e.path == format!("etc/runlevels/{level}/udev"))
+    };
+    assert!(at("sysinit") && at("default"));
+}
+
+#[test]
+fn a_map_to_no_package_or_to_a_path_is_refused_naming_the_part() {
+    let mut p = debian();
+    p.names.packages.insert("rmtfs".into(), vec![]);
+    p.names.services.insert("tqftpserv".into(), "../x".into());
+    let all = compose::image(p, &loaded(), &modem())
+        .expect_err("refused")
+        .join("\n");
+    assert!(
+        all.contains("rmtfs") && all.contains("maps to none"),
+        "{all}"
+    );
+    assert!(
+        all.contains("tqftpserv") && all.contains("not a plain name"),
+        "{all}"
+    );
+}

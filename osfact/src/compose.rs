@@ -43,7 +43,7 @@ pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Im
     for l in order {
         add_part(&mut image, &mut files, &mut wires, l, &mut refused);
     }
-    preset_file(&mut image.profile, &wires);
+    preset_file(&mut image.profile, &wires, &mut refused);
     // the names are spent: the written profile holds the packages, links and files they resolved to
     image.profile.names = Names::default();
     if refused.is_empty() {
@@ -236,11 +236,12 @@ fn add_part(
     }
 }
 
-/// Where each service is wired, so a service wired two ways is refused naming both, and the lines of the preset file.
+/// Where each service is wired, so a part's service wired another way than the distribution's is refused naming both,
+/// and the lines of the preset file.
 #[derive(Default)]
 struct Wires {
-    /// The init's name of a service to who wired it and where.
-    by_service: BTreeMap<String, (String, String)>,
+    /// The init's name of a service to who wired it and where (a distribution may wire one at several levels).
+    by_service: BTreeMap<String, Vec<(String, String)>>,
     presets: BTreeSet<String>,
 }
 
@@ -254,28 +255,34 @@ fn service(
     neutral: &str,
     refused: &mut Vec<String>,
 ) {
-    let names = image.profile.names.clone();
-    let (name, package) = (
-        names.service_of(neutral).to_string(),
-        names.packages_of(neutral).remove(0),
-    );
+    let who = format!("{by} ({file})");
+    let dist = image.profile.distro.name.clone();
+    let name = image.profile.names.service_of(neutral).to_string();
+    if !plain_name(&name) {
+        refused.push(format!(
+            "{who} has service {neutral}, which {dist} names '{name}': not a plain name"
+        ));
+        return;
+    }
+    let Some(package) = image.profile.names.packages_of(neutral).into_iter().next() else {
+        refused.push(format!(
+            "{who} has service {neutral}, whose package {dist} maps to none"
+        ));
+        return;
+    };
     let init = match initsys::for_init(&image.profile.distro.init) {
         Ok(init) => init,
         Err(e) => {
-            refused.push(format!("{by} ({file}) has service {neutral}: {e}"));
+            refused.push(format!("{who} has service {neutral} ({dist}): {e}"));
             return;
         }
     };
-    let wiring = match init.enable(&name, &package, initsys::PART_LEVEL) {
-        Ok(w) => w,
-        Err(e) => {
-            refused.push(format!("{by} ({file}) has service {neutral}: {e}"));
-            return;
+    match init.enable(&name, &package, initsys::PART_LEVEL) {
+        Ok(wiring) => {
+            wires.wire(&name, &who, false, &wiring, refused);
+            add_wiring(&mut image.profile, wires, wiring);
         }
-    };
-    let who = format!("{by} ({file})");
-    if wires.wire(&name, &who, &wiring, refused) {
-        add_wiring(&mut image.profile, wires, wiring);
+        Err(e) => refused.push(format!("{who} has service {neutral} ({dist}): {e}")),
     }
 }
 
@@ -299,9 +306,8 @@ fn base_services(profile: &mut Profile, wires: &mut Wires, refused: &mut Vec<Str
             match init.enable(&name, &name, &level) {
                 Ok(mut w) => {
                     w.package = None; // the distribution's base set lists what its own services need
-                    if wires.wire(&name, &dist, &w, refused) {
-                        add_wiring(profile, wires, w);
-                    }
+                    wires.wire(&name, &dist, true, &w, refused);
+                    add_wiring(profile, wires, w);
                 }
                 Err(e) => refused.push(format!("{dist}: {e}")),
             }
@@ -310,27 +316,24 @@ fn base_services(profile: &mut Profile, wires: &mut Wires, refused: &mut Vec<Str
 }
 
 impl Wires {
-    /// Records that WHO wired SERVICE at the wiring's place; false when it is the same wiring again or was refused.
-    fn wire(&mut self, name: &str, who: &str, w: &Wiring, refused: &mut Vec<String>) -> bool {
-        match self.by_service.get(name) {
-            Some((other, place)) if *place != w.place => {
-                refused.push(format!(
-                    "service {name} is set two ways: {other} runs it at {place} and {who} at {}",
-                    w.place
-                ));
-                false
-            }
-            Some(_) => false,
-            None => {
-                self.by_service
-                    .insert(name.to_string(), (who.to_string(), w.place.clone()));
-                true
-            }
+    /// Records that WHO wired SERVICE at the wiring's place. A part's wiring of a service the distribution wires
+    /// elsewhere is refused naming both; the same place again is the same wiring.
+    fn wire(&mut self, name: &str, who: &str, base: bool, w: &Wiring, refused: &mut Vec<String>) {
+        let wired = self.by_service.entry(name.to_string()).or_default();
+        if wired.iter().any(|(_, place)| *place == w.place) {
+            return;
         }
+        if let (false, Some((other, place))) = (base, wired.first()) {
+            refused.push(format!(
+                "service {name} is set two ways: {other} runs it at {place} and {who} at {}",
+                w.place
+            ));
+        }
+        wired.push((who.to_string(), w.place.clone()));
     }
 }
 
-/// Puts a wiring in the profile: its link, its preset line and the package its init needs.
+/// Puts a wiring in the profile: its link, its preset line and the package its init needs, each once.
 fn add_wiring(profile: &mut Profile, wires: &mut Wires, w: Wiring) {
     if let Some(link) = w.link {
         if !profile.enable.iter().any(|e| e.path == link.path) {
@@ -345,16 +348,20 @@ fn add_wiring(profile: &mut Profile, wires: &mut Wires, w: Wiring) {
     }
 }
 
-/// The preset file of the image: one line per service, in name order, as the init's own file.
-fn preset_file(profile: &mut Profile, wires: &Wires) {
+/// The preset file of the image: one line per service, in name order, as the init's own file. A part that places
+/// a file at the same path is refused: the path has one owner.
+fn preset_file(profile: &mut Profile, wires: &Wires, refused: &mut Vec<String>) {
     if wires.presets.is_empty() {
         return;
     }
-    let mut content = String::new();
-    for line in &wires.presets {
-        content.push_str(line);
-        content.push('\n');
+    if profile.file.iter().any(|f| f.path == initsys::PRESET_FILE) {
+        refused.push(format!(
+            "file {} is set two ways: by the init's presets and by a file of a part or the distribution",
+            initsys::PRESET_FILE
+        ));
+        return;
     }
+    let content: String = wires.presets.iter().map(|l| format!("{l}\n")).collect();
     profile.file.push(File {
         path: initsys::PRESET_FILE.to_string(),
         content,
