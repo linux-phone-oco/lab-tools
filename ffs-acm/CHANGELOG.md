@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.56.5...lpoco-ffs-acm-v0.56.6) - 2026-11-30
+
+### Added
+
+- *(osfact)* a profile names one more apk repository with its key; the test root enables neard ([#619](https://github.com/linux-phone-oco/lab-tools/pull/619))
+
 ## [0.56.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.56.4...lpoco-ffs-acm-v0.56.5) - 2026-11-30
 
 ### Added
