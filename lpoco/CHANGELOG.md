@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.14](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.55.13...lpoco-v0.55.14) - 2026-11-30
+
+### Added
+
+- *(osfact)* run the packages' install scripts in a user namespace under the profile's emulator ([#579](https://github.com/linux-phone-oco/lab-tools/pull/579))
+
 ## [0.55.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.55.12...lpoco-v0.55.13) - 2026-11-30
 
 ### Other
