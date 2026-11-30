@@ -21,6 +21,14 @@ fn is_digest(word: &str) -> bool {
 /// A distro profile: read, its package format an adapter osfact has, its pins' digests digests, each emulator's package pinned.
 pub fn profile(file: &str, text: &str) -> Result<(), String> {
     let p = distro::read(text).map_err(|e| format!("{file}: {e}"))?;
+    let carried = distro::only_the_distro(&p);
+    if !carried.is_empty() {
+        let lines: Vec<String> = carried
+            .into_iter()
+            .map(|c| refusal(file, "a distribution holds only the distribution", c))
+            .collect();
+        return Err(lines.join("\n"));
+    }
     pkgformat::for_format(&p.distro.format).map_err(|e| refusal(file, "distro.format", e))?;
     for pin in &p.pin {
         if !is_digest(&pin.sha256) {

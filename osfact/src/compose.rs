@@ -4,7 +4,7 @@
 //! naming both; `needs` pulls a part in once; the order of everything ordered is derived (needs first, then name).
 //! Nothing is built here: the result is the profile the root build reads, and what the parts ask of the kernel.
 
-use crate::distro::Profile;
+use crate::distro::{self, Profile};
 use crate::part::{KernelNeeds, PartName};
 use crate::root_links::{Enable, File};
 use crate::tree::Loaded;
@@ -29,7 +29,8 @@ pub struct Image {
 /// parts it needs.
 pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Image, Vec<String>> {
     let index: BTreeMap<&PartName, &Loaded> = loaded.iter().map(|l| (&l.name, l)).collect();
-    let mut refused = Vec::new();
+    let mut refused = distro::only_the_distro(&profile);
+    base_packages_are_no_parts(&profile, loaded, &mut refused);
     let order = selection(&index, loaded, named, &mut refused);
     let mut image = Image {
         profile,
@@ -47,6 +48,26 @@ pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Im
         Ok(image)
     } else {
         Err(refused)
+    }
+}
+
+/// A package has one home: a part's package in the distribution's base set too is a device's or a lab's value in the
+/// distribution, refused naming both.
+fn base_packages_are_no_parts(profile: &Profile, loaded: &[Loaded], refused: &mut Vec<String>) {
+    for l in loaded {
+        for p in l
+            .part
+            .packages
+            .iter()
+            .filter(|p| profile.distro.packages.contains(p))
+        {
+            refused.push(format!(
+                "package {p} is in the {} distribution's base set and wanted by part {} ({}): a part's package is the part's, not the distribution's",
+                profile.distro.name,
+                l.name.as_str(),
+                l.file
+            ));
+        }
     }
 }
 

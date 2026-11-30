@@ -55,6 +55,7 @@ fn each_fixture_pins_its_schema() {
             "tests/fixtures/google-walleye/device.toml",
             Kind::Declaration,
         ),
+        ("distributions/alpine/distribution.toml", Kind::Distro),
         ("tests/fixtures/distros/alpine.toml", Kind::Distro),
         ("tests/fixtures/distros/debian.toml", Kind::Distro),
         ("tests/fixtures/plans/walleye-ram.toml", Kind::Install),

@@ -9,7 +9,7 @@ use osfact::relations::{declaration, plan, profile};
 use std::path::Path;
 
 const DEVICE: &str = include_str!("fixtures/google-walleye/device.toml");
-const ALPINE: &str = include_str!("fixtures/distros/alpine.toml");
+const ALPINE: &str = include_str!("../distributions/alpine/distribution.toml");
 const DEBIAN: &str = include_str!("fixtures/distros/debian.toml");
 const PLAN: &str = include_str!("fixtures/plans/walleye-ram.toml");
 const PARTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/boot");

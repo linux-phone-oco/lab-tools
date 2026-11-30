@@ -60,7 +60,12 @@ fn packs_walleye_for(distro: &str, package_db: &str, layer_entry: &str) {
         .arg("--device")
         .arg(fixtures().join("google-walleye/device.toml"))
         .arg("--distro")
-        .arg(fixtures().join(format!("distros/{distro}.toml")))
+        .arg(match distro {
+            "alpine" => {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml")
+            }
+            other => fixtures().join(format!("distros/{other}.toml")),
+        })
         .arg("--built")
         .arg(&parts)
         .arg("--out")

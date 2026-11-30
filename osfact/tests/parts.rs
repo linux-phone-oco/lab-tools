@@ -8,7 +8,7 @@
 //!   captured at its origin/main ff6e148a, 2026-11-30);
 //! the parts, the distribution and the rules: osfact/docs/design.md sections 4 (the walleye parts), 6 (the tree) and 7
 //!   (the composing rules); the parts and the shared distribution: tests/fixtures/google-walleye/parts, commons/parts
-//!   and distros/alpine-shared.toml, written from that profile;
+//!   and distributions/alpine/distribution.toml, written from that profile;
 //! the init's file shapes: OpenRC's `rc-update add NAME RUNLEVEL` link RUNLEVEL/NAME -> /etc/init.d/NAME and an `-openrc`
 //!   subpackage per service (tests/services.rs, tests/fixtures/apk/init-scripts).
 
@@ -30,9 +30,12 @@ fn roots() -> Roots {
     }
 }
 
+fn alpine() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml")
+}
+
 fn shared() -> Profile {
-    distro::read(&std::fs::read_to_string(fixtures().join("distros/alpine-shared.toml")).unwrap())
-        .unwrap()
+    distro::read(&std::fs::read_to_string(alpine()).unwrap()).unwrap()
 }
 
 fn today() -> Profile {
@@ -78,8 +81,9 @@ fn walleye_parts_and_the_shared_distribution_make_the_profile_walleye_builds_fro
     assert_eq!(made.distro.name, today.distro.name);
     assert_eq!(made.distro.release, today.distro.release);
     assert_eq!(made.distro.required_paths, today.distro.required_paths);
-    assert_eq!(made.pin.len(), today.pin.len());
-    assert_eq!(made.link_list.len(), today.link_list.len());
+    // the shared distribution runs the packages' own scripts: the emulator is one more pin, and there is no hand link list
+    assert_eq!(made.pin.len(), today.pin.len() + 1);
+    assert!(made.link_list.is_empty());
     // the parts' own needs, in the order composing derives (needs first, then name)
     assert_eq!(
         image.parts,
@@ -290,7 +294,7 @@ fn said(o: &std::process::Output) -> String {
 fn check_reads_the_parts_beside_the_device_and_in_the_commons_and_composes_each_with_the_distribution(
 ) {
     let device = fixtures().join("google-walleye/device.toml");
-    let distro = fixtures().join("distros/alpine-shared.toml");
+    let distro = alpine();
     let commons = fixtures().join("commons");
     let args = |d: &Path| -> Vec<String> {
         vec![
@@ -354,7 +358,7 @@ fn pack_dry_run_lists_the_parts_it_composes_and_what_they_ask_of_the_kernel() {
     let _ = std::fs::remove_dir_all(&scratch);
     let (device, distro, commons) = (
         fixtures().join("google-walleye/device.toml"),
-        fixtures().join("distros/alpine-shared.toml"),
+        alpine(),
         fixtures().join("commons"),
     );
     let built = fixtures().join("boot");
