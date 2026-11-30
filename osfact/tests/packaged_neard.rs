@@ -104,8 +104,13 @@ fn the_packages_workflow_runs_neards_declaration_after_lpoco_health() {
     .expect("packages.yml");
     assert!(workflow.contains("declaration: packaging/neard/conveyor.toml"));
     assert!(
-        workflow.contains("neard-v*"),
-        "pushing a neard-v tag delivers it"
+        workflow.contains("neard-v*) neard=\"$given\""),
+        "a neard-v tag given to a run is neard's"
+    );
+    // the github-pages environment allows main only (a pushed neard-v0.20 was refused, run 46326409828, 2026-11-30)
+    assert!(
+        !workflow.contains("\n  push:"),
+        "a push of a tag cannot deploy"
     );
     assert!(
         workflow.contains("needs: [tag, alpine]"),
