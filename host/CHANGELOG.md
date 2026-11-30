@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.56.3...lpoco-host-v0.56.4) - 2026-11-30
+
+### Fixed
+
+- *(osfact)* a parts folder's README.md is its map, not a refused part ([#613](https://github.com/linux-phone-oco/lab-tools/pull/613))
+
 ## [0.56.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.56.2...lpoco-host-v0.56.3) - 2026-11-30
 
 ### Added
