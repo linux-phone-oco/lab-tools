@@ -56,6 +56,14 @@
             "$ref": "#/definitions/Step"
           }
         },
+        "after": {
+          "description": "What a run that went through every step leaves: the device where the last step put it (`stay`, the default:\na real install stays) or taken back by the declared way back (`way-back`: a test run returns). A failed step\nalways takes the way back.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/After"
+            }
+          ]
+        },
         "way_back": {
           "$ref": "#/definitions/WayBack"
         }
@@ -339,6 +347,14 @@
           "type": "string",
           "const": "run"
         }
+      ]
+    },
+    "After": {
+      "description": "Where a run that succeeded leaves the device.",
+      "type": "string",
+      "enum": [
+        "stay",
+        "way-back"
       ]
     },
     "WayBack": {

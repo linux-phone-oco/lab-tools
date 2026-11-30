@@ -36,7 +36,29 @@ pub struct Install {
     pub root_connection: Option<RootConnection>,
     pub image: Vec<Image>,
     pub step: Vec<Step>,
+    /// What a run that went through every step leaves: the device where the last step put it (`stay`, the default:
+    /// a real install stays) or taken back by the declared way back (`way-back`: a test run returns). A failed step
+    /// always takes the way back.
+    #[serde(default, skip_serializing_if = "After::is_default")]
+    pub after: After,
     pub way_back: WayBack,
+}
+
+/// Where a run that succeeded leaves the device.
+#[derive(
+    Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug, Default, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum After {
+    #[default]
+    Stay,
+    WayBack,
+}
+
+impl After {
+    fn is_default(&self) -> bool {
+        *self == After::Stay
+    }
 }
 
 /// The root's own sshd: the host's `ssh` is run with these, never through a shell.
@@ -536,6 +558,14 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             }
         }
     }
+    out.push(match i.after {
+        After::Stay => {
+            "after the last step: the device stays in the root (after = \"stay\")".to_string()
+        }
+        After::WayBack => {
+            "after the last step: the way back below is run (after = \"way-back\")".to_string()
+        }
+    });
     out.push(match i.way_back.via {
         Transport::Shell => format!(
             "way back: in the shell `{}` (wait {} s for {})",
@@ -623,14 +653,16 @@ fn send_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<(), S
     }
 }
 
-/// The way back sent, then confirmed by its declared `back_on` within its `wait`: what the error line says of it.
-fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> String {
+/// The way back sent, then confirmed by its declared `back_on` within its `wait`: Ok with what the report says when it
+/// is known to have worked, Err with what the error line says when it is not (the send may have failed and the device
+/// still restarted: it is confirmed either way). Used after a failed step, and after a good run that asks for it.
+fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<String, String> {
     // a send that failed may still have restarted the device (the shell dies with it): confirm either way
     let sent = send_back(back, device, at);
     match &back.back_on {
         None => match sent {
-            Ok(()) => "the way back was run".into(),
-            Err(why) => format!("the way back failed too: {why}"),
+            Ok(()) => Ok("the way back was run".into()),
+            Err(why) => Err(format!("the way back failed too: {why}")),
         },
         Some(argv) => {
             let said = match sent {
@@ -638,15 +670,15 @@ fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> String {
                 Err(why) => format!("sending the way back failed ({why})"),
             };
             match device.back_on(argv, back.wait) {
-                Ok(()) => format!(
+                Ok(()) => Ok(format!(
                     "the way back was run; {said}, and `{}` answered: the device is back",
                     argv.join(" ")
-                ),
-                Err(why) => format!(
+                )),
+                Err(why) => Err(format!(
                     "{said} but `{}` did not answer within {} s: {why}",
                     argv.join(" "),
                     back.wait
-                ),
+                )),
             }
         }
     }
@@ -661,11 +693,22 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
         let at = format!("step {} ({})", n + 1, step_name(s));
         say(&at);
         if let Err(why) = step(i, s, device, &mut phase) {
-            let back = go_back(&i.way_back, device, phase);
+            let (Ok(back) | Err(back)) = go_back(&i.way_back, device, phase);
             return Err(format!("{at} failed: {why}; {back}"));
         }
     }
-    Ok(())
+    match i.after {
+        After::Stay => {
+            say("the run is done: the device stays in the root it entered (after = \"stay\"); the way back is not run");
+            Ok(())
+        }
+        After::WayBack => {
+            say("the run is done: taking the device back (after = \"way-back\")");
+            let said = go_back(&i.way_back, device, phase)?;
+            say(&said);
+            Ok(())
+        }
+    }
 }
 
 /// `run`, with every operation on the device written to the log file `log` (created, or appended to: a run again keeps the one before it):

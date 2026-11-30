@@ -196,7 +196,9 @@ fn a_whole_run_over_the_loopback_pushes_checks_and_enters() {
     })
     .unwrap_or_else(|e| panic!("{e}\n{said:?}"));
     t.join().unwrap();
-    assert_eq!(said.len(), 3, "{said:?}");
+    // one line per step, then the closing line that says where the device is left (after = stay)
+    assert_eq!(said.len(), 4, "{said:?}");
+    assert!(said[3].contains("stays in the root"), "{said:?}");
 }
 
 /// The way back's `back_on` against real host commands (the phone's own answer is the keeper's, witnessed).

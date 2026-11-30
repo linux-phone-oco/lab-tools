@@ -73,6 +73,10 @@ struct Faults {
     no_root: bool,
     root_check_fails: bool,
     root_way_back_fails: bool,
+    /// the reboot sent over ssh cuts the link: ssh ends 255
+    ssh_reboot_cuts_the_link: bool,
+    /// the ramdisk's shell is gone when the way back is sent from it
+    ramdisk_way_back_fails: bool,
 }
 
 /// A stand-in device: it records every operation in order, keeps the bytes it was sent, and answers the
@@ -155,6 +159,9 @@ impl Device for Stand {
     }
     fn way_back(&mut self, back: &install::WayBack) -> Result<(), String> {
         self.ops.push(format!("way back after {} s", back.wait));
+        if self.faults.ramdisk_way_back_fails {
+            return Err("the shell closed the connection".into());
+        }
         Ok(())
     }
     fn back_on(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
@@ -176,6 +183,12 @@ impl Device for Stand {
         self.ops.push(format!("ssh {command}"));
         if command.contains("reboot") && self.faults.root_way_back_fails {
             return Err("ssh: connection refused".into());
+        }
+        if command.contains("reboot") && self.faults.ssh_reboot_cuts_the_link {
+            return Ok(Shell {
+                status: 255,
+                text: String::new(),
+            });
         }
         let status = i32::from(self.faults.root_check_fails && command.starts_with("test "));
         Ok(Shell {
@@ -938,4 +951,134 @@ fn an_ssh_way_back_that_ends_with_a_status_is_sent_from_the_ramdisk_shell_too() 
         "{}",
         d.0.said()
     );
+}
+
+// ---- the way back after a good run (item osfact-way-back-after-success) ----
+// Source of the two words: the item's note (a real install stays in the root; a test run returns), walleye's keeper's
+// run 2026-11-30 (google-walleye-lab #1528), where the phone stayed in the switch-root after a good install.
+
+/// The switch-root fixture with `after = ...` added under `[install]` (None: as the fixture is).
+fn switch_plan_after(w: &Work, after: Option<&str>) -> install::Plan {
+    let text = plan_text("walleye-switch-root.toml");
+    let text = match after {
+        Some(a) => text.replacen(
+            "serial_env = \"WALLEYE_SERIAL\"\n",
+            &format!("serial_env = \"WALLEYE_SERIAL\"\nafter = \"{a}\"\n"),
+            1,
+        ),
+        None => text,
+    };
+    w.plan_from(&text)
+}
+
+#[test]
+fn a_plan_that_asks_for_the_way_back_after_success_runs_it_over_the_root_connection_and_confirms_back_on(
+) {
+    let w = Work::new("after-back");
+    let mut s = Stand::new(Faults::default());
+    let mut said = Vec::new();
+    install::run(&switch_plan_after(&w, Some("way-back")), &mut s, &mut |l| {
+        said.push(l.to_string())
+    })
+    .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+    let check = s.at("ssh test -e");
+    let back = s.at("ssh reboot");
+    let confirmed = s.at("back on adb");
+    assert!(check < back && back < confirmed, "{}", s.said());
+    assert!(
+        s.said()
+            .contains("back on adb -s {serial} get-state within 240"),
+        "{}",
+        s.said()
+    );
+    assert!(
+        said.last()
+            .is_some_and(|l| l.contains("way back") && l.contains("back")),
+        "the report does not say the phone went back: {said:?}"
+    );
+}
+
+#[test]
+fn a_plan_that_stays_leaves_the_root_running_and_says_so_in_its_report() {
+    let w = Work::new("after-stay");
+    for after in [None, Some("stay")] {
+        let mut s = Stand::new(Faults::default());
+        let mut said = Vec::new();
+        install::run(&switch_plan_after(&w, after), &mut s, &mut |l| {
+            said.push(l.to_string())
+        })
+        .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+        assert!(
+            !s.said().contains("ssh reboot") && !s.said().contains("back on"),
+            "{}",
+            s.said()
+        );
+        assert!(
+            said.last().is_some_and(|l| l.contains("stays in the root")),
+            "{after:?}: the report does not say the root stays: {said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_way_back_after_success_that_is_not_confirmed_fails_the_run_naming_it() {
+    let w = Work::new("after-unconfirmed");
+    let mut s = Stand::new(Faults {
+        back_never_answers: true,
+        ..Faults::default()
+    });
+    let e = install::run(
+        &switch_plan_after(&w, Some("way-back")),
+        &mut s,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("way back") && e.contains("get-state") && e.contains("did not answer"),
+        "{e}"
+    );
+}
+
+#[test]
+fn an_unknown_word_for_after_is_refused() {
+    let text = plan_text("walleye-switch-root.toml").replacen(
+        "serial_env = \"WALLEYE_SERIAL\"\n",
+        "serial_env = \"WALLEYE_SERIAL\"\nafter = \"later\"\n",
+        1,
+    );
+    assert!(install::read(&text).is_err());
+}
+
+#[test]
+fn a_reboot_that_cuts_the_link_after_a_good_run_is_confirmed_by_back_on_whatever_the_send_said() {
+    // ssh ends 255 when the reboot cuts the link and the ramdisk's shell is gone after a switch-root: the send
+    // reports failure but the phone is restarting, so back_on decides (the same as after a failed step)
+    let w = Work::new("after-255");
+    let mut s = Stand::new(Faults {
+        ssh_reboot_cuts_the_link: true,
+        ramdisk_way_back_fails: true,
+        ..Faults::default()
+    });
+    install::run(
+        &switch_plan_after(&w, Some("way-back")),
+        &mut s,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+    assert!(s.said().contains("back on adb"), "{}", s.said());
+}
+
+#[test]
+fn a_plan_that_enters_in_the_ramdisk_and_asks_for_the_way_back_sends_it_from_the_ramdisk_shell() {
+    let w = Work::new("after-ramdisk");
+    let text = plan_text("walleye-root-in-ram.toml").replacen(
+        "serial_env = \"WALLEYE_SERIAL\"\n",
+        "serial_env = \"WALLEYE_SERIAL\"\nafter = \"way-back\"\n",
+        1,
+    );
+    let mut s = Stand::new(Faults::default());
+    install::run(&w.plan_from(&text), &mut s, &mut |_| {})
+        .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+    assert!(s.at("way back after") < s.at("back on"), "{}", s.said());
+    assert!(!s.said().contains("ssh reboot"), "{}", s.said());
 }
