@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.18](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.55.17...lpoco-bringup-v0.55.18) - 2026-11-30
+
+### Other
+
+- osfact walleye's composed-parts root measured equal to today's profile root ([#594](https://github.com/linux-phone-oco/lab-tools/pull/594))
+
 ## [0.55.17](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.55.16...lpoco-bringup-v0.55.17) - 2026-11-30
 
 ### Added

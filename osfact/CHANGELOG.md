@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.13.0...osfact-v0.13.1) - 2026-11-30
+
+### Other
+
+- osfact walleye's composed-parts root measured equal to today's profile root ([#594](https://github.com/linux-phone-oco/lab-tools/pull/594))
+
 ## [0.13.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.12.0...osfact-v0.13.0) - 2026-11-30
 
 ### Added
