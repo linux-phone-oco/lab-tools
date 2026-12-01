@@ -215,7 +215,7 @@ fn run_script(
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(dir.join("Image.gz"), "KERNEL").unwrap();
     fs::write(dir.join("initrd"), "RAMDISK").unwrap();
-    // the kernel package's device trees, where LPOCO_DTB_ROOT points (the script looks under it)
+    // the kernel package's device trees, where OSFACT_DTB_ROOT points (the script looks under it)
     let root = dir.join("root");
     if let Some(at) = dtb_where {
         let p = root.join(at).join("qcom");
@@ -232,7 +232,7 @@ fn run_script(
         .arg(dir.join("boot.img"))
         .args(extra)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-        .env("LPOCO_DTB_ROOT", &root)
+        .env("OSFACT_DTB_ROOT", &root)
         .output()
         .unwrap();
     (dir, o)

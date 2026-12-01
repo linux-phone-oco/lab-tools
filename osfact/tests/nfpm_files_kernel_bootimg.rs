@@ -363,7 +363,7 @@ fn run_script(tag: &str, dtb_at: Option<&str>) -> (PathBuf, std::process::Output
         .arg("--out")
         .arg(d.join("boot.img"))
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-        .env("LPOCO_DTB_ROOT", &root)
+        .env("OSFACT_DTB_ROOT", &root)
         .output()
         .unwrap();
     (d, o)
