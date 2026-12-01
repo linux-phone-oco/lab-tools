@@ -3,12 +3,17 @@ name = "lpoco-ffs-acm"
 # the family is released together: one version (release-plz.toml, version_group)
 version = "0.59.11"
 edition = "2021"
-description = "lpoco-ffs-acm: helpers a phone's init and lab run on the phone - a serial console through FunctionFS (one class-2 interface, a pty shell bridged to the bulk endpoints), and restart2, which restarts it into its bootloader"
+description = "lpoco-ffs-acm: helpers a phone's init and lab run on the phone - console-scale, which sets the console font from the panel's own size, a serial console through FunctionFS (one class-2 interface, a pty shell bridged to the bulk endpoints), and restart2, which restarts it into its bootloader"
 license = "MIT OR Apache-2.0"
 
 [[bin]]
 name = "ffs-acm"
 path = "src/main.rs"
+
+# console-scale: the console font from the panel's own physical size (docs decision 2026-12-01-console-scale-from-the-panels-own-size-at-boot)
+[[bin]]
+name = "console-scale"
+path = "src/console_scale/main.rs"
 
 # busybox's `reboot bootloader` drops its argument; this hands it to reboot(2) RESTART2 (device.toml [boot.to_bootloader])
 [[bin]]
