@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.57.1...lpoco-lab-v0.57.2) - 2026-12-01
+
+### Added
+
+- *(osfact)* a distribution's [package] table, stage 1 of osfact-layer-packing-seam ([#641](https://github.com/linux-phone-oco/lab-tools/pull/641))
+
 ## [0.57.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.57.0...lpoco-lab-v0.57.1) - 2026-12-01
 
 ### Added
