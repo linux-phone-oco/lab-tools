@@ -186,3 +186,21 @@ fn the_pack_says_it_writes_the_composition_into_the_root() {
         "{said}"
     );
 }
+
+#[test]
+fn the_composition_reaches_the_written_distribution_and_a_part_placing_its_path_is_refused() {
+    let dir = scratch("composition-written");
+    let device = device_with(&dir, &[("core", Some("run-3"))]);
+    let mut image = composed(&device, &[]);
+    pack::add_composition(&mut image, Some(TAG)).expect("added");
+    let written = osfact::distro::write(&image.profile).expect("written");
+    let back = osfact::distro::read(&written).expect("read back");
+    let file = back
+        .file
+        .iter()
+        .find(|f| f.path == pack::COMPOSITION_PATH)
+        .expect("the file is in the distribution");
+    assert_eq!(file.content, format!("kernel {TAG}\npart core run-3\n"));
+    let err = pack::add_composition(&mut image, Some(TAG)).unwrap_err();
+    assert!(err.contains(pack::COMPOSITION_PATH), "{err}");
+}

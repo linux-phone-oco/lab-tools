@@ -454,7 +454,7 @@ fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathB
         commons: req.commons.clone(),
         with: req.with.clone(),
     })?;
-    say_composition(&mut image, kernel_tag)?;
+    add_composition(&mut image, kernel_tag)?;
     say(&format!(
         "image: {} parts: {}",
         image.profile.distro.name,
@@ -519,11 +519,21 @@ pub fn composition_text(
 
 /// The composition file into the image's profile, once the kernel is named; without a `[layer.kernel] tag` the root says
 /// nothing of its kernel and the pack says so.
-fn say_composition(image: &mut compose::Image, kernel_tag: Option<&str>) -> Result<(), String> {
+pub fn add_composition(image: &mut compose::Image, kernel_tag: Option<&str>) -> Result<(), String> {
     let Some(tag) = kernel_tag else {
         say("composition: not written (the declaration has no [layer.kernel] tag)");
         return Ok(());
     };
+    if image
+        .profile
+        .file
+        .iter()
+        .any(|f| f.path == COMPOSITION_PATH)
+    {
+        return Err(format!(
+            "{COMPOSITION_PATH} is set by a part or the distribution: the pack writes it"
+        ));
+    }
     let content = composition_text(tag, &image.proving)?;
     say(&format!(
         "composition: {COMPOSITION_PATH}, kernel {tag}, {} parts",
