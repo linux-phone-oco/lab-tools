@@ -15,18 +15,46 @@ use std::time::{Duration, Instant};
 /// How long the output of a call that has ended may take to end: a call that is gone but left a daemon on its pipes.
 pub const DEFAULT_TAIL: Duration = Duration::from_secs(30);
 
-fn tail_error(tail: Duration) -> String {
-    format!(
-        "the call ended but its output did not end within the tail bound of {} s; something it started still holds it open",
-        tail.as_secs()
-    )
+/// Why a call did not give its output: a kind a caller can tell apart (a deadline from a failure), its words the
+/// ones the steps have always said.
+#[derive(Debug, PartialEq)]
+pub enum CallError {
+    /// no answer within the call limit (none: no limit was set, so a cut by a limit is not this)
+    Limit(Option<Duration>),
+    /// the call ended but its output did not end within the tail bound
+    Tail(Duration),
+    /// the step's bound (its deadline at run time) passed: the call was cut, or, when `started` is false, not made
+    Deadline { bound: u32, started: bool },
+    /// a signal ended the wait; the signal's name
+    Stopped(String),
+    /// the call could not be started, waited for or cut
+    Failed(String),
 }
 
-fn limit_error(limit: Option<Duration>) -> String {
-    format!(
-        "no answer within the call limit of {} s; the call was cut",
-        limit.map_or(0, |l| l.as_secs())
-    )
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CallError::Limit(limit) => write!(
+                f,
+                "no answer within the call limit of {} s; the call was cut",
+                limit.map_or(0, |l| l.as_secs())
+            ),
+            CallError::Tail(tail) => write!(
+                f,
+                "the call ended but its output did not end within the tail bound of {} s; something it started still holds it open",
+                tail.as_secs()
+            ),
+            CallError::Deadline { bound, started: true } => {
+                write!(f, "the step's bound of {bound} s passed; the call was cut")
+            }
+            CallError::Deadline { bound, started: false } => write!(
+                f,
+                "the step's bound of {bound} s had passed; the call was not made"
+            ),
+            CallError::Stopped(name) => write!(f, "stopped by {name}; the call was cut"),
+            CallError::Failed(why) => f.write_str(why),
+        }
+    }
 }
 
 /// Run `cmd` with `stdin` on its standard input; its output when it ends within `limit` (for ever when none).
@@ -37,7 +65,7 @@ pub fn run_limited(
     stdin: &str,
     limit: Option<Duration>,
     tail: Duration,
-) -> Result<Output, String> {
+) -> Result<Output, CallError> {
     if stop::is_leaving() {
         // a way back is not cut short by the signal that ended the run, nor by one sent to its group again
         use std::os::unix::process::CommandExt;
@@ -48,7 +76,12 @@ pub fn run_limited(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("cannot start {}: {e}", cmd.get_program().to_string_lossy()))?;
+        .map_err(|e| {
+            CallError::Failed(format!(
+                "cannot start {}: {e}",
+                cmd.get_program().to_string_lossy()
+            ))
+        })?;
     let mut to = child.stdin.take().expect("piped");
     let script = stdin.to_string();
     // a program that never reads its input must not block the limit: the write has its own thread
@@ -60,16 +93,19 @@ pub fn run_limited(
     let began = Instant::now();
     let status = loop {
         if let Some((_, name)) = stop::came() {
-            kill_tree(child.id())?;
+            kill_tree(child.id()).map_err(CallError::Failed)?;
             let _ = child.wait();
-            return Err(format!("stopped by {name}; the call was cut"));
+            return Err(CallError::Stopped(name.to_string()));
         }
-        match child.try_wait().map_err(|e| format!("cannot wait: {e}"))? {
+        match child
+            .try_wait()
+            .map_err(|e| CallError::Failed(format!("cannot wait: {e}")))?
+        {
             Some(s) => break s,
             None if limit.is_some_and(|l| began.elapsed() >= l) => {
-                kill_tree(child.id())?;
+                kill_tree(child.id()).map_err(CallError::Failed)?;
                 let _ = child.wait();
-                return Err(limit_error(limit));
+                return Err(CallError::Limit(limit));
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
@@ -92,7 +128,7 @@ fn collect(
     began: Instant,
     tail: Duration,
     ended: Instant,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, CallError> {
     loop {
         // what is already read is taken before any bound is looked at
         match from.try_recv() {
@@ -101,13 +137,13 @@ fn collect(
             Err(TryRecvError::Empty) => {}
         }
         if let Some((_, name)) = stop::came() {
-            return Err(format!("stopped by {name}; the call was cut"));
+            return Err(CallError::Stopped(name.to_string()));
         }
         if limit.is_some_and(|l| began.elapsed() >= l) {
-            return Err(limit_error(limit));
+            return Err(CallError::Limit(limit));
         }
         if ended.elapsed() >= tail {
-            return Err(tail_error(tail));
+            return Err(CallError::Tail(tail));
         }
         match from.recv_timeout(Duration::from_millis(20)) {
             Ok(b) => return Ok(b),
@@ -177,7 +213,9 @@ mod tests {
         let mut c = Command::new("sh");
         c.args(["-c", "sleep 30 & sleep 30"]);
         let began = Instant::now();
-        let e = run_limited(c, "", Some(Duration::from_millis(200)), DEFAULT_TAIL).unwrap_err();
+        let e = run_limited(c, "", Some(Duration::from_millis(200)), DEFAULT_TAIL)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("call limit"), "{e}");
         assert!(
             began.elapsed() < Duration::from_secs(10),
@@ -190,7 +228,9 @@ mod tests {
         let began = Instant::now();
         let mut c = Command::new("sh");
         c.args(["-c", "while :; do sleep 7771; done"]);
-        let e = run_limited(c, "", Some(Duration::from_secs(1)), DEFAULT_TAIL).unwrap_err();
+        let e = run_limited(c, "", Some(Duration::from_secs(1)), DEFAULT_TAIL)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("call limit"), "{e}");
         std::thread::sleep(Duration::from_millis(200));
         let left = Command::new("pgrep")
@@ -204,7 +244,9 @@ mod tests {
         );
         let mut c = Command::new("sh");
         c.args(["-c", "sleep 7773 & echo hi"]);
-        let e = run_limited(c, "", Some(Duration::from_secs(1)), DEFAULT_TAIL).unwrap_err();
+        let e = run_limited(c, "", Some(Duration::from_secs(1)), DEFAULT_TAIL)
+            .unwrap_err()
+            .to_string();
         assert!(
             e.contains("call limit"),
             "a daemon holding the pipes hung the step: {e}"
@@ -219,7 +261,9 @@ mod tests {
         let mut c = Command::new("sh");
         c.args(["-c", "sleep 7775 & echo hi"]);
         let began = Instant::now();
-        let e = run_limited(c, "", None, Duration::from_millis(300)).unwrap_err();
+        let e = run_limited(c, "", None, Duration::from_millis(300))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("tail bound"), "{e}");
         assert!(
             began.elapsed() < Duration::from_secs(10),
