@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.4...lpoco-host-v0.59.5) - 2026-12-01
+
+### Added
+
+- *(osfact)* pack writes the image's composition into the root ([#669](https://github.com/linux-phone-oco/lab-tools/pull/669))
+
 ## [0.59.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.3...lpoco-host-v0.59.4) - 2026-12-01
 
 ### Other
