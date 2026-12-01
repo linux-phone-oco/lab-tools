@@ -267,7 +267,7 @@ fn initramfs_word(t: InitramfsTool) -> &'static str {
 }
 
 /// Two scripts of one package as one: the second's lines follow the first's, its `#!` line dropped.
-fn join_scripts(first: Option<String>, second: Option<String>) -> Option<String> {
+pub fn join_scripts(first: Option<String>, second: Option<String>) -> Option<String> {
     match (first, second) {
         (Some(a), Some(b)) => {
             let rest = b.split_once('\n').map_or("", |(_, rest)| rest);
@@ -281,8 +281,17 @@ fn join_scripts(first: Option<String>, second: Option<String>) -> Option<String>
 /// does not name (first_install, firmware, boot_trigger, initramfs), kernel-install without a dtb to name, and
 /// initramfs module names that are not one word of kernel-module characters (they go into a shell hook and a config line).
 pub fn check(layer: &Layer, format: Format) -> Result<(), String> {
+    check_table(layer, format, format.table())
+}
+
+/// `check` against a given `[package]` table of the format: a distribution that leaves a mechanism out is refused the
+/// layers that need it (the real tables name every one, so this is how the refusals are tested).
+pub fn check_table(
+    layer: &Layer,
+    format: Format,
+    table: &osfact::distro::Package,
+) -> Result<(), String> {
     // a mechanism the layer needs must be named by the distribution, said before anything is written
-    let table = format.table();
     let has_units = layer.file.iter().any(|f| f.kind == FileKind::Unit);
     if presets_units(format) && has_units && table.first_install.is_none() {
         return Err(format!(
@@ -335,7 +344,7 @@ pub fn check(layer: &Layer, format: Format) -> Result<(), String> {
     }
     // every initramfs tool writes the modules into a script or a config line
     if let Some(i) = &layer.initramfs {
-        if !i.modules.is_empty() && format.table().initramfs.is_none() {
+        if !i.modules.is_empty() && table.initramfs.is_none() {
             return Err(format!(
                 "the distribution of format {} names no [package.initramfs] tool: the layer's modules have no form to be written in",
                 format.token()
