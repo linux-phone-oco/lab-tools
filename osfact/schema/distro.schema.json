@@ -375,6 +375,31 @@
               "type": "null"
             }
           ]
+        },
+        "release": {
+          "description": "The release the format's files carry (apk: `0`), said to nfpm and named by `{release}` in `file_name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file_name": {
+          "description": "The file a package is written to, a template of `{name}`, `{version}`, `{release}` and `{arch}` (the form each\nformat's tools expect: `{name}_{version}_{arch}.deb`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "arch": {
+          "description": "How the format spells the architecture `{arch}` stands for.",
+          "default": {
+            "independent": "all"
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/ArchWords"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -419,6 +444,25 @@
         "target",
         "folder"
       ]
+    },
+    "ArchWords": {
+      "description": "`[package.arch]`: the format's words for an architecture. nfpm's `arm64` is the one osfact is given.",
+      "type": "object",
+      "properties": {
+        "independent": {
+          "description": "The word of a package that is for no one architecture (`all`, `noarch`, `any`: each format its own).",
+          "type": "string",
+          "default": "all"
+        },
+        "names": {
+          "description": "An architecture (as nfpm says it) the format spells another way (`arm64 = \"aarch64\"`); the others stay.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

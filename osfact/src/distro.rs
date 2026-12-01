@@ -60,6 +60,43 @@ pub struct Package {
     /// The distribution's target in an exported source tree (its Makefile's `install-TARGET`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export: Option<ExportTarget>,
+    /// The release the format's files carry (apk: `0`), said to nfpm and named by `{release}` in `file_name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<String>,
+    /// The file a package is written to, a template of `{name}`, `{version}`, `{release}` and `{arch}` (the form each
+    /// format's tools expect: `{name}_{version}_{arch}.deb`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    /// How the format spells the architecture `{arch}` stands for.
+    #[serde(default)]
+    pub arch: ArchWords,
+}
+
+/// `[package.arch]`: the format's words for an architecture. nfpm's `arm64` is the one osfact is given.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchWords {
+    /// The word of a package that is for no one architecture (`all`, `noarch`, `any`: each format its own).
+    #[serde(default = "ArchWords::independent_word")]
+    pub independent: String,
+    /// An architecture (as nfpm says it) the format spells another way (`arm64 = "aarch64"`); the others stay.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
+}
+
+impl ArchWords {
+    fn independent_word() -> String {
+        "all".to_string()
+    }
+}
+
+impl Default for ArchWords {
+    fn default() -> Self {
+        ArchWords {
+            independent: Self::independent_word(),
+            names: BTreeMap::new(),
+        }
+    }
 }
 
 /// How a version bound is written: a form with `{name}`, `{op}` and `{version}`, and the operators it spells otherwise.
@@ -87,6 +124,40 @@ impl Default for DependencyForm {
             operators: BTreeMap::new(),
         }
     }
+}
+
+/// One piece of a `file_name` form: text as written, or one of the words in braces.
+#[derive(Debug, PartialEq)]
+enum FormPart {
+    Lit(String),
+    Word(&'static str),
+}
+
+/// A form read once, left to right, so a value put in for a word is never read as a word again.
+fn form_parts(form: &str) -> Result<Vec<FormPart>, String> {
+    const WORDS: [&str; 4] = ["name", "version", "release", "arch"];
+    let mut parts = Vec::new();
+    let mut rest = form;
+    while !rest.is_empty() {
+        let stop = rest.find(['{', '}']).unwrap_or(rest.len());
+        if stop > 0 {
+            parts.push(FormPart::Lit(rest[..stop].to_string()));
+            rest = &rest[stop..];
+            continue;
+        }
+        let Some(close) = rest.find('}').filter(|_| rest.starts_with('{')) else {
+            return Err(format!(
+                "[package] file_name {form:?} has a brace that is not a {{word}}"
+            ));
+        };
+        let word = &rest[1..close];
+        let known = WORDS.iter().find(|w| **w == word).ok_or_else(|| {
+            format!("[package] file_name {form:?} names {{{word}}}, not one of {{name}} {{version}} {{release}} {{arch}}")
+        })?;
+        parts.push(FormPart::Word(known));
+        rest = &rest[close + 1..];
+    }
+    Ok(parts)
 }
 
 /// `[package.export]`: where the distribution's files go in an exported tree.
@@ -132,11 +203,73 @@ impl Package {
             }
         };
         name("packager", &self.packager)?;
+        if let Some(form) = &self.file_name {
+            let parts = form_parts(form)?;
+            for need in ["name", "version"] {
+                if !parts.contains(&FormPart::Word(need)) {
+                    return Err(format!(
+                        "[package] file_name {form:?} does not name {{{need}}}"
+                    ));
+                }
+            }
+            if self.release.is_none() && parts.contains(&FormPart::Word("release")) {
+                return Err(format!(
+                    "[package] file_name {form:?} names {{release}} but the table has no release"
+                ));
+            }
+            if let Some(r) = &self.release {
+                name("release", r)?;
+            }
+            name("arch.independent", &self.arch.independent)?;
+            for (k, v) in &self.arch.names {
+                name("arch.names key", k)?;
+                name("arch.names value", v)?;
+            }
+            if form.contains('/') {
+                return Err(format!(
+                    "[package] file_name {form:?} holds a /: it is one file name"
+                ));
+            }
+        }
         if let Some(e) = &self.export {
             name("export.target", &e.target)?;
             name("export.folder", &e.folder)?;
         }
         Ok(())
+    }
+
+    /// The file a package is written to: the form with the package's name and version, the format's release and the
+    /// architecture as the format spells it (`None`: the package is for no one architecture).
+    pub fn file_name(
+        &self,
+        name: &str,
+        version: &str,
+        arch: Option<&str>,
+    ) -> Result<String, String> {
+        let form = self.file_name.as_deref().ok_or_else(|| {
+            format!(
+                "the [package] table of {:?} has no file_name form",
+                self.packager
+            )
+        })?;
+        let arch = arch.map_or(self.arch.independent.as_str(), |a| {
+            self.arch.names.get(a).map_or(a, String::as_str)
+        });
+        let mut out = String::new();
+        for part in form_parts(form)? {
+            match part {
+                FormPart::Lit(s) => out.push_str(&s),
+                FormPart::Word("name") => out.push_str(name),
+                FormPart::Word("version") => out.push_str(version),
+                FormPart::Word("release") => {
+                    out.push_str(self.release.as_deref().ok_or_else(|| {
+                        format!("file_name {form:?} names {{release}} but the table has no release")
+                    })?)
+                }
+                FormPart::Word(_) => out.push_str(arch),
+            }
+        }
+        Ok(out)
     }
 
     /// A dependency token as the format writes it: `NAME` stays, `NAME<op>VERSION` (`< > <= >= =`) takes the form.

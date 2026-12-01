@@ -25,12 +25,16 @@ pub fn nfpm_yaml(
     entries: &[Entry],
     script: Option<&Path>,
 ) -> Result<String, String> {
-    let release = (format == Format::Apk).then_some(APK_RELEASE);
-    osfact::nfpm::nfpm_yaml(pkg, format.table(), release, version, entries, script)
+    let table = format.table();
+    osfact::nfpm::nfpm_yaml(
+        pkg,
+        table,
+        table.release.as_deref(),
+        version,
+        entries,
+        script,
+    )
 }
-
-/// The release every apk of the layer carries: in its file name and, said to nfpm, in its `.PKGINFO` pkgver.
-const APK_RELEASE: &str = "0";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
@@ -93,19 +97,9 @@ impl Format {
 
     /// The same for a package built for one architecture (`arm64`, as nfpm says it); none is architecture-independent.
     pub fn file_name_for(self, name: &str, version: &str, arch: Option<&str>) -> String {
-        let arm = arch.is_some();
-        match self {
-            Format::Apk => format!("{name}-{version}-r{APK_RELEASE}.apk"),
-            Format::Deb => format!("{name}_{version}_{}.deb", arch.unwrap_or("all")),
-            Format::Rpm => format!(
-                "{name}-{version}-1.{}.rpm",
-                if arm { "aarch64" } else { "noarch" }
-            ),
-            Format::Archlinux => format!(
-                "{name}-{version}-1-{}.pkg.tar.zst",
-                if arm { "aarch64" } else { "any" }
-            ),
-        }
+        self.table()
+            .file_name(name, version, arch)
+            .expect("every distribution file of lpoco-layer has its [package] file_name form")
     }
 }
 

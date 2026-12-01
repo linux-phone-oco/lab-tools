@@ -17,6 +17,7 @@ packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
 # deb's bare < and > mean <= and >=: its strict forms are << and >> (Debian policy 7.1)
 [package]
 packager = "deb"
+file_name = "{name}_{version}_{arch}.deb"
 bootimg_tools = ["mkbootimg"]
 
 [package.dependency]
