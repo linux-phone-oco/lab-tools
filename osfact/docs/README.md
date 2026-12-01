@@ -38,9 +38,11 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    The way back is confirmed, not only sent: `[install.way_back] back_on` is a host command (argv, `{serial}` the
    device's serial) tried until it ends with status 0 within the way back's `wait`; a run whose way back was sent and
    not answered says so, naming it. Every value that reaches a device shell line is one literal word: paths are
-   quoted, a command (`receive`, `command`, `check`) is split by shell quoting rules and each word quoted (a `;` or
+   quoted, a command (`receive`, `command`) is split by shell quoting rules and each word quoted (a `;` or
    `$(...)` in it is an argument), and a value that cannot be quoted (a line break, a NUL, an unclosed quote) does not
-   read. The one shell line left is the way back's own `command` (it is a restart line, `sync; echo b > ...`).
+   read. Two values are one shell line, run as written: the way back's `command` (a restart line, `sync; echo b > ...`)
+   and the `check` (told to the device as `sh -c LINE`, so `&&`, `||` and a pipe join commands; refused at read when empty,
+   with a control character or with a quote that does not close).
    The root's kernel filesystems are declared too: `[install.root] binds = ["proc", "sys", "dev"]` (also `dev-pts`, `run`) are mounted into it, in that order, after it is unpacked and before the chroot (a services-running root needs them); a mount that fails stops the step naming it. The way back restarts the phone, which ends them.
    After every step succeeded the run leaves the phone where `[install] after` says: `"stay"` (the default; a real install stays, and the run says the root stays) or `"way-back"`, which needs `[install.connection]` (a way back via shell; a boot-only plan is refused) (a test run returns: the way back is sent - over the root connection after a switch-root - and confirmed by `back_on`, else the run fails naming it).
    A phone that is in Android is brought to fastboot before step 1 when `[install.from_android]` declares how (`probe`, `reboot`, `fastboot`: host commands as argv, `{serial}` the serial; `wait` seconds for fastboot after `reboot`): a phone already in fastboot is left, one in Android is sent to its bootloader and waited for, one that answers neither - or never reaches fastboot within `wait` - stops the run before any boot, naming it (nothing was booted, so no way back runs).

@@ -131,6 +131,9 @@ impl Device for Stand {
             self.shell_gone = true;
         }
         self.ops.push(format!("shell {command}"));
+        if let Some(done) = run_as_sh_c(command, !self.faults.root_check_fails) {
+            return Ok(done);
+        }
         let text = if command.starts_with("sha256sum ") {
             format!(
                 "{}  {}\n",
@@ -190,12 +193,35 @@ impl Device for Stand {
                 text: String::new(),
             });
         }
-        let status = i32::from(self.faults.root_check_fails && command.starts_with("test "));
+        if let Some(done) = run_as_sh_c(command, !self.faults.root_check_fails) {
+            return Ok(done);
+        }
         Ok(Shell {
-            status,
+            status: 0,
             text: String::new(),
         })
     }
+}
+
+/// A line the device is told as `sh -c LINE` is run as written by the host's sh, so a `&&` really joins two commands;
+/// the files of the device are not the host's, so `test` is the stand-in's own (it answers `files`: whether they are there).
+fn run_as_sh_c(command: &str, files: bool) -> Option<Shell> {
+    let words = shlex::split(command)?;
+    let [sh, c, line] = words.as_slice() else {
+        return None;
+    };
+    if sh != "sh" || c != "-c" {
+        return None;
+    }
+    let answer = if files { "true" } else { "false" };
+    let out = Command::new("sh")
+        .args(["-c", &format!("test() {{ {answer}; }}; {line}")])
+        .output()
+        .expect("the host has sh");
+    Some(Shell {
+        status: out.status.code().unwrap_or(255),
+        text: String::from_utf8_lossy(&out.stdout).into_owned(),
+    })
 }
 
 fn run(plan: &install::Plan, stand: &mut Stand) -> Result<(), String> {
@@ -217,7 +243,7 @@ fn install_boots_then_connects_then_pushes_then_checks_the_sum_then_enters_in_th
         s.at("shell mount -t tmpfs -o size=400m tmpfs /mm"),
         s.at("gzip -dc /tmp/root.tar.gz | tar -x -C /mm"),
         s.at("chroot /mm /sbin/init"),
-        s.at("shell test -e /mm/sbin/init"),
+        s.at("shell sh -c 'test -e /mm/sbin/init'"),
     ];
     assert!(
         order.windows(2).all(|p| p[0] < p[1]),
@@ -546,7 +572,11 @@ fn a_path_with_a_space_a_quote_a_semicolon_or_a_substitution_reaches_the_device_
     let unpack = line("gzip ");
     assert_eq!(&unpack[..3], ["gzip", "-dc", HOSTILE], "{unpack:?}");
     assert_eq!(unpack.last().unwrap(), root);
-    assert_eq!(line("test "), ["test", "-e", &format!("{root}/sbin/init")]);
+    // the check is one shell line, handed whole to `sh -c` as one word (its own quoting is the shell's)
+    assert_eq!(
+        line("sh -c "),
+        ["sh", "-c", &format!("test -e '{root}/sbin/init'")]
+    );
 }
 
 #[test]
@@ -728,7 +758,7 @@ fn a_switch_root_run_pushes_checks_the_sum_hands_over_and_checks_over_ssh_never_
         s.at("gzip -dc /tmp/root.tar.gz | tar -x -C /mm"),
         s.at("shell setsid switch_root /mm /sbin/init"),
         s.at("connect_root within 60"),
-        s.at("ssh test -e /etc/alpine-release"),
+        s.at("ssh sh -c 'test -e /etc/alpine-release'"),
     ];
     assert!(
         order.windows(2).all(|p| p[0] < p[1]),
@@ -833,7 +863,7 @@ fn the_dry_run_of_a_switch_root_plan_says_the_handover_and_that_the_check_goes_o
         at("enter root: switch-root /mm /sbin/init"),
         at("setsid switch_root /mm /sbin/init"),
         at("wait for the root's sshd at root@172.16.43.1:22"),
-        at("over ssh to root@172.16.43.1:22: test -e /etc/alpine-release"),
+        at("over ssh to root@172.16.43.1:22: sh -c 'test -e /etc/alpine-release'"),
         at("way back once the root has taken over: over ssh to root@172.16.43.1:22 `reboot`"),
     ];
     assert!(order.windows(2).all(|p| p[0] < p[1]), "{said}");
@@ -900,7 +930,8 @@ fn a_handover_whose_answer_is_lost_to_the_dying_shell_still_goes_on_to_the_root(
     install::run(&w.plan("walleye-switch-root.toml"), &mut d, &mut |_| {})
         .unwrap_or_else(|e| panic!("{e}\n{}", d.0.said()));
     assert!(
-        d.0.said().contains("ssh test -e /etc/alpine-release"),
+        d.0.said()
+            .contains("ssh sh -c 'test -e /etc/alpine-release'"),
         "{}",
         d.0.said()
     );
@@ -981,7 +1012,7 @@ fn a_plan_that_asks_for_the_way_back_after_success_runs_it_over_the_root_connect
         said.push(l.to_string())
     })
     .unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
-    let check = s.at("ssh test -e");
+    let check = s.at("ssh sh -c 'test -e");
     let back = s.at("ssh reboot");
     let confirmed = s.at("back on adb");
     assert!(check < back && back < confirmed, "{}", s.said());
@@ -1097,4 +1128,65 @@ fn a_plan_that_goes_back_after_a_good_run_by_fastboot_is_refused_at_read() {
         e.contains("after = way-back") && e.contains("via shell"),
         "{e}"
     );
+}
+
+/// Item osfact-check-form-is-said. The form is one shell line, run by `sh -c` on the device (as the way back's
+/// `command` and `root_command` already are); the sources of the choice are research row
+/// osfact-check-form-is-said-look-around (systemd's ExecStart is words without a shell, Docker's CMD has an exec
+/// form and a shell form that is run by `/bin/sh -c`; ours says its one form in the schema).
+const DEVICE: &str = include_str!("fixtures/google-walleye/device.toml");
+
+/// device.toml's check changed to LINE (the text between the quotes of a TOML string), packed to the plan and read back, as a lab does it.
+fn plan_with_check_from_device_toml(line: &str) -> Result<install::Plan, String> {
+    let want = "check = \"test -e /mm/sbin/init\"";
+    assert!(DEVICE.contains(want), "the fixture's [install.root] moved");
+    let declaration = DEVICE.replace(want, &format!("check = \"{line}\"\ncheck_wait = 1"));
+    let packed = osfact::pack::Packed {
+        rootfs: ("rootfs.img".into(), "2".repeat(64)),
+        boot: ("boot.img".into(), "0".repeat(64)),
+        root: ("root.tar.gz".into(), "1".repeat(64)),
+    };
+    let text = osfact::pack::plan_text(&declaration, &packed)?;
+    let w = Work::new("form");
+    let text = text
+        .replace("boot.img", &format!("{}/boot.img", w.dir.display()))
+        .replace("root.tar.gz", &format!("{}/root.tar.gz", w.dir.display()))
+        .replace(&"0".repeat(64), &hex(b"a boot image"))
+        .replace(&"1".repeat(64), &hex(&w.root_bytes));
+    install::read(&text)
+}
+
+#[test]
+fn a_check_with_and_declared_in_device_toml_runs_as_written_on_the_stand_in() {
+    let plan = plan_with_check_from_device_toml("true && test -e /mm/sbin/init").unwrap();
+    let mut s = Stand::new(Faults::default());
+    run(&plan, &mut s).unwrap_or_else(|e| panic!("{e}\n{}", s.said()));
+
+    // the second command of the line decides: the run fails naming the enter, and goes the way back
+    let plan = plan_with_check_from_device_toml("true && test -e /mm/sbin/init").unwrap();
+    let mut s = Stand::new(Faults {
+        root_check_fails: true,
+        ..Faults::default()
+    });
+    let e = run(&plan, &mut s).unwrap_err();
+    assert!(e.contains("check"), "{e}\n{}", s.said());
+
+    // the first command of the line decides too: `&&` is shell syntax, not a word handed to `true`
+    let plan = plan_with_check_from_device_toml("false && true").unwrap();
+    let mut s = Stand::new(Faults::default());
+    let e = run(&plan, &mut s).unwrap_err();
+    assert!(e.contains("check"), "{e}\n{}", s.said());
+}
+
+#[test]
+fn a_check_that_is_not_one_shell_line_is_refused_at_read_naming_it() {
+    for line in ["", "test -e /x 'unclosed", "true\\nfalse", "true\\u0003"] {
+        let e = plan_with_check_from_device_toml(line)
+            .err()
+            .unwrap_or_else(|| panic!("{line:?} was not refused"));
+        assert!(
+            e.contains("check") && e.contains("one shell line"),
+            "{line:?}: {e}"
+        );
+    }
 }

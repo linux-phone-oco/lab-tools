@@ -544,7 +544,15 @@ fn a_switch_root_check_that_looks_under_the_old_root_is_refused_naming_the_path(
 #[test]
 fn a_switch_root_check_naming_the_old_root_is_refused_in_each_spelling_and_other_paths_pass() {
     // The refused forms: the old root with and without a trailing path, in quotes; the kept: a path that only contains it.
-    for refused in ["test -d /mm", "ls '/mm/sbin'", "test -e /mm/sbin/init"] {
+    for refused in [
+        "test -d /mm",
+        "ls '/mm/sbin'",
+        "test -e /mm/sbin/init",
+        "true && test -e /mm/x",
+        "(test -e /mm/x)",
+        "true;test -e /mm/x",
+        "true||ls /mm",
+    ] {
         let d = switch_root_declaration().replace("test -e /sbin/init", refused);
         let said = made_from(&d).expect_err(refused);
         assert!(said.contains("/mm"), "{refused}: {said}");

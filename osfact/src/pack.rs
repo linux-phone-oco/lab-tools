@@ -404,9 +404,8 @@ fn names_path(line: &str, path: &str) -> bool {
     line.match_indices(path).any(|(at, _)| {
         let before = line[..at].chars().next_back();
         let after = line[at + path.len()..].chars().next();
-        before.is_none_or(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '=')
-            && after
-                .is_none_or(|c| c == '/' || c.is_whitespace() || c == '"' || c == '\'' || c == ';')
+        before.is_none_or(|c| c.is_whitespace() || "\"'=&|;()<>".contains(c))
+            && after.is_none_or(|c| c == '/' || c.is_whitespace() || "\"';&|()<>".contains(c))
     })
 }
 
