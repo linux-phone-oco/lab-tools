@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.58.2...lpoco-bringup-v0.59.0) - 2026-12-01
+
+### Added
+
+- *(osfact)* the firmware service and the init's preset answer move into osfact (stage 2c) ([#652](https://github.com/linux-phone-oco/lab-tools/pull/652))
+
 ## [0.58.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.58.1...lpoco-bringup-v0.58.2) - 2026-12-01
 
 ### Added
