@@ -58,6 +58,11 @@ const FILES: &[(&str, &str, &str)] = &[
         "644",
     ),
     (
+        "usr/lib/lpoco-health/checks/base/81-console-readable.sh",
+        include_str!("../../health/suite/checks/base/81-console-readable.sh"),
+        "644",
+    ),
+    (
         "usr/lib/lpoco-health/checks/base/85-components.sh",
         include_str!("../../health/suite/checks/base/85-components.sh"),
         "644",
