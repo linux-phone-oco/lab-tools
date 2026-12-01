@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.23.0...osfact-v0.23.1) - 2026-12-01
+
+### Other
+
+- *(osfact)* pin the kernel-install plugin by running it ([#658](https://github.com/linux-phone-oco/lab-tools/pull/658))
+
 ## [0.23.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.22.0...osfact-v0.23.0) - 2026-12-01
 
 ### Added
