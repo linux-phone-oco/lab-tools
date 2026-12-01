@@ -6,6 +6,7 @@
 //! layer/tests/firmware_service.rs still pins byte for byte through lpoco-layer; the layer is that test's SURYA
 //! fixture; the inits' answers are `initsys.rs`' own doc (OpenRC links, systemd presets).
 
+use osfact::distro::FirstInstall;
 use osfact::initsys::for_init;
 use osfact::layer::Layer;
 use osfact::nfpm::{firmware_service, Source};
@@ -27,7 +28,7 @@ files = [{ name = "a615_zap.mdt" }, { name = "wlanmdsp.mbn", rename = "wlanmdsp.
 #[test]
 fn the_firmware_package_has_the_service_the_table_the_script_and_a_link_per_file() {
     let layer: Layer = toml::from_str(SURYA).unwrap();
-    let pkg = firmware_service(&layer, for_init("openrc").unwrap().as_ref())
+    let pkg = firmware_service(&layer, for_init("openrc").unwrap().as_ref(), None)
         .expect("a source gives a package");
     assert_eq!(pkg.name, "xiaomi-surya-firmware");
     assert_eq!(pkg.depends, vec!["openrc".to_string()]);
@@ -58,7 +59,7 @@ fn the_firmware_package_has_the_service_the_table_the_script_and_a_link_per_file
 #[test]
 fn a_layer_with_no_source_has_no_firmware_package() {
     let layer: Layer = toml::from_str("name = \"x\"\n").unwrap();
-    assert!(firmware_service(&layer, for_init("openrc").unwrap().as_ref()).is_none());
+    assert!(firmware_service(&layer, for_init("openrc").unwrap().as_ref(), None).is_none());
 }
 
 #[test]
@@ -75,7 +76,8 @@ fn only_systemd_presets_units() {
 fn under_systemd_the_service_is_a_oneshot_unit_enabled_at_install() {
     let layer: Layer = toml::from_str(SURYA).unwrap();
     let init = for_init("systemd").unwrap();
-    let pkg = firmware_service(&layer, init.as_ref()).expect("a source gives a package");
+    let pkg = firmware_service(&layer, init.as_ref(), Some(FirstInstall::OldVersionEmpty))
+        .expect("a source gives a package");
     assert_eq!(pkg.depends, Vec::<String>::new());
     let dsts: Vec<&str> = pkg.items.iter().map(|i| i.dst.as_str()).collect();
     assert_eq!(
@@ -104,7 +106,25 @@ fn under_systemd_the_service_is_a_oneshot_unit_enabled_at_install() {
     }
     let post = pkg.post_install.unwrap();
     assert_eq!(pkg.items[2].mode, 0o644);
-    assert!(post.contains("! systemctl is-enabled xiaomi-surya-firmware.service"));
+    // Debian policy 6.5 (the same guard the preset uses): the old version is $2, empty on a first install; an upgrade
+    // keeps a service the user disabled, so no "is it enabled" test stands in for it
+    assert!(post.contains("&& [ -z \"$2\" ]; then"), "{post}");
+    assert!(!post.contains("is-enabled"), "{post}");
     assert!(post.contains("systemctl enable xiaomi-surya-firmware.service"));
     assert!(!post.contains("rc-update"));
+}
+
+#[test]
+fn under_openrc_the_guard_the_distribution_names_is_in_the_post_install() {
+    let layer: Layer = toml::from_str(SURYA).unwrap();
+    let pkg = firmware_service(
+        &layer,
+        for_init("openrc").unwrap().as_ref(),
+        Some(FirstInstall::InstallCountOne),
+    )
+    .unwrap();
+    assert!(
+        pkg.post_install.unwrap().contains("&& [ \"$1\" = 1 ] &&"),
+        "the guard of install-count-one stands in the condition"
+    );
 }

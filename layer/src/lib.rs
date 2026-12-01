@@ -255,7 +255,7 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
         {
             let init = osfact::initsys::for_init(format.init())
                 .expect("compose.rs refuses an init osfact does not know");
-            out.extend(firmware_service(layer, init.as_ref()));
+            out.extend(firmware_service(layer, init.as_ref(), table.first_install));
         }
     }
     out
@@ -298,18 +298,21 @@ pub fn check_table(
 ) -> Result<(), String> {
     // a mechanism the layer needs must be named by the distribution, said before anything is written
     let has_units = layer.file.iter().any(|f| f.kind == FileKind::Unit);
-    if presets_units(format) && has_units && table.first_install.is_none() {
+    // the firmware service is a unit the package switches on at install too
+    let has_firmware_source = layer
+        .firmware
+        .as_ref()
+        .is_some_and(|f| !f.source.is_empty());
+    let has_firmware_service = has_firmware_source
+        && table.firmware.as_ref().map(|f| f.kind) == Some(FirmwareKind::Service);
+    if presets_units(format) && (has_units || has_firmware_service) && table.first_install.is_none()
+    {
         return Err(format!(
             "the distribution of format {} names no [package] first_install: an upgrade would enable the units again",
             format.token()
         ));
     }
-    if layer
-        .firmware
-        .as_ref()
-        .is_some_and(|f| !f.source.is_empty())
-        && table.firmware.is_none()
-    {
+    if has_firmware_source && table.firmware.is_none() {
         return Err(format!(
             "the distribution of format {} names no [package.firmware] kind: the layer's firmware has no way to reach the kernel",
             format.token()

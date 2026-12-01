@@ -39,13 +39,15 @@ pub struct ServiceFiles {
 }
 
 pub trait InitSystem {
-    /// The service NAME that runs SCRIPT early in boot, before the drivers load, and its switching on at install.
+    /// The service NAME that runs SCRIPT early in boot, before the drivers load, and its switching on at install. FIRST_INSTALL is the
+    /// shell condition the distribution says a first install has (`mechanism::first_install_guard`).
     fn early_service(
         &self,
         layer: &str,
         name: &str,
         script: &str,
         description: &str,
+        first_install: &str,
     ) -> ServiceFiles;
 
     /// Enables SERVICE (the init's name for it) of PACKAGE at LEVEL, or says why the init cannot.
@@ -65,7 +67,9 @@ impl InitSystem for Openrc {
         name: &str,
         script: &str,
         description: &str,
+        first_install: &str,
     ) -> ServiceFiles {
+        // the sysinit test stays as idempotence on a reinstall; the first-install guard is the distribution's (apk runs post-install on a first install only)
         ServiceFiles {
             path: format!("/etc/init.d/{name}"),
             body: format!(
@@ -74,7 +78,7 @@ impl InitSystem for Openrc {
             mode: 0o755,
             depends: vec!["openrc".to_string()],
             post_install: format!(
-                "#!/bin/sh\n# the firmware is wanted when the drivers load: sysinit, on first install (an upgrade keeps the runlevel the user chose)\nif command -v rc-update >/dev/null 2>&1 && ! rc-update show sysinit 2>/dev/null | grep -q '^ *{name} '; then\n    rc-update add {name} sysinit || echo \"{layer}: rc-update failed; add the service to sysinit by hand\" >&2\nfi\n"
+                "#!/bin/sh\n# the firmware is wanted when the drivers load: sysinit, on a first install only (an upgrade keeps the runlevel the user chose)\nif command -v rc-update >/dev/null 2>&1 && {first_install} && ! rc-update show sysinit 2>/dev/null | grep -q '^ *{name} '; then\n    rc-update add {name} sysinit || echo \"{layer}: rc-update failed; add the service to sysinit by hand\" >&2\nfi\n"
             ),
         }
     }
@@ -107,6 +111,7 @@ impl InitSystem for Systemd {
         name: &str,
         script: &str,
         description: &str,
+        first_install: &str,
     ) -> ServiceFiles {
         ServiceFiles {
             path: format!("/usr/lib/systemd/system/{name}.service"),
@@ -116,7 +121,7 @@ impl InitSystem for Systemd {
             mode: 0o644,
             depends: Vec::new(),
             post_install: format!(
-                "#!/bin/sh\n# the firmware is wanted when the drivers load: unless already enabled; a chroot has no running systemd and enables as well\nif command -v systemctl >/dev/null 2>&1 && ! systemctl is-enabled {name}.service >/dev/null 2>&1; then\n    systemctl enable {name}.service || echo \"{layer}: systemctl enable failed; enable the service by hand\" >&2\nfi\n"
+                "#!/bin/sh\n# the firmware is wanted when the drivers load: on a first install only (an upgrade keeps what the user chose); a chroot has no running systemd and enables as well\nif command -v systemctl >/dev/null 2>&1 && {first_install}; then\n    systemctl enable {name}.service || echo \"{layer}: systemctl enable failed; enable the service by hand\" >&2\nfi\n"
             ),
         }
     }

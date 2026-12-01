@@ -7,9 +7,10 @@
 //! moved yet.
 
 use crate::boot::Boot;
-use crate::distro;
+use crate::distro::{self, FirstInstall};
 use crate::initsys::InitSystem;
 use crate::layer::Layer;
+use crate::mechanism;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -499,8 +500,12 @@ pub fn firmware_entry(layer: &Layer) -> Option<Item> {
 /// the distribution's `init` (its own shape: an OpenRC script, a systemd unit)
 /// that mounts each declared vendor partition read-only under /run, and the links `/lib/firmware/DESTINATION/LINK` to
 /// the declared files on it (links, because the root is still read-only when the service runs), so the kernel's
-/// loader finds them. No vendor file is ever in a package. None when the layer declares no source.
-pub fn firmware_service(layer: &Layer, init: &dyn InitSystem) -> Option<PackageSpec> {
+/// loader finds them. FIRST_INSTALL is the distribution's `[package] first_install`: the service is switched on then only. No vendor file is ever in a package. None when the layer declares no source.
+pub fn firmware_service(
+    layer: &Layer,
+    init: &dyn InitSystem,
+    first_install: Option<FirstInstall>,
+) -> Option<PackageSpec> {
     let fw = layer.firmware.as_ref().filter(|f| !f.source.is_empty())?;
     let name = &layer.name;
     let mut table = String::new();
@@ -542,6 +547,7 @@ pub fn firmware_service(layer: &Layer, init: &dyn InitSystem) -> Option<PackageS
         &format!("{name}-firmware"),
         &script,
         &format!("{name}: link the phone's vendor firmware for the kernel's loader"),
+        mechanism::first_install_guard(first_install),
     );
     Some(PackageSpec {
         arch: None,
