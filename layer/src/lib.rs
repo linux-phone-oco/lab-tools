@@ -251,7 +251,12 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
         });
     }
     if firmware == Some(FirmwareKind::Service) {
-        out.extend(firmware_service(layer));
+        // an init osfact does not know is refused where the profile is composed (compose.rs), so there is none to serve here
+        {
+            let init = osfact::initsys::for_init(format.init())
+                .expect("compose.rs refuses an init osfact does not know");
+            out.extend(firmware_service(layer, init.as_ref()));
+        }
     }
     out
 }
