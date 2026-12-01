@@ -35,12 +35,14 @@ struct Declared {
     text: String,
     arch: Arch,
     boot: Boot,
+    /// `[layer.kernel] tag`: the kernel the image was built from, written into the root's composition.
+    kernel_tag: Option<String>,
 }
 
 /// What the pack does, in order; each step is one named call below.
 pub fn make(req: &Request) -> Result<(), String> {
     let declared = read_declaration(&req.device_file)?;
-    let distro_file = compose_distribution(req)?;
+    let distro_file = compose_distribution(req, declared.kernel_tag.as_deref())?;
     rootfs::make(&rootfs::Request {
         distro_file,
         arch: declared.arch.as_str().to_string(),
@@ -64,11 +66,16 @@ fn read_declaration(file: &Path) -> Result<Declared, String> {
     let (arch, boot) = relations::packable(&file.display().to_string(), &text)?;
     // the plan is made once before any build, only to refuse a declaration it cannot plan from
     plan_text(&text, &Packed::unmeasured()).map_err(|e| format!("{}: {e}", file.display()))?;
+    let kernel_tag = declaration::check(&text)?
+        .layer
+        .and_then(|l| l.kernel)
+        .map(|k| k.tag);
     Ok(Declared {
         file: file.to_path_buf(),
         text,
         arch,
         boot,
+        kernel_tag,
     })
 }
 
@@ -440,13 +447,14 @@ pub fn compose_image(req: &ImageRequest) -> Result<compose::Image, String> {
 /// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
 /// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
 /// distribution file as it is, saying which parts it would add).
-fn compose_distribution(req: &Request) -> Result<PathBuf, String> {
-    let image = compose_image(&ImageRequest {
+fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathBuf, String> {
+    let mut image = compose_image(&ImageRequest {
         device_file: req.device_file.clone(),
         distro_file: req.distro_file.clone(),
         commons: req.commons.clone(),
         with: req.with.clone(),
     })?;
+    add_composition(&mut image, kernel_tag)?;
     say(&format!(
         "image: {} parts: {}",
         image.profile.distro.name,
@@ -475,4 +483,66 @@ fn compose_distribution(req: &Request) -> Result<PathBuf, String> {
     fs::write(&composed, distro::write(&image.profile)?)
         .map_err(|e| format!("{}: {e}", composed.display()))?;
     Ok(composed)
+}
+
+/// Where the root says what it composes (the file a lab's composed-base check reads).
+pub const COMPOSITION_PATH: &str = "usr/share/osfact/composition";
+
+/// The root's composition: the line `kernel TAG`, then one `part NAME RUN` per composed part in composed order, RUN the
+/// run that proved it or `unproven`. A run that is not one word, or is the word `unproven`, is refused: the line is read
+/// by words (docs decision 2026-12-01-bringup-on-the-composed-base, point 2).
+pub fn composition_text(
+    kernel_tag: &str,
+    proving: &[(String, Option<String>)],
+) -> Result<String, String> {
+    let one_word = |w: &str| !w.is_empty() && !w.contains(char::is_whitespace);
+    if !one_word(kernel_tag) {
+        return Err(format!("the kernel tag {kernel_tag:?} is not one word"));
+    }
+    let mut text = format!("kernel {kernel_tag}\n");
+    for (name, proven) in proving {
+        let run = proven.as_deref().unwrap_or("unproven");
+        if !one_word(run) {
+            return Err(format!(
+                "part {name}: its proving run {run:?} is not one word"
+            ));
+        }
+        if run == "unproven" && proven.is_some() {
+            return Err(format!(
+                "part {name}: a run named \"unproven\" says the opposite"
+            ));
+        }
+        text.push_str(&format!("part {name} {run}\n"));
+    }
+    Ok(text)
+}
+
+/// The composition file into the image's profile, once the kernel is named; without a `[layer.kernel] tag` the root says
+/// nothing of its kernel and the pack says so.
+pub fn add_composition(image: &mut compose::Image, kernel_tag: Option<&str>) -> Result<(), String> {
+    let Some(tag) = kernel_tag else {
+        say("composition: not written (the declaration has no [layer.kernel] tag)");
+        return Ok(());
+    };
+    if image
+        .profile
+        .file
+        .iter()
+        .any(|f| f.path == COMPOSITION_PATH)
+    {
+        return Err(format!(
+            "{COMPOSITION_PATH} is set by a part or the distribution: the pack writes it"
+        ));
+    }
+    let content = composition_text(tag, &image.proving)?;
+    say(&format!(
+        "composition: {COMPOSITION_PATH}, kernel {tag}, {} parts",
+        image.proving.len()
+    ));
+    image.profile.file.push(crate::root_links::File {
+        path: COMPOSITION_PATH.to_string(),
+        content,
+        mode: 0o644,
+    });
+    Ok(())
 }

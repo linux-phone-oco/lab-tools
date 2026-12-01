@@ -24,6 +24,8 @@ pub struct Image {
     pub firmware_from_partitions: Vec<String>,
     /// The ramdisk the parts ask for, joined.
     pub ramdisk: Ramdisk,
+    /// Each of `parts` with the run that proved it, or none: the unproven part is the one this image brings up.
+    pub proving: Vec<(String, Option<String>)>,
 }
 
 /// The image of `profile` with the device's proven parts (those not under `lab/`) and the `named` ones, each with the
@@ -40,6 +42,7 @@ pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Im
         health: Vec::new(),
         firmware_from_partitions: Vec::new(),
         ramdisk: Ramdisk::default(),
+        proving: Vec::new(),
     };
     let mut files = Files::of(&image.profile);
     let mut wires = Wires::default();
@@ -175,6 +178,9 @@ fn add_part(
 ) {
     let who = format!("part {}", l.name.as_str());
     image.parts.push(l.name.as_str().to_string());
+    image
+        .proving
+        .push((l.name.as_str().to_string(), l.part.proven.clone()));
     let dist = image.profile.distro.name.clone();
     for p in &l.part.packages {
         if image.profile.distro.unpackaged.contains(p) {
