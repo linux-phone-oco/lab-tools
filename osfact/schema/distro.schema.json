@@ -254,7 +254,7 @@
       "type": "object",
       "properties": {
         "path": {
-          "description": "The file's path in the root, relative to it (e.g. etc/network/interfaces).",
+          "description": "The file's path in the root, relative to it (e.g. etc/network/interfaces): plain names, no `..`, listed once.",
           "type": "string"
         },
         "content": {

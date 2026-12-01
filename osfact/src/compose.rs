@@ -199,7 +199,7 @@ fn add_part(
         service(image, wires, &who, &l.file, s, refused);
     }
     for f in &l.part.file {
-        if !plain_path(&f.path) {
+        if !crate::root_links::plain(&f.path) {
             refused.push(format!(
                 "{who} ({}) has file '{}': not a path of plain names relative to the root",
                 l.file, f.path
@@ -428,13 +428,6 @@ fn plain_name(word: &str) -> bool {
         && word
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '@'))
-}
-
-/// A path in the root: plain names only, relative (the rule root_links applies when it writes).
-fn plain_path(path: &str) -> bool {
-    use std::path::{Component, Path};
-    let parts: Vec<Component> = Path::new(path).components().collect();
-    !parts.is_empty() && parts.iter().all(|c| matches!(c, Component::Normal(_)))
 }
 
 /// The loop in the parts left unplaced, as it is: walk needs among them from the first until a part repeats, and name

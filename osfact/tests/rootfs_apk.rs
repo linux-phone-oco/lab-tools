@@ -183,6 +183,20 @@ fn the_profile_builds_an_ext4_root_image_twice_with_the_same_bytes() {
             "{name}: {link}"
         );
     }
+    // a [[file]] the profile places is in the root with the profile's text (item osfact-file-paths-checked); the
+    // expected text is read from the profile it came from, tests/fixtures/distros/alpine.toml
+    let profile =
+        osfact::distro::read(include_str!("fixtures/distros/alpine.toml")).expect("profile");
+    let interfaces = profile
+        .file
+        .iter()
+        .find(|f| f.path == "etc/network/interfaces")
+        .expect("the profile places etc/network/interfaces");
+    assert_eq!(
+        file_in_image(&img, "/etc/network/interfaces"),
+        interfaces.content,
+        "etc/network/interfaces differs from the profile's"
+    );
     let db = file_in_image(&img, "/lib/apk/db/installed");
     assert!(
         db.lines().any(|l| l == "P:alpine-base"),

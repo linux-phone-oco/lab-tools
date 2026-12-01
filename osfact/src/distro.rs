@@ -160,6 +160,8 @@ pub fn read(text: &str) -> Result<Profile, String> {
         r.check()
             .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     }
+    crate::root_links::check_file_paths(&profile.file)
+        .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     Ok(profile)
 }
 

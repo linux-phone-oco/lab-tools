@@ -447,16 +447,13 @@ fn a_new_distribution_tree_passes_check_and_one_folder_named_twice_is_not_two_tr
 }
 
 #[test]
-fn a_service_or_file_that_is_a_path_out_of_the_root_is_refused_at_compose() {
-    let a =
-        "for = \"a\"\nservices = [\"../../etc/x\"]\n[[file]]\npath = \"../x\"\ncontent = \"c\"\n";
+fn a_service_that_is_a_path_out_of_the_root_is_refused_at_compose() {
+    // a [[file]] path out of the root is refused earlier, when the part is read (tests/file_paths.rs)
+    let a = "for = \"a\"\nservices = [\"../../etc/x\"]\n";
     let e = compose::image(shared(), &two_parts(a, "for = \"b\"\n"), &named(&["one"]))
         .unwrap_err()
         .join("\n");
-    assert!(
-        e.contains("../../etc/x") && e.contains("../x") && e.contains("one"),
-        "{e}"
-    );
+    assert!(e.contains("../../etc/x") && e.contains("one"), "{e}");
 }
 
 /// Source: lab-tools' own parts/ holds README.md beside its parts (item osfact-commons-readme-refused: osfact 0.16.0
