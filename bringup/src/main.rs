@@ -6,7 +6,6 @@ mod cli;
 
 use argenv_resolve::{InputResolveExt, OnProblems};
 use cli::{Command, Contract, Verb};
-use lpoco_bringup::boot::Boot;
 use lpoco_bringup::ensure::{self, Sources};
 use lpoco_bringup::image::{self, Verdict};
 use lpoco_bringup::initramfs;
@@ -150,7 +149,7 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
             Ok(0)
         }
         Verb::Pack => {
-            let boot = Boot::read(Path::new(&device))?;
+            let boot = lpoco_bringup::boot::read(Path::new(&device))?;
             let mut kernel = read(&need(Contract::KERNEL.get_from(r), "--kernel FILE")?)?;
             if let Some(dtb) = Contract::DTB.get_from(r) {
                 kernel.extend(read(&dtb)?);
@@ -228,7 +227,7 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
         }
         Verb::Init => {
             let net = net_of(r)?;
-            let boot = Boot::read(Path::new(&device))?;
+            let boot = lpoco_bringup::boot::read(Path::new(&device))?;
             let gadget = boot.gadget.ok_or_else(|| {
                 format!("{device}: no [boot.gadget] table (serial and product say how the phone names itself on the cable)")
             })?;
@@ -249,7 +248,7 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
             let out = need(Contract::OUT.get_from(r), "--out DIR")?;
             let net = net_of(r)?;
             // the self-test checks the device's console; without a manifest or a [boot.gadget] it is the ACM one
-            let console = Boot::read(Path::new(&device))
+            let console = lpoco_bringup::boot::read(Path::new(&device))
                 .ok()
                 .and_then(|b| b.gadget)
                 .map(|g| g.console)
@@ -270,7 +269,7 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
         Verb::Check => {
             let path = need(Contract::IMAGE.get_from(r), "an image (IMG)")?;
             let bytes = read(&path)?;
-            let boot = Boot::read(Path::new(&device))?;
+            let boot = lpoco_bringup::boot::read(Path::new(&device))?;
             let findings = image::check(&bytes, &boot);
             let (mut ok, mut fail) = (0, 0);
             for f in &findings {

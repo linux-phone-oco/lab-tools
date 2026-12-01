@@ -7,6 +7,28 @@
     "device": {
       "$ref": "#/definitions/Identity"
     },
+    "layer": {
+      "description": "The device layer: what each package format is generated from.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Layer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "boot": {
+      "description": "The header facts of the device's boot image, and the lab's keys that boot it.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Boot"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "install": {
       "anyOf": [
         {
@@ -64,6 +86,528 @@
         "x86_64",
         "x86",
         "riscv64"
+      ]
+    },
+    "Layer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "the packages' stem: NAME-config, NAME-boot, linux-NAME",
+          "type": "string"
+        },
+        "needs": {
+          "description": "dependency tokens (\"qrtr\", \"tqftpserv>=1.2\"); a token map names each per base",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "names": {
+          "description": "the token map: per format, the package name a token has there when it is not the token itself",
+          "allOf": [
+            {
+              "$ref": "#/definitions/LayerNames"
+            }
+          ]
+        },
+        "kernel": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LayerKernel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "boot": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LayerBoot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "firmware": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LayerFirmware"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "initramfs": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LayerInitramfs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file": {
+          "description": "the files the layer installs, each with its kind and a destination under /usr",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LayerFile"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "LayerNames": {
+      "description": "`[layer.names.FORMAT]`: token = \"that format's package name\"; a token not listed keeps its own name. Keyed by the\npackage format's name (the formats are the caller's: osfact names none, see `Layer::refuse_formats_not_in`).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      }
+    },
+    "LayerKernel": {
+      "description": "`[layer.kernel]`: where the kernel comes from and what it builds.",
+      "type": "object",
+      "properties": {
+        "tree": {
+          "description": "the git tree",
+          "type": "string"
+        },
+        "tag": {
+          "description": "the tag built",
+          "type": "string"
+        },
+        "config": {
+          "description": "a config fragment over the architecture's defconfig, relative to the manifest",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dtbs": {
+          "description": "device trees installed, relative to the kernel's dts directory",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tree",
+        "tag"
+      ]
+    },
+    "LayerBoot": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/definitions/BootMethod"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ]
+    },
+    "BootMethod": {
+      "description": "How the phone's kernel is started; `android-bootimg` takes its addresses from `[boot]`.",
+      "type": "string",
+      "enum": [
+        "efi-kernel-install",
+        "android-bootimg"
+      ]
+    },
+    "LayerFirmware": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/definitions/FirmwareMethod"
+        },
+        "compatible": {
+          "description": "The device tree `compatible` string the extractor (droid-juicer) names its per-device config after\n(`vendor,model`); needed with sources.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "source": {
+          "description": "What is read from which partition of the phone: the extractor copies these files into the firmware folder.\nOnly names: no vendor file is ever in a repository or a package.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FirmwareSource"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ]
+    },
+    "FirmwareMethod": {
+      "description": "Where firmware comes from: the OEM's is never packaged, only extracted from the phone's own partitions.",
+      "type": "string",
+      "enum": [
+        "extract-from-partitions",
+        "files"
+      ]
+    },
+    "FirmwareSource": {
+      "description": "`[[layer.firmware.source]]`: files of one folder of one vendor partition.",
+      "type": "object",
+      "properties": {
+        "partition": {
+          "description": "the partition's name under /dev/disk/by-partlabel",
+          "type": "string"
+        },
+        "origin": {
+          "description": "the folder on it, relative",
+          "type": "string"
+        },
+        "destination": {
+          "description": "the folder under the firmware directory the files are copied to, relative",
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FirmwareFile"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "partition",
+        "origin",
+        "destination",
+        "files"
+      ]
+    },
+    "FirmwareFile": {
+      "description": "One file to extract: its name on the partition, and the name it is given when that differs.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "rename": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "LayerInitramfs": {
+      "description": "`[layer.initramfs]`: one module list, a drop-in per initramfs tool.",
+      "type": "object",
+      "properties": {
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "LayerFile": {
+      "description": "`[[layer.file]]`",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "relative to the manifest",
+          "type": "string"
+        },
+        "to": {
+          "description": "absolute, under /usr, no `..`",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/FileKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "kind"
+      ]
+    },
+    "FileKind": {
+      "type": "string",
+      "enum": [
+        "data",
+        "config",
+        "unit",
+        "script"
+      ]
+    },
+    "Boot": {
+      "description": "The `[boot]` table of a declaration: the header facts of the device's boot image, and the keys the lab that\nboots it reads (hooks, gadget, waits, the way to the bootloader). A key not declared here is refused.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "description": "the boot format's name (an adapter of [`format`]); android-bootimg when not declared",
+          "type": "string",
+          "default": "android-bootimg"
+        },
+        "header_version": {
+          "description": "0 is the only header version this tool packs and checks so far",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "base": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "kernel_offset": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ramdisk_offset": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "second_offset": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "tags_offset": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pagesize": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "os_version": {
+          "description": "\"A.B.C\"; none says the header holds no os words",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "os_patch_level": {
+          "description": "\"YYYY-MM\"",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cmdline": {
+          "type": "string"
+        },
+        "partition_size": {
+          "description": "the boot partition's size in bytes: an image must fit it",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "msm_id": {
+          "description": "the qcom,msm-id words the appended device tree must carry",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "dtb": {
+          "description": "the device tree appended to the kernel, a path under the parts folder",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kernel_compression": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ramdisk_compression": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "avb_footer": {
+          "description": "the image carries an AVB hash footer (algorithm NONE) filling the boot partition",
+          "type": "boolean",
+          "default": false
+        },
+        "hooks": {
+          "description": "step name to executable (relative to the manifest): `inputs` runs on kernel and ramdisk before packing",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "gadget": {
+          "description": "the USB gadget the bring-up init (`lpoco-bringup initramfs init`) raises: how the phone names itself on the cable",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BootGadget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device_wait": {
+          "description": "Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "back_wait": {
+          "description": "Seconds the phone takes to come back to its known-good system after a try",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "to_bootloader": {
+          "description": "How the lab takes the phone from its Linux to its bootloader: a helper pushed to the phone and the command that\nruns it (busybox's `reboot bootloader` drops the argument; the helper hands it to reboot(2) RESTART2)",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ToBootloader"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kernel_offset",
+        "ramdisk_offset",
+        "tags_offset",
+        "pagesize",
+        "cmdline"
+      ]
+    },
+    "BootGadget": {
+      "description": "`[boot.gadget]`: what the bring-up init says of the phone on the USB cable. The functions (ACM serial\nconsole, ECM network, RNDIS for Windows hosts) and the address (`--net`) are the init's; the names are the device's.",
+      "type": "object",
+      "properties": {
+        "serial": {
+          "description": "the gadget's USB serial number string (the lab finds the phone by it)",
+          "type": "string"
+        },
+        "manufacturer": {
+          "description": "the USB manufacturer string",
+          "type": "string",
+          "default": "linux-phone-oco"
+        },
+        "product": {
+          "description": "the USB product string",
+          "type": "string"
+        },
+        "label": {
+          "description": "the word the init's log lines start with (`LABEL: up, kernel ...`)",
+          "type": "string",
+          "default": "bringup-init"
+        },
+        "rndis": {
+          "description": "a second configuration, RNDIS + ACM, for Windows hosts",
+          "type": "boolean",
+          "default": true
+        },
+        "window": {
+          "description": "a read-only mass-storage LUN the host can read: the init keeps the phone's kernel log and uptime written into it (a log window when the phone has no network yet)",
+          "type": "boolean",
+          "default": false
+        },
+        "console": {
+          "description": "the serial console: `acm` (the kernel's ACM function, default) or `ffs` (the `ffs-acm` helper over FunctionFS: one interface without CDC descriptors, for kernels whose ACM function is missing; the helper must be in the ramdisk as /bin/ffs-acm and it binds the UDC itself)",
+          "default": "acm",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Console"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "serial",
+        "product"
+      ]
+    },
+    "Console": {
+      "description": "Which serial console the bring-up init raises.",
+      "type": "string",
+      "enum": [
+        "acm",
+        "ffs"
+      ]
+    },
+    "ToBootloader": {
+      "description": "`[boot.to_bootloader]`: the helper (an `[images.NAME]` with a sha256) the lab pushes to the phone at `to`, and `run`,\nthe command it then runs there as root: `to` first, then plain words.",
+      "type": "object",
+      "properties": {
+        "tool": {
+          "description": "the name of the `[images.NAME]` pushed",
+          "type": "string"
+        },
+        "to": {
+          "description": "where it lands on the phone: a file under /tmp/ or /run/ (tmpfs, so nothing touches the card)",
+          "type": "string"
+        },
+        "run": {
+          "description": "the command run on the phone: `to`, then arguments",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tool",
+        "to",
+        "run"
       ]
     },
     "InstallTables": {
@@ -135,15 +679,11 @@
           ]
         },
         "step": {
-          "description": "The steps that write an image to the device: declared by item osfact-device-declaration, not read here yet.",
+          "description": "The steps that put an image on the device, in order: each writes one output to one named place by one transport,\nor activates a slot. Refused at read when a step is neither or both.",
           "type": "array",
           "items": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "default": []
+            "$ref": "#/definitions/InstallStep"
+          }
         }
       },
       "additionalProperties": false
@@ -410,6 +950,41 @@
       "additionalProperties": false,
       "required": [
         "command"
+      ]
+    },
+    "InstallStep": {
+      "description": "One step of how an image of the device reaches it: `write` an output to a place, or `activate` a slot, by a transport.\n`{other}` in a place or a slot is the slot the device is not on, read at the run, never typed.",
+      "type": "object",
+      "properties": {
+        "write": {
+          "description": "The output written: a name of the image set (rootfs, boot).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "The place `write` goes to (a partition, a file); needed with `write`, refused without it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activate": {
+          "description": "The slot made the one the device starts from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "via": {
+          "description": "The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "via"
       ]
     }
   }

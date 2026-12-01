@@ -4,20 +4,20 @@
 //! never ignored (decision 2026-11-18-device-manifest-schema-from-rust). The JSON Schema of the manifest is
 //! projected from these types (`schema()`), committed as `device.schema.json` and checked against them.
 
-pub mod boot;
 pub mod images;
 pub mod kernel_build;
-pub mod layer;
 pub mod static_build;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-pub use boot::{Boot, BootGadget, Console, ShellWord, ToBootloader};
+// the device-neutral tables are osfact's types (decision 2026-11-27-osfact-own-rust-in-lab-tools): one definition,
+// re-exported here so device.toml stays one file with one schema
 pub use images::{Image, Images, ProcValue};
 pub use kernel_build::KernelBuild;
-pub use layer::{
-    BootMethod, FileKind, FirmwareFile, FirmwareMethod, FirmwareSource, Layer, LayerBoot,
+pub use osfact::boot::{self, Boot, BootGadget, Console, ShellWord, ToBootloader};
+pub use osfact::layer::{
+    self, BootMethod, FileKind, FirmwareFile, FirmwareMethod, FirmwareSource, Layer, LayerBoot,
     LayerFile, LayerFirmware, LayerInitramfs, LayerKernel,
 };
 pub use static_build::{StaticBuild, StaticSource};
@@ -121,7 +121,12 @@ impl Manifest {
             i.validate()?;
         }
         if let Some(t) = m.boot.as_ref().and_then(|b| b.to_bootloader.as_ref()) {
-            t.validate(m.images.as_ref())?;
+            let helper = match m.images.as_ref().and_then(|i| i.named.get(&t.tool)) {
+                None => boot::Helper::Missing,
+                Some(i) if i.sha256.is_none() => boot::Helper::WithoutSha256,
+                Some(_) => boot::Helper::Pinned,
+            };
+            t.validate(helper)?;
         }
         for (n, k) in &m.kernel_builds {
             k.validate(n)?;
@@ -174,6 +179,7 @@ impl Manifest {
         }
         if let Some(l) = &m.layer {
             l.validate()?;
+            l.refuse_formats_not_in(PACKAGE_FORMATS)?;
             if l.boot
                 .as_ref()
                 .is_some_and(|b| b.method == BootMethod::AndroidBootimg)
@@ -910,3 +916,20 @@ fn refuse_renamed_words(text: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The `[boot]` table of a device.toml's text, the whole manifest read and checked first.
+pub fn boot_of(text: &str) -> Result<Boot, String> {
+    let m = Manifest::parse(text).map_err(|e| format!("manifest: {e}"))?;
+    m.boot
+        .ok_or_else(|| "manifest has no [boot] table".to_string())
+}
+
+/// The `[boot]` table of the device.toml at `path`.
+pub fn read_boot(path: &std::path::Path) -> Result<Boot, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    boot_of(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The package formats `lpoco layer` packs: the keys `[layer.names.FORMAT]` may have.
+pub const PACKAGE_FORMATS: &[&str] = &["apk", "deb", "rpm", "archlinux"];

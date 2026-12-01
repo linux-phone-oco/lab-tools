@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The `[boot]` table of a device's manifest: declared once in lpoco-manifest, read here.
+//! The `[boot]` table of a device's manifest: declared once in osfact, read by lpoco-manifest, checked here.
 
-pub use lpoco_manifest::boot::*;
+pub use lpoco_manifest::boot::{Boot, BootGadget, Console, ShellWord, ToBootloader};
+
+/// The `[boot]` table of the device manifest at a path, the whole manifest read and checked first, and the boot
+/// format it names one osfact has (this crate packs android-bootimg only).
+pub fn read(path: &std::path::Path) -> Result<Boot, String> {
+    let boot = lpoco_manifest::read_boot(path)?;
+    osfact::boot::format(&boot.format).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(boot)
+}

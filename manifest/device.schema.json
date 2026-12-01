@@ -291,15 +291,11 @@
           ]
         },
         "step": {
-          "description": "The steps that write an image to the device: declared by item osfact-device-declaration, not read here yet.",
+          "description": "The steps that put an image on the device, in order: each writes one output to one named place by one transport,\nor activates a slot. Refused at read when a step is neither or both.",
           "type": "array",
           "items": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "default": []
+            "$ref": "#/definitions/InstallStep"
+          }
         }
       },
       "additionalProperties": false
@@ -566,6 +562,41 @@
       "additionalProperties": false,
       "required": [
         "command"
+      ]
+    },
+    "InstallStep": {
+      "description": "One step of how an image of the device reaches it: `write` an output to a place, or `activate` a slot, by a transport.\n`{other}` in a place or a slot is the slot the device is not on, read at the run, never typed.",
+      "type": "object",
+      "properties": {
+        "write": {
+          "description": "The output written: a name of the image set (rootfs, boot).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "The place `write` goes to (a partition, a file); needed with `write`, refused without it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activate": {
+          "description": "The slot made the one the device starts from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "via": {
+          "description": "The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "via"
       ]
     },
     "Connection": {
@@ -1179,8 +1210,14 @@
       ]
     },
     "Boot": {
+      "description": "The `[boot]` table of a declaration: the header facts of the device's boot image, and the keys the lab that\nboots it reads (hooks, gadget, waits, the way to the bootloader). A key not declared here is refused.",
       "type": "object",
       "properties": {
+        "format": {
+          "description": "the boot format's name (an adapter of [`format`]); android-bootimg when not declared",
+          "type": "string",
+          "default": "android-bootimg"
+        },
         "header_version": {
           "description": "0 is the only header version this tool packs and checks so far",
           "type": "integer",
@@ -1259,6 +1296,7 @@
           }
         },
         "dtb": {
+          "description": "the device tree appended to the kernel, a path under the parts folder",
           "type": [
             "string",
             "null"
@@ -1277,10 +1315,9 @@
           ]
         },
         "avb_footer": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "the image carries an AVB hash footer (algorithm NONE) filling the boot partition",
+          "type": "boolean",
+          "default": false
         },
         "hooks": {
           "description": "step name to executable (relative to the manifest): `inputs` runs on kernel and ramdisk before packing",
@@ -1499,39 +1536,14 @@
       ]
     },
     "LayerNames": {
-      "description": "`[layer.names.FORMAT]`: token = \"that format's package name\"; a token not listed keeps its own name.",
+      "description": "`[layer.names.FORMAT]`: token = \"that format's package name\"; a token not listed keeps its own name. Keyed by the\npackage format's name (the formats are the caller's: osfact names none, see `Layer::refuse_formats_not_in`).",
       "type": "object",
-      "properties": {
-        "apk": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          },
-          "default": {}
-        },
-        "deb": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          },
-          "default": {}
-        },
-        "rpm": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          },
-          "default": {}
-        },
-        "archlinux": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          },
-          "default": {}
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "LayerKernel": {
       "description": "`[layer.kernel]`: where the kernel comes from and what it builds.",
@@ -1594,7 +1606,7 @@
           "$ref": "#/definitions/FirmwareMethod"
         },
         "compatible": {
-          "description": "The device tree `compatible` string the extractor (droid-juicer) names its per-device config after\n(`xiaomi,surya`); needed with sources.",
+          "description": "The device tree `compatible` string the extractor (droid-juicer) names its per-device config after\n(`vendor,model`); needed with sources.",
           "type": [
             "string",
             "null"
