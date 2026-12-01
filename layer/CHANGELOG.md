@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.57.0...lpoco-layer-v0.57.1) - 2026-12-01
+
+### Added
+
+- *(bringup)* image pack and check go through osfact's BootFormat by the manifest's format ([#639](https://github.com/linux-phone-oco/lab-tools/pull/639))
+
 ## [0.57.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.56.9...lpoco-layer-v0.57.0) - 2026-12-01
 
 ### Added
