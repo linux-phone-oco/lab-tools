@@ -37,6 +37,131 @@ pub struct Profile {
     /// after the distribution's own repositories, the key added to the keys it trusts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repository: Vec<Repository>,
+    /// What the distribution's package format says that a program writing packages for it needs: osfact reads it and
+    /// passes the strings on, so a new distribution is a file, not a code change (decision
+    /// 2026-12-01-osfact-package-format-differences-are-data).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<Package>,
+}
+
+/// `[package]`: the per-format words of the distribution's packages.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Package {
+    /// The key the packaging tool (nfpm) knows the format by: its own word, which `[distro].format` (the name of the
+    /// adapter osfact has) need not be.
+    pub packager: String,
+    /// How a dependency with a version bound is written in this format.
+    #[serde(default)]
+    pub dependency: DependencyForm,
+    /// The packages (this format's names) whose tools write a phone's boot image: what the boot glue depends on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bootimg_tools: Vec<String>,
+    /// The distribution's target in an exported source tree (its Makefile's `install-TARGET`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export: Option<ExportTarget>,
+}
+
+/// How a version bound is written: a form with `{name}`, `{op}` and `{version}`, and the operators it spells otherwise.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DependencyForm {
+    /// The bound as the format writes it (`{name}{op}{version}`, `{name} ({op} {version})`): all three are named.
+    #[serde(default = "DependencyForm::plain")]
+    pub form: String,
+    /// An operator (`<`, `>`, `<=`, `>=`, `=`) the format spells another way (`"<" = "<<"`); the others stay.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub operators: BTreeMap<String, String>,
+}
+
+impl DependencyForm {
+    fn plain() -> String {
+        "{name}{op}{version}".to_string()
+    }
+}
+
+impl Default for DependencyForm {
+    fn default() -> Self {
+        DependencyForm {
+            form: Self::plain(),
+            operators: BTreeMap::new(),
+        }
+    }
+}
+
+/// `[package.export]`: where the distribution's files go in an exported tree.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExportTarget {
+    /// The Makefile's target name (`install-TARGET`).
+    pub target: String,
+    /// The folder of the distribution's extra files in the exported tree.
+    pub folder: String,
+}
+
+impl Package {
+    /// What the table must say before any build: a dependency form that names the name, the operator and the version,
+    /// operators that are ones a bound can have, and words that are one name (the export folder goes into a path).
+    pub fn check(&self) -> Result<(), String> {
+        let missing: Vec<&str> = ["{name}", "{op}", "{version}"]
+            .into_iter()
+            .filter(|p| !self.dependency.form.contains(p))
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "[package.dependency] form {:?} does not name {}",
+                self.dependency.form,
+                missing.join(", ")
+            ));
+        }
+        if let Some(op) = self
+            .dependency
+            .operators
+            .keys()
+            .find(|k| !["<", ">", "<=", ">=", "="].contains(&k.as_str()))
+        {
+            return Err(format!(
+                "[package.dependency.operators] {op:?} is not an operator of a bound (< > <= >= =)"
+            ));
+        }
+        let name = |what: &str, s: &str| {
+            if s.is_empty() || s.starts_with('.') || s.contains(['/', ' ']) {
+                Err(format!("[package] {what} {s:?} is not one plain name"))
+            } else {
+                Ok(())
+            }
+        };
+        name("packager", &self.packager)?;
+        if let Some(e) = &self.export {
+            name("export.target", &e.target)?;
+            name("export.folder", &e.folder)?;
+        }
+        Ok(())
+    }
+
+    /// A dependency token as the format writes it: `NAME` stays, `NAME<op>VERSION` (`< > <= >= =`) takes the form.
+    pub fn dependency_token(&self, token: &str) -> Result<String, String> {
+        let Some(at) = token.find(['<', '>', '=']) else {
+            return Ok(token.trim().to_string());
+        };
+        let (name, rest) = token.split_at(at);
+        let (name, rest) = (name.trim(), rest.trim());
+        let op_len = rest.chars().take_while(|c| "<>=".contains(*c)).count();
+        let (op, version) = rest.split_at(op_len);
+        let version = version.trim();
+        if name.is_empty() || version.is_empty() || !["<", ">", "<=", ">=", "="].contains(&op) {
+            return Err(format!(
+                "dependency {token:?} is not NAME or NAME<op>VERSION with < > <= >= ="
+            ));
+        }
+        let op = self.dependency.operators.get(op).map_or(op, String::as_str);
+        Ok(self
+            .dependency
+            .form
+            .replace("{name}", name)
+            .replace("{op}", op)
+            .replace("{version}", version))
+    }
 }
 
 /// One more repository of packages, signed by a key the distribution's own keys do not hold.
@@ -158,6 +283,10 @@ pub fn read(text: &str) -> Result<Profile, String> {
         toml::from_str(text).map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     for r in &profile.repository {
         r.check()
+            .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    }
+    if let Some(p) = &profile.package {
+        p.check()
             .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     }
     crate::root_links::check_file_paths(&profile.file)

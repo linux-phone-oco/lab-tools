@@ -70,6 +70,17 @@
       "items": {
         "$ref": "#/definitions/Repository"
       }
+    },
+    "package": {
+      "description": "What the distribution's package format says that a program writing packages for it needs: osfact reads it and\npasses the strings on, so a new distribution is a file, not a code change (decision\n2026-12-01-osfact-package-format-differences-are-data).",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Package"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "additionalProperties": false,
@@ -326,6 +337,87 @@
       "required": [
         "url",
         "key_name"
+      ]
+    },
+    "Package": {
+      "description": "`[package]`: the per-format words of the distribution's packages.",
+      "type": "object",
+      "properties": {
+        "packager": {
+          "description": "The key the packaging tool (nfpm) knows the format by: its own word, which `[distro].format` (the name of the\nadapter osfact has) need not be.",
+          "type": "string"
+        },
+        "dependency": {
+          "description": "How a dependency with a version bound is written in this format.",
+          "default": {
+            "form": "{name}{op}{version}"
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/DependencyForm"
+            }
+          ]
+        },
+        "bootimg_tools": {
+          "description": "The packages (this format's names) whose tools write a phone's boot image: what the boot glue depends on.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "export": {
+          "description": "The distribution's target in an exported source tree (its Makefile's `install-TARGET`).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ExportTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "packager"
+      ]
+    },
+    "DependencyForm": {
+      "description": "How a version bound is written: a form with `{name}`, `{op}` and `{version}`, and the operators it spells otherwise.",
+      "type": "object",
+      "properties": {
+        "form": {
+          "description": "The bound as the format writes it (`{name}{op}{version}`, `{name} ({op} {version})`): all three are named.",
+          "type": "string",
+          "default": "{name}{op}{version}"
+        },
+        "operators": {
+          "description": "An operator (`<`, `>`, `<=`, `>=`, `=`) the format spells another way (`\"<\" = \"<<\"`); the others stay.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExportTarget": {
+      "description": "`[package.export]`: where the distribution's files go in an exported tree.",
+      "type": "object",
+      "properties": {
+        "target": {
+          "description": "The Makefile's target name (`install-TARGET`).",
+          "type": "string"
+        },
+        "folder": {
+          "description": "The folder of the distribution's extra files in the exported tree.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "folder"
       ]
     }
   }
