@@ -10,6 +10,7 @@
 //!   lpoco-health off TEST --reason WORDS     switch a test off, with a reason (--by WHO, or LPOCO_HEALTH_BY)
 //!   lpoco-health on TEST                     switch it on again
 //!   lpoco-health awake [--once]             hold the kernel wake lock lpoco-awake (the lab phone's keep-awake; --once: one step)
+//!   lpoco-health after-boot                  wait LPOCO_HEALTH_SETTLE seconds (120), then run once: the OpenRC form of lpoco-health.timer
 //!   lpoco-health suspend plan|cycle         one controlled suspend and wake, counted (--seconds N, --settle N, --before CMD, --after CMD; the way back is the manifest's)
 
 use argenv_resolve::*;
@@ -25,6 +26,8 @@ pub enum Command {
     On,
     Suspend,
     Awake,
+    #[serde(rename = "after-boot")]
+    AfterBoot,
 }
 
 impl Command {
@@ -37,6 +40,7 @@ impl Command {
         "on",
         "suspend",
         "awake",
+        "after-boot",
     ];
 }
 
@@ -51,6 +55,7 @@ impl FromRaw for Command {
             "on" => Command::On,
             "suspend" => Command::Suspend,
             "awake" => Command::Awake,
+            "after-boot" => Command::AfterBoot,
             _ => return None,
         })
     }
@@ -158,6 +163,27 @@ contract! {
         subcommands: &[Command::Awake],
         arg: Some(Arg::long("once")),
         summary: "awake: take one step (hold or release the wake lock as the phone stands) and stop, not every 5 s.",
+        ..Input::EMPTY
+    };
+
+    BOOT_SETTLE: u64, Command = Input {
+        key: "settle_after_boot",
+        ty: Type::Uint,
+        default: Some(120),
+        subcommands: &[Command::AfterBoot],
+        arg: Some(Arg { value_name: "N", ..Arg::long("wait") }),
+        env: Some(Env::new("LPOCO_HEALTH_SETTLE")),
+        summary: "after-boot: seconds to wait after the init script starts before the runner runs (default 120, as lpoco-health.timer's OnBootSec: services start and the signal processors load for about a minute and a half).",
+        ..Input::EMPTY
+    };
+
+    RUNNER: String, Command = Input {
+        key: "runner",
+        ty: Type::String,
+        subcommands: &[Command::AfterBoot],
+        arg: Some(Arg { value_name: "PROGRAM", ..Arg::long("runner") }),
+        env: Some(Env::new("LPOCO_HEALTH_RUNNER")),
+        summary: "after-boot: the program run once (with the argument run) after the wait; this program itself when unset; a test points it at a made-up one.",
         ..Input::EMPTY
     };
 

@@ -18,6 +18,7 @@
 //!                           what a check computes, it asks of this one binary, not of awk
 //!   lpoco-health data plan|spent ...   the month's mobile data: what a check may spend, what it spent (src/data.rs)
 
+mod after_boot;
 mod awake;
 mod cli;
 mod data;
@@ -535,6 +536,12 @@ fn main() {
             std::process::exit(awake::run(
                 &root,
                 cli::Contract::ONCE.get_from(&r).unwrap_or(false),
+            ));
+        }
+        Some(cli::Command::AfterBoot) => {
+            std::process::exit(after_boot::after_boot(
+                cli::Contract::BOOT_SETTLE.get_from(&r).unwrap_or(120),
+                &cli::Contract::RUNNER.get_from(&r).unwrap_or_default(),
             ));
         }
         Some(cli::Command::Suspend) => {

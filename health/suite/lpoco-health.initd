@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# OpenRC form of lpoco-health.timer (lab-tools, health package): the health suite once after boot, when the services have
+# started and the signal processors loaded. `lpoco-health after-boot` waits LPOCO_HEALTH_SETTLE seconds (120) and runs
+# the runner once, writing the report the watch reads. `stop` ends the wait (the pidfile names it); once the run is over the
+# process is gone, which OpenRC may show as crashed - the report, not the service state, is what the watch reads.
+
+description="The phone's health, run once after boot (lpoco-health)"
+
+depend() {
+	need localmount
+	use modemmanager net
+	after *
+}
+
+start() {
+	ebegin "Scheduling lpoco-health after boot"
+	start-stop-daemon --start --background --quiet --pidfile "/run/${RC_SVCNAME}.pid" --make-pidfile \
+		--stdout /var/log/lpoco-health-boot.log --stderr /var/log/lpoco-health-boot.log \
+		--exec /usr/bin/lpoco-health -- after-boot
+	eend $?
+}

@@ -1,5 +1,6 @@
 # The phone's own health suite, as postmarketOS takes it: lpoco-health (the runner), the generic checks
-# and their words, and the timer that runs them 120 s after every boot. A phone's own checks and what its
+# and their words, and the timer that runs them 120 s after every boot (under OpenRC, walleye's Alpine root, the
+# -openrc subpackage's script runs them the same way). A phone's own checks and what its
 # manifest expects of it (/etc/lpoco-health/health.env) are the lab's, put by devlab. Published by the package
 # conveyor (packaging/conveyor.toml): pkgver and the checksums are filled in for each release tag.
 # Origin: written in this repository (linux-phone-oco/lab-tools), source at the release tag below
@@ -13,6 +14,7 @@ url="https://github.com/linux-phone-oco/lab-tools"
 arch="aarch64 x86_64"
 license="MIT OR Apache-2.0"
 makedepends="cargo"
+subpackages="$pkgname-openrc"
 options="net !check"
 source="$pkgname-$pkgver.tar.gz::https://github.com/linux-phone-oco/lab-tools/archive/refs/tags/lpoco-health-v$pkgver.tar.gz"
 builddir="$srcdir/lab-tools-lpoco-health-v$pkgver"
@@ -30,6 +32,7 @@ package() {
 	install -Dm644 health/suite/lpoco-health.service "$pkgdir"/usr/lib/systemd/system/lpoco-health.service
 	install -Dm644 health/suite/lpoco-health.timer "$pkgdir"/usr/lib/systemd/system/lpoco-health.timer
 	install -Dm644 health/suite/lpoco-awake.service "$pkgdir"/usr/lib/systemd/system/lpoco-awake.service
+	install -Dm755 health/suite/lpoco-health.initd "$pkgdir"/etc/init.d/lpoco-health
 	# the names the phone's own checks used before the rename, until they call the new ones
 	mkdir -p "$pkgdir"/usr/lib/devlab
 	ln -s ../lpoco-health "$pkgdir"/usr/lib/devlab/health
