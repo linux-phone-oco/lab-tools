@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.1...lpoco-health-v0.59.2) - 2026-12-01
+
+### Other
+
+- *(osfact)* pin the kernel-install plugin by running it ([#658](https://github.com/linux-phone-oco/lab-tools/pull/658))
+
 ## [0.59.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.0...lpoco-health-v0.59.1) - 2026-12-01
 
 ### Other
