@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Boot images, header v0: the format is osfact's (its android-bootimg adapter, the boot-format interface); this
+//! Boot images, header v0: the format is osfact's (the boot formats' interface, looked up by the manifest's name); this
 //! module hands it the header facts of a device's manifest ([boot], read by lpoco-manifest) and keeps the names
 //! bring-up's callers use.
 
@@ -18,12 +18,19 @@ fn facts(boot: &Boot) -> Boot {
     }
 }
 
-/// The image mkbootimg would write for these parts and the manifest's header facts (no second image).
+/// The image the manifest's boot format would write for these parts and its header facts (no second image).
 pub fn pack(boot: &Boot, kernel: &[u8], ramdisk: &[u8]) -> Result<Vec<u8>, String> {
-    osfact::android_bootimg::pack(&facts(boot), kernel, ramdisk)
+    osfact::boot::format(&boot.format)?.pack(&facts(boot), kernel, ramdisk)
 }
 
-/// What a boot image must be for the device whose manifest says `boot`.
+/// What a boot image must be for the device whose manifest says `boot`; a format osfact has no adapter for is one
+/// failed finding.
 pub fn check(bytes: &[u8], boot: &Boot) -> Vec<Finding> {
-    osfact::android_bootimg::check(bytes, &facts(boot))
+    match osfact::boot::format(&boot.format) {
+        Ok(format) => format.check(bytes, &facts(boot)),
+        Err(e) => vec![Finding {
+            name: "boot format",
+            verdict: Verdict::Fail(e),
+        }],
+    }
 }
