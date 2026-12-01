@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # console-scale: sets the console font from the panel's own physical size at boot (docs decision
 # 2026-12-01-console-scale-from-the-panels-own-size-at-boot), with its OpenRC script as the -openrc subpackage. It is the
 # console-scale program of lab-tools' lpoco-ffs-acm crate, released with the lpoco family; the part console/readable names it.
