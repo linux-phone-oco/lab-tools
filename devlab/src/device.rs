@@ -387,6 +387,12 @@ mod tests {
         assert!(e.contains("AWAKE_GATES=''\n"), "no gate unless named");
         let ag: Health = toml::from_str("awake_gates = [\"bluetooth-not-up\"]").unwrap();
         assert!(ag.env("p").contains("AWAKE_GATES='bluetooth-not-up'\n"));
+        assert!(
+            e.contains("COMPOSED_KERNEL_MARK=''\n"),
+            "no mark unless named"
+        );
+        let cm: Health = toml::from_str("composed_kernel_mark = \"-proven-\"").unwrap();
+        assert!(cm.env("p").contains("COMPOSED_KERNEL_MARK='-proven-'\n"));
         let tight: Health = toml::from_str("data_budget_mb = 1").unwrap();
         assert!(tight.env("p").contains("DATA_BUDGET_MB='1'\n"));
         assert!(

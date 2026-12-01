@@ -585,6 +585,11 @@ pub struct Health {
     /// bluetooth-not-up (hci0 not UP, or an rfkill stuck in D state). The package knows the tokens; an unknown one is refused
     #[serde(default)]
     pub awake_gates: Vec<String>,
+    /// The mark in this phone's kernel release that says it runs the proven list's kernel (walleye: `-proven-`, so
+    /// `7.3.0-proven-4` is entry 4 of the proven list): the suite check composed-base reads it; unsaid, the check
+    /// skips - the phone declares no composed base
+    #[serde(default)]
+    pub composed_kernel_mark: Option<String>,
 }
 
 impl Health {
@@ -599,7 +604,7 @@ impl Health {
         format!(
             "# written by devlab from the device's manifest ([health]) - do not edit here\n\
              DEVICE={}\nSOUND_CARDS={}\nREMOTEPROCS={}\nKNOWN_WARNINGS={}\nKNOWN_FAILED_UNITS={}\n\
-             ABSENT={}\nGAPS={}\nDATA_BUDGET_MB={}\nSUSPEND_IRQ_MAX={}\nSUSPEND_GUARD={}\nSUSPEND_QUIET={}\nSUSPEND_STOP={}\nSUSPEND_TRACE_DYNDBG={}\nSUSPEND_TRACE_IRQ={}\nAWAKE_GATES={}\n",
+             ABSENT={}\nGAPS={}\nDATA_BUDGET_MB={}\nSUSPEND_IRQ_MAX={}\nSUSPEND_GUARD={}\nSUSPEND_QUIET={}\nSUSPEND_STOP={}\nSUSPEND_TRACE_DYNDBG={}\nSUSPEND_TRACE_IRQ={}\nAWAKE_GATES={}\nCOMPOSED_KERNEL_MARK={}\n",
             q(codename),
             q(&self.sound_cards.join(";")),
             q(&procs.join(" ")),
@@ -623,6 +628,7 @@ impl Health {
                 .collect::<Vec<_>>()
                 .join(" ")),
             q(&self.awake_gates.join(" ")),
+            q(self.composed_kernel_mark.as_deref().unwrap_or("")),
         )
     }
 }

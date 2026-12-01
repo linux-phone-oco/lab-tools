@@ -3,8 +3,8 @@
 //! says what it composes in the root, in the file walleye's composed-base check reads.
 //!
 //! Where each expected value comes from (a check names its source):
-//! the file's shape: the check google-walleye-lab tests/health/base/composed-base.sh (its origin/main, 2026-12-01),
-//!   kept as tests/fixtures/composed-base.sh, and docs decision 2026-12-01-bringup-on-the-composed-base point 2:
+//! the file's shape: the check lab-tools health/suite/checks/base/96-composed-base.sh (lifted from google-walleye-lab
+//!   tests/health/base/composed-base.sh, 2026-12-01), and docs decision 2026-12-01-bringup-on-the-composed-base point 2:
 //!   a line `kernel TAG` and one `part NAME RUN|unproven` per composed part, composed order;
 //! the kernel tag: `[layer.kernel] tag` of tests/fixtures/google-walleye/device.toml;
 //! the check's verdicts: its own text - one unproven part passes ("brought up now"), two fail, a release without
@@ -67,7 +67,11 @@ fn check(dir: &Path, composition: &str, rel: &str) -> String {
     fs::write(root.join(pack::COMPOSITION_PATH), composition).expect("composition");
     fs::write(root.join("proc/sys/kernel/osrelease"), format!("{rel}\n")).expect("release");
     let out = Command::new("sh")
-        .arg(fixtures().join("composed-base.sh"))
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../health/suite/checks/base/96-composed-base.sh"),
+        )
+        .env("COMPOSED_KERNEL_MARK", "-proven-")
         .env(
             "LPOCO_HEALTH_LIB",
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../health/suite/lib.sh"),

@@ -1057,6 +1057,14 @@
             "type": "string"
           },
           "default": []
+        },
+        "composed_kernel_mark": {
+          "description": "The mark in this phone's kernel release that says it runs the proven list's kernel (walleye: `-proven-`, so\n`7.3.0-proven-4` is entry 4 of the proven list): the suite check composed-base reads it; unsaid, the check\nskips - the phone declares no composed base",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "additionalProperties": false
