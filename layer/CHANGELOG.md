@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.56.7...lpoco-layer-v0.56.8) - 2026-12-01
+
+### Added
+
+- *(osfact)* a check is one shell line run by sh -c, refused at read when it is not ([#625](https://github.com/linux-phone-oco/lab-tools/pull/625))
+
 ## [0.56.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.56.6...lpoco-layer-v0.56.7) - 2026-12-01
 
 ### Added
