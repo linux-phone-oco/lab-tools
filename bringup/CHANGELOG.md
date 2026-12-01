@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.58.0...lpoco-bringup-v0.58.1) - 2026-12-01
+
+### Added
+
+- *(osfact)* a package's file name and release come from the distribution's [package] table ([#647](https://github.com/linux-phone-oco/lab-tools/pull/647))
+
 ## [0.58.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.57.2...lpoco-bringup-v0.58.0) - 2026-12-01
 
 ### Added
