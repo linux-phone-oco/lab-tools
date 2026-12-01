@@ -7,7 +7,8 @@ use lpoco_layer::{
     check, check_table, join_scripts, kernel_package, materialize, nfpm_yaml, packages,
     post_install, refuse_overlaps, stale, Format,
 };
-use lpoco_manifest::Manifest;
+use lpoco_manifest::{FileKind, Manifest};
+use osfact::distro::FirmwareKind;
 use std::fs;
 use std::path::PathBuf;
 
@@ -950,4 +951,24 @@ fn two_scripts_of_one_package_are_one_script_with_one_shebang() {
     assert_eq!(join_scripts(None, None), None);
     // a second script of its shebang line only adds nothing
     assert_eq!(join_scripts(a.clone(), Some("#!/bin/sh".into())), a);
+}
+
+// The firmware service is a unit the package switches on at install: a systemd distribution without first_install would
+// enable it again on every upgrade (the preset's reason, above), so it is refused there too, with no other unit in the layer.
+#[test]
+fn a_distribution_that_names_no_first_install_refuses_a_firmware_service_too() {
+    let m = Manifest::parse(FIRMWARE).unwrap();
+    let layer = m.layer.as_ref().unwrap();
+    assert!(!layer.file.iter().any(|f| f.kind == FileKind::Unit));
+    let mut table = Format::Deb.table().clone();
+    table.firmware.as_mut().unwrap().kind = FirmwareKind::Service;
+    assert!(check_table(layer, Format::Deb, &table).is_ok());
+    table.first_install = None;
+    let e = check_table(layer, Format::Deb, &table).unwrap_err();
+    assert!(e.contains("first_install"), "{e}");
+    // OpenRC's apk runs its post-install on a first install only: nothing to tell apart
+    let mut apk = Format::Apk.table().clone();
+    apk.firmware.as_mut().unwrap().kind = FirmwareKind::Service;
+    apk.first_install = None;
+    assert!(check_table(layer, Format::Apk, &apk).is_ok());
 }
