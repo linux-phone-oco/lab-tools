@@ -18,6 +18,7 @@ packages = ["systemd", "openssh-server", "e2fsprogs"]
 packager = "rpm"
 file_name = "{name}-{version}-1.{arch}.rpm"
 bootimg_tools = ["android-tools"]
+first_install = "install-count-one"   # an rpm scriptlet gets the count of installed instances as $1: 1 on a first install
 
 [package.dependency]
 form = "{name} {op} {version}"
@@ -31,3 +32,12 @@ independent = "noarch"
 
 [package.arch.names]
 arm64 = "aarch64"
+
+[package.initramfs]
+tool = "dracut"
+
+[package.boot_trigger]
+kind = "kernel-install"
+
+[package.firmware]
+kind = "extract"

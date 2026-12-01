@@ -400,6 +400,50 @@
               "$ref": "#/definitions/ArchWords"
             }
           ]
+        },
+        "initramfs": {
+          "description": "The tool that builds the initramfs, and so how the modules a phone needs are added to it ([`InitramfsTool`]).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Initramfs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "boot_trigger": {
+          "description": "How a new kernel makes the phone's boot image: the mechanism that calls the script ([`BootTriggerKind`]).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BootTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "firmware": {
+          "description": "How the phone's vendor firmware reaches the kernel ([`FirmwareKind`]).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Firmware"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_install": {
+          "description": "How a package script knows it runs on a first install, not an upgrade ([`FirstInstall`]); absent is `always`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FirstInstall"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -463,6 +507,125 @@
         }
       },
       "additionalProperties": false
+    },
+    "Initramfs": {
+      "description": "`[package.initramfs]`: the tool that builds the initramfs.",
+      "type": "object",
+      "properties": {
+        "tool": {
+          "$ref": "#/definitions/InitramfsTool"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tool"
+      ]
+    },
+    "InitramfsTool": {
+      "description": "The initramfs tools osfact knows how to give a module list (each form is implemented once, in `mechanism`).",
+      "oneOf": [
+        {
+          "description": "a features.d file of globs and a scriptlet that lists the feature in mkinitfs.conf",
+          "type": "string",
+          "const": "mkinitfs"
+        },
+        {
+          "description": "`add_drivers+=` in a dracut.conf.d file",
+          "type": "string",
+          "const": "dracut"
+        },
+        {
+          "description": "`MODULES+=()` in a mkinitcpio.conf.d file",
+          "type": "string",
+          "const": "mkinitcpio"
+        },
+        {
+          "description": "a hook script calling `manual_add_modules`",
+          "type": "string",
+          "const": "initramfs-tools"
+        }
+      ]
+    },
+    "BootTrigger": {
+      "description": "`[package.boot_trigger]`: what runs the script that writes the boot image after a kernel is installed.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/BootTriggerKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "BootTriggerKind": {
+      "description": "The mechanisms that run a script after a kernel is installed.",
+      "oneOf": [
+        {
+          "description": "a script in /etc/kernel-hooks.d (the package format has no trigger of its own to write)",
+          "type": "string",
+          "const": "kernel-hooks"
+        },
+        {
+          "description": "a kernel-install(8) plugin",
+          "type": "string",
+          "const": "kernel-install"
+        },
+        {
+          "description": "a libalpm hook",
+          "type": "string",
+          "const": "libalpm-hook"
+        }
+      ]
+    },
+    "Firmware": {
+      "description": "`[package.firmware]`: how the vendor firmware reaches the kernel's loader.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/FirmwareKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "FirmwareKind": {
+      "description": "The ways the firmware of a phone is made available.",
+      "oneOf": [
+        {
+          "description": "an extractor's entry (droid-juicer) tells what to copy out of the phone's partitions",
+          "type": "string",
+          "const": "extract"
+        },
+        {
+          "description": "a service of the init links the files from the partitions mounted read-only",
+          "type": "string",
+          "const": "service"
+        }
+      ]
+    },
+    "FirstInstall": {
+      "description": "How a package script tells a first install from an upgrade (what the format's package manager passes it).",
+      "oneOf": [
+        {
+          "description": "every run counts as the first",
+          "type": "string",
+          "const": "always"
+        },
+        {
+          "description": "the second argument, the old version, is empty",
+          "type": "string",
+          "const": "old-version-empty"
+        },
+        {
+          "description": "the first argument, the count of installed instances, is 1",
+          "type": "string",
+          "const": "install-count-one"
+        }
+      ]
     }
   }
 }
