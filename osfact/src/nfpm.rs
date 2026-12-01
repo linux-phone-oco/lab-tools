@@ -494,7 +494,7 @@ pub fn firmware_entry(layer: &Layer) -> Option<Item> {
     })
 }
 
-/// The firmware rule of a distribution whose init is OpenRC (decision of 2026-11-24 on the base distribution, in lpoco-layer's history): `NAME-firmware` holds an OpenRC service
+/// The firmware rule of a distribution whose init is OpenRC (decision 2026-11-24): `NAME-firmware` holds an OpenRC service
 /// that mounts each declared vendor partition read-only under /run, and the links `/lib/firmware/DESTINATION/LINK` to
 /// the declared files on it (links, because the root is still read-only when the service runs), so the kernel's
 /// loader finds them. No vendor file is ever in a package. None when the layer declares no source.

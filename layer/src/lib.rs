@@ -538,6 +538,7 @@ pub fn add_boot_trigger(
 }
 
 /// Whether the format's distribution switches units on by a preset: its init's own answer (osfact's init adapter).
+/// An init osfact does not know answers false here; the profile is refused for it where it is composed (compose.rs).
 fn presets_units(format: Format) -> bool {
     osfact::initsys::for_init(format.init()).is_ok_and(|i| i.presets_units())
 }
