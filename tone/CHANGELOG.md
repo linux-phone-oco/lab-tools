@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.12...lpoco-tone-v0.59.13) - 2026-12-01
+
+### Added
+
+- *(osfact)* the commons part console/readable and the lpoco-console-scale package ([#693](https://github.com/linux-phone-oco/lab-tools/pull/693))
+
 ## [0.59.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.11...lpoco-tone-v0.59.12) - 2026-12-01
 
 ### Added
