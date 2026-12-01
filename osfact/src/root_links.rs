@@ -53,17 +53,23 @@ pub fn require(tree: &Path, paths: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// A path in the root: plain names only, relative - the one rule `inside`, `check_file_paths` and compose apply.
+pub fn plain(rel: &str) -> bool {
+    let mut parts = Path::new(rel).components().peekable();
+    parts.peek().is_some() && parts.all(|c| matches!(c, Component::Normal(_)))
+}
+
 /// TREE/REL where REL is a relative path of plain names and no directory above it is a link that leaves the root
 /// (an absolute one, or one holding `..`): anything else is refused naming the path, so a list can never make the
 /// build touch the machine it runs on.
 fn inside(tree: &Path, rel: &str) -> Result<PathBuf, String> {
     let mut at = tree.to_path_buf();
-    let parts: Vec<Component> = Path::new(rel).components().collect();
-    if parts.is_empty() || parts.iter().any(|c| !matches!(c, Component::Normal(_))) {
+    if !plain(rel) {
         return Err(format!(
             "{rel:?} is not a path of plain names relative to the root"
         ));
     }
+    let parts: Vec<Component> = Path::new(rel).components().collect();
     for (n, part) in parts.iter().enumerate() {
         if n > 0 {
             if let Ok(target) = fs::read_link(&at) {
@@ -125,7 +131,7 @@ fn plain_mode() -> u32 {
 #[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct File {
-    /// The file's path in the root, relative to it (e.g. etc/network/interfaces).
+    /// The file's path in the root, relative to it (e.g. etc/network/interfaces): plain names, no `..`, listed once.
     pub path: String,
     /// What the file holds.
     pub content: String,
@@ -156,4 +162,26 @@ pub fn place(tree: &Path, spec: &File) -> Result<bool, String> {
     fs::set_permissions(&at, fs::Permissions::from_mode(spec.mode))
         .map_err(|e| format!("{}: {e}", at.display()))?;
     Ok(true)
+}
+
+/// Every path of the `[[file]]` list is a relative path of plain names (as `inside` asks of it when the file is
+/// placed) and no path is listed twice: the first one wrong is named, so a profile or a part is refused when it is
+/// read, not when the build is half done.
+pub fn check_file_paths(files: &[File]) -> Result<(), String> {
+    let mut seen: Vec<PathBuf> = Vec::new();
+    for f in files {
+        if !plain(&f.path) {
+            return Err(format!(
+                "[[file]] {:?} is not a path of plain names relative to the root",
+                f.path
+            ));
+        }
+        // one file by its components: etc/a, etc/./a and etc//a are the same path
+        let same: PathBuf = Path::new(&f.path).components().collect();
+        if seen.contains(&same) {
+            return Err(format!("[[file]] {} is placed twice", f.path));
+        }
+        seen.push(same);
+    }
+    Ok(())
 }

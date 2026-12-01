@@ -100,5 +100,7 @@ pub struct Part {
 }
 
 pub fn read(text: &str) -> Result<Part, String> {
-    toml::from_str(text).map_err(|e| e.to_string())
+    let part: Part = toml::from_str(text).map_err(|e| e.to_string())?;
+    crate::root_links::check_file_paths(&part.file)?;
+    Ok(part)
 }
