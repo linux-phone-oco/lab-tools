@@ -18,6 +18,7 @@ packages = ["base", "openssh"]
 packager = "archlinux"
 file_name = "{name}-{version}-1-{arch}.pkg.tar.zst"
 bootimg_tools = ["android-tools", "python"]
+first_install = "always"
 
 [package.export]
 target = "arch"
@@ -28,3 +29,12 @@ independent = "any"
 
 [package.arch.names]
 arm64 = "aarch64"
+
+[package.initramfs]
+tool = "mkinitcpio"
+
+[package.boot_trigger]
+kind = "libalpm-hook"
+
+[package.firmware]
+kind = "extract"

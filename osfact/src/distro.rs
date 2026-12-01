@@ -70,6 +70,87 @@ pub struct Package {
     /// How the format spells the architecture `{arch}` stands for.
     #[serde(default)]
     pub arch: ArchWords,
+    /// The tool that builds the initramfs, and so how the modules a phone needs are added to it ([`InitramfsTool`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initramfs: Option<Initramfs>,
+    /// How a new kernel makes the phone's boot image: the mechanism that calls the script ([`BootTriggerKind`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_trigger: Option<BootTrigger>,
+    /// How the phone's vendor firmware reaches the kernel ([`FirmwareKind`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware: Option<Firmware>,
+    /// How a package script knows it runs on a first install, not an upgrade ([`FirstInstall`]); absent is `always`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_install: Option<FirstInstall>,
+}
+
+/// `[package.initramfs]`: the tool that builds the initramfs.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Initramfs {
+    pub tool: InitramfsTool,
+}
+
+/// The initramfs tools osfact knows how to give a module list (each form is implemented once, in `mechanism`).
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum InitramfsTool {
+    /// a features.d file of globs and a scriptlet that lists the feature in mkinitfs.conf
+    Mkinitfs,
+    /// `add_drivers+=` in a dracut.conf.d file
+    Dracut,
+    /// `MODULES+=()` in a mkinitcpio.conf.d file
+    Mkinitcpio,
+    /// a hook script calling `manual_add_modules`
+    InitramfsTools,
+}
+
+/// `[package.boot_trigger]`: what runs the script that writes the boot image after a kernel is installed.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BootTrigger {
+    pub kind: BootTriggerKind,
+}
+
+/// The mechanisms that run a script after a kernel is installed.
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum BootTriggerKind {
+    /// a script in /etc/kernel-hooks.d (the package format has no trigger of its own to write)
+    KernelHooks,
+    /// a kernel-install(8) plugin
+    KernelInstall,
+    /// a libalpm hook
+    LibalpmHook,
+}
+
+/// `[package.firmware]`: how the vendor firmware reaches the kernel's loader.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Firmware {
+    pub kind: FirmwareKind,
+}
+
+/// The ways the firmware of a phone is made available.
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FirmwareKind {
+    /// an extractor's entry (droid-juicer) tells what to copy out of the phone's partitions
+    Extract,
+    /// a service of the init links the files from the partitions mounted read-only
+    Service,
+}
+
+/// How a package script tells a first install from an upgrade (what the format's package manager passes it).
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FirstInstall {
+    /// every run counts as the first
+    Always,
+    /// the second argument, the old version, is empty
+    OldVersionEmpty,
+    /// the first argument, the count of installed instances, is 1
+    InstallCountOne,
 }
 
 /// `[package.arch]`: the format's words for an architecture. nfpm's `arm64` is the one osfact is given.

@@ -19,6 +19,7 @@ packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
 packager = "deb"
 file_name = "{name}_{version}_{arch}.deb"
 bootimg_tools = ["mkbootimg"]
+first_install = "old-version-empty"   # a postinst gets the old version as $2, empty on a first install (Debian policy 6.5)
 
 [package.dependency]
 form = "{name} ({op} {version})"
@@ -38,3 +39,12 @@ qrtr = ["qrtr-tools"]
 
 [names.services]
 modemmanager = "ModemManager"
+
+[package.initramfs]
+tool = "initramfs-tools"
+
+[package.boot_trigger]
+kind = "kernel-install"
+
+[package.firmware]
+kind = "extract"

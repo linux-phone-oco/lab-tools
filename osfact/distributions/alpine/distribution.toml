@@ -35,6 +35,18 @@ release = "0"
 file_name = "{name}-{version}-r{release}.apk"
 bootimg_tools = ["android-tools-mkbootimg", "kernel-hooks", "kmod", "mkinitfs"]
 
+# The mechanisms its package glue uses (decision 2026-12-01-osfact-package-behaviour-names-a-mechanism), each one osfact
+# implements: no systemd preset (the init is openrc), so no first_install; plain apk has no trigger of its own to write,
+# so the boot image is made by a kernel-hooks.d script; the firmware is linked by an OpenRC service from the partitions.
+[package.initramfs]
+tool = "mkinitfs"
+
+[package.boot_trigger]
+kind = "kernel-hooks"
+
+[package.firmware]
+kind = "service"
+
 [package.export]
 target = "alpine"
 folder = "alpine"

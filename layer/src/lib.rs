@@ -6,6 +6,8 @@
 //! config; nfpm packs it. The dependency token map is `[layer.names.FORMAT]`; the kernel package (`linux-NAME`) is not here yet.
 
 use lpoco_manifest::{Boot, BootMethod, FileKind, Layer};
+use osfact::distro::{FirmwareKind, InitramfsTool};
+use osfact::mechanism;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -61,11 +63,11 @@ impl Format {
         Self::TOKENS[self as usize]
     }
 
-    /// What the format's distribution says a program writing its packages needs: its `[package]` table, read from the
-    /// distribution files osfact carries (osfact/distributions/NAME/distribution.toml), once.
-    pub fn table(self) -> &'static osfact::distro::Package {
-        static TABLES: OnceLock<Vec<(String, osfact::distro::Package)>> = OnceLock::new();
-        let tables = TABLES.get_or_init(|| {
+    /// What the format's distribution says: its profile, read from the distribution files osfact carries
+    /// (osfact/distributions/NAME/distribution.toml), once.
+    fn profile(self) -> &'static osfact::distro::Profile {
+        static PROFILES: OnceLock<Vec<osfact::distro::Profile>> = OnceLock::new();
+        let profiles = PROFILES.get_or_init(|| {
             [
                 include_str!("../../osfact/distributions/alpine/distribution.toml"),
                 include_str!("../../osfact/distributions/debian/distribution.toml"),
@@ -75,19 +77,32 @@ impl Format {
             .map(|text| {
                 let profile =
                     osfact::distro::read(text).expect("a distribution file of osfact reads");
-                let table = profile
-                    .package
-                    .expect("a distribution file of lpoco-layer has its [package] table");
-                (profile.distro.format, table)
+                assert!(
+                    profile.package.is_some(),
+                    "a distribution file of lpoco-layer has its [package] table"
+                );
+                profile
             })
             .into()
         });
         // the row is the one whose [distro] format is this format's token, not one by position
-        tables
+        profiles
             .iter()
-            .find(|(f, _)| f == self.token())
-            .map(|(_, t)| t)
+            .find(|p| p.distro.format == self.token())
             .expect("osfact carries a distribution file for every package format")
+    }
+
+    /// What the format's distribution says a program writing its packages needs: its `[package]` table.
+    pub fn table(self) -> &'static osfact::distro::Package {
+        self.profile()
+            .package
+            .as_ref()
+            .expect("a distribution file of lpoco-layer has its [package] table")
+    }
+
+    /// The init the distribution runs (`openrc`, `systemd`): it decides whether a unit is enabled by a preset.
+    pub fn init(self) -> &'static str {
+        &self.profile().distro.init
     }
 
     /// The file a package of this format is written to, in the form each format's tools expect.
@@ -119,6 +134,7 @@ fn named(layer: &Layer, format: Format, token: &str) -> String {
 
 pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
     let name = &layer.name;
+    let table = format.table();
     let mut out = Vec::new();
     let mut config = Vec::new();
     for f in &layer.file {
@@ -141,7 +157,8 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
     };
     if let (Some(b), Some(k)) = (&layer.boot, &layer.kernel) {
         // kernel-install(8) installs the one dtb this file names; a phone with several variants gets its first.
-        // It is in the config package of every format, so the formats hold the same files (Alpine never reads it).
+        // It is in the config package of every format, so the formats hold the same files (a distribution whose
+        // boot trigger is another mechanism never reads it).
         if b.method == BootMethod::EfiKernelInstall {
             if let Some(dtb) = k.dtbs.first() {
                 config.push(text(
@@ -152,10 +169,11 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
             }
         }
     }
-    // the OEM's firmware is read from the phone's own partitions by the extractor, which this entry tells what to copy;
-    // apk has no extractor entry: plain Alpine links the declared files with its own service (firmware_service)
+    // the firmware: the OEM's is read from the phone's own partitions by an extractor, which the entry tells what to
+    // copy; or an init service links the declared files from the partitions (firmware_service, below)
+    let firmware = table.firmware.as_ref().map(|f| f.kind);
     let mut needs: Vec<String> = layer.needs.clone();
-    if format != Format::Apk {
+    if firmware == Some(FirmwareKind::Extract) {
         if let Some(entry) = firmware_entry(layer) {
             config.push(entry);
             if !needs.iter().any(|n| n == "droid-juicer") {
@@ -174,31 +192,11 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
             post_install: None,
         });
     }
-    if format == Format::Apk {
-        // Alpine runs OpenRC, so no systemd preset. mkinitfs globs each line of features.d/*.modules against the
-        // files under /lib/modules/KERNEL (a bare name matches nothing), and a feature counts only when
-        // mkinitfs.conf names it: the scriptlet adds it once and keeps what the user set.
-        if let Some(i) = layer.initramfs.as_ref().filter(|i| !i.modules.is_empty()) {
-            out.push(Package {
-                arch: None,
-                name: format!("{name}-boot"),
-                description: format!("{name}: boot glue (mkinitfs modules)"),
-                depends: vec![format!("{name}-config"), "mkinitfs".to_string()],
-                items: vec![text(
-                    format!("/etc/mkinitfs/features.d/{name}.modules"),
-                    mkinitfs_globs(&i.modules),
-                    0o644,
-                )],
-                post_install: Some(format!(
-                    "#!/bin/sh\n# mkinitfs builds a feature in only when mkinitfs.conf lists it; add {name} once\nconf=/etc/mkinitfs/mkinitfs.conf\nif [ ! -f \"$conf\" ]; then\n    echo \"{name}: no $conf; add {name} to its features by hand\" >&2\nelif grep -q '^features=\"\\([^\"]* \\)\\{{0,1\\}}{re}\\( [^\"]*\\)\\{{0,1\\}}\"$' \"$conf\"; then\n    :\nelif grep -q '^features=\"[^\"]*\"$' \"$conf\"; then\n    sed -i 's/^features=\"\\(.*\\)\"$/features=\"\\1 {name}\"/' \"$conf\"\nelse\n    echo \"{name}: no one-line features=\\\"...\\\" in $conf; add {name} to it by hand\" >&2\nfi\n",
-                    re = name.replace('.', "\\.")
-                )),
-            });
-        }
-        out.extend(firmware_service(layer));
-        return out;
-    }
     let mut boot = Vec::new();
+    let mut depends = Vec::new();
+    let mut post_install = None;
+    // the init's own way to switch the units on: a systemd preset, run on a first install only (an upgrade keeps what
+    // the user chose); another init has no preset
     let units: Vec<&str> = layer
         .file
         .iter()
@@ -210,13 +208,9 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
                 .any(|s| u.ends_with(s))
         })
         .collect();
-    let mut post_install = None;
-    if !units.is_empty() {
-        let first = match format {
-            Format::Deb => "[ -z \"$2\" ]",
-            Format::Rpm => "[ \"$1\" = 1 ]",
-            _ => "true",
-        };
+    let preset = format.init() == "systemd" && !units.is_empty();
+    if preset {
+        let first = mechanism::first_install_guard(table.first_install);
         post_install = Some(format!(
             "#!/bin/sh\n# the units are in {name}-config; enable them as the preset says, on first install only\n# (an upgrade keeps what the user chose); a chroot has no running systemd and presets as well\nif command -v systemctl >/dev/null 2>&1 && {first}; then\n    systemctl preset {} || echo \"{name}: systemctl preset failed; enable the units by hand\" >&2\nfi\n",
             units.join(" ")
@@ -228,49 +222,93 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
             0o644,
         ));
     }
+    let mut tool = None;
     if let Some(i) = layer.initramfs.as_ref().filter(|i| !i.modules.is_empty()) {
-        let mods = &i.modules;
-        boot.push(match format {
-            Format::Deb => text(
-                format!("/usr/share/initramfs-tools/hooks/{name}"),
-                format!(
-                    "#!/bin/sh\nPREREQ=\"\"\nprereqs() {{ echo \"$PREREQ\"; }}\ncase \"$1\" in prereqs) prereqs; exit 0 ;; esac\n. /usr/share/initramfs-tools/hook-functions\n{}",
-                    mods.iter().map(|m| format!("manual_add_modules {m}\n")).collect::<String>()
-                ),
-                0o755,
-            ),
-            Format::Rpm => text(
-                format!("/usr/lib/dracut/dracut.conf.d/50-{name}.conf"),
-                format!("add_drivers+=\" {} \"\n", mods.join(" ")),
-                0o644,
-            ),
-            _ => text(
-                format!("/etc/mkinitcpio.conf.d/{name}.conf"),
-                format!("MODULES+=({})\n", mods.join(" ")),
-                0o644,
-            ),
-        });
+        if let Some(t) = table.initramfs.as_ref().map(|t| t.tool) {
+            let glue = mechanism::initramfs(t, name, &i.modules);
+            boot.push(glue.item);
+            depends.extend(glue.depends);
+            post_install = join_scripts(post_install, glue.post_install);
+            tool = Some(t);
+        }
     }
     if !boot.is_empty() {
+        if post_install.is_some() {
+            depends.insert(0, format!("{name}-config"));
+        }
+        let what = match (format.init() == "systemd", tool) {
+            (true, _) => "systemd preset, initramfs modules".to_string(),
+            (false, Some(t)) => format!("{} modules", initramfs_word(t)),
+            (false, None) => "boot glue".to_string(),
+        };
         out.push(Package {
             arch: None,
             name: format!("{name}-boot"),
-            description: format!("{name}: boot glue (systemd preset, initramfs modules)"),
-            depends: if post_install.is_some() {
-                vec![format!("{name}-config")]
-            } else {
-                Vec::new()
-            },
+            description: format!("{name}: boot glue ({what})"),
+            depends,
             items: boot,
             post_install,
         });
     }
+    if firmware == Some(FirmwareKind::Service) {
+        out.extend(firmware_service(layer));
+    }
     out
 }
 
-/// What would make a package wrong, said before anything is written: kernel-install without a dtb to name, and
+/// The tool's own word, as the description of a package says it.
+fn initramfs_word(t: InitramfsTool) -> &'static str {
+    match t {
+        InitramfsTool::Mkinitfs => "mkinitfs",
+        InitramfsTool::Dracut => "dracut",
+        InitramfsTool::Mkinitcpio => "mkinitcpio",
+        InitramfsTool::InitramfsTools => "initramfs-tools",
+    }
+}
+
+/// Two scripts of one package as one: the second's lines follow the first's, its `#!` line dropped.
+fn join_scripts(first: Option<String>, second: Option<String>) -> Option<String> {
+    match (first, second) {
+        (Some(a), Some(b)) => {
+            let rest = b.split_once('\n').map_or("", |(_, rest)| rest);
+            Some(format!("{a}{rest}"))
+        }
+        (a, b) => a.or(b),
+    }
+}
+
+/// What would make a package wrong, said before anything is written: a mechanism the layer needs that the distribution
+/// does not name (first_install, firmware, boot_trigger, initramfs), kernel-install without a dtb to name, and
 /// initramfs module names that are not one word of kernel-module characters (they go into a shell hook and a config line).
 pub fn check(layer: &Layer, format: Format) -> Result<(), String> {
+    // a mechanism the layer needs must be named by the distribution, said before anything is written
+    let table = format.table();
+    let has_units = layer.file.iter().any(|f| f.kind == FileKind::Unit);
+    if format.init() == "systemd" && has_units && table.first_install.is_none() {
+        return Err(format!(
+            "the distribution of format {} names no [package] first_install: an upgrade would enable the units again",
+            format.token()
+        ));
+    }
+    if layer
+        .firmware
+        .as_ref()
+        .is_some_and(|f| !f.source.is_empty())
+        && table.firmware.is_none()
+    {
+        return Err(format!(
+            "the distribution of format {} names no [package.firmware] kind: the layer's firmware has no way to reach the kernel",
+            format.token()
+        ));
+    }
+    if layer.boot.as_ref().map(|b| b.method) == Some(BootMethod::AndroidBootimg)
+        && table.boot_trigger.is_none()
+    {
+        return Err(format!(
+            "the distribution of format {} names no [package.boot_trigger] kind: nothing would make the boot image",
+            format.token()
+        ));
+    }
     if let Some(b) = &layer.boot {
         if b.method == BootMethod::EfiKernelInstall
             && layer.kernel.as_ref().is_none_or(|k| k.dtbs.is_empty())
@@ -281,8 +319,8 @@ pub fn check(layer: &Layer, format: Format) -> Result<(), String> {
             );
         }
     }
-    // apk writes no preset: the unit names go into a root scriptlet and a preset line, one word each
-    if format != Format::Apk {
+    // a preset is written only where the init is systemd: the unit names go into a root scriptlet and a preset line, one word each
+    if format.init() == "systemd" {
         for f in layer.file.iter().filter(|f| f.kind == FileKind::Unit) {
             let u = f.to.rsplit('/').next().unwrap_or("");
             if !u
@@ -295,8 +333,14 @@ pub fn check(layer: &Layer, format: Format) -> Result<(), String> {
             }
         }
     }
-    // every format writes the modules into a script or a config line
+    // every initramfs tool writes the modules into a script or a config line
     if let Some(i) = &layer.initramfs {
+        if !i.modules.is_empty() && format.table().initramfs.is_none() {
+            return Err(format!(
+                "the distribution of format {} names no [package.initramfs] tool: the layer's modules have no form to be written in",
+                format.token()
+            ));
+        }
         for m in &i.modules {
             if m.is_empty()
                 || !m
@@ -351,99 +395,6 @@ pub fn post_install(pkg: &Package, stage: &Path) -> Result<Option<PathBuf>, Stri
     Ok(Some(p))
 }
 
-/// The lines of an mkinitfs `features.d/*.modules` file for these module names: mkinitfs globs each line under
-/// /lib/modules/KERNEL, and a module's folder is not declared, so each name (in both spellings, `-` and `_`)
-/// is tried at depths 1 to 8 under kernel/ (the deepest driver in a stock kernel sits at 7; one deeper is not found); a glob that matches nothing is skipped by mkinitfs.
-fn mkinitfs_globs(modules: &[String]) -> String {
-    let mut out = String::new();
-    for m in modules {
-        let mut spellings = vec![m.clone()];
-        for s in [m.replace('_', "-"), m.replace('-', "_")] {
-            if !spellings.contains(&s) {
-                spellings.push(s);
-            }
-        }
-        for dirs in 1..=8 {
-            for s in &spellings {
-                out.push_str(&format!("kernel/{}{s}.ko*\n", "*/".repeat(dirs)));
-            }
-        }
-    }
-    out
-}
-
-/// Adds the boot image trigger of a base to `NAME-boot` (made when absent): the script, and
-/// a kernel-install plugin (deb, rpm), a libalpm hook (archlinux) or a kernel-hooks.d script (apk) that calls it.
-/// Plain Alpine (decision 2026-11-24-plain-alpine-not-nura): its kernel-hooks package runs the script after every kernel
-/// install, since nfpm writes no apk trigger; no deviceinfo, no boot-deploy. A layer that does not boot by
-/// `android-bootimg` gets none anywhere.
-pub fn add_boot_trigger(
-    pkgs: &mut Vec<Package>,
-    layer: &Layer,
-    b: &Boot,
-    format: Format,
-) -> Result<(), String> {
-    if layer.boot.as_ref().map(|l| l.method) != Some(BootMethod::AndroidBootimg) {
-        return Ok(());
-    }
-    let name = &layer.name;
-    let script = format!("/usr/libexec/{name}-bootimg");
-    let text = |dst: String, body: String, mode: u32| Item {
-        source: Source::Text(body),
-        dst,
-        mode,
-        config: false,
-    };
-    let mut items = vec![text(script.clone(), bootimg_script(layer, b)?, 0o755)];
-    // Arch's mkbootimg is a python script that android-tools does not pull in (found in the archlinux container)
-    // (the tools are the distribution's `[package] bootimg_tools`)
-    let deps: &[String] = &format.table().bootimg_tools;
-    if format == Format::Archlinux {
-        items.push(text(
-            format!("/usr/share/libalpm/hooks/95-{name}-bootimg.hook"),
-            format!(
-                "[Trigger]\nType = Path\nOperation = Install\nOperation = Upgrade\nTarget = usr/lib/modules/*/vmlinuz\n\n[Action]\nDescription = {name}: writing the boot image\nWhen = PostTransaction\nNeedsTargets\nExec = {script} --alpm\n"
-            ),
-            0o644,
-        ));
-    } else if format == Format::Apk {
-        // kernel-hooks' README: scripts of /etc/kernel-hooks.d run after a kernel package is installed, upgraded or
-        // removed, with <flavor> <new-version> [<old-version>]; the new version is empty when the kernel is removed
-        items.push(text(
-            format!("/etc/kernel-hooks.d/95-{name}-bootimg"),
-            format!(
-                "#!/bin/sh\n# {name}: the phone's boot image beside the kernel (generated by lpoco layer pack)\nset -eu\n[ -n \"${{2:-}}\" ] || exit 0\nflavor=$1 kver=$2-$1\n# kernel-hooks runs before kmod's and mkinitfs's triggers: the modules are not indexed and /boot/initramfs-$flavor is not made yet.\n# Index them and make the initramfs for this image here; mkinitfs's own trigger then makes /boot/initramfs-$flavor from the same inputs.\ntmp=$(mktemp -d)\ntrap 'rm -rf \"$tmp\"' EXIT\ndepmod \"$kver\"\nmkinitfs -o \"$tmp/initramfs\" \"$kver\"\n{script} \"$kver\" --kernel /boot/vmlinuz-$flavor --initrd \"$tmp/initramfs\" --dtbs boot/dtbs-$flavor --out /boot/{name}-$flavor.img\n"
-            ),
-            0o755,
-        ));
-    } else {
-        // kernel-install(8): $1 add|remove, $2 kernel version, $3 entry directory, $4 kernel image, $5 the initrds
-        items.push(text(
-            format!("/usr/lib/kernel/install.d/95-{name}-bootimg.install"),
-            format!(
-                "#!/bin/sh\n# {name}: the phone's boot image beside the entry's kernel (generated by lpoco layer pack)\nset -eu\n[ \"$1\" = add ] || exit 0\n# this runs after 90-loaderentry, which has copied the initrd into the entry directory and keeps only the files it knows: the image is written there\nentry=${{3:-}}\n[ -n \"$entry\" ] || {{ echo \"{name}: no entry directory (a layout other than bls)\" >&2; exit 1; }}\ninitrd=\nstaging=${{KERNEL_INSTALL_STAGING_AREA:-.}}\n# the entry's copy, then the staging area's: Fedora and Arch name it initrd, Debian's 55-initrd links initrd.img-VERSION\nfor f in \"$entry\"/initrd \"$entry\"/initrd.img-\"$2\" \"$staging\"/initrd \"$staging\"/initrd.img-\"$2\"\"${{5:-}}\"; do\n  [ -f \"$f\" ] && initrd=$f && break\ndone\n[ -f \"$initrd\" ] || {{ echo \"{name}: no initrd for $2\" >&2; exit 1; }}\nexec {script} \"$2\" --kernel \"$4\" --initrd \"$initrd\" --out \"$entry/boot.img\"\n"
-            ),
-            0o755,
-        ));
-    }
-    let want = format!("{name}-boot");
-    match pkgs.iter_mut().find(|p| p.name == want) {
-        Some(p) => {
-            p.items.extend(items);
-            p.depends.extend(deps.iter().map(|d| d.to_string()));
-        }
-        None => pkgs.push(Package {
-            arch: None,
-            name: want,
-            description: format!("{name}: boot image trigger"),
-            depends: deps.iter().map(|d| d.to_string()).collect(),
-            items,
-            post_install: None,
-        }),
-    }
-    Ok(())
-}
-
 /// The distribution targets of an export, in the Makefile's order: its name and the folder of its extra files (the
 /// distribution's `[package.export]`), and the package format whose file list it reproduces.
 pub fn export_targets() -> Vec<(String, String, Format)> {
@@ -483,7 +434,8 @@ pub fn export_tree(layer: &Layer, manifest_dir: &Path, root: &Path) -> Result<()
         }
         Ok(v)
     };
-    let common: Vec<Entry> = entries_of(Format::Deb)?
+    // the config package is the same in every format but its firmware entry: the first target's files stand for it
+    let common: Vec<Entry> = entries_of(export_targets()[0].2)?
         .into_iter()
         .filter(|(n, _)| *n == format!("{}-config", layer.name))
         .map(|(_, e)| e)
@@ -638,4 +590,48 @@ done < "$root/etc/{name}-firmware/sources"
 [ "$failed" = 0 ]
 "#
     )
+}
+
+/// Adds the boot image trigger of a base to `NAME-boot` (made when absent): the script, and what calls it after a
+/// kernel install, in the form of the mechanism the distribution's `[package.boot_trigger]` names (osfact's
+/// `mechanism`; plain Alpine's is a kernel-hooks.d script, since nfpm writes no apk trigger: decision
+/// 2026-11-24-plain-alpine-not-nura, no deviceinfo, no boot-deploy). A layer that does not boot by `android-bootimg`
+/// gets none anywhere.
+pub fn add_boot_trigger(
+    pkgs: &mut Vec<Package>,
+    layer: &Layer,
+    b: &Boot,
+    format: Format,
+) -> Result<(), String> {
+    if layer.boot.as_ref().map(|l| l.method) != Some(BootMethod::AndroidBootimg) {
+        return Ok(());
+    }
+    let name = &layer.name;
+    let table = format.table();
+    let kind = table.boot_trigger.as_ref().map(|t| t.kind).ok_or_else(|| {
+        format!(
+            "the distribution of format {} names no [package.boot_trigger]: nothing would make the boot image",
+            format.token()
+        )
+    })?;
+    let script = format!("/usr/libexec/{name}-bootimg");
+    let items = mechanism::boot_trigger(kind, name, &script, &bootimg_script(layer, b)?);
+    // the tools that write the image are the distribution's `[package] bootimg_tools`
+    let deps: &[String] = &table.bootimg_tools;
+    let want = format!("{name}-boot");
+    match pkgs.iter_mut().find(|p| p.name == want) {
+        Some(p) => {
+            p.items.extend(items);
+            p.depends.extend(deps.iter().map(|d| d.to_string()));
+        }
+        None => pkgs.push(Package {
+            arch: None,
+            name: want,
+            description: format!("{name}: boot image trigger"),
+            depends: deps.iter().map(|d| d.to_string()).collect(),
+            items,
+            post_install: None,
+        }),
+    }
+    Ok(())
 }
