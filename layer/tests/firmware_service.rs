@@ -228,7 +228,7 @@ fn run(root: &Path, partitions: &[(&str, &[&str], &str)]) -> Output {
     .unwrap();
     Command::new("sh")
         .arg(&script)
-        .env("LPOCO_FW_ROOT", root)
+        .env("OSFACT_FW_ROOT", root)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap()
@@ -275,7 +275,7 @@ fn the_service_mounts_the_partitions_so_every_link_of_the_package_reads_its_file
     // a second run changes nothing and does not fail (a restart of the service)
     let again = Command::new("sh")
         .arg(root.join("script"))
-        .env("LPOCO_FW_ROOT", &root)
+        .env("OSFACT_FW_ROOT", &root)
         .env(
             "PATH",
             format!("{}:/usr/bin:/bin", root.join("bin").display()),
