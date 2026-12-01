@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.56.6...lpoco-tone-v0.56.7) - 2026-12-01
+
+### Added
+
+- *(osfact)* the shared Alpine distribution takes our repository, so the nfc part's neard installs ([#623](https://github.com/linux-phone-oco/lab-tools/pull/623))
+
 ## [0.56.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.56.5...lpoco-tone-v0.56.6) - 2026-11-30
 
 ### Added

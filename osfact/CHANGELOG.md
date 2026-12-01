@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.18.0...osfact-v0.18.1) - 2026-12-01
+
+### Added
+
+- *(osfact)* the shared Alpine distribution takes our repository, so the nfc part's neard installs ([#623](https://github.com/linux-phone-oco/lab-tools/pull/623))
+
 ## [0.18.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.17.0...osfact-v0.18.0) - 2026-11-30
 
 ### Added
