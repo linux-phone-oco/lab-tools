@@ -21,7 +21,7 @@ pub enum Format {
 }
 
 impl Format {
-    pub const TOKENS: &'static [&'static str] = &["apk", "deb", "rpm", "archlinux"];
+    pub const TOKENS: &'static [&'static str] = lpoco_manifest::PACKAGE_FORMATS;
 
     pub fn parse(s: &str) -> Option<Format> {
         Some(match s.trim() {

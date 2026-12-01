@@ -80,3 +80,32 @@ fn every_device_key_osfact_pack_reads_is_accepted() {
         Manifest::parse(&text).unwrap_or_else(|e| panic!("[device] {key} is refused: {e}"));
     }
 }
+
+#[test]
+fn the_boot_and_layer_tables_are_osfacts_types_re_exported() {
+    use std::any::TypeId;
+    assert_eq!(
+        TypeId::of::<lpoco_manifest::Boot>(),
+        TypeId::of::<osfact::boot::Boot>()
+    );
+    assert_eq!(
+        TypeId::of::<lpoco_manifest::Layer>(),
+        TypeId::of::<osfact::layer::Layer>()
+    );
+}
+
+#[test]
+fn a_layer_names_table_of_a_format_the_lab_does_not_pack_is_refused() {
+    let t = "[device]\ncodename = \"x\"\n[layer]\nname = \"x\"\nneeds = [\"qrtr\"]\n[layer.names.debb]\nqrtr = \"qrtr-tools\"\n";
+    let e = Manifest::parse(t).unwrap_err();
+    assert!(e.contains("names.debb"), "{e}");
+}
+
+#[test]
+fn a_manifest_without_boot_is_refused_in_words_and_a_boot_key_not_declared_is_refused() {
+    assert_eq!(
+        lpoco_manifest::boot_of("[device]\ncodename=\"x\"\n").unwrap_err(),
+        "manifest has no [boot] table"
+    );
+    assert!(lpoco_manifest::boot_of("[boot]\nbogus = 1\n").is_err());
+}

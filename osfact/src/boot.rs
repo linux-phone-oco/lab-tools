@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The boot format: how a device's kernel and ramdisk become the image its bootloader takes, and how that image
 //! is counted back. The device says it in its declaration's `[boot]` table (the header facts, in the words of
-//! a device-info file) and names the format in `format`; a format is one adapter behind [`BootFormat`], looked
-//! up by [`format`]. The first adapter is android-bootimg ([`crate::android_bootimg`]).
+//! a device-info file, and the keys of the lab that boots it) and names the format in `format`; a format is one
+//! adapter behind [`BootFormat`], looked up by [`format`]. The first adapter is android-bootimg
+//! ([`crate::android_bootimg`]). [`Boot`] is the one definition of the table: lpoco-manifest re-exports it.
 
 use crate::android_bootimg::AndroidBootimg;
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
-/// The header facts of a device's boot image: the `[boot]` table of its declaration. Keys that are the lab's
-/// (hooks, gadget, waits) are not osfact's and are ignored here.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+/// The `[boot]` table of a declaration: the header facts of the device's boot image, and the keys the lab that
+/// boots it reads (hooks, gadget, waits, the way to the bootloader). A key not declared here is refused.
+#[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Boot {
-    /// the boot format's name (an adapter of [`format`])
+    /// the boot format's name (an adapter of [`format`]); android-bootimg when not declared
     #[serde(default = "default_format")]
     pub format: String,
-    /// 0 is the only header version packed and checked so far
+    /// 0 is the only header version this tool packs and checks so far
     #[serde(default)]
     pub header_version: u32,
     #[serde(default)]
@@ -36,15 +39,177 @@ pub struct Boot {
     pub msm_id: Option<Vec<u32>>,
     /// the device tree appended to the kernel, a path under the parts folder
     pub dtb: Option<String>,
+    pub kernel_compression: Option<String>,
+    pub ramdisk_compression: Option<String>,
     /// the image carries an AVB hash footer (algorithm NONE) filling the boot partition
     #[serde(default)]
     pub avb_footer: bool,
-    /// seconds to wait for the device to be back after a try
+    /// step name to executable (relative to the manifest): `inputs` runs on kernel and ramdisk before packing
+    pub hooks: Option<std::collections::BTreeMap<String, String>>,
+    /// the USB gadget the bring-up init (`lpoco-bringup initramfs init`) raises: how the phone names itself on the cable
+    pub gadget: Option<BootGadget>,
+    /// Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)
+    pub device_wait: Option<u32>,
+    /// Seconds the phone takes to come back to its known-good system after a try
     pub back_wait: Option<u32>,
+    /// How the lab takes the phone from its Linux to its bootloader: a helper pushed to the phone and the command that
+    /// runs it (busybox's `reboot bootloader` drops the argument; the helper hands it to reboot(2) RESTART2)
+    pub to_bootloader: Option<ToBootloader>,
 }
 
 fn default_format() -> String {
     AndroidBootimg::NAME.to_string()
+}
+
+/// `[boot.to_bootloader]`: the helper (an `[images.NAME]` with a sha256) the lab pushes to the phone at `to`, and `run`,
+/// the command it then runs there as root: `to` first, then plain words.
+#[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToBootloader {
+    /// the name of the `[images.NAME]` pushed
+    pub tool: String,
+    /// where it lands on the phone: a file under /tmp/ or /run/ (tmpfs, so nothing touches the card)
+    pub to: String,
+    /// the command run on the phone: `to`, then arguments
+    pub run: String,
+}
+
+impl ToBootloader {
+    /// Whether the table is one the lab can run; `helper` is what the lab's `[images]` say of the pushed tool.
+    pub fn validate(&self, helper: Helper) -> Result<(), String> {
+        let at = "boot.to_bootloader";
+        let plain = |s: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "/_.-".contains(c))
+        };
+        // a scratch place only (it is pushed and run as root: a typo must not overwrite a system file), plain components
+        let inside = ["/tmp/", "/run/"]
+            .iter()
+            .find_map(|p| self.to.strip_prefix(p))
+            .is_some_and(|rest| {
+                rest.split('/')
+                    .all(|c| !c.is_empty() && c != "." && c != "..")
+            });
+        if !inside || !plain(&self.to) {
+            return Err(format!(
+                "{at}: to {:?} is not a file under /tmp/ or /run/ (letters, digits and _.- in plain components, no .. and no empty one)",
+                self.to
+            ));
+        }
+        let mut words = self.run.split(' ');
+        if words.next() != Some(self.to.as_str()) || !words.all(plain) {
+            return Err(format!(
+                "{at}: run {:?} must be `{}` then arguments of letters, digits and _.-/ separated by single spaces",
+                self.run, self.to
+            ));
+        }
+        match helper {
+            Helper::Missing => Err(format!(
+                "{at}: needs [images.{}] (the helper pushed)",
+                self.tool
+            )),
+            Helper::WithoutSha256 => Err(format!(
+                "{at}: [images.{}] needs a sha256 (the helper is run as root)",
+                self.tool
+            )),
+            Helper::Pinned => Ok(()),
+        }
+    }
+}
+
+/// What the lab's `[images]` say of the helper a `[boot.to_bootloader]` pushes (the images are the lab's, not osfact's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Helper {
+    /// no `[images.NAME]`
+    Missing,
+    /// an `[images.NAME]` with no sha256
+    WithoutSha256,
+    /// an `[images.NAME]` with a sha256
+    Pinned,
+}
+
+/// `[boot.gadget]`: what the bring-up init says of the phone on the USB cable. The functions (ACM serial
+/// console, ECM network, RNDIS for Windows hosts) and the address (`--net`) are the init's; the names are the device's.
+#[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BootGadget {
+    /// the gadget's USB serial number string (the lab finds the phone by it)
+    pub serial: ShellWord,
+    /// the USB manufacturer string
+    #[serde(default = "default_manufacturer")]
+    pub manufacturer: ShellWord,
+    /// the USB product string
+    pub product: ShellWord,
+    /// the word the init's log lines start with (`LABEL: up, kernel ...`)
+    #[serde(default = "default_label")]
+    pub label: ShellWord,
+    /// a second configuration, RNDIS + ACM, for Windows hosts
+    #[serde(default = "yes")]
+    pub rndis: bool,
+    /// a read-only mass-storage LUN the host can read: the init keeps the phone's kernel log and uptime written into it (a log window when the phone has no network yet)
+    #[serde(default)]
+    pub window: bool,
+    /// the serial console: `acm` (the kernel's ACM function, default) or `ffs` (the `ffs-acm` helper over FunctionFS: one interface without CDC descriptors, for kernels whose ACM function is missing; the helper must be in the ramdisk as /bin/ffs-acm and it binds the UDC itself)
+    #[serde(default)]
+    pub console: Console,
+}
+
+/// Which serial console the bring-up init raises.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Console {
+    #[default]
+    Acm,
+    Ffs,
+}
+
+/// A value that goes inside double quotes in a script: not empty, nothing that would end or expand them.
+/// Only `new` and the manifest's reader make one, so a `BootGadget` cannot hold a word the init cannot carry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String", into = "String")]
+#[schemars(with = "String", inline)]
+pub struct ShellWord(String);
+
+impl ShellWord {
+    pub fn new(v: &str) -> Result<ShellWord, String> {
+        if v.is_empty()
+            || v.chars()
+                .any(|c| matches!(c, '"' | '$' | '`' | '\\' | '\n' | '@'))
+        {
+            return Err(format!(
+                "{v:?}: not empty, and none of \" $ ` \\ @ or a line break"
+            ));
+        }
+        Ok(ShellWord(v.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<ShellWord> for String {
+    fn from(w: ShellWord) -> String {
+        w.0
+    }
+}
+
+impl TryFrom<String> for ShellWord {
+    type Error = String;
+    fn try_from(v: String) -> Result<Self, String> {
+        ShellWord::new(&v)
+    }
+}
+
+fn default_manufacturer() -> ShellWord {
+    ShellWord("linux-phone-oco".into())
+}
+fn default_label() -> ShellWord {
+    ShellWord("bringup-init".into())
+}
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -183,5 +348,17 @@ mod os_word_refusals {
             assert!(e.contains(said), "{e}");
         }
         assert_eq!(os_word(None, None), Ok(0));
+    }
+}
+
+#[cfg(test)]
+mod table_tests {
+    use super::*;
+
+    #[test]
+    fn the_default_gadget_words_pass_the_one_gate() {
+        for w in [default_manufacturer(), default_label()] {
+            assert_eq!(ShellWord::new(w.as_str()).unwrap(), w);
+        }
     }
 }

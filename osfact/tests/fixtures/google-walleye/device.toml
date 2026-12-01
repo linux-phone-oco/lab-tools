@@ -1,7 +1,7 @@
 #:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/declaration.schema.json
 # google-walleye's declaration as osfact reads it: the tables of google-walleye-lab's device.toml at 6ab243c5 that
 # are the device's (device, layer, boot), copied as they are, and the [install] table that is not there yet -
-# proposed here, made real by item osfact-device-declaration (in this fixture and in walleye's device.toml).
+# typed by item osfact-device-declaration (osfact::declaration::InstallStep); walleye's own device.toml takes it in its lab.
 # The lab's tables (connections, procedures, health, images) are not osfact's.
 
 [device]
@@ -50,7 +50,7 @@ avb_footer = true
 device_wait = 170                   # seconds to wait for a test image's device nodes after its shell answers (attended tries)
 back_wait = 240                     # seconds to wait for the phone to be back on Android after a try
 
-# Proposed (item osfact-device-declaration): how an image of this device reaches it - each step one write of one
+# How an image of this device reaches it - each step one write of one
 # output to one named place by one transport, in order. As walleye's install procedures do it today
 # (install-rootfs-on-the-pixel-2: the root filesystem by dd from Android to the system partition of the slot Android
 # is not on; install-boot-on-the-pixel-2: boot.img by fastboot to that slot's boot partition, then set_active).

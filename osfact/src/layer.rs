@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The `[layer]` table of a device's manifest (device.toml): the phone's device layer - kernel, dtbs, firmware,
+//! The `[layer]` table of a device's declaration (device.toml): the phone's device layer - kernel, dtbs, firmware,
 //! UCM, config and boot glue - declared once, so each package format is generated from it, not rewritten by hand
-//! (decision 2026-11-19-device-layer-declared-once). Every table is declared in lib.rs.
+//! (decision 2026-11-19-device-layer-declared-once). lpoco-manifest re-exports these types.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -27,29 +27,20 @@ pub struct Layer {
     pub file: Vec<LayerFile>,
 }
 
-/// `[layer.names.FORMAT]`: token = "that format's package name"; a token not listed keeps its own name.
+/// `[layer.names.FORMAT]`: token = "that format's package name"; a token not listed keeps its own name. Keyed by the
+/// package format's name (the formats are the caller's: osfact names none, see `Layer::refuse_formats_not_in`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LayerNames {
-    #[serde(default)]
-    pub apk: BTreeMap<String, String>,
-    #[serde(default)]
-    pub deb: BTreeMap<String, String>,
-    #[serde(default)]
-    pub rpm: BTreeMap<String, String>,
-    #[serde(default)]
-    pub archlinux: BTreeMap<String, String>,
-}
+#[serde(transparent)]
+pub struct LayerNames(BTreeMap<String, BTreeMap<String, String>>);
 
 impl LayerNames {
     pub fn of(&self, format: &str) -> Option<&BTreeMap<String, String>> {
-        Some(match format {
-            "apk" => &self.apk,
-            "deb" => &self.deb,
-            "rpm" => &self.rpm,
-            "archlinux" => &self.archlinux,
-            _ => return None,
-        })
+        self.0.get(format)
+    }
+
+    /// Every format the table names, with its token map.
+    pub fn formats(&self) -> impl Iterator<Item = (&str, &BTreeMap<String, String>)> {
+        self.0.iter().map(|(f, m)| (f.as_str(), m))
     }
 }
 
@@ -87,7 +78,7 @@ pub enum BootMethod {
 pub struct LayerFirmware {
     pub method: FirmwareMethod,
     /// The device tree `compatible` string the extractor (droid-juicer) names its per-device config after
-    /// (`xiaomi,surya`); needed with sources.
+    /// (`vendor,model`); needed with sources.
     #[serde(default)]
     pub compatible: Option<String>,
     /// What is read from which partition of the phone: the extractor copies these files into the firmware folder.
@@ -155,6 +146,18 @@ pub enum FileKind {
 }
 
 impl Layer {
+    /// Refuses a `[layer.names.FORMAT]` whose FORMAT is not one of `known`: the package formats are the caller's
+    /// (the program that packs them), so a misspelt one is refused where the formats are known.
+    pub fn refuse_formats_not_in(&self, known: &[&str]) -> Result<(), String> {
+        match self.names.formats().find(|(f, _)| !known.contains(f)) {
+            Some((f, _)) => Err(format!(
+                "layer names.{f}: not a package format ({})",
+                known.join(", ")
+            )),
+            None => Ok(()),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let ok_name = !self.name.is_empty()
             && self
@@ -178,8 +181,8 @@ impl Layer {
             .iter()
             .map(|n| n.split(['<', '>', '=']).next().unwrap_or("").trim())
             .collect();
-        for f in ["apk", "deb", "rpm", "archlinux"] {
-            for (token, name) in self.names.of(f).into_iter().flatten() {
+        for (f, map) in self.names.formats() {
+            for (token, name) in map {
                 if !wanted.contains(&token.as_str()) {
                     return Err(format!(
                         "layer names.{f} maps {token:?}, which layer needs does not hold"

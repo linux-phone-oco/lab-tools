@@ -19,6 +19,7 @@ pub mod fdt;
 pub mod init;
 pub mod initsys;
 pub mod install;
+pub mod layer;
 pub mod log;
 pub mod namespace;
 pub mod pack;

@@ -6,10 +6,11 @@
 //! `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of `[device]` no
 //! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse).
 
+use crate::boot::Boot;
 use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
+use crate::layer::Layer;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeMap;
 
 /// The machine kind of a device's packages, as the package managers name it: never the host's.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, JsonSchema)]
@@ -58,10 +59,47 @@ pub struct InstallTables {
     pub from_android: Option<FromAndroid>,
     pub root: Option<Root>,
     pub way_back: Option<WayBackCommand>,
-    /// The steps that write an image to the device: declared by item osfact-device-declaration, not read here yet.
+    /// The steps that put an image on the device, in order: each writes one output to one named place by one transport,
+    /// or activates a slot. Refused at read when a step is neither or both.
     #[serde(default)]
-    #[schemars(with = "Vec<BTreeMap<String, String>>")]
-    pub step: Vec<toml::Value>,
+    pub step: Vec<InstallStep>,
+}
+
+/// One step of how an image of the device reaches it: `write` an output to a place, or `activate` a slot, by a transport.
+/// `{other}` in a place or a slot is the slot the device is not on, read at the run, never typed.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InstallStep {
+    /// The output written: a name of the image set (rootfs, boot).
+    pub write: Option<String>,
+    /// The place `write` goes to (a partition, a file); needed with `write`, refused without it.
+    pub to: Option<String>,
+    /// The slot made the one the device starts from.
+    pub activate: Option<String>,
+    /// The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.
+    pub via: String,
+}
+
+impl InstallStep {
+    /// Whether the step is one write with its place, or one activation, by a named transport.
+    fn check(&self) -> Result<(), String> {
+        let word = |v: &str| !v.trim().is_empty();
+        match (&self.write, &self.to, &self.activate) {
+            (Some(w), Some(t), None) if word(w) && word(t) => {}
+            (None, None, Some(a)) if word(a) => {}
+            _ => {
+                return Err(
+                    "is one `write` with its `to`, or one `activate` (not both, not neither)"
+                        .into(),
+                )
+            }
+        }
+        if word(&self.via) {
+            Ok(())
+        } else {
+            Err("needs a `via`: the transport that carries it".into())
+        }
+    }
 }
 
 /// The push of the root image and its entry.
@@ -125,12 +163,26 @@ pub struct Identity {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Declaration {
     pub device: Identity,
+    /// The device layer: what each package format is generated from.
+    pub layer: Option<Layer>,
+    /// The header facts of the device's boot image, and the lab's keys that boot it.
+    pub boot: Option<Boot>,
     pub install: Option<InstallTables>,
 }
 
 /// Whether the tables osfact owns in a declaration (device.toml) are ones it reads: every key spelled as osfact
 /// spells it, every value of its kind. The one reader of these tables - a program that reads the rest of the file
-/// keeps them unread and calls this (decision 2026-11-28-osfact-s-tables-in-device-toml-are-read-and).
+/// can read them again with this (decision 2026-11-28-osfact-s-tables-in-device-toml-are-read-and).
 pub fn check(text: &str) -> Result<Declaration, String> {
-    toml::from_str(text).map_err(|e| format!("the declaration: {e}"))
+    let d: Declaration = toml::from_str(text).map_err(|e| format!("the declaration: {e}"))?;
+    if let Some(l) = &d.layer {
+        l.validate().map_err(|e| format!("the declaration: {e}"))?;
+    }
+    if let Some(i) = &d.install {
+        for (n, s) in i.step.iter().enumerate() {
+            s.check()
+                .map_err(|e| format!("the declaration: install step {} {e}", n + 1))?;
+        }
+    }
+    Ok(d)
 }

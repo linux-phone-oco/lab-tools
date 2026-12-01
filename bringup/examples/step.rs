@@ -9,7 +9,7 @@
 //! ```
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use lpoco_bringup::{boot::Boot, image};
+use lpoco_bringup::image;
 use std::path::Path;
 
 fn main() -> Result<(), String> {
@@ -18,7 +18,7 @@ fn main() -> Result<(), String> {
         return Err("usage: step.rs DEVICE.toml KERNEL RAMDISK OUT.img".into());
     };
     lpoco_bringup::pin::check(Path::new(device), env!("CARGO_PKG_VERSION"))?;
-    let boot = Boot::read(Path::new(device))?;
+    let boot = lpoco_bringup::boot::read(Path::new(device))?;
     let read = |p: &String| std::fs::read(p).map_err(|e| format!("cannot read {p}: {e}"));
     let img = image::pack(&boot, &read(kernel)?, &read(ramdisk)?)?;
     let failed = image::check(&img, &boot)
