@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.58.1...lpoco-bringup-v0.58.2) - 2026-12-01
+
+### Added
+
+- *(osfact)* a package's glue is a typed mechanism its distribution names (stage 2b) ([#650](https://github.com/linux-phone-oco/lab-tools/pull/650))
+
 ## [0.58.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.58.0...lpoco-bringup-v0.58.1) - 2026-12-01
 
 ### Added

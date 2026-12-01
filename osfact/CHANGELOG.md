@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.21.0...osfact-v0.22.0) - 2026-12-01
+
+### Added
+
+- *(osfact)* a package's glue is a typed mechanism its distribution names (stage 2b) ([#650](https://github.com/linux-phone-oco/lab-tools/pull/650))
+
 ## [0.21.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.20.1...osfact-v0.21.0) - 2026-12-01
 
 ### Added
