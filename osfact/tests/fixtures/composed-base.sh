@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # walleye's own check: the running image is the composed base - the last proven composition plus what this boot adds
 # (docs decision 2026-12-01-bringup-on-the-composed-base). It passes when (1) the kernel is walleye's one kernel, built
 # from int/walleye/proven/v7.3/N (its release ends in -proven-N), (2) the root says what it composes, in the file osfact
