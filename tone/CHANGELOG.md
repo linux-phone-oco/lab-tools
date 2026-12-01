@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.9...lpoco-tone-v0.59.10) - 2026-12-01
+
+### Fixed
+
+- *(osfact)* the firmware service is switched on at a first install only, by the distribution ([#687](https://github.com/linux-phone-oco/lab-tools/pull/687))
+
 ## [0.59.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.8...lpoco-tone-v0.59.9) - 2026-12-01
 
 ### Added
