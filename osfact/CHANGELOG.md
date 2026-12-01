@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.3](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.23.2...osfact-v0.23.3) - 2026-12-01
+
+### Other
+
+- *(osfact)* what it writes names osfact, not the caller lpoco ([#665](https://github.com/linux-phone-oco/lab-tools/pull/665))
+
 ## [0.23.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.23.1...osfact-v0.23.2) - 2026-12-01
 
 ### Other
