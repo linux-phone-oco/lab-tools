@@ -33,6 +33,7 @@ mod job;
 mod keeper;
 mod kernel;
 mod mcp;
+mod notify;
 mod outcome;
 mod phone;
 mod provision;

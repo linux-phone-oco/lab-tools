@@ -411,6 +411,14 @@ contract! {
         ..Input::EMPTY
     };
 
+    LPOCO_ATTENDED_NOTIFY: String = Input {
+        key: "lpoco_attended_notify",
+        ty: Type::String,
+        env: Some(Env::new("LPOCO_ATTENDED_NOTIFY")),
+        summary: "The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.",
+        ..Input::EMPTY
+    };
+
     HOME: String = Input {
         key: "home",
         ty: Type::String,
@@ -425,6 +433,18 @@ pub struct EnvIn {
     pub phone_pass: Option<String>,
     pub microphone: Option<String>,
     pub home: Option<String>,
+    pub notify: Option<String>,
+}
+
+impl EnvIn {
+    /// The notify file: the one named, else lpoco-attended's own under the home.
+    pub fn notify_path(&self) -> std::path::PathBuf {
+        match &self.notify {
+            Some(p) => p.into(),
+            None => std::path::PathBuf::from(self.home.clone().unwrap_or_default())
+                .join(".config/lpoco-attended/notify"),
+        }
+    }
 }
 
 /// Read the declared variables from a resolved command line; a value the contract refuses is said.
@@ -436,6 +456,9 @@ pub fn env_in(r: &argenv_resolve::Resolution) -> Result<EnvIn, String> {
             .map(|m| m.trim().to_string())
             .filter(|m| !m.is_empty()),
         home: Contract::HOME.get_from(r),
+        notify: Contract::LPOCO_ATTENDED_NOTIFY
+            .get_from(r)
+            .filter(|p| !p.trim().is_empty()),
     })
 }
 
