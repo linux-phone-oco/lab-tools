@@ -174,7 +174,7 @@ sysinit = ["udev", "udev-trigger", "udev-settle"]
 boot = ["networking"]
 default = ["udev-postmount", "dbus", "sshd"]
 # [names.packages] needs no entry for these parts: qrtr, rmtfs, tqftpserv, modemmanager are Alpine's own names.
-# neard is in neither the map nor Alpine's index (item alpine-neard-packaged).
+# neard is in our own repository, the distribution's [[repository]] (item alpine-neard-packaged), not in Alpine's index.
 # The init adapter adds rmtfs-openrc, tqftpserv-openrc, modemmanager-openrc for the services.
 
 # lab-tools/osfact/distributions/debian/distribution.toml
@@ -193,8 +193,8 @@ What `osfact pack now --distro alpine --device google-walleye` does: reads the d
 only when named), pulls `qcom/modem-userland` once, composes them (lists add up; anything set twice is refused naming both),
 resolves every neutral name. With the modem part named, Alpine maps every name and the root equals today's - the `-openrc`
 packages and runlevel links now come from the init adapter and the distribution's `[services]`, not from a hand list. With
-the NFC part named it **stops**: `nfc wants neard; alpine neither maps it nor has it (alpine/distribution.toml
-[names.packages], index 3.24 main+community)` - the honest answer while item `alpine-neard-packaged` is open. The same parts
+the NFC part named it composes too: neard and neard-openrc come from the distribution's `[[repository]]` (ours, with its key); a name no
+repository has still **stops**: `PART wants NAME; alpine neither maps it nor has it ([distro] unpackaged)`. The same parts
 for Debian resolve every name; its services come from presets (`rmtfs.service`, `ModemManager.service`) - neither init's
 form written in a part.
 

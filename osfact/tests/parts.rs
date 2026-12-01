@@ -187,6 +187,11 @@ fn the_nfc_part_composes_with_the_shared_distribution_which_takes_our_repository
         ours.repository[0].key_name
     );
     assert_eq!(image.profile.repository[0].key, ours.repository[0].key);
+    // the key's source is the file the front page serves, not the fixture's copy
+    assert_eq!(
+        image.profile.repository[0].key,
+        include_str!("../../packaging/alpine/linux-phone-oco-lab-tools-20261117.rsa.pub")
+    );
     assert!(shared().distro.unpackaged.is_empty());
 }
 
@@ -348,13 +353,12 @@ fn check_reads_the_parts_beside_the_device_and_in_the_commons_and_composes_each_
     let o = osfact(&a);
     let text = said(&o);
     // nfc wants neard, which the shared distribution takes from our repository: the parts compose ("ok: the parts"); what
-    // still stops check is the boot fixture, which holds no msm8998-google-walleye.dtb (the text above, 2026-12-01)
+    // check then goes on to the boot fixture, which is not this item's
     assert!(text.contains("ok: the parts"), "{text}");
     assert!(
         !text.contains("unpackaged") && !text.contains("neither maps it"),
         "{text}"
     );
-    assert!(text.contains("boot.dtb"), "{text}");
 }
 
 #[test]
