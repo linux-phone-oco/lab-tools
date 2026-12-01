@@ -1,7 +1,7 @@
 name: Packages
 
-# A signed Alpine repository on GitHub Pages - lpoco-health for postmarketOS phones -
-# rebuilt after every lpoco-health release (or by hand), so a
+# A signed Alpine repository on GitHub Pages - lpoco-health and lpoco-console-scale for postmarketOS phones -
+# rebuilt after every lpoco-health or lpoco-ffs-acm release (or by hand), so a
 # phone's apk upgrade brings it with the rest of its system. Building, signing, checking,
 # publishing and a real install live in the package conveyor; this repository keeps its declarations
 # (packaging/conveyor.toml), its APKBUILDs and its public key.
