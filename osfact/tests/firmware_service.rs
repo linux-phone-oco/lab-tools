@@ -27,7 +27,8 @@ files = [{ name = "a615_zap.mdt" }, { name = "wlanmdsp.mbn", rename = "wlanmdsp.
 #[test]
 fn the_firmware_package_has_the_service_the_table_the_script_and_a_link_per_file() {
     let layer: Layer = toml::from_str(SURYA).unwrap();
-    let pkg = firmware_service(&layer).expect("a source gives a package");
+    let pkg = firmware_service(&layer, for_init("openrc").unwrap().as_ref())
+        .expect("a source gives a package");
     assert_eq!(pkg.name, "xiaomi-surya-firmware");
     assert_eq!(pkg.depends, vec!["openrc".to_string()]);
     let dsts: Vec<&str> = pkg.items.iter().map(|i| i.dst.as_str()).collect();
@@ -51,17 +52,59 @@ fn the_firmware_package_has_the_service_the_table_the_script_and_a_link_per_file
     assert!(pkg
         .post_install
         .unwrap()
-        .contains("rc-update add xiaomi-surya-firmware sysinit"));
+        .contains("rc-update add xiaomi-surya-firmware sysinit || echo \"xiaomi-surya: rc-update failed; add the service to sysinit by hand\" >&2"));
 }
 
 #[test]
 fn a_layer_with_no_source_has_no_firmware_package() {
     let layer: Layer = toml::from_str("name = \"x\"\n").unwrap();
-    assert!(firmware_service(&layer).is_none());
+    assert!(firmware_service(&layer, for_init("openrc").unwrap().as_ref()).is_none());
 }
 
 #[test]
 fn only_systemd_presets_units() {
     assert!(for_init("systemd").unwrap().presets_units());
     assert!(!for_init("openrc").unwrap().presets_units());
+}
+
+// Source of the systemd shape: systemd.service(5) (Type=oneshot, RemainAfterExit=, ExecStart=) and systemd.special(7)
+// (sysinit.target, the early-boot target a unit joins by WantedBy= in [Install]), systemd.unit(5) (DefaultDependencies=,
+// After=, Before=; unit files are 0644); `systemctl enable` reads [Install]. The ordering mirrors the OpenRC script it
+// replaces (need dev; before hwdrivers): after udevd, before the coldplug trigger. NOT yet proven on a booted root.
+#[test]
+fn under_systemd_the_service_is_a_oneshot_unit_enabled_at_install() {
+    let layer: Layer = toml::from_str(SURYA).unwrap();
+    let init = for_init("systemd").unwrap();
+    let pkg = firmware_service(&layer, init.as_ref()).expect("a source gives a package");
+    assert_eq!(pkg.depends, Vec::<String>::new());
+    let dsts: Vec<&str> = pkg.items.iter().map(|i| i.dst.as_str()).collect();
+    assert_eq!(
+        dsts,
+        [
+            "/usr/libexec/xiaomi-surya-firmware",
+            "/etc/xiaomi-surya-firmware/sources",
+            "/usr/lib/systemd/system/xiaomi-surya-firmware.service",
+            "/lib/firmware/qcom/sm7150/xiaomi/surya/a615_zap.mdt",
+            "/lib/firmware/qcom/sm7150/xiaomi/surya/wlanmdsp.otaupdate",
+        ]
+    );
+    let Source::Text(unit) = &pkg.items[2].source else {
+        panic!("the unit is text")
+    };
+    for line in [
+        "Type=oneshot",
+        "RemainAfterExit=yes",
+        "ExecStart=/usr/libexec/xiaomi-surya-firmware",
+        "WantedBy=sysinit.target",
+        "DefaultDependencies=no",
+        "After=systemd-udevd.service",
+        "Before=systemd-udev-trigger.service sysinit.target",
+    ] {
+        assert!(unit.lines().any(|l| l == line), "unit lacks {line}: {unit}");
+    }
+    let post = pkg.post_install.unwrap();
+    assert_eq!(pkg.items[2].mode, 0o644);
+    assert!(post.contains("! systemctl is-enabled xiaomi-surya-firmware.service"));
+    assert!(post.contains("systemctl enable xiaomi-surya-firmware.service"));
+    assert!(!post.contains("rc-update"));
 }
