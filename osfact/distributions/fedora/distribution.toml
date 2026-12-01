@@ -16,6 +16,7 @@ packages = ["systemd", "openssh-server", "e2fsprogs"]
 
 [package]
 packager = "rpm"
+file_name = "{name}-{version}-1.{arch}.rpm"
 bootimg_tools = ["android-tools"]
 
 [package.dependency]
@@ -24,3 +25,9 @@ form = "{name} {op} {version}"
 [package.export]
 target = "fedora"
 folder = "fedora"
+
+[package.arch]
+independent = "noarch"
+
+[package.arch.names]
+arm64 = "aarch64"

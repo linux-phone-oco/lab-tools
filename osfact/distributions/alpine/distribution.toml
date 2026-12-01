@@ -31,6 +31,8 @@ per_machine_form = "absent"
 # image (source: lpoco-layer's bootimg deps for apk), and the target of an exported tree.
 [package]
 packager = "apk"
+release = "0"
+file_name = "{name}-{version}-r{release}.apk"
 bootimg_tools = ["android-tools-mkbootimg", "kernel-hooks", "kmod", "mkinitfs"]
 
 [package.export]
