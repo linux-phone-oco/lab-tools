@@ -62,10 +62,10 @@ fn shell_server(held: Held) -> u16 {
                 say.push_str("0\r\n");
             } else if cmd.starts_with("mountpoint ") {
                 status = 1;
-            } else if cmd.starts_with("false") {
+            } else if is_false(&cmd) {
                 status = 3;
             }
-            if !cmd.starts_with("false")
+            if !is_false(&cmd)
                 && !cmd.starts_with("mountpoint ")
                 && !cmd.starts_with("printf '\\n__OS")
             {
@@ -75,6 +75,11 @@ fn shell_server(held: Held) -> u16 {
         }
     });
     port
+}
+
+/// A command the stand-in answers with status 3: `false` itself or the check `false` as the device is told it.
+fn is_false(cmd: &str) -> bool {
+    cmd.starts_with("false") || cmd.starts_with("sh -c false")
 }
 
 fn live(shell_port: u16) -> Live {
@@ -416,7 +421,7 @@ fn a_run_writes_every_line_it_sends_and_every_answer_to_its_log() {
         "> gzip -dc /tmp/root.tar.gz | tar -x -C /mm",
         "> rm -f /tmp/root.tar.gz",
         "> setsid chroot /mm /sbin/init > /dev/null 2>&1 &",
-        "> test -e /mm/sbin/init",
+        "> sh -c 'test -e /mm/sbin/init'",
         "> sha256sum /tmp/root.tar.gz",
     ] {
         assert!(text.contains(line), "the log lacks `{line}`:\n{text}");
@@ -449,7 +454,9 @@ fn a_check_that_never_holds_fails_naming_the_step_the_wait_and_the_log() {
     assert!(e.contains("step 3"), "{e}");
     assert!(e.contains("within 2 s"), "{e}");
     assert!(e.contains(log.to_str().unwrap()), "{e}");
-    assert!(std::fs::read_to_string(&log).unwrap().contains("> false"));
+    assert!(std::fs::read_to_string(&log)
+        .unwrap()
+        .contains("> sh -c false"));
 }
 
 #[test]
@@ -467,7 +474,7 @@ fn check_wait_reaches_the_plan_and_the_dry_run_prints_what_enter_runs() {
         "on the device: mount -t tmpfs -o size=400m tmpfs /mm",
         "on the device: gzip -dc /tmp/root.tar.gz | tar -x -C /mm",
         "on the device: setsid chroot /mm /sbin/init > /dev/null 2>&1 &",
-        "on the device: test -e /mm/sbin/init (tried every second for 120 s)",
+        "on the device: sh -c 'test -e /mm/sbin/init' (tried every second for 120 s)",
     ] {
         assert!(said.contains(line), "the dry run lacks `{line}`:\n{said}");
     }
@@ -508,7 +515,7 @@ impl Device for SlowRoot {
         self.inner.connect(w)
     }
     fn shell(&mut self, c: &str, w: u32) -> Result<Shell, String> {
-        if c.starts_with("test -e /mm/sbin/init") && self.tries_left > 0 {
+        if c.starts_with("sh -c 'test -e /mm/sbin/init") && self.tries_left > 0 {
             self.tries_left -= 1;
             return Ok(Shell {
                 status: 1,

@@ -465,7 +465,7 @@
           "type": "string"
         },
         "check": {
-          "description": "Must succeed once the command is started.",
+          "description": "One shell line, run by `sh -c` on the device (over ssh to the root after a switch-root): `&&`, `||`, a pipe or\n`;` join commands, and a quote the line opens must close. It must end with status 0 once the root is started.\nNot a list of words: refused at read when empty, with a line break or other control character, or with a quote\nthat does not close.",
           "type": [
             "string",
             "null"

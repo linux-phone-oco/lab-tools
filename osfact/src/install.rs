@@ -181,6 +181,10 @@ pub struct Step {
     pub size_mib: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// One shell line, run by `sh -c` on the device (over ssh to the root after a switch-root): `&&`, `||`, a pipe or
+    /// `;` join commands, and a quote the line opens must close. It must end with status 0 once the root is started.
+    /// Not a list of words: refused at read when empty, with a line break or other control character, or with a quote
+    /// that does not close.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
     /// enter: seconds the check may take to hold, tried every second ([`DEFAULT_CHECK_WAIT`] when not declared).
@@ -486,19 +490,23 @@ pub fn read(text: &str) -> Result<Plan, String> {
     let mut quoted = Vec::new();
     for (n, s) in i.step.iter().enumerate() {
         let at = format!("step {} ({:?} {})", n + 1, s.action, s.write);
-        let mut say = |key: &str, v: &Option<String>, argv: bool| {
+        let mut say = |key: &str, v: &Option<String>, form: Form| {
             if let Some(v) = v {
-                let r = if argv { command_line(v) } else { path(v) };
+                let r = match form {
+                    Form::Path => path(v),
+                    Form::Words => command_line(v),
+                    Form::ShellLine => shell_line(v),
+                };
                 if let Err(why) = r {
                     quoted.push(format!("{at}: {key} = {v:?}: {why}"));
                 }
             }
         };
-        say("to", &s.to, false);
-        say("root", &s.root, false);
-        say("receive", &s.receive, true);
-        say("command", &s.command, true);
-        say("check", &s.check, true);
+        say("to", &s.to, Form::Path);
+        say("root", &s.root, Form::Path);
+        say("receive", &s.receive, Form::Words);
+        say("command", &s.command, Form::Words);
+        say("check", &s.check, Form::ShellLine);
     }
     if let Some(c) = &i.way_back.command {
         if c.chars().any(char::is_control) {
@@ -556,6 +564,30 @@ fn command_line(v: &str) -> Result<String, String> {
         .map(|w| word(w))
         .collect::<Result<Vec<_>, _>>()
         .map(|w| w.join(" "))
+}
+
+/// How a value of the plan is said on the device: as one path, as the words of one command, or as one shell line.
+#[derive(Clone, Copy)]
+enum Form {
+    Path,
+    Words,
+    ShellLine,
+}
+
+/// A check as the device is told it: one shell line, run as written by `sh -c`, so `&&`, `||`, a pipe or `;` join
+/// commands (as the way back's own command already does; Docker's shell form says the same). Refused when it is not
+/// one line of one piece: empty, a line break or other control character, a quote that does not close.
+fn shell_line(v: &str) -> Result<String, String> {
+    if v.trim().is_empty() {
+        return Err("it is empty (the check is one shell line, run by sh -c)".into());
+    }
+    if v.chars().any(char::is_control) {
+        return Err("it holds a control character (the check is one shell line, run by sh -c: no line break, ^C, NUL ...)".into());
+    }
+    if shlex::split(v).is_none() {
+        return Err("its quotes do not close (the check is one shell line, run by sh -c)".into());
+    }
+    Ok(format!("sh -c {}", word(v)?))
 }
 
 fn image<'a>(i: &'a Install, name: &str) -> &'a Image {
@@ -1025,7 +1057,7 @@ fn enter_lines(i: &Install, s: &Step) -> Result<EnterLines, String> {
         check: s
             .check
             .as_deref()
-            .map(|c| say("check", command_line(c)))
+            .map(|c| say("check", shell_line(c)))
             .transpose()?,
         check_wait: s.check_wait.unwrap_or(DEFAULT_CHECK_WAIT),
     })

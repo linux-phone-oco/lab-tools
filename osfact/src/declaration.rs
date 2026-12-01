@@ -83,7 +83,10 @@ pub struct Root {
     pub how: Option<Enter>,
     /// Started in the chroot, or the init the switch_root hands over to.
     pub command: String,
-    /// Must succeed once the command is started.
+    /// One shell line, run by `sh -c` on the device (over ssh to the root after a switch-root): `&&`, `||`, a pipe or
+    /// `;` join commands, and a quote the line opens must close. It must end with status 0 once the root is started.
+    /// Not a list of words: refused at read when empty, with a line break or other control character, or with a quote
+    /// that does not close.
     pub check: Option<String>,
     /// Seconds the check may take to hold, tried every second (10 when not declared).
     pub check_wait: Option<u32>,
