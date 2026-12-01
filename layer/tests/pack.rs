@@ -4,8 +4,8 @@
 //! format's own glue (systemd preset, initramfs module list) in a boot package that apk does not get.
 
 use lpoco_layer::{
-    check, kernel_package, materialize, nfpm_yaml, packages, post_install, refuse_overlaps, stale,
-    Format,
+    check, check_table, join_scripts, kernel_package, materialize, nfpm_yaml, packages,
+    post_install, refuse_overlaps, stale, Format,
 };
 use lpoco_manifest::Manifest;
 use std::fs;
@@ -864,4 +864,90 @@ fn each_format_reads_its_own_table() {
     let tools = |f: Format| f.table().bootimg_tools.clone();
     assert_eq!(tools(Format::Deb), ["mkbootimg"]);
     assert_eq!(tools(Format::Archlinux), ["android-tools", "python"]);
+}
+
+// The distribution files of osfact always name every mechanism, so the refusals for a table that lacks one are reached
+// through `check_table` with the real table of a format and one mechanism taken out (the refusals are those of
+// layer/src/lib.rs `check`; the keys are those of osfact/distributions/*/distribution.toml `[package]`).
+
+const FIRMWARE: &str = r#"
+[layer]
+name = "xiaomi-surya"
+
+[layer.firmware]
+method = "extract-from-partitions"
+compatible = "xiaomi,surya"
+
+[[layer.firmware.source]]
+partition = "vendor"
+origin = "firmware"
+destination = "qcom/sm7150/xiaomi/surya"
+files = [{ name = "a615_zap.mdt" }]
+"#;
+
+#[test]
+fn a_distribution_that_names_no_first_install_refuses_a_layer_with_units() {
+    let m = Manifest::parse(DEVICE).unwrap();
+    let layer = m.layer.as_ref().unwrap();
+    let mut table = Format::Deb.table().clone();
+    assert!(check_table(layer, Format::Deb, &table).is_ok());
+    table.first_install = None;
+    let e = check_table(layer, Format::Deb, &table).unwrap_err();
+    assert!(e.contains("first_install"), "{e}");
+    // apk enables nothing by a preset, so a layer with units needs no first_install there
+    let mut apk = Format::Apk.table().clone();
+    apk.first_install = None;
+    assert!(check_table(layer, Format::Apk, &apk).is_ok());
+}
+
+#[test]
+fn a_distribution_that_names_no_initramfs_tool_refuses_a_layer_with_modules() {
+    let m = Manifest::parse(DEVICE).unwrap();
+    let layer = m.layer.as_ref().unwrap();
+    let mut table = Format::Rpm.table().clone();
+    table.initramfs = None;
+    let e = check_table(layer, Format::Rpm, &table).unwrap_err();
+    assert!(e.contains("initramfs"), "{e}");
+    let mut no_modules = layer.clone();
+    no_modules.initramfs = None;
+    assert!(check_table(&no_modules, Format::Rpm, &table).is_ok());
+}
+
+#[test]
+fn a_distribution_that_names_no_firmware_kind_refuses_a_layer_with_firmware() {
+    let m = Manifest::parse(FIRMWARE).unwrap();
+    let layer = m.layer.as_ref().unwrap();
+    let mut table = Format::Apk.table().clone();
+    assert!(check_table(layer, Format::Apk, &table).is_ok());
+    table.firmware = None;
+    let e = check_table(layer, Format::Apk, &table).unwrap_err();
+    assert!(e.contains("firmware"), "{e}");
+}
+
+#[test]
+fn a_distribution_that_names_no_boot_trigger_refuses_an_android_boot_image() {
+    let m = Manifest::parse(DEVICE).unwrap();
+    let mut layer = m.layer.clone().unwrap();
+    layer.boot.as_mut().unwrap().method = lpoco_manifest::BootMethod::AndroidBootimg;
+    let layer = &layer;
+    let mut table = Format::Apk.table().clone();
+    assert!(check_table(layer, Format::Apk, &table).is_ok());
+    table.boot_trigger = None;
+    let e = check_table(layer, Format::Apk, &table).unwrap_err();
+    assert!(e.contains("boot_trigger"), "{e}");
+}
+
+#[test]
+fn two_scripts_of_one_package_are_one_script_with_one_shebang() {
+    let a = Some("#!/bin/sh\necho first\n".to_string());
+    let b = Some("#!/bin/sh\necho second\n".to_string());
+    assert_eq!(
+        join_scripts(a.clone(), b.clone()).unwrap(),
+        "#!/bin/sh\necho first\necho second\n"
+    );
+    assert_eq!(join_scripts(a.clone(), None), a);
+    assert_eq!(join_scripts(None, b.clone()), b);
+    assert_eq!(join_scripts(None, None), None);
+    // a second script of its shebang line only adds nothing
+    assert_eq!(join_scripts(a.clone(), Some("#!/bin/sh".into())), a);
 }
