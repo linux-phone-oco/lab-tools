@@ -27,12 +27,19 @@ pub struct Wiring {
 pub trait InitSystem {
     /// Enables SERVICE (the init's name for it) of PACKAGE at LEVEL, or says why the init cannot.
     fn enable(&self, service: &str, package: &str, level: &str) -> Result<Wiring, String>;
+
+    /// Whether the init switches a unit on by a preset its package ships (systemd), as against a link in the root (OpenRC).
+    fn presets_units(&self) -> bool;
 }
 
 /// Runlevel links to `/etc/init.d` scripts, each script in the package's `-openrc` subpackage.
 struct Openrc;
 
 impl InitSystem for Openrc {
+    fn presets_units(&self) -> bool {
+        false
+    }
+
     fn enable(&self, service: &str, package: &str, level: &str) -> Result<Wiring, String> {
         let path = format!("etc/runlevels/{level}/{service}");
         Ok(Wiring {
@@ -51,6 +58,10 @@ impl InitSystem for Openrc {
 struct Systemd;
 
 impl InitSystem for Systemd {
+    fn presets_units(&self) -> bool {
+        true
+    }
+
     fn enable(&self, service: &str, _package: &str, level: &str) -> Result<Wiring, String> {
         if level != PART_LEVEL {
             return Err(format!(
