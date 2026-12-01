@@ -13,6 +13,11 @@ use osfact::mechanism;
 use osfact::nfpm::Source;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::sync::Mutex;
+
+/// A freshly written script must not be exec'd while another thread forks with its write fd open (ETXTBSY):
+/// writing the stub and running a plugin take this lock.
+static EXEC: Mutex<()> = Mutex::new(());
 
 /// A scratch directory with the plugin and a stub image script that records its arguments.
 struct Rig {
@@ -21,7 +26,8 @@ struct Rig {
 
 impl Rig {
     fn new(case: &str) -> Rig {
-        let dir = std::env::temp_dir().join(format!(
+        let _g = EXEC.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
             "osfact-kernel-install-{}-{case}",
             std::process::id()
         ));
@@ -32,13 +38,17 @@ impl Rig {
         std::fs::write(&stub, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n").unwrap();
         std::fs::set_permissions(&stub, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        let items = mechanism::boot_trigger(
+        let mut items = mechanism::boot_trigger(
             BootTriggerKind::KernelInstall,
             "p",
             stub.to_str().unwrap(),
             "unused",
         );
-        let Source::Text(body) = &items[1].source else {
+        let plugin = items
+            .iter()
+            .position(|i| i.dst.starts_with("/usr/lib/kernel/install.d/"))
+            .expect("an install.d plugin");
+        let Source::Text(body) = &items.remove(plugin).source else {
             panic!("the plugin is text")
         };
         std::fs::write(dir.join("plugin"), body).unwrap();
@@ -48,6 +58,7 @@ impl Rig {
         std::fs::write(self.dir.join(rel), "x").unwrap();
     }
     fn run(&self, args: &[&str]) -> Output {
+        let _g = EXEC.lock().unwrap_or_else(|e| e.into_inner());
         Command::new("sh")
             .arg(self.dir.join("plugin"))
             .args(args)
@@ -131,7 +142,7 @@ fn the_fifth_argument_is_appended_to_the_staging_initrds_name() {
     let elsewhere = r.at("staging/initrd.img-6.1.0-w-extra");
     r.touch("staging/initrd.img-6.1.0-w-extra");
     let e = r.entry();
-    // $staging/initrd.img-$2$5: the fifth argument is appended to the name, as the code's glob does
+    // the plugin looks for $staging/initrd.img-$2$5; its source is the plugin before stage 2b (591e36a^), not kernel-install(8), which gives the initrds as $5.. - this pins what it does
     let o = r.run(&["add", "6.1.0-w", &e, "/k", "-extra"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(r.image_script_args()[4], elsewhere);
