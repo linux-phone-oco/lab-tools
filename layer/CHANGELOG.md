@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.59.6...lpoco-layer-v0.59.7) - 2026-12-01
+
+### Added
+
+- *(health)* after-boot and an OpenRC script, the health run once after boot ([#676](https://github.com/linux-phone-oco/lab-tools/pull/676))
+
 ## [0.59.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.59.5...lpoco-layer-v0.59.6) - 2026-12-01
 
 ### Added
