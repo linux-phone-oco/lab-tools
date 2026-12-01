@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.11...lpoco-tone-v0.59.12) - 2026-12-01
+
+### Added
+
+- *(ffs-acm)* console-scale sets the console font from the panel's own size by phoc's rule ([#691](https://github.com/linux-phone-oco/lab-tools/pull/691))
+
 ## [0.59.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.10...lpoco-tone-v0.59.11) - 2026-12-01
 
 ### Added
