@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.56.9...lpoco-lab-v0.57.0) - 2026-12-01
+
+### Added
+
+- *(osfact)* [**breaking**] [layer], [boot], [[install.step]] are typed in osfact, re-exported by lpoco-manifest ([#635](https://github.com/linux-phone-oco/lab-tools/pull/635))
+
 ## [0.56.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.56.8...lpoco-lab-v0.56.9) - 2026-12-01
 
 ### Added
