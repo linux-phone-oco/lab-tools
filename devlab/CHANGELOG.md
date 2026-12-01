@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.8...lpoco-lab-v0.59.9) - 2026-12-01
+
+### Added
+
+- *(osfact)* the firmware service is the init's own shape (OpenRC script, systemd unit) ([#683](https://github.com/linux-phone-oco/lab-tools/pull/683))
+
 ## [0.59.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.7...lpoco-lab-v0.59.8) - 2026-12-01
 
 ### Added
