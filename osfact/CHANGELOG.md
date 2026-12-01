@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.1...osfact-v0.26.2) - 2026-12-01
+
+### Fixed
+
+- *(packaging)* lpoco-console-scale deliverable - pkgver 0.59.13 and the tarball's sha512 ([#695](https://github.com/linux-phone-oco/lab-tools/pull/695))
+
 ## [0.26.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.0...osfact-v0.26.1) - 2026-12-01
 
 ### Added
