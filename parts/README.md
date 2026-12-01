@@ -8,3 +8,4 @@ The words and the rules: [`osfact/docs/design.md`](../osfact/docs/design.md); ch
 | folder | what it holds |
 |---|---|
 | `qcom/` | parts shared by Qualcomm phones: `modem-userland` (the IPC router, the remote file system, TFTP for the DSPs) |
+| `console/` | parts every device with a panel can take: `readable` (the console font chosen at boot from the panel's own size: kbd, Terminus, modetest and the `lpoco-console-scale` service) |

@@ -39,6 +39,7 @@ jobs:
     outputs:
       health: ${{ steps.tag.outputs.health }}
       neard: ${{ steps.tag.outputs.neard }}
+      console: ${{ steps.tag.outputs.console }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +53,7 @@ jobs:
         run: |
           git fetch --tags --force
           newest() { git tag --list "$1" --sort=-v:refname | head -n1; }
-          health=""; neard=""
+          health=""; neard=""; console=""
           case "$EVENT" in
             workflow_dispatch) given="$INPUT_TAG" ;;
             *) given=""; health="$(git tag --points-at "$HEAD_SHA" | grep -E '^lpoco-health-v[0-9]' | head -n1 || true)" ;;
@@ -60,12 +61,14 @@ jobs:
           case "$given" in
             lpoco-health-v*) health="$given" ;;
             neard-v*) neard="$given" ;;
-            "") if [ "$EVENT" = workflow_dispatch ]; then health="$(newest 'lpoco-health-v*')"; neard="$(newest 'neard-v*')"; fi ;;
-            *) echo "a tag that is neither lpoco-health-v nor neard-v: $given" >&2; exit 1 ;;
+            lpoco-ffs-acm-v*) console="$given" ;;
+            "") if [ "$EVENT" = workflow_dispatch ]; then health="$(newest 'lpoco-health-v*')"; neard="$(newest 'neard-v*')"; console="$(newest 'lpoco-ffs-acm-v*')"; fi ;;
+            *) echo "a tag that is neither lpoco-health-v, neard-v nor lpoco-ffs-acm-v: $given" >&2; exit 1 ;;
           esac
           echo "health=$health" >> "$GITHUB_OUTPUT"
           echo "neard=$neard" >> "$GITHUB_OUTPUT"
-          echo "release tags: lpoco-health ${health:-none}, neard ${neard:-none}"
+          echo "console=$console" >> "$GITHUB_OUTPUT"
+          echo "release tags: lpoco-health ${health:-none}, neard ${neard:-none}, lpoco-console-scale ${console:-none}"
   alpine:
     name: the package conveyor - lpoco-health
     needs: tag
@@ -93,5 +96,20 @@ jobs:
     with:
       tag: ${{ needs.tag.outputs.neard }}
       declaration: packaging/neard/conveyor.toml
+    secrets:
+      APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+  alpine-console-scale:
+    name: the package conveyor - lpoco-console-scale
+    # after neard's job (the pages are one repository), whether or not that job ran
+    needs: [tag, alpine, alpine-neard]
+    if: ${{ !cancelled() && needs.alpine.result != 'failure' && needs.alpine-neard.result != 'failure' && needs.tag.outputs.console != '' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: linux-package-distribution-oco/conveyor/.github/workflows/alpine.yml@v1
+    with:
+      tag: ${{ needs.tag.outputs.console }}
+      declaration: packaging/console-scale/conveyor.toml
     secrets:
       APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}

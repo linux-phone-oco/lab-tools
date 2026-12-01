@@ -1,0 +1,30 @@
+# console-scale: sets the console font from the panel's own physical size at boot (docs decision
+# 2026-12-01-console-scale-from-the-panels-own-size-at-boot), with its OpenRC script as the -openrc subpackage. It is the
+# console-scale program of lab-tools' lpoco-ffs-acm crate, released with the lpoco family; the part console/readable names it.
+# Published by the package conveyor (packaging/console-scale/conveyor.toml) beside lpoco-health and neard in one signed
+# repository: pkgver and the checksum are filled in for each release tag, as lpoco-health's are.
+# Origin: written in this repository (linux-phone-oco/lab-tools), source at the release tag below
+pkgname=lpoco-console-scale
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Sets the console font from the panel's own physical size at boot (linux-phone-oco)"
+url="https://github.com/linux-phone-oco/lab-tools"
+arch="aarch64 x86_64"
+license="MIT OR Apache-2.0"
+depends="kbd font-terminus"
+makedepends="cargo"
+subpackages="$pkgname-openrc"
+options="net !check"
+source="$pkgname-$pkgver.tar.gz::https://github.com/linux-phone-oco/lab-tools/archive/refs/tags/lpoco-ffs-acm-v$pkgver.tar.gz"
+builddir="$srcdir/lab-tools-lpoco-ffs-acm-v$pkgver"
+
+build() {
+	cargo build --release --locked -p lpoco-ffs-acm --bin console-scale
+}
+
+package() {
+	install -Dm755 target/release/console-scale "$pkgdir"/usr/bin/console-scale
+	install -Dm755 packaging/console-scale/lpoco-console-scale.initd "$pkgdir"/etc/init.d/lpoco-console-scale
+}
+
+sha512sums=""

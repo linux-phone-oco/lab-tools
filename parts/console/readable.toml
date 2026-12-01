@@ -1,0 +1,8 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: docs decision 2026-12-01-console-scale-from-the-panels-own-size-at-boot. kbd holds setfont (and -d, which doubles a
+# font), font-terminus the ter-v*n fonts, libdrm-tests the modetest the health check console-readable reads the panel's size
+# with; lpoco-console-scale is the step (ffs-acm's console-scale) and its OpenRC script, packaged in packaging/console-scale.
+for = "a readable text console on any device: at boot the font is chosen from the panel's own physical size, by phoc's rule"
+packages = ["kbd", "font-terminus", "libdrm-tests", "lpoco-console-scale"]
+services = ["lpoco-console-scale"]
+health = ["console-readable"]
