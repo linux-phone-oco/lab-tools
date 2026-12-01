@@ -15,6 +15,8 @@ pub struct Notify {
     server: String,
     topic: String,
     token: Option<String>,
+    /// The program that calls the server: curl (a test names a shim that records its arguments).
+    curl: std::path::PathBuf,
 }
 
 impl Notify {
@@ -40,6 +42,7 @@ impl Notify {
             server: need("server")?.trim_end_matches('/').to_string(),
             topic: need("topic")?,
             token: get("token"),
+            curl: "curl".into(),
         })
     }
 
@@ -57,7 +60,7 @@ impl Notify {
             self.server,
             self.topic
         );
-        let mut c = Command::new("curl")
+        let mut c = Command::new(&self.curl)
             .args([
                 "-sS",
                 "--fail",
@@ -190,6 +193,27 @@ pub mod tests {
         );
         assert!(s[0].1.contains("Bearer tk_secret"), "{}", s[0].1);
         assert_eq!(s[0].2, "r: UNHEALTHY: 1 failing - wifi/x");
+    }
+
+    #[test]
+    fn the_token_is_on_curls_standard_input_never_in_its_arguments() {
+        let f = file("argv", 1, "token: tk_secret\n");
+        let shim = f.with_file_name("curl");
+        let argv = f.with_file_name("argv");
+        std::fs::write(
+            &shim,
+            format!(
+                "#!/bin/sh\necho \"$@\" > {}\ncat > /dev/null\n",
+                argv.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut n = Notify::read(&f).unwrap();
+        n.curl = shim;
+        n.publish("t", "b").unwrap();
+        let said = std::fs::read_to_string(argv).unwrap();
+        assert!(!said.contains("tk_secret"), "{said}");
     }
 
     #[test]

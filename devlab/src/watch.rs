@@ -14,6 +14,13 @@ use anyhow::Result;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// What names a failure in the phone's verdict: its failing checks, not the run stamp, the evidence path
+/// or the conditions around them (health prints `STAMP: UNHEALTHY: N failing of M - CHECKS; evidence in PATH [conditions: ..]`).
+fn failing(verdict: &str) -> &str {
+    let after = verdict.split_once(" - ").map_or(verdict, |(_, r)| r);
+    after.split_once("; evidence in").map_or(after, |(c, _)| c)
+}
+
 /// What the journal says about a boot: the phone's verdict when it is unhealthy, or nothing when all is well.
 pub fn alert_text(codename: &str, well: bool, verdict: &str) -> Option<String> {
     (!well).then(|| format!("{codename}: {verdict}"))
@@ -27,18 +34,19 @@ pub enum Said {
     WellAgain,
 }
 
-/// What was last said unhealthy: a change is said once, the same words again are not.
+/// The failing checks last said unhealthy: a change is said once, the same ones at the next boot are not.
 #[derive(Default)]
 pub struct Alerting(Option<String>);
 
 impl Alerting {
     pub fn observe(&mut self, text: Option<String>) -> Option<Said> {
-        let said = match (&text, &self.0) {
-            (Some(t), a) if a.as_ref() != Some(t) => Some(Said::Unhealthy(t.clone())),
-            (None, Some(_)) => Some(Said::WellAgain),
+        let key = text.as_deref().map(failing);
+        let said = match (&text, &key, &self.0) {
+            (Some(t), Some(k), a) if a.as_deref() != Some(*k) => Some(Said::Unhealthy(t.clone())),
+            (None, _, Some(_)) => Some(Said::WellAgain),
             _ => None,
         };
-        self.0 = text;
+        self.0 = key.map(str::to_string);
         said
     }
 }
@@ -52,7 +60,7 @@ pub fn watch(device: &Device, manifest_dir: &Path) -> Result<()> {
     let codename = &device.device.codename;
     let mut last_boot: Option<String> = None;
     let mut alerting = Alerting::default();
-    let notify = notify_at_start();
+    let notify = notify_at_start(&crate::cli::env().notify_path());
     let mut due: Option<Instant> = None;
     println!(
         "lpoco-lab watch: {codename} - after every boot, its own health report, gathered and landed"
@@ -107,9 +115,8 @@ pub fn say(said: &Said, codename: &str, notify: Option<&Notify>) {
 }
 
 /// The notify file lpoco-attended uses, read once at the start: without one the journal is all, and that is said once.
-fn notify_at_start() -> Option<Notify> {
-    let path = crate::cli::env().notify_path();
-    match Notify::read(&path) {
+fn notify_at_start(path: &Path) -> Option<Notify> {
+    match Notify::read(path) {
         Ok(n) => Some(n),
         Err(e) => {
             println!("lpoco-lab watch: {e} - changes of health are in the journal only");
@@ -200,6 +207,20 @@ mod change_tests {
     }
 
     #[test]
+    fn the_same_failure_in_a_later_run_is_not_said_again() {
+        // health's own shape: a run stamp, the checks, an evidence path that holds the stamp, conditions
+        let v = |stamp: &str, cond: &str| {
+            format!("{stamp}: UNHEALTHY: 1 failing of 34 - wifi/x (d); evidence in /var/lib/lpoco-health/{stamp}.evidence{cond}")
+        };
+        let mut a = Alerting::default();
+        assert!(a.observe(bad(&v("20261201-101500", ""))).is_some());
+        assert_eq!(
+            a.observe(bad(&v("20261201-153000", " [conditions: hot]"))),
+            None
+        );
+    }
+
+    #[test]
     fn another_failure_is_a_change_and_said() {
         let mut a = Alerting::default();
         a.observe(bad("r: UNHEALTHY: 1 failing - wifi/x"));
@@ -256,7 +277,11 @@ mod publish_tests {
 
     #[test]
     fn with_no_notify_file_the_journal_is_all_and_nothing_stops() {
-        assert!(Notify::read(std::path::Path::new("/nonexistent/notify")).is_err());
+        assert!(notify_at_start(std::path::Path::new("/nonexistent/notify")).is_none());
+        let open = file("open", 1, "");
+        std::fs::set_permissions(&open, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .unwrap();
+        assert!(notify_at_start(&open).is_none());
         say(
             &Said::Unhealthy("walleye: r: UNHEALTHY".into()),
             "walleye",
