@@ -846,3 +846,22 @@ fn an_apk_says_its_release_so_its_version_is_the_one_its_file_name_and_the_index
     assert!(yaml(Format::Apk).contains("release: \"0\"\n"));
     assert!(!yaml(Format::Deb).contains("release:"));
 }
+
+/// Each format reads its own distribution file's table (the row is chosen by the file's format, not by position);
+/// the expected words are the old code's: `Format::token()` as nfpm's packager, and EXPORT_TARGETS of lab-tools 64d1fcd.
+#[test]
+fn each_format_reads_its_own_table() {
+    for (f, target, folder) in [
+        (Format::Deb, "debian", "debian"),
+        (Format::Rpm, "fedora", "fedora"),
+        (Format::Archlinux, "arch", "arch"),
+        (Format::Apk, "alpine", "alpine"),
+    ] {
+        assert_eq!(f.table().packager, f.token());
+        let e = f.table().export.as_ref().unwrap();
+        assert_eq!((e.target.as_str(), e.folder.as_str()), (target, folder));
+    }
+    let tools = |f: Format| f.table().bootimg_tools.clone();
+    assert_eq!(tools(Format::Deb), ["mkbootimg"]);
+    assert_eq!(tools(Format::Archlinux), ["android-tools", "python"]);
+}

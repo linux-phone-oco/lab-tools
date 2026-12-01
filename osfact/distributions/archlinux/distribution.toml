@@ -1,0 +1,23 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
+# Arch Linux as a distribution file, for its [package] table only: no root adapter for format archlinux exists yet,
+# so its [distro] (a rolling release, the mirror, the base set) says only where the distribution is and is not built
+# from. What lpoco-layer reads from it today is [package] (decision 2026-12-01-osfact-package-format-differences-are-data).
+# Arch's mkbootimg is a python script that android-tools does not pull in (found in the archlinux container, as
+# layer/tests/bootimg_containers.rs runs it).
+# Table-only: `osfact check` refuses it until osfact has an adapter for this format (tests/nfpm_model.rs pins that).
+[distro]
+name = "archlinux"
+format = "archlinux"
+release = "rolling"
+mirror = "https://geo.mirror.pkgbuild.com"
+repositories = ["core", "extra"]
+init = "systemd"
+packages = ["base", "openssh"]
+
+[package]
+packager = "archlinux"
+bootimg_tools = ["android-tools", "python"]
+
+[package.export]
+target = "arch"
+folder = "arch"

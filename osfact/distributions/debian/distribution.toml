@@ -1,0 +1,39 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
+# Debian as a distribution file. Its [distro] is the second distro's profile of tests/fixtures/distros/debian.toml
+# (the research of item osfact-root-deb makes the root tree; osfact has no adapter for format deb yet, so no root is
+# built from this file). What lpoco-layer reads from it today is [package]: how a deb writes a dependency bound, the
+# packages whose tools write a phone's boot image, its export target (decision
+# 2026-12-01-osfact-package-format-differences-are-data; sources: layer/tests/pack.rs, the dependency forms of a deb).
+# Table-only: `osfact check` refuses it until osfact has an adapter for this format (tests/nfpm_model.rs pins that).
+[distro]
+name = "debian"
+format = "deb"
+release = "trixie"
+mirror = "https://deb.debian.org/debian"
+repositories = ["main", "non-free-firmware"]
+init = "systemd"
+packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
+
+# deb's bare < and > mean <= and >=: its strict forms are << and >> (Debian policy 7.1)
+[package]
+packager = "deb"
+bootimg_tools = ["mkbootimg"]
+
+[package.dependency]
+form = "{name} ({op} {version})"
+
+[package.dependency.operators]
+"<" = "<<"
+">" = ">>"
+
+[package.export]
+target = "debian"
+folder = "debian"
+
+# The neutral names a part uses, as tests/fixtures/distros/debian.toml carries them (qrtr is the package qrtr-tools;
+# ModemManager is the unit's own spelling, systemd.unit(5)).
+[names.packages]
+qrtr = ["qrtr-tools"]
+
+[names.services]
+modemmanager = "ModemManager"
