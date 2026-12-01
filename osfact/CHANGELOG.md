@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.23.1...osfact-v0.23.2) - 2026-12-01
+
+### Other
+
+- *(osfact)* materialize, kernel_package and bootimg_script tested in osfact ([#661](https://github.com/linux-phone-oco/lab-tools/pull/661))
+
 ## [0.23.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.23.0...osfact-v0.23.1) - 2026-12-01
 
 ### Other
