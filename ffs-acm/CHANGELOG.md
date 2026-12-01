@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.59.0...lpoco-ffs-acm-v0.59.1) - 2026-12-01
+
+### Other
+
+- *(layer)* refusals of a table lacking a mechanism, and join_scripts, tested at the layer ([#656](https://github.com/linux-phone-oco/lab-tools/pull/656))
+
 ## [0.59.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.58.2...lpoco-ffs-acm-v0.59.0) - 2026-12-01
 
 ### Added
