@@ -26,6 +26,17 @@ required_paths = ["sbin/init"]
 per_machine = ["etc/machine-id"]
 per_machine_form = "absent"
 
+# What this format says that a program writing packages needs (decision 2026-12-01-osfact-package-format-differences-are-data):
+# nfpm's key for it, how a version bound is written (apk: NAME<op>VERSION), the packages whose tools write a phone's boot
+# image (source: lpoco-layer's bootimg deps for apk), and the target of an exported tree.
+[package]
+packager = "apk"
+bootimg_tools = ["android-tools-mkbootimg", "kernel-hooks", "kmod", "mkinitfs"]
+
+[package.export]
+target = "alpine"
+folder = "alpine"
+
 [services]
 sysinit = ["udev", "udev-trigger", "udev-settle"]
 boot = ["networking"]
