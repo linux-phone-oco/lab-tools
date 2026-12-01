@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.7...lpoco-tone-v0.59.8) - 2026-12-01
+
+### Added
+
+- *(devlab)* watch publishes a change of the phone's health through the notify file ([#679](https://github.com/linux-phone-oco/lab-tools/pull/679))
+
 ## [0.59.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.6...lpoco-tone-v0.59.7) - 2026-12-01
 
 ### Added
