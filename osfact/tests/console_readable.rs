@@ -10,8 +10,8 @@
 //!   modetest);
 //! the check's id: health/suite/checks/base/81-console-readable.sh (`say console-readable ...`);
 //! kbd holds usr/sbin/setfont and font-terminus the ter-v*n fonts, libdrm-tests /usr/bin/modetest: the Alpine package index
-//!   of 2026-12-01, as the research source alpine-kmscon-testing and tests/fixtures/google-walleye/parts/lab/console-font.toml
-//!   (google-walleye-lab, parts/lab/console-font.toml at its origin/main) record;
+//!   of 2026-12-01 (docs source alpine-kmscon-testing; read by hand, not asserted here) and google-walleye-lab's
+//!   parts/lab/console-font.toml (at its origin/main), which this part replaces;
 //! the service link and the `-openrc` subpackage: OpenRC's rc-update and Alpine's own packaging, as tests/parts.rs
 //!   (the nfc part) has them;
 //! the package recipe's shape: packaging/neard (its sibling) and tests/packaged_neard.rs.
@@ -78,7 +78,14 @@ fn walleye_composes_with_console_readable_and_gets_its_packages_service_and_chec
 fn console_readable_names_nothing_of_one_device_or_distribution() {
     // a commons part is for any device: it holds no device value and no file, and the shared distribution maps its names
     let text = std::fs::read_to_string(manifest().join("../parts/console/readable.toml")).unwrap();
-    for word in ["walleye", "alpine", "debian", "fedora", "arch"] {
+    for word in [
+        "walleye",
+        "alpine",
+        "debian",
+        "fedora",
+        "archlinux",
+        "postmarketos",
+    ] {
         assert!(
             !text.to_lowercase().contains(word),
             "{word} in console/readable.toml"
@@ -111,4 +118,39 @@ fn the_step_is_packaged_beside_neard_in_the_one_repository() {
     for key in ["key", "release", "repo", "archs"] {
         assert_eq!(ours["alpine"][key], health["alpine"][key], "alpine.{key}");
     }
+}
+
+#[test]
+fn the_recipe_the_script_the_bin_and_the_workflow_agree() {
+    // sources: packaging/neard and tests/packaged_neard.rs (the shape of a package of the one repository); ffs-acm/Cargo.toml
+    // [[bin]] (the program's name); .github/workflows/packages.yml (the job)
+    let dir = manifest().join("../packaging/console-scale");
+    let apkbuild = std::fs::read_to_string(dir.join("APKBUILD")).unwrap();
+    let ours: toml::Value =
+        toml::from_str(&std::fs::read_to_string(dir.join("conveyor.toml")).unwrap()).unwrap();
+    let pkgname = apkbuild
+        .lines()
+        .find_map(|l| l.strip_prefix("pkgname="))
+        .unwrap();
+    assert_eq!(ours["package"]["name"].as_str(), Some(pkgname));
+    assert_eq!(
+        ours["package"]["tag-prefix"].as_str(),
+        Some("lpoco-ffs-acm-v")
+    );
+    assert_eq!(
+        ours["alpine"]["apkbuild"].as_str(),
+        Some("packaging/console-scale/APKBUILD")
+    );
+    assert!(apkbuild.lines().any(|l| l.starts_with("# Origin: ")));
+    assert!(apkbuild.contains("\"$pkgdir\"/usr/bin/console-scale"));
+    let cargo = std::fs::read_to_string(manifest().join("../ffs-acm/Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("name = \"console-scale\""),
+        "the bin the recipe builds"
+    );
+    let workflow =
+        std::fs::read_to_string(manifest().join("../.github/workflows/packages.yml")).unwrap();
+    assert!(workflow.contains("declaration: packaging/console-scale/conveyor.toml"));
+    assert!(workflow.contains("lpoco-ffs-acm-v*) console=\"$given\""));
+    assert!(workflow.contains("needs: [tag, alpine, alpine-neard]"));
 }

@@ -6,7 +6,7 @@ name: Packages
 # publishing and a real install live in the package conveyor; this repository keeps its declarations
 # (packaging/conveyor.toml), its APKBUILDs and its public key.
 # The private key is the secret APK_SIGNING_KEY, given to the one conveyor step that signs.
-# Tags: lpoco-health-v* are release-plz's (release-plz.toml); neard-v* are made by hand, once per upstream neard version, and delivered by a manual run on main (tag input):
+# Tags: lpoco-health-v* are release-plz's (release-plz.toml);  lpoco-ffs-acm-v* (the console-scale package) are release-plz's too but delivered only by a manual run, like neard-v*; neard-v* are made by hand, once per upstream neard version, and delivered by a manual run on main (tag input):
 # the github-pages environment takes main only, so a push of the tag cannot deploy. They
 # equal the APKBUILD's pkgver (packaging/neard). The sxmo-utils-v* tags stay, unused; sxmo-utils is
 # Alpine community's now.
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish (default - the newest lpoco-health-v and neard-v tags, both)
+        description: Release tag to publish (default - the newest lpoco-health-v, neard-v and lpoco-ffs-acm-v tags, all)
         required: false
       retire:
         description: Packages to drop from the Pages repository at this run, space separated (packages this repository no longer ships)

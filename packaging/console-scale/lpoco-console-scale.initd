@@ -9,7 +9,6 @@ description="Sets the console font from the panel's own physical size (console-s
 depend() {
 	need localmount
 	after udev-settle
-	before agetty
 }
 
 start() {
