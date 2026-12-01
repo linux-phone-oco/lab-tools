@@ -148,13 +148,51 @@ fn a_proven_device_part_enters_by_itself_but_a_lab_part_never_does() {
 
 #[test]
 fn a_part_that_wants_a_name_the_distribution_has_no_package_for_is_refused_naming_both() {
+    // the shared distribution takes our repository now, so neard is no longer the name it lacks; the refusal is the same
+    // rule, held by a distribution that lists neard as unpackaged (as the shared one did before item
+    // osfact-distribution-uses-our-repository)
+    let mut profile = shared();
+    profile.distro.unpackaged = named(&["neard"]);
     let loaded = tree::load(&roots()).unwrap();
-    let e = compose::image(shared(), &loaded, &named(&["nfc"]))
+    let e = compose::image(profile, &loaded, &named(&["nfc"]))
         .unwrap_err()
         .join("\n");
     for word in ["nfc", "neard", "alpine"] {
         assert!(e.contains(word), "{word}: {e}");
     }
+}
+
+#[test]
+fn the_nfc_part_composes_with_the_shared_distribution_which_takes_our_repository_for_neard() {
+    // sources: the repository and its key as the fixture profile holds them (tests/fixtures/distros/alpine.toml, from
+    // packaging/alpine/linux-phone-oco-lab-tools-20261117.rsa.pub, the file the front page serves); neard and
+    // neard-openrc as the published packages are named (tests/fixtures/apk/init-scripts); the service link as in
+    // tests/own_repository.rs
+    let loaded = tree::load(&roots()).unwrap();
+    let image = compose::image(shared(), &loaded, &named(&["nfc"])).expect("nfc composes");
+    let packages = set(&image.profile.distro.packages);
+    for name in ["neard", "neard-openrc"] {
+        assert!(packages.contains(name), "{name}: {packages:?}");
+    }
+    assert!(image
+        .profile
+        .enable
+        .iter()
+        .any(|e| e.path == "etc/runlevels/default/neard" && e.target == "/etc/init.d/neard"));
+    let ours = distro::read(include_str!("fixtures/distros/alpine.toml")).unwrap();
+    assert_eq!(image.profile.repository.len(), 1);
+    assert_eq!(image.profile.repository[0].url, ours.repository[0].url);
+    assert_eq!(
+        image.profile.repository[0].key_name,
+        ours.repository[0].key_name
+    );
+    assert_eq!(image.profile.repository[0].key, ours.repository[0].key);
+    // the key's source is the file the front page serves, not the fixture's copy
+    assert_eq!(
+        image.profile.repository[0].key,
+        include_str!("../../packaging/alpine/linux-phone-oco-lab-tools-20261117.rsa.pub")
+    );
+    assert!(shared().distro.unpackaged.is_empty());
 }
 
 fn two_parts(a: &str, b: &str) -> Vec<tree::Loaded> {
@@ -314,9 +352,13 @@ fn check_reads_the_parts_beside_the_device_and_in_the_commons_and_composes_each_
     let a: Vec<&str> = a.iter().map(String::as_str).collect();
     let o = osfact(&a);
     let text = said(&o);
-    // nfc wants neard, which the shared distribution says it has no package for: check finds it before any pack
-    assert!(!o.status.success(), "{text}");
-    assert!(text.contains("nfc") && text.contains("neard"), "{text}");
+    // nfc wants neard, which the shared distribution takes from our repository: the parts compose ("ok: the parts"); what
+    // check then goes on to the boot fixture, which is not this item's
+    assert!(text.contains("ok: the parts"), "{text}");
+    assert!(
+        !text.contains("unpackaged") && !text.contains("neither maps it"),
+        "{text}"
+    );
 }
 
 #[test]
