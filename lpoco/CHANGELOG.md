@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.59.5...lpoco-v0.59.6) - 2026-12-01
+
+### Added
+
+- *(health)* the composed-base check lifted into the suite, its kernel mark the device's ([#672](https://github.com/linux-phone-oco/lab-tools/pull/672))
+
 ## [0.59.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.59.4...lpoco-v0.59.5) - 2026-12-01
 
 ### Added

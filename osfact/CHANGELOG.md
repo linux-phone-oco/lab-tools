@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.24.0...osfact-v0.24.1) - 2026-12-01
+
+### Added
+
+- *(health)* the composed-base check lifted into the suite, its kernel mark the device's ([#672](https://github.com/linux-phone-oco/lab-tools/pull/672))
+
 ## [0.24.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.23.3...osfact-v0.24.0) - 2026-12-01
 
 ### Added
