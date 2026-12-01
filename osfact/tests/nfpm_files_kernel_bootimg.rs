@@ -9,6 +9,10 @@
 //! the boot script's header words and its dtb search: layer/tests/bootimg.rs at the same commit (`the_script_appends_the_dtb...`,
 //!   `a_cmdline_a_shell_would_run_is_refused_in_the_script`), with the values of the fixture's `[boot]`
 //!   (tests/fixtures/google-walleye/device.toml);
+//! the refusals of values (a release word, a dtb word, os_version, no dtb, no os words, materialize's own refusals): the checks
+//!   themselves, nfpm.rs `kernel_package`, `word()` and `materialize` (their messages are what is asserted);
+//! the yaml of a kernel package (`arch: arm64`, a `type: tree` entry without a mode line): layer/tests/pack.rs
+//!   `the_kernel_package_lays_out...` and `the_modules_tree_keeps_its_own_file_modes...`;
 //! the kernel-install layout `/usr/lib/modules/RELEASE/{vmlinuz,dtb/..}`: kernel-install(8), as the doc comment of
 //!   `nfpm::kernel_package` says.
 
@@ -161,6 +165,26 @@ fn the_kernel_package_lays_out_what_kernel_install_reads_and_is_arm64() {
     // it packs: every item is on disk
     let es = nfpm::materialize(&p, &b, &b.join("stage")).unwrap();
     assert_eq!(es.len(), 3);
+    let tree = p
+        .items
+        .iter()
+        .find(|i| matches!(i.source, Source::Dir(_)))
+        .unwrap();
+    assert_eq!(tree.mode, 0o755);
+    let text = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/debian/distribution.toml"),
+    )
+    .unwrap();
+    let table = osfact::distro::read(&text).unwrap().package.unwrap();
+    let y = nfpm::nfpm_yaml(&p, &table, None, "0.1.0", &es, None).unwrap();
+    assert!(y.contains("arch: arm64\n"), "{y}");
+    let entries: Vec<&str> = y.split("\n- src:").skip(1).collect();
+    assert_eq!(entries.len(), 3, "{y}");
+    for e in entries {
+        let is_tree = e.contains("dst: \"/usr/lib/modules/7.3.0-walleye\"\n");
+        assert_eq!(is_tree, e.contains("type: tree"), "{e}");
+        assert_eq!(is_tree, !e.contains("mode:"), "{e}");
+    }
 }
 
 #[test]
@@ -312,7 +336,11 @@ fn stand_in(d: &Path) -> PathBuf {
     bin
 }
 
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn run_script(tag: &str, dtb_at: Option<&str>) -> (PathBuf, std::process::Output) {
+    // two runs at once could exec a file while the other thread still holds it open for writing (ETXTBSY)
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let d = dir(tag);
     let script = d.join("script");
     fs::write(&script, nfpm::bootimg_script(&layer(), &boot()).unwrap()).unwrap();
@@ -326,7 +354,8 @@ fn run_script(tag: &str, dtb_at: Option<&str>) -> (PathBuf, std::process::Output
         fs::write(p.join("msm8998-google-walleye.dtb"), "DTB").unwrap();
     }
     let bin = stand_in(&d);
-    let o = Command::new(&script)
+    let o = Command::new("sh")
+        .arg(&script)
         .args(["7.3.0-walleye", "--kernel"])
         .arg(d.join("Image.gz"))
         .arg("--initrd")
