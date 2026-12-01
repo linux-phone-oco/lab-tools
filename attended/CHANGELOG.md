@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.8...lpoco-attended-v0.47.9) - 2026-12-01
+
+### Added
+
+- *(attended)* a bounded step's deadline also cuts host commands and waits (typed call error) ([#633](https://github.com/linux-phone-oco/lab-tools/pull/633))
+
 ## [0.47.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.7...lpoco-attended-v0.47.8) - 2026-12-01
 
 ### Other
