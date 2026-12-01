@@ -485,7 +485,7 @@ fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathB
     Ok(composed)
 }
 
-/// Where the root says what it composes (the file walleye's composed-base check reads).
+/// Where the root says what it composes (the file a lab's composed-base check reads).
 pub const COMPOSITION_PATH: &str = "usr/share/osfact/composition";
 
 /// The root's composition: the line `kernel TAG`, then one `part NAME RUN` per composed part in composed order, RUN the
