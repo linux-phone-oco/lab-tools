@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.24.2...osfact-v0.25.0) - 2026-12-01
+
+### Added
+
+- *(osfact)* the firmware service is the init's own shape (OpenRC script, systemd unit) ([#683](https://github.com/linux-phone-oco/lab-tools/pull/683))
+
 ## [0.24.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.24.1...osfact-v0.24.2) - 2026-12-01
 
 ### Added
