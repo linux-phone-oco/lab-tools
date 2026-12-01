@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.10...lpoco-host-v0.59.11) - 2026-12-01
+
+### Added
+
+- *(health)* console-readable, a row of tty1 at least 2.2 mm from the panel's own size ([#689](https://github.com/linux-phone-oco/lab-tools/pull/689))
+
 ## [0.59.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.9...lpoco-host-v0.59.10) - 2026-12-01
 
 ### Fixed
