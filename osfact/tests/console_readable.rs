@@ -154,3 +154,24 @@ fn the_recipe_the_script_the_bin_and_the_workflow_agree() {
     assert!(workflow.contains("lpoco-ffs-acm-v*) console=\"$given\""));
     assert!(workflow.contains("needs: [tag, alpine, alpine-neard]"));
 }
+
+#[test]
+fn the_recipe_is_deliverable_a_real_version_and_the_tarballs_sha512() {
+    // sources: the item lpoco-console-scale-delivered (docs); the tag lpoco-ffs-acm-v0.59.13 holds console-scale (git merge-base,
+    // 2026-12-01); the sum is `sha512sum` of GitHub's archive of that tag, fetched 2026-12-01 (the source= line's file name)
+    let apkbuild =
+        std::fs::read_to_string(manifest().join("../packaging/console-scale/APKBUILD")).unwrap();
+    let pkgver = apkbuild
+        .lines()
+        .find_map(|l| l.strip_prefix("pkgver="))
+        .unwrap();
+    assert_eq!(
+        pkgver, "0.59.13",
+        "a release tag that holds console-scale, not the placeholder"
+    );
+    let sum = "f7eba3f3901996b3b2698753aad668a316ef57de8e938a539e91f9d85348f65140e821ee8d413b5aef40330ced91d8f21b7f6cc233adc54dc91bb4309996bf20";
+    assert!(
+        apkbuild.contains(&format!("{sum}  lpoco-console-scale-{pkgver}.tar.gz")),
+        "sha512sums names the tarball of source="
+    );
+}

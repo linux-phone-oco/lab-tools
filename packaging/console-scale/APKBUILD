@@ -6,7 +6,7 @@
 # repository: pkgver and the checksum are filled in for each release tag, as lpoco-health's are.
 # Origin: written in this repository (linux-phone-oco/lab-tools), source at the release tag below
 pkgname=lpoco-console-scale
-pkgver=0.1.0
+pkgver=0.59.13
 pkgrel=0
 pkgdesc="Sets the console font from the panel's own physical size at boot (linux-phone-oco)"
 url="https://github.com/linux-phone-oco/lab-tools"
@@ -28,4 +28,6 @@ package() {
 	install -Dm755 packaging/console-scale/lpoco-console-scale.initd "$pkgdir"/etc/init.d/lpoco-console-scale
 }
 
-sha512sums=""
+sha512sums="
+f7eba3f3901996b3b2698753aad668a316ef57de8e938a539e91f9d85348f65140e821ee8d413b5aef40330ced91d8f21b7f6cc233adc54dc91bb4309996bf20  lpoco-console-scale-0.59.13.tar.gz
+"
