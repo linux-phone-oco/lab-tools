@@ -677,6 +677,7 @@ version = "0.57.2"
 dependencies = [
  "argenv-resolve",
  "lpoco-manifest 0.60.1",
+ "osfact 0.20.0",
  "serde",
  "toml",
 ]

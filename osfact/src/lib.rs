@@ -22,6 +22,7 @@ pub mod install;
 pub mod layer;
 pub mod log;
 pub mod namespace;
+pub mod nfpm;
 pub mod pack;
 pub mod part;
 pub mod pkgformat;

@@ -11,6 +11,8 @@ name = "lpoco_layer"
 
 [dependencies]
 lpoco-manifest = { path = "../manifest" }
+# the package model and each format's [package] table (distributions/NAME/distribution.toml)
+osfact = { path = "../osfact" }
 # the command line is declared once (argenv), not parsed by hand
 argenv-resolve = "0.4"
 serde = { version = "1", features = ["derive"] }

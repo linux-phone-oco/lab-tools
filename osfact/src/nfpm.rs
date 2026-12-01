@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The package model a device layer is packed with: the packages (`PackageSpec`), their files (`Item`, `Entry`) and
+//! the nfpm config written for each. Format-neutral: what differs per package format - nfpm's packager key, how a
+//! dependency with a bound is written, the boot-image tools - is the distribution's `[package]` table
+//! (`distro::Package`), passed in (decision 2026-12-01-osfact-package-format-differences-are-data). Moved here from
+//! lpoco-layer (item osfact-layer-packing-seam, stage 2); the code that chooses a package's files by format is not
+//! moved yet.
+
+use crate::boot::Boot;
+use crate::distro;
+use crate::layer::Layer;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Where a package's file comes from: the layer's tree (relative to the manifest) or text this crate writes.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Source {
+    Tree(String),
+    Text(String),
+    /// A symbolic link to this target (nothing is written on disk).
+    Link(String),
+    /// A whole directory, packed as a tree.
+    Dir(String),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Item {
+    pub source: Source,
+    pub dst: String,
+    pub mode: u32,
+    pub config: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct PackageSpec {
+    pub name: String,
+    /// The architecture it is built for (`arm64`); none when it holds the same files for every phone.
+    pub arch: Option<&'static str>,
+    pub description: String,
+    pub depends: Vec<String>,
+    pub items: Vec<Item>,
+    /// A shell script the package manager runs after installing it.
+    pub post_install: Option<String>,
+}
+
+/// An item with its source made a file on disk.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Entry {
+    pub src: PathBuf,
+    pub dst: String,
+    pub mode: u32,
+    pub config: bool,
+    pub tree: bool,
+    /// a symbolic link: `src` is its target
+    pub link: bool,
+}
+
+/// Makes every item a file: tree files are checked to exist, text is written under `stage`.
+pub fn materialize(
+    pkg: &PackageSpec,
+    manifest_dir: &Path,
+    stage: &Path,
+) -> Result<Vec<Entry>, String> {
+    // a path is one file: the layer and the generated files must not both write it (nfpm would take one, silently)
+    let mut seen = std::collections::HashSet::new();
+    if let Some(it) = pkg.items.iter().find(|it| !seen.insert(it.dst.as_str())) {
+        return Err(format!(
+            "{}: {} is written twice (a declared file and a generated one, or two declared)",
+            pkg.name, it.dst
+        ));
+    }
+    let mut out = Vec::new();
+    for it in &pkg.items {
+        let src = match &it.source {
+            Source::Tree(rel) => {
+                let p = manifest_dir.join(rel);
+                if !p.is_file() {
+                    return Err(format!(
+                        "{}: {rel} is not a file under {}",
+                        pkg.name,
+                        manifest_dir.display()
+                    ));
+                }
+                p
+            }
+            Source::Link(target) => PathBuf::from(target),
+            Source::Dir(rel) => {
+                let p = manifest_dir.join(rel);
+                if !p.is_dir() {
+                    return Err(format!(
+                        "{}: {rel} is not a folder under {}",
+                        pkg.name,
+                        manifest_dir.display()
+                    ));
+                }
+                p
+            }
+            Source::Text(body) => {
+                let p = stage.join(&pkg.name).join(it.dst.trim_start_matches('/'));
+                fs::create_dir_all(p.parent().unwrap())
+                    .map_err(|e| format!("{}: {e}", p.display()))?;
+                fs::write(&p, body).map_err(|e| format!("{}: {e}", p.display()))?;
+                p
+            }
+        };
+        out.push(Entry {
+            src,
+            dst: it.dst.clone(),
+            mode: it.mode,
+            config: it.config,
+            tree: matches!(it.source, Source::Dir(_)),
+            link: matches!(it.source, Source::Link(_)),
+        });
+    }
+    Ok(out)
+}
+
+fn quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The nfpm config of one package. `table` is the distribution's `[package]` (a dependency is written as it says);
+/// `release`, when the distribution's files carry one, is said to nfpm too.
+pub fn nfpm_yaml(
+    pkg: &PackageSpec,
+    table: &distro::Package,
+    release: Option<&str>,
+    version: &str,
+    entries: &[Entry],
+    script: Option<&Path>,
+) -> Result<String, String> {
+    let mut y = format!(
+        "name: {}\narch: {}\nplatform: linux\nversion: {}\nsection: misc\nmaintainer: linux-phone-oco\ndescription: {}\nlicense: MIT OR Apache-2.0\n",
+        pkg.name,
+        pkg.arch.unwrap_or("all"),
+        quote(version),
+        quote(&pkg.description)
+    );
+    if let Some(r) = release {
+        // the file is named with it; without this nfpm leaves the release out of the package's own version field
+        y.push_str(&format!("release: \"{r}\"\n"));
+    }
+    if !pkg.depends.is_empty() {
+        y.push_str("depends:\n");
+        for d in &pkg.depends {
+            y.push_str(&format!("- {}\n", table.dependency_token(d)?));
+        }
+    }
+    if let Some(s) = script {
+        y.push_str(&format!(
+            "scripts:\n  postinstall: {}\n",
+            quote(&s.to_string_lossy())
+        ));
+    }
+    y.push_str("contents:\n");
+    for e in entries {
+        y.push_str(&format!(
+            "- src: {}\n  dst: {}\n",
+            quote(&e.src.to_string_lossy()),
+            quote(&e.dst)
+        ));
+        if e.link {
+            y.push_str("  type: symlink\n");
+        } else if e.tree {
+            // a tree keeps each file's own mode: nfpm would otherwise stamp one mode on every file in it
+            y.push_str("  type: tree\n");
+        } else {
+            y.push_str(&format!("  file_info:\n    mode: {:04o}\n", e.mode));
+        }
+        if e.config {
+            y.push_str("  type: config|noreplace\n");
+        }
+    }
+    Ok(y)
+}
+
+/// The kernel package `linux-NAME` from a finished build, laid out where kernel-install(8) looks: the image
+/// as `/usr/lib/modules/RELEASE/vmlinuz`, each declared dtb under `.../RELEASE/dtb/` by the path
+/// `/usr/lib/kernel/devicetree` names, and the build's module tree (`modules/`, when there is one) as
+/// `/usr/lib/modules/RELEASE`. The build folder holds `Image`, `kernel.release`, `dtbs/` and optionally `modules/`.
+pub fn kernel_package(layer: &Layer, build: &Path) -> Result<PackageSpec, String> {
+    let k = layer
+        .kernel
+        .as_ref()
+        .ok_or("a kernel build is given but the layer declares no [layer.kernel]")?;
+    let file = |rel: &str| -> Result<String, String> {
+        let p = build.join(rel);
+        if p.is_file() {
+            Ok(p.to_string_lossy().into_owned())
+        } else {
+            Err(format!("{}: {rel} is not in the kernel build", p.display()))
+        }
+    };
+    let image = file("Image")?;
+    let rel_file = build.join("kernel.release");
+    file("kernel.release")?;
+    let release = fs::read_to_string(&rel_file)
+        .map_err(|e| format!("{}: {e}", rel_file.display()))?
+        .trim()
+        .to_string();
+    if release.is_empty()
+        || release.starts_with('.')
+        || !release
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+    {
+        return Err(format!(
+            "kernel release {release:?} is not one word of letters, digits and . _ + - (it names a folder under /usr/lib/modules)"
+        ));
+    }
+    let base = format!("/usr/lib/modules/{release}");
+    let mut items = vec![Item {
+        source: Source::Tree(image),
+        dst: format!("{base}/vmlinuz"),
+        mode: 0o644,
+        config: false,
+    }];
+    for d in &k.dtbs {
+        items.push(Item {
+            source: Source::Tree(file(&format!("dtbs/{d}"))?),
+            dst: format!("{base}/dtb/{d}"),
+            mode: 0o644,
+            config: false,
+        });
+    }
+    let modules = build.join("modules");
+    for clash in ["vmlinuz", "dtb"] {
+        if modules.join(clash).exists() {
+            return Err(format!(
+                "{}: modules/{clash} would overwrite the kernel package's own file; modules/ must be a clean module tree",
+                build.display()
+            ));
+        }
+    }
+    if modules.is_dir() {
+        if fs::symlink_metadata(&modules)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(format!(
+                "{}: modules is a link; it must be the module tree itself",
+                build.display()
+            ));
+        }
+        outside_links(build, &modules, &modules)?;
+        items.push(Item {
+            source: Source::Dir(modules.to_string_lossy().into_owned()),
+            dst: base,
+            mode: 0o755,
+            config: false,
+        });
+    }
+    Ok(PackageSpec {
+        name: format!("linux-{}", layer.name),
+        arch: Some("arm64"),
+        description: format!(
+            "{}: Linux {release}, its device trees and modules",
+            layer.name
+        ),
+        depends: Vec::new(),
+        items,
+        post_install: None,
+    })
+}
+
+/// Refuses a symlink under the module tree whose target is absolute, has a `..` after a name, or climbs out of the tree: a kernel build's
+/// `build` and `source` links name the build machine's folders and would dangle on the phone.
+fn outside_links(build: &Path, root: &Path, dir: &Path) -> Result<(), String> {
+    let rd = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in rd {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if meta.is_dir() {
+            outside_links(build, root, &path)?;
+        } else if meta.file_type().is_symlink() {
+            let target = fs::read_link(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let rel = path.strip_prefix(root).unwrap_or(&path);
+            let mut depth = rel.components().count() as i64 - 1;
+            let mut out = target.is_absolute();
+            let mut named = false;
+            for c in target.components() {
+                match c {
+                    std::path::Component::ParentDir => {
+                        // a `..` after a name could climb through another link: refused, not resolved
+                        out |= named;
+                        depth -= 1;
+                    }
+                    std::path::Component::Normal(_) => named = true,
+                    _ => {}
+                }
+            }
+            if out || depth < 0 {
+                return Err(format!(
+                    "{}: modules/{} links to {}, outside the module tree (it would dangle on the phone); remove it, as a package's modules/ holds no build or source link",
+                    build.display(),
+                    rel.display(),
+                    target.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The one script that writes the phone's boot image when a kernel is installed (`/usr/libexec/NAME-bootimg`),
+/// made from `[boot]` and the layer's first device tree. The base's trigger only calls it:
+///
+///   NAME-bootimg KVER --kernel IMAGE --initrd RAMDISK --out BOOT.IMG [--dtbs DIR]   one image (DIR, under the root, is looked in first: a base's own dtbs folder)
+///   NAME-bootimg --alpm                                                 each kernel a libalpm hook names on stdin
+///
+/// The device tree is appended to the kernel (as `Image.gz-dtb` is) and mkbootimg packs the header the manifest
+/// declares; the image is written beside its target and moved in, so a failure leaves the old one. Its values are
+/// in single quotes, so a cmdline holding a quote, `$`, a backtick, a backslash or a newline is refused.
+pub fn bootimg_script(layer: &Layer, b: &Boot) -> Result<String, String> {
+    if let Some(c) = b.cmdline.chars().find(|c| "'$`\\\n".contains(*c)) {
+        return Err(format!(
+            "[boot] cmdline holds {c:?}: the boot image script is read by shell, which would run or mangle it"
+        ));
+    }
+    let dtb = layer.kernel.as_ref().and_then(|k| k.dtbs.first()).ok_or(
+        "the boot image script appends the first of [layer.kernel] dtbs, and none is declared",
+    )?;
+    let word = |what: &str, s: &str| {
+        if !s.is_empty()
+            && !s.starts_with('-')
+            && !s.contains("..")
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
+        {
+            Ok(s.to_string())
+        } else {
+            Err(format!(
+                "{what} {s:?} is not one word of letters, digits and . _ - /"
+            ))
+        }
+    };
+    let dtb = word("[layer.kernel] dtb", dtb)?;
+    let mut opts = format!(
+        "--base 0x{:08x} --kernel_offset 0x{:08x} --ramdisk_offset 0x{:08x} --second_offset 0x{:08x} --tags_offset 0x{:08x} --pagesize {} --header_version {}",
+        b.base, b.kernel_offset, b.ramdisk_offset, b.second_offset, b.tags_offset, b.pagesize, b.header_version
+    );
+    for (flag, what, v) in [
+        ("--os_version", "[boot] os_version", &b.os_version),
+        (
+            "--os_patch_level",
+            "[boot] os_patch_level",
+            &b.os_patch_level,
+        ),
+    ] {
+        if let Some(v) = v {
+            opts += &format!(" {flag} {}", word(what, v)?);
+        }
+    }
+    let name = &layer.name;
+    Ok(format!(
+        r#"#!/bin/sh
+# {name}: writes the phone's boot image when a kernel is installed (generated by lpoco layer pack)
+set -eu
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+root=${{LPOCO_DTB_ROOT:-}}
+dtb={dtb}
+dtbs=
+
+build() {{
+    kver=$1 kernel=$2 initrd=$3 out=$4
+    found= tried=
+    for d in ${{dtbs:+$dtbs}} usr/lib/modules/$kver/dtb usr/lib/linux-image-$kver boot/dtbs/$kver; do
+        if [ -f "$root/$d/$dtb" ]; then found=$root/$d/$dtb; break; fi
+        tried="$tried $d/$dtb"
+    done
+    if [ -z "$found" ]; then
+        echo "{name}: no device tree for $kver; looked for:$tried" >&2
+        return 1
+    fi
+    cat "$kernel" "$found" > "$tmp/kernel-dtb"
+    if ! mkbootimg --kernel "$tmp/kernel-dtb" --ramdisk "$initrd" {opts} --cmdline '{cmdline}' --output "$out.new"; then
+        rm -f "$out.new"
+        return 1
+    fi
+    mv "$out.new" "$out"
+}}
+
+if [ "${{1:-}}" = --alpm ]; then
+    # libalpm hands each installed kernel's vmlinuz as a path on stdin
+    while read -r path; do
+        kver=$(basename "$(dirname "$path")")
+        base=$(cat "/usr/lib/modules/$kver/pkgbase" 2>/dev/null) || {{ echo "{name}: $kver has no pkgbase" >&2; continue; }}
+        build "$kver" "/$path" "/boot/initramfs-$base.img" "/boot/{name}-$base.img" || echo "{name}: no boot image for $kver" >&2
+    done
+    exit 0
+fi
+
+kver=$1 kernel= initrd= out=
+shift
+while [ $# -gt 1 ]; do
+    case $1 in
+        --kernel) kernel=$2 ;;
+        --initrd) initrd=$2 ;;
+        --out) out=$2 ;;
+        --dtbs) dtbs=$2 ;;
+        *) echo "{name}: unknown argument $1" >&2; exit 2 ;;
+    esac
+    shift 2
+done
+[ -n "$kernel" ] && [ -n "$initrd" ] && [ -n "$out" ] || {{ echo "usage: {name}-bootimg KVER --kernel IMAGE --initrd RAMDISK --out BOOT.IMG [--dtbs DIR]" >&2; exit 2; }}
+build "$kver" "$kernel" "$initrd" "$out"
+"#,
+        cmdline = b.cmdline
+    ))
+}
+
+/// Refuses a path that two packages of the layer both write: the package manager would fail on the second at install time.
+pub fn refuse_overlaps(pkgs: &[PackageSpec]) -> Result<(), String> {
+    let mut owner: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for p in pkgs {
+        for it in &p.items {
+            if let Some(first) = owner.insert(it.dst.as_str(), p.name.as_str()) {
+                if first != p.name {
+                    return Err(format!(
+                        "{} is written by both {first} and {}",
+                        it.dst, p.name
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The time nfpm stamps into a package, in seconds: the one given (SOURCE_DATE_EPOCH), else the commit time of the git
+/// repository the layer's folder is in, of the last commit that touched that folder (a later commit elsewhere in the repository does not move the bytes), else none. A given value that is not whole seconds is refused.
+pub fn source_date_epoch(
+    given: Option<String>,
+    layer_dir: &Path,
+) -> Result<Option<String>, String> {
+    if let Some(g) = given
+        .map(|g| g.trim().to_string())
+        .filter(|g| !g.is_empty())
+    {
+        // nfpm reads it as a signed 64-bit number and stamps the time now for a larger one
+        return match g.parse::<i64>() {
+            Ok(n) if n >= 0 && g.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(g)),
+            _ => Err(format!(
+                "SOURCE_DATE_EPOCH is {g:?}: whole seconds since the epoch, as a number nfpm can hold, are needed"
+            )),
+        };
+    }
+    let committed = std::process::Command::new("git")
+        .arg("-C")
+        .arg(layer_dir)
+        .args(["log", "-1", "--format=%ct", "--", "."])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()));
+    Ok(committed)
+}
+
+/// The extractor's entry for the phone: droid-juicer reads `/usr/share/droid-juicer/configs/COMPATIBLE.toml`, one
+/// `[juicer]` section whose `firmware` array names, per vendor partition, the folder, the destination under the
+/// firmware directory and the files (README of gitlab.com/mobian1/droid-juicer). Only names go into it: no
+/// vendor file is ever in a package. None when the layer declares no source.
+pub fn firmware_entry(layer: &Layer) -> Option<Item> {
+    let fw = layer.firmware.as_ref()?;
+    let compatible = fw.compatible.as_ref().filter(|_| !fw.source.is_empty())?;
+    let mut t = String::from("[juicer]\nfirmware = [\n");
+    for s in &fw.source {
+        t.push_str(&format!(
+            "    {{ partition = {}, origin = {}, destination = {}, files = [\n",
+            quote(&s.partition),
+            quote(&s.origin),
+            quote(&s.destination)
+        ));
+        for f in &s.files {
+            match &f.rename {
+                Some(r) => t.push_str(&format!(
+                    "            {{ name = {}, rename = {} }},\n",
+                    quote(&f.name),
+                    quote(r)
+                )),
+                None => t.push_str(&format!("            {{ name = {} }},\n", quote(&f.name))),
+            }
+        }
+        t.push_str("        ] },\n");
+    }
+    t.push_str("]\n");
+    Some(Item {
+        source: Source::Text(t),
+        dst: format!("/usr/share/droid-juicer/configs/{compatible}.toml"),
+        mode: 0o644,
+        config: false,
+    })
+}

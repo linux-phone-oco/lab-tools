@@ -1,0 +1,26 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
+# Fedora as a distribution file, for its [package] table only: no root adapter for format rpm exists yet, so its
+# [distro] (the release, the mirror, the base set) says only where the distribution is and is not built from; the
+# root tree is a later item. What lpoco-layer reads from it today is [package] (decision
+# 2026-12-01-osfact-package-format-differences-are-data; the rpm dependency form is layer/tests/pack.rs line 175).
+# Release 45: released 2026-11-03 (the Fedora Project's announcement, as the Fedora docs site records it).
+# Table-only: `osfact check` refuses it until osfact has an adapter for this format (tests/nfpm_model.rs pins that).
+[distro]
+name = "fedora"
+format = "rpm"
+release = "45"
+mirror = "https://dl.fedoraproject.org/pub/fedora/linux"
+repositories = ["fedora", "updates"]
+init = "systemd"
+packages = ["systemd", "openssh-server", "e2fsprogs"]
+
+[package]
+packager = "rpm"
+bootimg_tools = ["android-tools"]
+
+[package.dependency]
+form = "{name} {op} {version}"
+
+[package.export]
+target = "fedora"
+folder = "fedora"

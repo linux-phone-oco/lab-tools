@@ -103,10 +103,15 @@ fn pack(r: &argenv_resolve::Resolution) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", conf.display()))?;
         let target = out.join(format.file_name_for(&p.name, &version, p.arch));
         let mut run = Command::new(&nfpm);
-        run.args(["package", "--packager", format.token(), "--config"])
-            .arg(&conf)
-            .arg("--target")
-            .arg(&target);
+        run.args([
+            "package",
+            "--packager",
+            &format.table().packager,
+            "--config",
+        ])
+        .arg(&conf)
+        .arg("--target")
+        .arg(&target);
         match &epoch {
             Some(e) => run.env("SOURCE_DATE_EPOCH", e),
             None => run.env_remove("SOURCE_DATE_EPOCH"),
