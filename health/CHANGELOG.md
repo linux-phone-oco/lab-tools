@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.15](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.14...lpoco-health-v0.59.15) - 2026-12-01
+
+### Other
+
+- *(packages)* a Release run delivers lpoco-console-scale's apk ([#697](https://github.com/linux-phone-oco/lab-tools/pull/697))
+
 ## [0.59.14](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.13...lpoco-health-v0.59.14) - 2026-12-01
 
 ### Fixed
