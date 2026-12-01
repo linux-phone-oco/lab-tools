@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.56.8...lpoco-health-v0.56.9) - 2026-12-01
+
+### Added
+
+- *(osfact)* a [[file]] path out of the root or repeated is refused when read ([#629](https://github.com/linux-phone-oco/lab-tools/pull/629))
+
 ## [0.56.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.56.7...lpoco-health-v0.56.8) - 2026-12-01
 
 ### Added
