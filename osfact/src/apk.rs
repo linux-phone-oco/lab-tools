@@ -4,7 +4,7 @@
 //! The source of every argument is named in tests/rootfs_apk.rs (its header).
 
 use crate::distro::Profile;
-use crate::pkgformat::{Fetch, PackageFormat, Tools, EMULATOR_DIR};
+use crate::pkgformat::{Archive, Fetch, PackageFormat, Tools, EMULATOR_DIR};
 use std::path::Path;
 
 pub struct Apk;
@@ -57,6 +57,7 @@ impl PackageFormat for Apk {
                     package,
                     file,
                     into,
+                    archive: Archive::TarGz,
                 })
             })
             .collect()

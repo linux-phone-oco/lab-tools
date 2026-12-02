@@ -9,12 +9,22 @@ use std::path::{Path, PathBuf};
 /// Under WORK, where the emulator's package is unpacked.
 pub const EMULATOR_DIR: &str = "emulator";
 
+/// How a download is unpacked into its folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Archive {
+    /// A gzip tar (an apk).
+    TarGz,
+    /// An ar archive whose data.tar.xz holds the files (a deb, deb(5)).
+    Deb,
+}
+
 /// One download the format's tools come from: a pinned package, unpacked into `WORK/into`.
 pub struct Fetch {
     pub package: String,
     pub file: String,
     pub url: String,
     pub into: String,
+    pub archive: Archive,
 }
 
 /// The tools a root tree is made with, once their downloads are unpacked under WORK.

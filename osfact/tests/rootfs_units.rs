@@ -22,10 +22,13 @@ fn both_fixture_profiles_read() {
         a.emulator_for("aarch64").map(|e| e.package.as_str()),
         Some("qemu-aarch64")
     );
-    assert!(distro::read(DEB_PROFILE)
-        .expect("deb profile")
-        .pin
-        .is_empty());
+    // the deb profile pins one download: the emulator's .deb (tests/rootfs_deb.rs names its source)
+    let d = distro::read(DEB_PROFILE).expect("deb profile");
+    assert_eq!(d.pin.len(), 1);
+    assert_eq!(
+        d.emulator_for("aarch64").map(|e| e.package.as_str()),
+        Some("qemu-user")
+    );
 }
 
 #[test]

@@ -312,6 +312,13 @@
         "program": {
           "description": "The program's path in the unpacked package, relative to it.",
           "type": "string"
+        },
+        "source": {
+          "description": "deb: the source package whose pool folder holds the package (pool/COMPONENT/PREFIX/SOURCE/), when it is not the package's own name.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,

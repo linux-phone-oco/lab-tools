@@ -3,11 +3,12 @@
 //! the root of the build's user namespace (so its `root` mode has the CAP_SYS_ADMIN it asks for, and the scripts run
 //! as that namespace's root). mmdebstrap is the deb format's own tool, called as apk is: from the host, with apt, dpkg and tar
 //! (what it checks first), not downloaded. The source of every argument is named in tests/rootfs_deb.rs (its header).
-//! Not yet: a foreign machine kind (its emulator is a .deb, which the downloads here cannot unpack), a repository of
-//! ours, the distribution's keyring by package: each is refused by name, never skipped.
+//! A foreign machine kind runs its scripts under the profile's emulator, a .deb fetched from the pool and unpacked
+//! (ar, then its data tar). Not yet: a repository of ours, the distribution's keyring by package: each is refused by
+//! name, never skipped.
 
 use crate::distro::Profile;
-use crate::pkgformat::{Fetch, PackageFormat, Tools};
+use crate::pkgformat::{Archive, Fetch, PackageFormat, Tools, EMULATOR_DIR};
 use std::path::Path;
 
 pub struct Deb;
@@ -41,12 +42,32 @@ impl PackageFormat for Deb {
                 "the deb adapter has no repository of ours yet (item osfact-root-deb)".into(),
             );
         }
-        if target_arch != host_arch {
-            return Err(format!(
-                "the deb adapter cannot yet run a root of {target_arch} on a {host_arch} host: its emulator is a .deb (item osfact-root-deb)"
-            ));
+        if target_arch == host_arch {
+            return Ok(Vec::new());
         }
-        Ok(Vec::new())
+        let e = profile.emulator_for(target_arch).ok_or_else(|| {
+            format!("the profile has no [[emulator]] for {target_arch}: the scripts of a root for another machine kind than the host's ({host_arch}) need one")
+        })?;
+        let pin = profile.pinned(&e.package)?;
+        let file = format!(
+            "{}_{}_{}.deb",
+            e.package,
+            without_epoch(&pin.version),
+            architecture(host_arch)?
+        );
+        let source = e.source.as_deref().unwrap_or(&e.package);
+        Ok(vec![Fetch {
+            url: format!(
+                "{}/pool/{}/{}/{source}/{file}",
+                profile.distro.mirror,
+                e.repository,
+                pool_prefix(source)
+            ),
+            package: e.package.clone(),
+            file,
+            into: EMULATOR_DIR.to_string(),
+            archive: Archive::Deb,
+        }])
     }
 
     fn tools(&self, _work: &Path) -> Tools {
@@ -71,6 +92,10 @@ impl PackageFormat for Deb {
             "--architectures={}",
             architecture(arch).unwrap_or(arch)
         ));
+        if arch != std::env::consts::ARCH {
+            // the namespace's own binfmt registration runs the foreign programs; the host's arch-test check cannot see it (mmdebstrap(1))
+            cmd.push("--skip=check/qemu".into());
+        }
         cmd.push(format!("--components={}", d.repositories.join(",")));
         cmd.push(format!("--include={}", d.packages.join(",")));
         cmd.push(d.release.clone());
@@ -89,4 +114,20 @@ impl PackageFormat for Deb {
             "var/cache/ldconfig/aux-cache",
         ]
     }
+}
+
+/// A file name leaves out the version's epoch (`1:10.0` is `10.0`): the deb policy, 5.6.12.
+fn without_epoch(version: &str) -> &str {
+    version.split_once(':').map_or(version, |(_, rest)| rest)
+}
+
+/// The pool folder of a source package: its first letter, or `lib` and the next for a lib* source (the deb repository
+/// format, "pool").
+fn pool_prefix(source: &str) -> &str {
+    let cut = if source.starts_with("lib") && source.len() > 3 {
+        4
+    } else {
+        1
+    };
+    source.get(..cut).unwrap_or(source)
 }
