@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `osfact check`: what each file refers to exists - a profile's package format, a declaration's boot format and
 //! device tree, a plan's images and their sha256 - failing with the file and field named. The inputs are osfact's
-//! own fixtures (alpine's profile and walleye's declaration are the ones the packs read); debian's profile names
-//! the format `deb`, which osfact has no adapter for yet (fixtures/distros/debian.toml): a reference that
+//! own fixtures (alpine's profile and walleye's declaration are the ones the packs read); fedora's distribution names
+//! the format `rpm`, which osfact has no adapter for yet (distributions/fedora/distribution.toml): a reference that
 //! dangles, so it is the refused case.
 
 mod common;
@@ -11,7 +11,6 @@ use osfact::relations::{declaration, plan, profile};
 use std::path::Path;
 
 const DEVICE: &str = include_str!("fixtures/google-walleye/device.toml");
-const DEBIAN: &str = include_str!("fixtures/distros/debian.toml");
 const PLAN: &str = include_str!("fixtures/plans/walleye-ram.toml");
 const PARTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/boot");
 
@@ -27,9 +26,10 @@ fn the_fixtures_pass() {
 
 #[test]
 fn a_profile_whose_package_format_osfact_has_not_is_refused_naming_file_and_field() {
-    let e = profile("debian.toml", DEBIAN).unwrap_err();
+    let text = std::fs::read_to_string(common::distribution_file("fedora")).unwrap();
+    let e = profile("fedora.toml", &text).unwrap_err();
     assert!(
-        e.contains("debian.toml") && e.contains("distro.format") && e.contains("deb"),
+        e.contains("fedora.toml") && e.contains("distro.format") && e.contains("rpm"),
         "{e}"
     );
 }

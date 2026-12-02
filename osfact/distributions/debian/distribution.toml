@@ -1,10 +1,8 @@
 #:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
 # Debian as a distribution file. Its [distro] is the second distro's profile of tests/fixtures/distros/debian.toml
-# (the research of item osfact-root-deb makes the root tree; osfact has no adapter for format deb yet, so no root is
-# built from this file). What lpoco-layer reads from it today is [package]: how a deb writes a dependency bound, the
+# (the deb adapter, src/deb.rs, makes its root tree by mmdebstrap: item osfact-root-deb). What lpoco-layer reads from it is [package]: how a deb writes a dependency bound, the
 # packages whose tools write a phone's boot image, its export target (decision
 # 2026-12-01-osfact-package-format-differences-are-data; sources: layer/tests/pack.rs, the dependency forms of a deb).
-# Table-only: `osfact check` refuses it until osfact has an adapter for this format (tests/nfpm_model.rs pins that).
 [distro]
 name = "debian"
 format = "deb"
@@ -13,6 +11,10 @@ mirror = "https://deb.debian.org/debian"
 repositories = ["main", "non-free-firmware"]
 init = "systemd"
 packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
+# Paths the finished root must have, and the file a package script makes that names one machine (systemd makes a new
+# machine id at the first boot when it is empty: machine-id(5)). Sources: os-release(5); dpkg(1) status file.
+required_paths = ["etc/os-release", "var/lib/dpkg/status"]
+per_machine = ["etc/machine-id"]
 
 # deb's bare < and > mean <= and >=: its strict forms are << and >> (Debian policy 7.1)
 [package]

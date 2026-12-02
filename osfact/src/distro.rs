@@ -433,7 +433,7 @@ pub struct Emulator {
 #[serde(deny_unknown_fields)]
 pub struct Distro {
     pub name: String,
-    /// The package format: the one word osfact's code knows (`apk`).
+    /// The package format: the one word osfact's code knows (`apk`, `deb`).
     pub format: String,
     pub release: String,
     pub mirror: String,
