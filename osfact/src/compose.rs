@@ -4,6 +4,7 @@
 //! naming both; `needs` pulls a part in once; the order of everything ordered is derived (needs first, then name).
 //! Nothing is built here: the result is the profile the root build reads, and what the parts ask of the kernel.
 
+use crate::declaration::DeclaredPart;
 use crate::distro::{self, Names, Profile};
 use crate::initsys::{self, Wiring};
 use crate::part::{KernelNeeds, PartName};
@@ -31,10 +32,26 @@ pub struct Image {
 /// The image of `profile` with the device's proven parts (those not under `lab/`) and the `named` ones, each with the
 /// parts it needs.
 pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Image, Vec<String>> {
+    image_declared(profile, loaded, named, &[])
+}
+
+/// The image as `image` makes it, with the parts the device's declaration lists for this distribution: each is taken
+/// (with what it needs) and has the run the declaration gives it. A run the part's own file gives too must be the same.
+pub fn image_declared(
+    profile: Profile,
+    loaded: &[Loaded],
+    named: &[String],
+    declared: &[DeclaredPart],
+) -> Result<Image, Vec<String>> {
     let index: BTreeMap<&PartName, &Loaded> = loaded.iter().map(|l| (&l.name, l)).collect();
     let mut refused = distro::only_the_distro(&profile);
     base_packages_are_no_parts(&profile, loaded, &mut refused);
-    let order = selection(&index, loaded, named, &mut refused);
+    let named: Vec<String> = named
+        .iter()
+        .cloned()
+        .chain(declared.iter().map(|d| d.name.as_str().to_string()))
+        .collect();
+    let order = selection(&index, loaded, &named, &mut refused);
     let mut image = Image {
         profile,
         parts: Vec::new(),
@@ -51,12 +68,37 @@ pub fn image(profile: Profile, loaded: &[Loaded], named: &[String]) -> Result<Im
         add_part(&mut image, &mut files, &mut wires, l, &mut refused);
     }
     preset_file(&mut image.profile, &wires, &mut refused);
+    declared_runs(&mut image, declared, &index, &mut refused);
     // the names are spent: the written profile holds the packages, links and files they resolved to
     image.profile.names = Names::default();
     if refused.is_empty() {
         Ok(image)
     } else {
         Err(refused)
+    }
+}
+
+/// The runs the declaration gives, set on the parts they name. A run is set in one place: the part's own `proven` that
+/// differs from the declaration's is refused naming both (the same run twice is the same run).
+fn declared_runs(
+    image: &mut Image,
+    declared: &[DeclaredPart],
+    index: &BTreeMap<&PartName, &Loaded>,
+    refused: &mut Vec<String>,
+) {
+    for d in declared {
+        let Some(run) = &d.run else { continue };
+        let Some(slot) = image.proving.iter_mut().find(|(n, _)| n == d.name.as_str()) else {
+            continue; // a name no tree holds: refused by the selection
+        };
+        match (&slot.1, index.get(&d.name)) {
+            (Some(own), Some(l)) if own != run => refused.push(format!(
+                "part {} has its run set two ways: {own} by the part ({}) and {run} by the device's declaration",
+                d.name.as_str(),
+                l.file
+            )),
+            _ => slot.1 = Some(run.clone()),
+        }
     }
 }
 

@@ -443,7 +443,25 @@ pub fn compose_image(req: &ImageRequest) -> Result<compose::Image, String> {
         .map_err(|e| format!("{}: {e}", req.distro_file.display()))?;
     let profile = distro::read(&text).map_err(|e| format!("{}: {e}", req.distro_file.display()))?;
     let loaded = tree::load(&roots).map_err(|e| e.join("\n"))?;
-    compose::image(profile, &loaded, &req.with).map_err(|e| e.join("\n"))
+    let declared = declared_parts(&req.device_file, &profile.distro.name)?;
+    compose::image_declared(profile, &loaded, &req.with, &declared).map_err(|e| e.join("\n"))
+}
+
+/// The parts the device's declaration lists for an image of DISTRIBUTION, each with its run.
+fn declared_parts(
+    device_file: &Path,
+    distribution: &str,
+) -> Result<Vec<crate::declaration::DeclaredPart>, String> {
+    let text =
+        fs::read_to_string(device_file).map_err(|e| format!("{}: {e}", device_file.display()))?;
+    let declaration =
+        crate::declaration::check(&text).map_err(|e| format!("{}: {e}", device_file.display()))?;
+    Ok(declaration
+        .composition
+        .into_iter()
+        .filter(|c| c.distribution == distribution)
+        .flat_map(|c| c.part)
+        .collect())
 }
 
 /// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
