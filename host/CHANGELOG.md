@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.23](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.22...lpoco-host-v0.59.23) - 2026-12-02
+
+### Added
+
+- *(osfact)* deb roots: a kept pin copy, the keyring by package, our repository ([#713](https://github.com/linux-phone-oco/lab-tools/pull/713))
+
 ## [0.59.22](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.21...lpoco-host-v0.59.22) - 2026-12-02
 
 ### Added
