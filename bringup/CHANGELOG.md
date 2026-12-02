@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.21](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.59.20...lpoco-bringup-v0.59.21) - 2026-12-02
+
+### Added
+
+- *(osfact)* unpack only the emulator program from its deb (osfact-root-deb) ([#709](https://github.com/linux-phone-oco/lab-tools/pull/709))
+
 ## [0.59.20](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.59.19...lpoco-bringup-v0.59.20) - 2026-12-02
 
 ### Added
