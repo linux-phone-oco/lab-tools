@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! console-scale's invocation surface, declared once with argenv.
-//!   console-scale [--fb PATH | --panel-mm WxH --mode WxH] [--vts N] [--setfont PATH] [--dry-run]
+//!   console-scale [--fb PATH | --panel-mm WxH --mode WxH] [--vts N] [--setfont PATH] [--fonts-dir DIR] [--dry-run]
 
 use argenv_resolve::*;
 
@@ -50,6 +50,15 @@ contract! {
         ..Input::EMPTY
     };
 
+    FONTS_DIR: String = Input {
+        key: "fonts_dir",
+        ty: Type::String,
+        arg: Some(Arg { value_name: "DIR", ..Arg::long("fonts-dir") }),
+        env: Some(Env::new("CONSOLE_SCALE_FONTS_DIR")),
+        summary: "Where the console fonts are (default /usr/share/consolefonts): a Terminus font of the chosen height is found there under Alpine's or Debian's file names.",
+        ..Input::EMPTY
+    };
+
     DRY_RUN: bool = Input {
         key: "dry_run",
         ty: Type::Bool,
@@ -70,7 +79,7 @@ contract! {
 /// The usage `--help` prints, read from the declaration above.
 pub fn usage() -> String {
     let mut out = String::from(
-        "Usage: console-scale [--fb PATH | --panel-mm WxH --mode WxH] [--vts N] [--setfont PATH] [--dry-run]\n\nRead the panel's physical size and mode, choose the console's scale by phoc's rule (ceil(dpi/180), capped so the screen keeps 360x540), and set a Terminus font of 16 x scale pixels on each VT.\n\nArguments:\n",
+        "Usage: console-scale [--fb PATH | --panel-mm WxH --mode WxH] [--vts N] [--setfont PATH] [--fonts-dir DIR] [--dry-run]\n\nRead the panel's physical size and mode, choose the console's scale by phoc's rule (ceil(dpi/180), capped so the screen keeps 360x540), and set a Terminus font of 16 x scale pixels on each VT.\n\nArguments:\n",
     );
     for r in &Contract::records() {
         let sig = r.usage();

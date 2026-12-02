@@ -17,6 +17,7 @@ fn console_scale(args: &[&str]) -> Output {
         "CONSOLE_SCALE_MODE",
         "CONSOLE_SCALE_VTS",
         "CONSOLE_SCALE_SETFONT",
+        "CONSOLE_SCALE_FONTS_DIR",
     ] {
         c.env_remove(v);
     }
@@ -213,4 +214,64 @@ fn a_dry_run_runs_no_setfont_and_a_zero_vts_is_refused() {
     assert_eq!(o.status.code(), Some(2), "{}", said(&o));
     let o = console_scale(&["--help"]);
     assert!(said(&o).contains("--vts N"), "{}", said(&o));
+}
+
+#[test]
+fn the_font_is_found_by_its_height_under_debians_names_when_the_alpine_name_is_not_there() {
+    // Source: the Debian package contents search, suite trixie, read 2026-12-02 (packages.debian.org, "Uni3-Terminus"):
+    // console-setup-linux ships /usr/share/consolefonts/Uni3-Terminus{16,18x10,20x10,22x11,24x12,28x14,32x16}.psf.gz and
+    // Uni3-TerminusBold{...}.psf.gz; Alpine's font-terminus ships ter-v16n ... ter-v32n (the other tests here).
+    let dir = std::env::temp_dir().join(format!("console-scale-fonts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in [
+        "Uni3-Terminus16.psf.gz",
+        "Uni3-Terminus24x12.psf.gz",
+        "Uni3-Terminus32x16.psf.gz",
+        "Uni3-TerminusBold24x12.psf.gz",
+        "Lat15-Fixed16.psf.gz",
+    ] {
+        std::fs::write(dir.join(f), "").unwrap();
+    }
+    let run = |panel: &str, mode: &str, fonts: &std::path::Path| {
+        let o = console_scale(&[
+            "--panel-mm",
+            panel,
+            "--mode",
+            mode,
+            "--vts",
+            "1",
+            "--setfont",
+            "echo",
+            "--fonts-dir",
+            fonts.to_str().unwrap(),
+            "--dry-run",
+        ]);
+        assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+        said(&o)
+    };
+    // scale 3 is ter-v24n doubled: Terminus 24 (not Bold, not Lat15) of the directory
+    assert!(
+        run("62x110", "1080x1920", &dir).contains(&format!(
+            "-C /dev/tty1 -d {}/Uni3-Terminus24x12.psf.gz",
+            dir.display()
+        )),
+        "doubled 24"
+    );
+    // scale 1 is Terminus 16, whose Debian name has no width
+    assert!(
+        run("0x0", "1080x1920", &dir).contains(&format!(
+            "-C /dev/tty1 {}/Uni3-Terminus16.psf.gz",
+            dir.display()
+        )),
+        "16"
+    );
+    // a directory with neither family leaves the name as it is (setfont looks it up itself)
+    let empty = dir.join("none");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(
+        run("62x110", "1080x1920", &empty).contains("-C /dev/tty1 -d ter-v24n"),
+        "name left"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

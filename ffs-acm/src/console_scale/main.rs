@@ -4,6 +4,7 @@
 
 mod cli;
 mod fbdev;
+mod fontfile;
 mod rule;
 
 use argenv_resolve::InputResolveExt;
@@ -13,6 +14,7 @@ use std::process::Command;
 
 const DEFAULT_FB: &str = "/dev/fb0";
 const DEFAULT_VTS: u32 = 6;
+const DEFAULT_FONTS: &str = "/usr/share/consolefonts";
 
 fn main() {
     let r = C::parse_and_lint(argenv_resolve::OnProblems::FailOnError);
@@ -36,7 +38,11 @@ fn main() {
     };
     let choice = rule::choose(panel);
     println!("{}", describe(panel, &choice));
-    if !set_fonts(&setfont, vts, &choice, dry) {
+    let fonts = C::FONTS_DIR
+        .get_from(&r)
+        .unwrap_or_else(|| DEFAULT_FONTS.into());
+    let font = fontfile::resolve(std::path::Path::new(&fonts), &choice.font);
+    if !set_fonts(&setfont, vts, &choice, &font, dry) {
         std::process::exit(1);
     }
 }
@@ -103,7 +109,7 @@ fn describe(p: Panel, c: &Choice) -> String {
 }
 
 /// Set the font on tty1..ttyN: every VT is tried; false if any setfont failed.
-fn set_fonts(setfont: &str, vts: u32, c: &Choice, dry: bool) -> bool {
+fn set_fonts(setfont: &str, vts: u32, c: &Choice, font: &str, dry: bool) -> bool {
     let mut ok = true;
     for n in 1..=vts {
         let tty = format!("/dev/tty{n}");
@@ -111,7 +117,7 @@ fn set_fonts(setfont: &str, vts: u32, c: &Choice, dry: bool) -> bool {
         if c.double {
             args.push("-d".into());
         }
-        args.push(c.font.clone());
+        args.push(font.to_string());
         if dry {
             println!("console-scale: dry run: setfont {}", args.join(" "));
             continue;
