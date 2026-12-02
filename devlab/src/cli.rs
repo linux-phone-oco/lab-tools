@@ -245,7 +245,7 @@ contract! {
     CONNECTION: String, Command = Input {
         key: "connection",
         ty: Type::String,
-        subcommands: &[Command::Phone],
+        subcommands: &[Command::Phone, Command::Suite, Command::Health, Command::Watch],
         arg: Some(Arg { value_name: "NAME", ..Arg::long("connection") }),
         summary: "The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].",
         ..Input::EMPTY
@@ -536,7 +536,7 @@ pub const TREE: &[Node] = &[
         &["health"],
         "The checks against everything that worked before; exit 1 on a regression",
         &[],
-        &["hear", "placed"],
+        &["hear", "placed", "connection"],
     ),
     n(
         &["gather"],
@@ -554,32 +554,32 @@ pub const TREE: &[Node] = &[
         &["suite", "put"],
         "Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer",
         &["action_now"],
-        &["runner", "built_runner", "here"],
+        &["runner", "built_runner", "here", "connection"],
     ),
     n(
         &["suite", "run"],
         "Run it on the phone now, and say what it found; exit 1 when unhealthy",
         &[],
-        &[],
+        &["connection"],
     ),
     n(
         &["suite", "latest"],
         "The latest report the phone keeps, as it is (JSON lines)",
         &[],
-        &[],
+        &["connection"],
     ),
     n(
         &["suite", "off"],
         "Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when",
         &["test"],
-        &["reason", "by"],
+        &["reason", "by", "connection"],
     ),
-    n(&["suite", "on"], "Switch a test on again on the phone", &["test"], &[]),
+    n(&["suite", "on"], "Switch a test on again on the phone", &["test"], &["connection"]),
     n(
         &["suite", "list"],
         "The phone's tests with their switches, and the conditions it finds out about itself now",
         &[],
-        &[],
+        &["connection"],
     ),
     n(
         &["mcp"],
@@ -591,7 +591,7 @@ pub const TREE: &[Node] = &[
         &["watch"],
         "Watch the phone: health after every boot, silent when well, a journal line when not",
         &[],
-        &[],
+        &["connection"],
     ),
     n(
         &["fastboot"],
