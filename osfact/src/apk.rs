@@ -58,6 +58,7 @@ impl PackageFormat for Apk {
                     file,
                     into,
                     archive: Archive::TarGz,
+                    only: None,
                 })
             })
             .collect()

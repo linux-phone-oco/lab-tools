@@ -82,7 +82,7 @@ fn fetch_tools(
         let into = work.join(&f.into);
         sh.run(&["rm", "-rf", path(&into)], &[])?;
         sh.run(&["mkdir", "-p", path(&into)], &[])?;
-        unpack(sh, f.archive, &file, &into)?;
+        unpack(sh, f.archive, &file, &into, f.only.as_deref())?;
     }
     Ok(())
 }
@@ -91,8 +91,18 @@ fn fetch_tools(
 const DEB_DATA: &str = "data.tar.xz";
 
 /// One download unpacked into its folder.
-fn unpack(sh: &Shell, archive: Archive, file: &Path, into: &Path) -> Result<(), String> {
+fn unpack(
+    sh: &Shell,
+    archive: Archive,
+    file: &Path,
+    into: &Path,
+    only: Option<&str>,
+) -> Result<(), String> {
     match archive {
+        Archive::TarGz if only.is_some() => Err(format!(
+            "{}: a single file is taken from a deb only, not from a tar.gz",
+            file.display()
+        )),
         Archive::TarGz => sh.run(&["tar", "-xzf", path(file), "-C", path(into)], &[]),
         Archive::Deb => {
             sh.run(
@@ -100,7 +110,11 @@ fn unpack(sh: &Shell, archive: Archive, file: &Path, into: &Path) -> Result<(), 
                 &[],
             )?;
             let data = into.join(DEB_DATA);
-            sh.run(&["tar", "-xf", path(&data), "-C", path(into)], &[])
+            // the members of a deb data tar start with "./"
+            let member = only.map(|o| format!("./{o}"));
+            let mut cmd = vec!["tar", "-xf", path(&data), "-C", path(into)];
+            cmd.extend(member.as_deref());
+            sh.run(&cmd, &[])
         }
     }
 }
@@ -586,6 +600,18 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    #[test]
+    fn one_file_of_a_tar_gz_is_refused() {
+        let got = unpack(
+            &Shell { dry: true },
+            Archive::TarGz,
+            Path::new("/x.apk"),
+            Path::new("/into"),
+            Some("usr/bin/tool"),
+        );
+        assert!(got.unwrap_err().contains("a deb only"));
+    }
+
     /// The unpack of a deb, run for real on a tiny one made here (ar's format, deb(5): a data.tar.xz member).
     #[test]
     fn a_deb_is_unpacked_by_ar_and_its_data_tar() {
@@ -595,6 +621,7 @@ mod tests {
         fs::create_dir_all(dir.join("src/usr/bin")).unwrap();
         fs::create_dir_all(&into).unwrap();
         fs::write(dir.join("src/usr/bin/tool"), "x").unwrap();
+        fs::write(dir.join("src/usr/bin/other"), "y").unwrap();
         let run = |cmd: &[&str], at: &Path| {
             let s = Command::new(cmd[0])
                 .args(&cmd[1..])
@@ -610,8 +637,13 @@ mod tests {
             Archive::Deb,
             &dir.join("x.deb"),
             &into,
+            Some("usr/bin/tool"),
         )
         .expect("unpacks");
         assert_eq!(fs::read_to_string(into.join("usr/bin/tool")).unwrap(), "x");
+        assert!(
+            !into.join("usr/bin/other").exists(),
+            "only the named file is unpacked"
+        );
     }
 }

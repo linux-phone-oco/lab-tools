@@ -213,6 +213,11 @@ fn a_foreign_root_fetches_the_emulator_deb_from_the_pool_and_unpacks_it_as_a_deb
     assert_eq!(f.into, "emulator");
     assert_eq!(f.archive, osfact::pkgformat::Archive::Deb);
     assert_eq!(
+        f.only.as_deref(),
+        Some("usr/bin/qemu-aarch64"),
+        "only the emulator program is unpacked"
+    );
+    assert_eq!(
         p.pinned("qemu-user").expect("pinned").sha256,
         "ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336"
     );
@@ -256,6 +261,7 @@ fn a_dry_run_of_a_foreign_deb_root_downloads_unpacks_and_registers_the_emulator(
         "qemu-user_10.0.13+ds-0+deb13u1_amd64.deb sha256 is ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336",
         "ar x ",
         "data.tar.xz",
+        "./usr/bin/qemu-aarch64",
         "register",
         "--architectures=arm64",
         "--skip=check/qemu",
