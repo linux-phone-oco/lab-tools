@@ -137,7 +137,9 @@ pub struct Root {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WayBackCommand {
-    pub command: String,
+    /// The restart the booted image is told; absent on a boot-only declaration (no connection), whose way back is the
+    /// fastboot reboot and only `back_on` is declared.
+    pub command: Option<String>,
     /// An enter by switch-root: the command the root is told over ssh once it has taken over (the shell is gone).
     pub root_command: Option<String>,
     /// The host command, as argv (`{serial}` is the device's serial), that ends with status 0 once the device is on its

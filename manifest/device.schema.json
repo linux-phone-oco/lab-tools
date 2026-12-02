@@ -539,7 +539,11 @@
       "type": "object",
       "properties": {
         "command": {
-          "type": "string"
+          "description": "The restart the booted image is told; absent on a boot-only declaration (no connection), whose way back is the\nfastboot reboot and only `back_on` is declared.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "root_command": {
           "description": "An enter by switch-root: the command the root is told over ssh once it has taken over (the shell is gone).",
@@ -559,10 +563,7 @@
           }
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "command"
-      ]
+      "additionalProperties": false
     },
     "InstallStep": {
       "description": "One step of how an image of the device reaches it: `write` an output to a place, or `activate` a slot, by a transport.\n`{other}` in a place or a slot is the slot the device is not on, read at the run, never typed.",
