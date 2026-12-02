@@ -151,6 +151,13 @@
             }
           ]
         },
+        "made_at_first_boot": {
+          "description": "Files a package script makes for this build that the init makes again at the first boot (ssh host keys): removed\nafter the scripts, whatever `per_machine_form` says, so two builds are the same bytes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "unpackaged": {
           "description": "Names a part may want that this distribution has no package for yet (not in its index, not mapped): a part that\nwants one is refused naming the part and the distribution, before any build.",
           "type": "array",

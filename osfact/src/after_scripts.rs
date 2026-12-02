@@ -82,7 +82,7 @@ pub fn settle_per_machine(
     files: &[String],
     form: PerMachineForm,
 ) -> Result<Vec<String>, String> {
-    let mut emptied = Vec::new();
+    let mut settled = Vec::new();
     for rel in files {
         let at = inside(tree, rel)?;
         match fs::symlink_metadata(&at) {
@@ -95,13 +95,17 @@ pub fn settle_per_machine(
                     PerMachineForm::Absent => fs::remove_file(&at),
                 }
                 .map_err(|e| format!("{}: {e}", at.display()))?;
-                emptied.push(rel.clone());
+                settled.push(rel.clone());
             }
-            Ok(_) => return Err(format!("{rel} is per machine and is not a plain file")),
+            Ok(_) => {
+                return Err(format!(
+                    "{rel} is settled per machine and is not a plain file"
+                ))
+            }
             Err(_) => {}
         }
     }
-    Ok(emptied)
+    Ok(settled)
 }
 
 /// Sets the last-change day of the shadow file, if the root has one (the file's owner and mode stay); says whether it did.

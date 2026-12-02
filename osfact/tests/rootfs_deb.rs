@@ -92,6 +92,8 @@ fn a_dry_run_lists_the_mmdebstrap_install_and_the_deb_checks_and_runs_none() {
         "SOURCE_DATE_EPOCH=1767225600 TZ=UTC LC_ALL=C mmdebstrap --mode=root --variant=minbase",
         "trixie",
         "empty the files that name one machine: etc/machine-id",
+        // source: CI run 46806743674, diff of the two kept trees - the six ssh_host_* files were the only differing files; sshd-keygen.service (in the wants links of the same trees) makes them at first boot
+        "remove the files each machine makes at its first boot: etc/ssh/ssh_host_ecdsa_key",
         "check: the root has etc/os-release, var/lib/dpkg/status",
         "check: the two builds are the same bytes",
     ] {
@@ -122,7 +124,8 @@ fn a_real_build_leaves_a_debian_root_the_same_bytes_twice() {
     );
     assert!(String::from_utf8_lossy(&run.stdout).contains("built twice: equal"));
     for (file, want) in [
-        ("/etc/os-release", "ID=debian"),
+        // debugfs cat does not follow links: /etc/os-release is a link to ../usr/lib/os-release (os-release(5); CI run 46807935667, which failed on the link)
+        ("/usr/lib/os-release", "ID=debian"),
         ("/var/lib/dpkg/status", "Package: openssh-server"),
     ] {
         let said = Command::new("debugfs")
