@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.24](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.23...lpoco-health-v0.59.24) - 2026-12-02
+
+### Added
+
+- *(health)* lpoco-awake has an OpenRC form ([#715](https://github.com/linux-phone-oco/lab-tools/pull/715))
+
 ## [0.59.23](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.22...lpoco-health-v0.59.23) - 2026-12-02
 
 ### Added
