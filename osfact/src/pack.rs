@@ -218,15 +218,17 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
         .clone()
         .unwrap_or_else(|| serial_env(&decl.device.codename));
     if let Some(i) = decl.install.as_ref().filter(|i| i.connection.is_none()) {
-        for (table, declared) in [
-            ("[install.root]", i.root.is_some()),
-            ("[install.way_back]", i.way_back.is_some()),
-        ] {
-            if declared {
-                return Err(format!("{table} is declared and [install.connection] is not (the push and the entry need the connection)"));
-            }
+        if i.root.is_some() {
+            return Err("[install.root] is declared and [install.connection] is not (the push and the entry need the connection)".into());
         }
     }
+    let boot_only_back_on = match decl.install.as_ref().filter(|i| i.connection.is_none()).and_then(|i| i.way_back.as_ref()) {
+        None => None,
+        Some(w) if w.command.is_some() || w.root_command.is_some() => {
+            return Err("[install.way_back] names a command or root_command and [install.connection] is not declared (a boot-only way back is the fastboot reboot: it declares back_on only)".into());
+        }
+        Some(w) => Some(w.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good)")?),
+    };
     let after = decl
         .install
         .as_ref()
@@ -252,7 +254,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                 wait: back_wait,
                 command: None,
                 root_command: None,
-                back_on: None,
+                back_on: boot_only_back_on,
             },
         },
         Some(connection) => {
@@ -287,7 +289,7 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
                     via: Transport::Shell,
                     action: WayBackAction::Reboot,
                     wait: back_wait,
-                    command: Some(way_back.command.clone()),
+                    command: Some(way_back.command.clone().ok_or("[install.way_back] declares no command (the restart the booted image is told)")?),
                     root_command: way_back.root_command.clone(),
                     back_on: Some(way_back.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good: the way back is confirmed by it)")?),
                 },

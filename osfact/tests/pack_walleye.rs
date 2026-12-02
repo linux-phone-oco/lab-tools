@@ -637,3 +637,81 @@ fn a_declared_after_way_back_on_a_boot_only_declaration_is_refused_naming_after_
         "{said}"
     );
 }
+
+#[test]
+fn a_boot_only_declaration_with_a_back_on_makes_a_fastboot_way_back_that_is_confirmed() {
+    // Source: the fixture's own [install.way_back] back_on (the known good is Android, which answers adb); the boot-only
+    // declaration is the fixture cut before its install tables, with a way_back table that names only back_on.
+    let text = fs::read_to_string(device()).expect("fixture");
+    let cut = text
+        .find("\n# Proposed (item osfact-pack-writes")
+        .expect("the install tables");
+    let declaration = format!(
+        "{}\n[install.way_back]\nback_on = [\"adb\", \"-s\", \"{{serial}}\", \"get-state\"]\n",
+        &text[..cut]
+    );
+    let made =
+        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+            .expect("the plan");
+    let plan = osfact::install::read(&made).expect("read");
+    assert!(plan.install.connection.is_none());
+    assert_eq!(
+        plan.install.way_back.via,
+        osfact::install::Transport::Fastboot
+    );
+    assert_eq!(
+        plan.install.way_back.back_on,
+        Some(
+            ["adb", "-s", "{serial}", "get-state"]
+                .map(String::from)
+                .to_vec()
+        )
+    );
+}
+
+#[test]
+fn a_boot_only_way_back_that_names_a_command_is_refused_naming_it() {
+    let text = fs::read_to_string(device()).expect("fixture");
+    let cut = text
+        .find("\n# Proposed (item osfact-pack-writes")
+        .expect("the install tables");
+    let declaration = format!(
+        "{}\n[install.way_back]\ncommand = \"sync\"\nback_on = [\"true\"]\n",
+        &text[..cut]
+    );
+    let said =
+        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+            .expect_err("refused");
+    assert!(
+        said.contains("command") && said.contains("[install.connection]"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_boot_only_way_back_without_back_on_is_refused_naming_it() {
+    let text = fs::read_to_string(device()).expect("fixture");
+    let cut = text
+        .find("\n# Proposed (item osfact-pack-writes")
+        .expect("the install tables");
+    let declaration = format!("{}\n[install.way_back]\n", &text[..cut]);
+    let said =
+        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+            .expect_err("refused");
+    assert!(said.contains("back_on"), "{said}");
+}
+
+#[test]
+fn a_way_back_with_a_connection_and_no_command_is_refused_naming_it() {
+    let declaration = fs::read_to_string(device()).expect("fixture");
+    let line = declaration
+        .lines()
+        .find(|l| l.starts_with("command = \"sync"))
+        .expect("the way back's command");
+    let said = osfact::pack::plan_text(
+        &declaration.replace(line, ""),
+        &files_named(&"0".repeat(64), &"1".repeat(64)),
+    )
+    .expect_err("refused");
+    assert!(said.contains("command"), "{said}");
+}

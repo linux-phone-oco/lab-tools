@@ -33,7 +33,7 @@ Its stages, each a format- or device-neutral step with one adapter per format or
 4. **boot artifact**: the device's boot format - `android-bootimg` (header, appended dtb, AVB footer), `efi`;
 5. **install**: `install.toml` - with `[install.connection]`, `[install.root]` and `[install.way_back]` declared: the boot
    from RAM, the push of `root.tar.gz` (its sha256 checked on the device) and its entry by chroot, nothing written to the
-   device; without them the boot alone. Each step a write of one output to one named place by one transport, the
+   device; without them the boot alone (its fastboot way back is confirmed too when `[install.way_back]` declares only `back_on`). Each step a write of one output to one named place by one transport, the
    device's `[install]` with the output's sha256 - and the command that runs it.
    The way back is confirmed, not only sent: `[install.way_back] back_on` is a host command (argv, `{serial}` the
    device's serial) tried until it ends with status 0 within the way back's `wait`; a run whose way back was sent and
