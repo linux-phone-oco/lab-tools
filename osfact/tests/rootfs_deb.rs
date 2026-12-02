@@ -2,7 +2,7 @@
 //! The proof (first half) of item osfact-root-deb: a distro profile whose package format is deb becomes a rootless root
 //! tree by mmdebstrap, run as the root of the build's user namespace, and the same rootfs steps follow (tidy, tar, ext4,
 //! built twice and compared). The second half - a real build and its sha256 twice - needs mmdebstrap, apt, dpkg and
-//! the distribution's keyring on the host: `cargo test -p osfact --test rootfs_deb -- --ignored`.
+//! the network: `cargo test -p osfact --test rootfs_deb -- --ignored`.
 //!
 //! Where each expected value comes from (a check names its source):
 //! mmdebstrap's arguments (`--mode=root`, `--variant`, `--architectures`, `--components`, `--include`, SUITE TARGET MIRROR):
@@ -38,7 +38,7 @@ fn the_deb_install_is_one_mmdebstrap_run_as_root_of_the_namespace() {
     assert_eq!(
         cmd.join(" "),
         format!(
-            "mmdebstrap --mode=root --variant=minbase --architectures=arm64 {skip}\
+            "mmdebstrap --mode=root --variant=minbase --keyring=/w/keys-pkg/etc/apt/trusted.gpg.d --architectures=arm64 {skip}\
              --components=main,non-free-firmware \
              --include=systemd-sysv,openssh-server,e2fsprogs trixie /t https://deb.debian.org/debian"
         )
@@ -110,7 +110,7 @@ fn a_dry_run_lists_the_mmdebstrap_install_and_the_deb_checks_and_runs_none() {
     assert!(!out.exists(), "a dry run made {}", out.display());
 }
 
-/// The real build: needs mmdebstrap, apt, dpkg and tar on the host, the distribution's keyring in apt's trusted keys,
+/// The real build: needs mmdebstrap, apt, dpkg and tar on the host, its keyring package (pinned, fetched),
 /// the network, mke2fs and debugfs. Proof of item osfact-root-deb: the root says it is Debian, its dpkg status lists
 /// the profile's packages, and the same sha256 comes out of two builds.
 #[test]
@@ -149,7 +149,7 @@ fn a_real_build_leaves_a_debian_root_the_same_bytes_twice() {
 }
 
 #[test]
-fn what_the_deb_adapter_cannot_do_yet_is_refused_by_name() {
+fn what_the_deb_adapter_cannot_do_is_refused_by_name() {
     // source: the adapter's own refusals (src/deb.rs); the profile is the shipped distribution file
     let host = std::env::consts::ARCH;
     let other = if host == "aarch64" {
@@ -158,7 +158,11 @@ fn what_the_deb_adapter_cannot_do_yet_is_refused_by_name() {
         "aarch64"
     };
     let p = profile();
-    assert!(Deb.fetches(&p, host, host).unwrap().is_empty());
+    assert_eq!(
+        Deb.fetches(&p, host, host).unwrap().len(),
+        1,
+        "only the keyring"
+    );
     // a profile with no emulator for the other machine kind: refused naming both
     let mut bare = profile();
     bare.emulator.clear();
@@ -172,19 +176,6 @@ fn what_the_deb_adapter_cannot_do_yet_is_refused_by_name() {
         .err()
         .expect("unknown refused");
     assert!(e.contains("sparc9"), "{e}");
-    let mut keyed = profile();
-    keyed.distro.keys_package = Some("keyring".into());
-    let e = Deb.fetches(&keyed, host, host).err().expect("keys refused");
-    assert!(e.contains("keyring"), "{e}");
-    let mut own = profile();
-    own.repository = distro::read(include_str!("fixtures/distros/alpine.toml"))
-        .unwrap()
-        .repository;
-    let e = Deb
-        .fetches(&own, host, host)
-        .err()
-        .expect("repository refused");
-    assert!(e.contains("repository"), "{e}");
 }
 
 // The foreign machine kind (walleye is aarch64, the lab host x86_64): the emulator of the scripts is a .deb.
@@ -202,8 +193,8 @@ fn what_the_deb_adapter_cannot_do_yet_is_refused_by_name() {
 fn a_foreign_root_fetches_the_emulator_deb_from_the_pool_and_unpacks_it_as_a_deb() {
     let p = profile();
     let got = Deb.fetches(&p, "x86_64", "aarch64").expect("fetches");
-    assert_eq!(got.len(), 1, "only the emulator");
-    let f = &got[0];
+    assert_eq!(got.len(), 2, "the keyring and the emulator");
+    let f = &got[1];
     assert_eq!(f.package, "qemu-user");
     assert_eq!(f.file, "qemu-user_10.0.13+ds-0+deb13u1_amd64.deb");
     assert_eq!(
@@ -224,9 +215,13 @@ fn a_foreign_root_fetches_the_emulator_deb_from_the_pool_and_unpacks_it_as_a_deb
 }
 
 #[test]
-fn a_native_root_fetches_nothing_and_a_foreign_one_skips_the_hosts_qemu_check() {
+fn a_native_root_fetches_only_the_keyring_and_a_foreign_one_skips_the_hosts_qemu_check() {
     let p = profile();
-    assert!(Deb.fetches(&p, "x86_64", "x86_64").unwrap().is_empty());
+    assert_eq!(
+        Deb.fetches(&p, "x86_64", "x86_64").unwrap().len(),
+        1,
+        "a native root fetches the keyring only"
+    );
     let tools = Deb.tools(Path::new("/w"));
     let foreign = Deb.root_tree(&p, &tools, Path::new("/t"), "aarch64");
     assert!(

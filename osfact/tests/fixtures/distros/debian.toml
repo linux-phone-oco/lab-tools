@@ -9,6 +9,8 @@ mirror = "https://deb.debian.org/debian"
 repositories = ["main", "non-free-firmware"]
 init = "systemd"
 packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
+# The package that carries the archive's signing keys (apt trusts the ones it ships, nothing of the host's): a pinned .deb of the pool.
+keys_package = "debian-archive-keyring"
 
 # A neutral name is the word a part uses; a name with no entry is the distribution's own (design.md section 4).
 # Source: design.md section 4's Debian example (qrtr is the package qrtr-tools; ModemManager is the unit's own spelling, systemd.unit(5)).
@@ -17,6 +19,13 @@ qrtr = ["qrtr-tools"]
 
 [names.services]
 modemmanager = "ModemManager"
+
+# The keyring: an `all` package (the same on every machine kind). Version and sha256: the stanza of
+# dists/trixie/main/binary-amd64/Packages.xz, read 2026-12-02; its keys are etc/apt/trusted.gpg.d/*.asc (`tar -t` of the file).
+[[pin]]
+name = "debian-archive-keyring"
+version = "2025.1"
+sha256 = "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac"
 
 # The user-mode emulator the scripts of an aarch64 root run under on another machine kind: Debian's qemu-user, static
 # binaries (usr/bin/qemu-aarch64), a .deb of the pool for the host's machine kind. Version and sha256: the stanza of
