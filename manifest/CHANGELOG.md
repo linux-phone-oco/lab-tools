@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.61.11...lpoco-manifest-v0.61.12) - 2026-12-02
+
+### Added
+
+- *(osfact)* a boot-only plan's fastboot way back is confirmed by the declared back_on ([#711](https://github.com/linux-phone-oco/lab-tools/pull/711))
+
 ## [0.61.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.61.10...lpoco-manifest-v0.61.11) - 2026-12-02
 
 ### Other
