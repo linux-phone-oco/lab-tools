@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.5](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.4...osfact-v0.26.5) - 2026-12-02
+
+### Added
+
+- *(osfact)* the deb adapter - a root tree by mmdebstrap (osfact-root-deb, first half) ([#703](https://github.com/linux-phone-oco/lab-tools/pull/703))
+
 ## [0.26.4](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.3...osfact-v0.26.4) - 2026-12-02
 
 ### Added

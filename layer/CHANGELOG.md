@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.18](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.59.17...lpoco-layer-v0.59.18) - 2026-12-02
+
+### Added
+
+- *(osfact)* the deb adapter - a root tree by mmdebstrap (osfact-root-deb, first half) ([#703](https://github.com/linux-phone-oco/lab-tools/pull/703))
+
 ## [0.59.17](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.59.16...lpoco-layer-v0.59.17) - 2026-12-02
 
 ### Added
