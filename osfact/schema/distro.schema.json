@@ -220,6 +220,13 @@
         },
         "sha256": {
           "type": "string"
+        },
+        "kept": {
+          "description": "Our kept copy of the exact file (https), tried when the distribution's mirror no longer has it: a mirror keeps only\nthe current revision of a package. The sha256 above is checked whichever copy answered.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
@@ -334,17 +341,31 @@
       "type": "object",
       "properties": {
         "url": {
-          "description": "Its address (https): the one a device's `/etc/apk/repositories` names; the format's index is below it.",
+          "description": "Its address (https): apk: the one a device's `/etc/apk/repositories` names, the format's index is below it; deb: the\narchive's root, below which are `dists/` and `pool/`.",
           "type": "string"
         },
         "key_name": {
-          "description": "The file name of its public key (a name, no directory): what the key is called among the keys trusted.",
+          "description": "The file name of its public key (a name, no directory): what the key is called among the keys trusted. A deb\nrepository's ends in `.asc`, the extension apt reads an armored key by.",
           "type": "string"
         },
         "key": {
-          "description": "The public key as its file holds it: carried by the profile, so a composed profile is whole. Missing is refused.",
+          "description": "The public key as its file holds it: carried by the profile, so a composed profile is whole. Missing is refused.\napk: a PEM public key; deb: an armored OpenPGP public key block.",
           "type": "string",
           "default": ""
+        },
+        "suite": {
+          "description": "deb only: the suite of the repository (its `dists/SUITE`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "components": {
+          "description": "deb only: the components of the suite the build takes packages from.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,

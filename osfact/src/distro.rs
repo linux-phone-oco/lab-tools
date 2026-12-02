@@ -382,18 +382,28 @@ impl Package {
 #[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Repository {
-    /// Its address (https): the one a device's `/etc/apk/repositories` names; the format's index is below it.
+    /// Its address (https): apk: the one a device's `/etc/apk/repositories` names, the format's index is below it; deb: the
+    /// archive's root, below which are `dists/` and `pool/`.
     pub url: String,
-    /// The file name of its public key (a name, no directory): what the key is called among the keys trusted.
+    /// The file name of its public key (a name, no directory): what the key is called among the keys trusted. A deb
+    /// repository's ends in `.asc`, the extension apt reads an armored key by.
     pub key_name: String,
     /// The public key as its file holds it: carried by the profile, so a composed profile is whole. Missing is refused.
+    /// apk: a PEM public key; deb: an armored OpenPGP public key block.
     #[serde(default)]
     pub key: String,
+    /// deb only: the suite of the repository (its `dists/SUITE`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite: Option<String>,
+    /// deb only: the components of the suite the build takes packages from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<String>,
 }
 
 impl Repository {
-    /// What a repository must say before any build: an https address, a key file name that is a name, and the key.
-    pub fn check(&self) -> Result<(), String> {
+    /// What a repository must say before any build: an https address, a key file name that is a name, and the key; for
+    /// deb also its suite and components, and an armored OpenPGP key by an `.asc` name; for any other format, no suite.
+    pub fn check(&self, format: &str) -> Result<(), String> {
         let url = &self.url;
         if !url.starts_with("https://") {
             return Err(format!("repository {url}: its address is not https"));
@@ -404,11 +414,37 @@ impl Repository {
                 "repository {url}: key_name {name:?} is not a file name (no directory, not hidden)"
             ));
         }
-        if !(self.key.contains("-----BEGIN PUBLIC KEY-----")
-            && self.key.contains("-----END PUBLIC KEY-----"))
-        {
+        let (begin, end, what) = if format == "deb" {
+            if !name.ends_with(".asc") {
+                return Err(format!(
+                    "repository {url}: key_name {name:?} does not end in .asc, the name apt reads an armored key by"
+                ));
+            }
+            if self.suite.as_deref().is_none_or(str::is_empty) || self.components.is_empty() {
+                return Err(format!(
+                    "repository {url}: a deb repository names its suite and components (suite = \"...\", components = [\"...\"])"
+                ));
+            }
+            (
+                "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+                "-----END PGP PUBLIC KEY BLOCK-----",
+                "an armored OpenPGP public key block",
+            )
+        } else {
+            if self.suite.is_some() || !self.components.is_empty() {
+                return Err(format!(
+                    "repository {url}: suite and components are a deb repository's; {format} has its address alone"
+                ));
+            }
+            (
+                "-----BEGIN PUBLIC KEY-----",
+                "-----END PUBLIC KEY-----",
+                "a PEM public key",
+            )
+        };
+        if !(self.key.contains(begin) && self.key.contains(end)) {
             return Err(format!(
-                "repository {url}: its public key (key = \"-----BEGIN PUBLIC KEY-----...-----END PUBLIC KEY-----\") is missing or cut"
+                "repository {url}: its public key (key = \"{begin}...{end}\", {what}) is missing or cut"
             ));
         }
         Ok(())
@@ -483,6 +519,10 @@ pub struct Pin {
     pub name: String,
     pub version: String,
     pub sha256: String,
+    /// Our kept copy of the exact file (https), tried when the distribution's mirror no longer has it: a mirror keeps only
+    /// the current revision of a package. The sha256 above is checked whichever copy answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
 }
 
 impl Profile {
@@ -503,8 +543,16 @@ pub fn read(text: &str) -> Result<Profile, String> {
     let profile: Profile =
         toml::from_str(text).map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     for r in &profile.repository {
-        r.check()
+        r.check(&profile.distro.format)
             .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    }
+    for p in &profile.pin {
+        if let Some(kept) = p.kept.as_deref().filter(|k| !k.starts_with("https://")) {
+            return Err(format!(
+                "osfact refuses this distro profile: pin {}: its kept copy {kept} is not https",
+                p.name
+            ));
+        }
     }
     if let Some(p) = &profile.package {
         p.check()

@@ -22,9 +22,9 @@ fn both_fixture_profiles_read() {
         a.emulator_for("aarch64").map(|e| e.package.as_str()),
         Some("qemu-aarch64")
     );
-    // the deb profile pins one download: the emulator's .deb (tests/rootfs_deb.rs names its source)
+    // the deb profile pins two downloads: the keyring's .deb and the emulator's (tests/rootfs_deb.rs and tests/deb_pins_keyring_repository.rs name their sources)
     let d = distro::read(DEB_PROFILE).expect("deb profile");
-    assert_eq!(d.pin.len(), 1);
+    assert_eq!(d.pin.len(), 2);
     assert_eq!(
         d.emulator_for("aarch64").map(|e| e.package.as_str()),
         Some("qemu-user")

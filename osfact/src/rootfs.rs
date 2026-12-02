@@ -55,22 +55,31 @@ fn fetch_tools(
         if !sh.dry && file.exists() && sha256(&file)? == pin.sha256 {
             say(&format!("pinned: {} already downloaded", f.file));
         } else {
-            sh.run(
-                &[
-                    "curl",
-                    "-sSfL",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--retry",
-                    "3",
-                    &f.url,
-                    "-o",
-                    path(&file),
-                ],
-                &[],
-            )?;
+            let mut urls = vec![f.url.as_str()];
+            urls.extend(pin.kept.as_deref());
+            if let [_, kept] = urls[..] {
+                if sh.dry {
+                    say(&format!("(if the mirror no longer has {}: {kept})", f.file));
+                }
+            }
+            download_from(&urls, |url| {
+                sh.run(
+                    &[
+                        "curl",
+                        "-sSfL",
+                        "--proto",
+                        "=https",
+                        "--proto-redir",
+                        "=https",
+                        "--retry",
+                        "3",
+                        url,
+                        "-o",
+                        path(&file),
+                    ],
+                    &[],
+                )
+            })?;
         }
         sh.check(&format!("{} sha256 is {}", f.file, pin.sha256), || {
             let got = sha256(&file)?;
@@ -85,6 +94,30 @@ fn fetch_tools(
         unpack(sh, f.archive, &file, &into, f.only.as_deref())?;
     }
     Ok(())
+}
+
+/// One download from the first URL that answers: the distribution's mirror, then our kept copy when the pin names one.
+/// Returns the URL that answered; when none does, the failure names every URL tried.
+pub fn download_from(
+    urls: &[&str],
+    mut get: impl FnMut(&str) -> Result<(), String>,
+) -> Result<String, String> {
+    let mut failed = Vec::new();
+    for url in urls {
+        match get(url) {
+            Ok(()) => return Ok((*url).to_string()),
+            Err(e) => failed.push(format!("{url}: {e}")),
+        }
+    }
+    let keep = if urls.len() == 1 {
+        "; a mirror keeps only the current revision of a package: keep our copy of the pinned file and name it in the pin (kept = \"https://...\")"
+    } else {
+        ""
+    };
+    Err(format!(
+        "no copy of the download answered: {}{keep}",
+        failed.join("; ")
+    ))
 }
 
 /// The member of a .deb that holds its files: every pinned deb here is xz (measured on qemu-user, deb(5)).
@@ -240,7 +273,7 @@ fn make_tree(
     tar_tree(sh, &job.tree, &job.tarball)
 }
 
-/// apk trusts one keys dir: with repositories of ours, a copy of the format's keys with each repository's key written
+/// the format trusts one keys dir: with repositories of ours, a copy of the format's keys with each repository's key written
 /// into it (WORK/keys). With none, the format's own keys stay as they are.
 fn trust_our_repositories(
     sh: &Shell,
@@ -273,7 +306,7 @@ pub fn add_key(keys: &Path, repo: &distro::Repository) -> Result<(), String> {
         .open(&target)
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::AlreadyExists => format!(
-                "repository {}: a key named {} is already among the keys apk trusts, and a key never replaces one",
+                "repository {}: a key named {} is already among the keys the format trusts, and a key never replaces one",
                 repo.url, repo.key_name
             ),
             _ => format!("repository {}: {}: {e}", repo.url, target.display()),

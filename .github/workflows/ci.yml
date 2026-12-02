@@ -71,7 +71,7 @@ jobs:
           echo "$HOME/e2fs/sbin" >> "$GITHUB_PATH"; echo "$HOME/e2fs/bin" >> "$GITHUB_PATH"
       - run: cargo test -p osfact --test root_scripts -- --ignored --nocapture
   # osfact's deb root on a hosted runner (backlog osfact-root-deb; proof: osfact/tests/rootfs_deb.rs, the ignored real build).
-  # The lab host (CachyOS) has no mmdebstrap, apt, dpkg or Debian keyring and stays clean; ubuntu-24.04 gives all four by apt.
+  # The lab host (CachyOS) has no mmdebstrap, apt or dpkg and stays clean; ubuntu-24.04 gives them by apt. The archive keys are not the runner's: osfact takes them from the pinned keyring package.
   # The namespace and mke2fs steps are the ones osfact-scripts measured above.
   osfact-deb:
     name: osfact builds a Debian root (mmdebstrap in a user namespace)
@@ -80,11 +80,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: mmdebstrap, apt, dpkg and the Debian keyring
+      - name: mmdebstrap, apt and dpkg
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mmdebstrap debian-archive-keyring
-          mmdebstrap --version; dpkg --version | head -1; ls /usr/share/keyrings/debian-archive-keyring.gpg
+          sudo apt-get install -y -qq mmdebstrap
+          mmdebstrap --version; dpkg --version | head -1
       - name: allow unprivileged user namespaces (the runner's apparmor restriction)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: unshare --map-auto --map-root-user --mount id
