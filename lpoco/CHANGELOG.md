@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.27](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.59.26...lpoco-v0.59.27) - 2026-12-02
+
+### Other
+
+- *(osfact)* pack and install the three .deb for arm64 under qemu-user, with a CI job ([#725](https://github.com/linux-phone-oco/lab-tools/pull/725))
+
 ## [0.59.26](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.59.25...lpoco-v0.59.26) - 2026-12-02
 
 ### Added
