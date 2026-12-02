@@ -184,3 +184,23 @@ fn the_recipe_is_deliverable_a_real_version_and_a_sum_for_its_tarball() {
         "{sum}"
     );
 }
+
+fn debian() -> Profile {
+    distro::read(&std::fs::read_to_string(common::distribution_file("debian")).unwrap()).unwrap()
+}
+
+#[test]
+fn on_debian_the_terminus_console_fonts_come_from_the_package_trixie_holds_them_in() {
+    // Source: the Debian package contents search, suite trixie, arm64, read 2026-12-02 (packages.debian.org, search
+    // "Uni3-Terminus24x12"): /usr/share/consolefonts/Uni3-Terminus24x12.psf.gz is in console-setup-linux; no package of trixie
+    // has font-terminus (Alpine's name) or a ter-v*n file. The font file names are the step's own test (ffs-acm/tests/console_scale.rs).
+    let loaded = tree::load(&roots()).expect("the commons tree loads");
+    let image = compose::image(debian(), &loaded, &named(&["display", "console/readable"]))
+        .expect("composes on debian");
+    let packages: BTreeSet<_> = image.profile.distro.packages.iter().cloned().collect();
+    assert!(packages.contains("console-setup-linux"), "{packages:?}");
+    assert!(!packages.contains("font-terminus"), "{packages:?}");
+    for name in ["kbd", "libdrm-tests"] {
+        assert!(packages.contains(name), "{name}: {packages:?}");
+    }
+}

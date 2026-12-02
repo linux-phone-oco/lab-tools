@@ -47,6 +47,9 @@ folder = "debian"
 # ModemManager is the unit's own spelling, systemd.unit(5)).
 [names.packages]
 qrtr = ["qrtr-tools"]
+# Alpine's font-terminus is console-setup-linux here: it ships the Terminus console fonts as /usr/share/consolefonts/Uni3-Terminus*.psf.gz
+# (Debian package contents search, trixie, read 2026-12-02), which the console-scale step finds by height.
+font-terminus = ["console-setup-linux"]
 
 [names.services]
 modemmanager = "ModemManager"
