@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.29.0...osfact-v0.29.1) - 2026-12-02
+
+### Added
+
+- *(osfact)* a boot-only plan's fastboot way back is confirmed by the declared back_on ([#711](https://github.com/linux-phone-oco/lab-tools/pull/711))
+
 ## [0.29.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.28.0...osfact-v0.29.0) - 2026-12-02
 
 ### Added
