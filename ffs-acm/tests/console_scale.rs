@@ -182,6 +182,7 @@ fn the_panel_may_come_from_the_declared_environment() {
         .args(["--vts", "1", "--setfont", "echo"])
         .env("CONSOLE_SCALE_PANEL_MM", "62x110")
         .env("CONSOLE_SCALE_MODE", "1080x1920")
+        .env("CONSOLE_SCALE_FONTS_DIR", "/nonexistent")
         .output()
         .unwrap();
     assert!(
