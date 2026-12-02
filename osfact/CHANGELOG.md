@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.28.0...osfact-v0.29.0) - 2026-12-02
+
+### Added
+
+- *(osfact)* unpack only the emulator program from its deb (osfact-root-deb) ([#709](https://github.com/linux-phone-oco/lab-tools/pull/709))
+
 ## [0.28.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.27.0...osfact-v0.28.0) - 2026-12-02
 
 ### Added
