@@ -11,6 +11,8 @@
 //!   `-proven-N` or with another N than the tag's fails;
 //! the output line of a check: health/suite/lib.sh `say`: `RESULT TEST COMPONENT DETAIL`.
 
+mod common;
+
 use osfact::pack::{self, ImageRequest};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,8 +53,7 @@ fn device_with(dir: &Path, parts: &[(&str, Option<&str>)]) -> PathBuf {
 fn composed(device: &Path, with: &[&str]) -> osfact::compose::Image {
     pack::compose_image(&ImageRequest {
         device_file: device.to_path_buf(),
-        distro_file: Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("distributions/alpine/distribution.toml"),
+        distro_file: common::alpine_file(),
         commons: None,
         with: with.iter().map(|s| s.to_string()).collect(),
     })
@@ -169,7 +170,7 @@ fn the_pack_says_it_writes_the_composition_into_the_root() {
         .args(["pack", "now", "--dry-run", "--device"])
         .arg(&device)
         .arg("--distro")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml"))
+        .arg(common::alpine_file())
         .arg("--built")
         .arg(dir.join("built"))
         .arg("--out")

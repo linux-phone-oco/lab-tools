@@ -10,30 +10,29 @@
 //!   rootfs/osfact-alpine.toml, captured at its origin/main ff6e148a, 2026-11-30): its usb0 files and its modem links;
 //! the shared distribution: distributions/alpine/distribution.toml; the parts: tests/fixtures/google-walleye/parts.
 
+mod common;
+
 use osfact::compose;
 use osfact::distro;
 use osfact::relations;
 use osfact::tree::{self, Roots};
-use std::path::{Path, PathBuf};
-
-fn manifest() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
-}
 
 fn shared_text() -> String {
-    std::fs::read_to_string(manifest().join("distributions/alpine/distribution.toml")).unwrap()
+    std::fs::read_to_string(common::alpine_file()).unwrap()
 }
 
 fn today_text() -> String {
-    std::fs::read_to_string(manifest().join("tests/fixtures/walleye-today/osfact-alpine.toml"))
-        .unwrap()
+    std::fs::read_to_string(
+        common::manifest().join("tests/fixtures/walleye-today/osfact-alpine.toml"),
+    )
+    .unwrap()
 }
 
 fn roots() -> Roots {
     Roots {
-        device: Some(manifest().join("tests/fixtures/google-walleye")),
+        device: Some(common::manifest().join("tests/fixtures/google-walleye")),
         distro: None,
-        commons: Some(manifest().join("tests/fixtures/commons")),
+        commons: Some(common::manifest().join("tests/fixtures/commons")),
     }
 }
 
@@ -108,14 +107,14 @@ fn composing_refuses_a_distribution_that_carries_a_file_or_a_link_before_it_adds
 fn walleye_packs_with_the_shared_alpine() {
     let out = std::env::temp_dir().join(format!("osfact-only-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
-    let built = manifest().join("tests/fixtures/boot");
+    let built = common::manifest().join("tests/fixtures/boot");
     let run = std::process::Command::new(env!("CARGO_BIN_EXE_osfact"))
         .args(["pack", "now", "--device"])
-        .arg(manifest().join("tests/fixtures/google-walleye/device.toml"))
+        .arg(common::manifest().join("tests/fixtures/google-walleye/device.toml"))
         .arg("--distro")
-        .arg(manifest().join("distributions/alpine/distribution.toml"))
+        .arg(common::alpine_file())
         .arg("--commons")
-        .arg(manifest().join("tests/fixtures/commons"))
+        .arg(common::manifest().join("tests/fixtures/commons"))
         .arg("--built")
         .arg(&built)
         .args(["--with", "core,modem,lab/usb-access", "--dry-run", "--out"])
@@ -161,11 +160,11 @@ fn pack_refuses_a_distribution_file_that_carries_a_file() {
     std::fs::write(&file, today_text()).unwrap();
     let o = std::process::Command::new(env!("CARGO_BIN_EXE_osfact"))
         .args(["pack", "now", "--device"])
-        .arg(manifest().join("tests/fixtures/google-walleye/device.toml"))
+        .arg(common::manifest().join("tests/fixtures/google-walleye/device.toml"))
         .arg("--distro")
         .arg(&file)
         .arg("--built")
-        .arg(manifest().join("tests/fixtures/boot"))
+        .arg(common::manifest().join("tests/fixtures/boot"))
         .args(["--dry-run", "--out"])
         .arg(dir.join("out"))
         .output()

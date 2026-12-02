@@ -6,6 +6,8 @@
 //! the proven parts of walleye in OSFACT_WALLEYE_PARTS (its kernel and its device layer packed for apk and deb).
 //!     OSFACT_WALLEYE_PARTS=DIR cargo test -p osfact --test walleye_two_distros -- --ignored
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -61,9 +63,7 @@ fn packs_walleye_for(distro: &str, package_db: &str, layer_entry: &str) {
         .arg(fixtures().join("google-walleye/device.toml"))
         .arg("--distro")
         .arg(match distro {
-            "alpine" => {
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml")
-            }
+            "alpine" => common::alpine_file(),
             other => fixtures().join(format!("distros/{other}.toml")),
         })
         .arg("--built")

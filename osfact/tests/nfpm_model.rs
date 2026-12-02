@@ -10,15 +10,14 @@
 //!   and `EXPORT_TARGETS`, in git history at lab-tools 64d1fcd);
 //! the release line: layer/src/lib.rs `nfpm_yaml` before the move (apk only, `release: "0"`).
 
+mod common;
+
 use osfact::distro;
 use osfact::nfpm::{self, Entry, Item, PackageSpec, Source};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn table(name: &str) -> distro::Package {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("distributions")
-        .join(name)
-        .join("distribution.toml");
+    let path = common::distribution_file(name);
     distro::read(&std::fs::read_to_string(&path).unwrap())
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
         .package
@@ -162,13 +161,7 @@ fn two_packages_writing_one_path_are_refused() {
 fn a_table_only_distribution_is_refused_by_check_until_its_format_has_an_adapter() {
     // source: osfact/src/relations.rs: distro.format must be a format osfact has an adapter for (apk only so far)
     for dist in ["debian", "fedora", "archlinux"] {
-        let text = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("distributions")
-                .join(dist)
-                .join("distribution.toml"),
-        )
-        .unwrap();
+        let text = std::fs::read_to_string(common::distribution_file(dist)).unwrap();
         assert!(text.contains("Table-only"), "{dist} says it is table-only");
         let p = distro::read(&text).unwrap();
         assert!(

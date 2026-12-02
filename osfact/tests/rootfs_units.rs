@@ -3,6 +3,8 @@
 //! Sources: tests/fixtures/distros/{alpine,debian}.toml; the arguments are those of google-walleye-lab
 //! tools/walleye-rootfs/src/main.rs install_packages (origin/main 2026-11-28).
 
+mod common;
+
 use osfact::apk::Apk;
 use osfact::distro;
 use osfact::pkgformat::PackageFormat;
@@ -227,14 +229,8 @@ fn a_distribution_file_without_the_form_reads_as_empty_and_alpine_says_absent() 
         p.distro.per_machine_form,
         osfact::distro::PerMachineForm::Empty
     );
-    let a: osfact::distro::Profile = toml::from_str(
-        &std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/distributions/alpine/distribution.toml"
-        ))
-        .unwrap(),
-    )
-    .unwrap();
+    let a: osfact::distro::Profile =
+        toml::from_str(&std::fs::read_to_string(common::alpine_file()).unwrap()).unwrap();
     assert_eq!(
         a.distro.per_machine_form,
         osfact::distro::PerMachineForm::Absent

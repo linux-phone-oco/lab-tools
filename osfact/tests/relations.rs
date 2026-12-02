@@ -5,18 +5,23 @@
 //! the format `deb`, which osfact has no adapter for yet (fixtures/distros/debian.toml): a reference that
 //! dangles, so it is the refused case.
 
+mod common;
+
 use osfact::relations::{declaration, plan, profile};
 use std::path::Path;
 
 const DEVICE: &str = include_str!("fixtures/google-walleye/device.toml");
-const ALPINE: &str = include_str!("../distributions/alpine/distribution.toml");
 const DEBIAN: &str = include_str!("fixtures/distros/debian.toml");
 const PLAN: &str = include_str!("fixtures/plans/walleye-ram.toml");
 const PARTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/boot");
 
+fn alpine_text() -> String {
+    std::fs::read_to_string(common::alpine_file()).unwrap()
+}
+
 #[test]
 fn the_fixtures_pass() {
-    profile("alpine.toml", ALPINE).unwrap();
+    profile("alpine.toml", &alpine_text()).unwrap();
     declaration("device.toml", DEVICE, None).unwrap();
 }
 
@@ -31,7 +36,7 @@ fn a_profile_whose_package_format_osfact_has_not_is_refused_naming_file_and_fiel
 
 #[test]
 fn a_pin_whose_sha256_is_not_a_digest_is_refused_naming_it() {
-    let bad = ALPINE.replacen(
+    let bad = alpine_text().replacen(
         "0a1a0682375f66a83b7b903f6e4638ccfe312547d50d336b5f2be9fc391281be",
         "0a1a",
         1,

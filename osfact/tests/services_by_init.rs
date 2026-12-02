@@ -10,6 +10,8 @@
 //!   spelling `ModemManager.service` and the package qrtr-tools (design.md section 4's Debian example, tests/fixtures/distros/debian.toml).
 //! The real Debian root awaits the deb adapter (item osfact-root-deb): this composes the image its build would read.
 
+mod common;
+
 use osfact::compose;
 use osfact::distro::{self, Profile};
 use osfact::tree::{self, Roots};
@@ -29,7 +31,7 @@ fn loaded() -> Vec<tree::Loaded> {
 }
 
 fn alpine() -> Profile {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml");
+    let file = common::alpine_file();
     distro::read(&std::fs::read_to_string(file).unwrap()).unwrap()
 }
 
