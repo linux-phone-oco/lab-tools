@@ -124,7 +124,8 @@ fn a_real_build_leaves_a_debian_root_the_same_bytes_twice() {
     );
     assert!(String::from_utf8_lossy(&run.stdout).contains("built twice: equal"));
     for (file, want) in [
-        ("/etc/os-release", "ID=debian"),
+        // debugfs cat does not follow links: /etc/os-release is a link to ../usr/lib/os-release (os-release(5); CI run 46807935667, which failed on the link)
+        ("/usr/lib/os-release", "ID=debian"),
         ("/var/lib/dpkg/status", "Package: openssh-server"),
     ] {
         let said = Command::new("debugfs")

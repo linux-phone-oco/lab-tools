@@ -97,7 +97,11 @@ pub fn settle_per_machine(
                 .map_err(|e| format!("{}: {e}", at.display()))?;
                 settled.push(rel.clone());
             }
-            Ok(_) => return Err(format!("{rel} is settled per machine and is not a plain file")),
+            Ok(_) => {
+                return Err(format!(
+                    "{rel} is settled per machine and is not a plain file"
+                ))
+            }
             Err(_) => {}
         }
     }
