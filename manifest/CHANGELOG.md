@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.61.17...lpoco-manifest-v0.62.0) - 2026-12-02
+
+### Added
+
+- *(osfact)* a device's declaration lists each image's parts with the run that proved them ([#727](https://github.com/linux-phone-oco/lab-tools/pull/727))
+
 ## [0.61.17](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.61.16...lpoco-manifest-v0.61.17) - 2026-12-02
 
 ### Other
