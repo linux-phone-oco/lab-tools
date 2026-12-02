@@ -4,7 +4,7 @@
 //! when the root is of another machine kind), an ext4 image of its tar (mke2fs -d), built twice and compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
 use crate::distro::{self, PerMachineForm, Profile};
-use crate::pkgformat::{self, PackageFormat, Tools};
+use crate::pkgformat::{self, Archive, PackageFormat, Tools};
 use crate::{after_scripts, namespace, root_links};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -82,9 +82,27 @@ fn fetch_tools(
         let into = work.join(&f.into);
         sh.run(&["rm", "-rf", path(&into)], &[])?;
         sh.run(&["mkdir", "-p", path(&into)], &[])?;
-        sh.run(&["tar", "-xzf", path(&file), "-C", path(&into)], &[])?;
+        unpack(sh, f.archive, &file, &into)?;
     }
     Ok(())
+}
+
+/// The member of a .deb that holds its files: every pinned deb here is xz (measured on qemu-user, deb(5)).
+const DEB_DATA: &str = "data.tar.xz";
+
+/// One download unpacked into its folder.
+fn unpack(sh: &Shell, archive: Archive, file: &Path, into: &Path) -> Result<(), String> {
+    match archive {
+        Archive::TarGz => sh.run(&["tar", "-xzf", path(file), "-C", path(into)], &[]),
+        Archive::Deb => {
+            sh.run(
+                &["ar", "x", path(file), "--output", path(into), DEB_DATA],
+                &[],
+            )?;
+            let data = into.join(DEB_DATA);
+            sh.run(&["tar", "-xf", path(&data), "-C", path(into)], &[])
+        }
+    }
 }
 
 /// Where one root tree is made, from what, and into which tar.
@@ -561,4 +579,39 @@ pub(crate) fn sha256(file: &Path) -> Result<String, String> {
 /// that takes its root into RAM receives (compressed by the pack).
 pub fn root_tar(out: &Path) -> PathBuf {
     out.join("work/tree-1.tar")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    /// The unpack of a deb, run for real on a tiny one made here (ar's format, deb(5): a data.tar.xz member).
+    #[test]
+    fn a_deb_is_unpacked_by_ar_and_its_data_tar() {
+        let dir = std::env::temp_dir().join(format!("osfact-deb-unpack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let into = dir.join("into");
+        fs::create_dir_all(dir.join("src/usr/bin")).unwrap();
+        fs::create_dir_all(&into).unwrap();
+        fs::write(dir.join("src/usr/bin/tool"), "x").unwrap();
+        let run = |cmd: &[&str], at: &Path| {
+            let s = Command::new(cmd[0])
+                .args(&cmd[1..])
+                .current_dir(at)
+                .status()
+                .expect("runs");
+            assert!(s.success(), "{cmd:?}");
+        };
+        run(&["tar", "-cJf", "../data.tar.xz", "."], &dir.join("src"));
+        run(&["ar", "rc", "x.deb", "data.tar.xz"], &dir);
+        unpack(
+            &Shell { dry: false },
+            Archive::Deb,
+            &dir.join("x.deb"),
+            &into,
+        )
+        .expect("unpacks");
+        assert_eq!(fs::read_to_string(into.join("usr/bin/tool")).unwrap(), "x");
+    }
 }

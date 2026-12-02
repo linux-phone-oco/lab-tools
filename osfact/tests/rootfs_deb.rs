@@ -29,11 +29,19 @@ fn the_deb_install_is_one_mmdebstrap_run_as_root_of_the_namespace() {
     let p = profile();
     let tools = Deb.tools(Path::new("/w"));
     let cmd = Deb.root_tree(&p, &tools, Path::new("/t"), "aarch64");
+    // a root of another machine kind than the host's also skips mmdebstrap's arch-test (mmdebstrap(1))
+    let skip = if std::env::consts::ARCH == "aarch64" {
+        ""
+    } else {
+        "--skip=check/qemu "
+    };
     assert_eq!(
         cmd.join(" "),
-        "mmdebstrap --mode=root --variant=minbase --architectures=arm64 \
-         --components=main,non-free-firmware \
-         --include=systemd-sysv,openssh-server,e2fsprogs trixie /t https://deb.debian.org/debian"
+        format!(
+            "mmdebstrap --mode=root --variant=minbase --architectures=arm64 {skip}\
+             --components=main,non-free-firmware \
+             --include=systemd-sysv,openssh-server,e2fsprogs trixie /t https://deb.debian.org/debian"
+        )
     );
     assert_eq!(
         Deb.root_tree(&p, &tools, Path::new("/t"), "x86_64")
@@ -151,7 +159,13 @@ fn what_the_deb_adapter_cannot_do_yet_is_refused_by_name() {
     };
     let p = profile();
     assert!(Deb.fetches(&p, host, host).unwrap().is_empty());
-    let e = Deb.fetches(&p, host, other).err().expect("foreign refused");
+    // a profile with no emulator for the other machine kind: refused naming both
+    let mut bare = profile();
+    bare.emulator.clear();
+    let e = Deb
+        .fetches(&bare, host, other)
+        .err()
+        .expect("foreign refused");
     assert!(e.contains(other) && e.contains("emulator"), "{e}");
     let e = Deb
         .fetches(&p, host, "sparc9")
@@ -171,4 +185,115 @@ fn what_the_deb_adapter_cannot_do_yet_is_refused_by_name() {
         .err()
         .expect("repository refused");
     assert!(e.contains("repository"), "{e}");
+}
+
+// The foreign machine kind (walleye is aarch64, the lab host x86_64): the emulator of the scripts is a .deb.
+// Where each expected value comes from: the package, its pool path, its version and sha256 are the stanza of
+//   https://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.xz for `qemu-user`, read 2026-12-02
+//   (Filename: pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_amd64.deb; Version: 1:10.0.13+ds-0+deb13u1, whose
+//   epoch the file name leaves out - Debian policy 5.6.12; SHA256 ca6ede73...e336); that the package is the static
+//   emulator and holds usr/bin/qemu-aarch64: `ar x` and `tar -t` of that file, 2026-12-02;
+// the unpack: a .deb is an ar archive whose data.tar.* holds the files (deb(5));
+// --skip=check/qemu: mmdebstrap(1), "whether the requested architecture can be executed (requires arch-test) using
+//   qemu binfmt_misc support ... can be disabled using --skip=check/qemu" - the namespace's own registration (flag F)
+//   is what runs the foreign programs, and it is made after the host's check could look.
+
+#[test]
+fn a_foreign_root_fetches_the_emulator_deb_from_the_pool_and_unpacks_it_as_a_deb() {
+    let p = profile();
+    let got = Deb.fetches(&p, "x86_64", "aarch64").expect("fetches");
+    assert_eq!(got.len(), 1, "only the emulator");
+    let f = &got[0];
+    assert_eq!(f.package, "qemu-user");
+    assert_eq!(f.file, "qemu-user_10.0.13+ds-0+deb13u1_amd64.deb");
+    assert_eq!(
+        f.url,
+        "https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_amd64.deb"
+    );
+    assert_eq!(f.into, "emulator");
+    assert_eq!(f.archive, osfact::pkgformat::Archive::Deb);
+    assert_eq!(
+        p.pinned("qemu-user").expect("pinned").sha256,
+        "ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336"
+    );
+}
+
+#[test]
+fn a_native_root_fetches_nothing_and_a_foreign_one_skips_the_hosts_qemu_check() {
+    let p = profile();
+    assert!(Deb.fetches(&p, "x86_64", "x86_64").unwrap().is_empty());
+    let tools = Deb.tools(Path::new("/w"));
+    let foreign = Deb.root_tree(&p, &tools, Path::new("/t"), "aarch64");
+    assert!(
+        foreign.contains(&"--skip=check/qemu".to_string()),
+        "{foreign:?}"
+    );
+    let native = Deb.root_tree(&p, &tools, Path::new("/t"), std::env::consts::ARCH);
+    assert!(
+        !native.iter().any(|a| a.starts_with("--skip")),
+        "{native:?}"
+    );
+}
+
+#[test]
+fn a_dry_run_of_a_foreign_deb_root_downloads_unpacks_and_registers_the_emulator() {
+    let out = scratch("rootfs-deb-foreign-dry");
+    let run = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["rootfs", "now", "--dry-run", "--distro"])
+        .arg(common::distribution_file("debian"))
+        .args(["--arch", "aarch64", "--out"])
+        .arg(&out)
+        .output()
+        .expect("osfact runs");
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        run.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    for want in [
+        "pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_amd64.deb",
+        "qemu-user_10.0.13+ds-0+deb13u1_amd64.deb sha256 is ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336",
+        "ar x ",
+        "data.tar.xz",
+        "register",
+        "--architectures=arm64",
+        "--skip=check/qemu",
+    ] {
+        assert!(said.contains(want), "the dry run lacks `{want}`:\n{said}");
+    }
+}
+
+/// The real foreign build (item osfact-root-deb, the walleye machine kind on any host): mmdebstrap's second stage runs
+/// the arm64 packages' scripts under the pinned emulator registered in the build's namespace. Needs what the native
+/// real build needs and a kernel whose namespaces mount binfmt_misc (Linux 6.7 or later); CI job osfact-deb.
+#[test]
+#[ignore = "needs mmdebstrap, apt, dpkg, the network and a kernel with binfmt_misc in namespaces"]
+fn a_real_aarch64_build_runs_the_scripts_under_the_emulator_and_is_the_same_bytes_twice() {
+    let out = scratch("rootfs-deb-real-aarch64");
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["rootfs", "now", "--distro"])
+        .arg(common::distribution_file("debian"))
+        .args(["--arch", "aarch64", "--out"])
+        .arg(&out)
+        .output()
+        .expect("osfact runs");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(String::from_utf8_lossy(&run.stdout).contains("built twice: equal"));
+    let said = Command::new("debugfs")
+        .args(["-R", "cat /var/lib/dpkg/status"])
+        .arg(out.join("rootfs.img"))
+        .output()
+        .expect("debugfs runs");
+    let status = String::from_utf8_lossy(&said.stdout);
+    assert!(status.contains("Package: openssh-server"), "dpkg status");
+    assert!(
+        status.contains("Architecture: arm64"),
+        "the packages are arm64"
+    );
 }

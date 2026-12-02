@@ -427,6 +427,9 @@ pub struct Emulator {
     pub repository: String,
     /// The program's path in the unpacked package, relative to it.
     pub program: String,
+    /// deb: the source package whose pool folder holds the package (pool/COMPONENT/PREFIX/SOURCE/), when it is not the package's own name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]

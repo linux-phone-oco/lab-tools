@@ -17,3 +17,19 @@ qrtr = ["qrtr-tools"]
 
 [names.services]
 modemmanager = "ModemManager"
+
+# The user-mode emulator the scripts of an aarch64 root run under on another machine kind: Debian's qemu-user, static
+# binaries (usr/bin/qemu-aarch64), a .deb of the pool for the host's machine kind. Version and sha256: the stanza of
+# dists/trixie/main/binary-amd64/Packages.xz, read 2026-12-02; the epoch (1:) is left out of the file name.
+# (a mirror's pool keeps the current revision: a moved one is a failed download, caught by the pin)
+[[pin]]
+name = "qemu-user"
+version = "1:10.0.13+ds-0+deb13u1"
+sha256 = "ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336"
+
+[[emulator]]
+arch = "aarch64"
+package = "qemu-user"
+repository = "main"
+program = "usr/bin/qemu-aarch64"
+source = "qemu"
