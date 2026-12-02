@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.31](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.30...lpoco-tone-v0.59.31) - 2026-12-02
+
+### Added
+
+- *(manifest)* an image declares what holds its own reboot (self_reboot_hold) ([#737](https://github.com/linux-phone-oco/lab-tools/pull/737))
+
 ## [0.59.30](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.29...lpoco-tone-v0.59.30) - 2026-12-02
 
 ### Added
