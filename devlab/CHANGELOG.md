@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.30](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.29...lpoco-lab-v0.59.30) - 2026-12-02
+
+### Added
+
+- *(osfact)* console/readable installs on Debian, Terminus found by height ([#734](https://github.com/linux-phone-oco/lab-tools/pull/734))
+
 ## [0.59.29](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.28...lpoco-lab-v0.59.29) - 2026-12-02
 
 ### Added
