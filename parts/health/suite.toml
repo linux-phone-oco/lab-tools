@@ -1,0 +1,7 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: docs item lpoco-health-apk-in-our-repository (a first device's run 23: the root booted but did not
+# carry the suite). lpoco-health is the runner with the generic checks; its OpenRC script runs them once after boot
+# (the package recipe under packaging/, the -openrc subpackage, health/suite/lpoco-health.initd), published in the lab-tools apk repository.
+for = "the phone's health suite on any device: the runner and its generic checks, run once after every boot (under systemd the timer carries it, under OpenRC the service script) (a distribution other than the first maps the package name and the init script itself)"
+packages = ["lpoco-health"]
+services = ["lpoco-health"]
