@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.30.1...osfact-v0.30.2) - 2026-12-02
+
+### Other
+
+- *(osfact)* the Debian gap of an OpenRC-only file, failing until check knows what each init reads ([#717](https://github.com/linux-phone-oco/lab-tools/pull/717))
+
 ## [0.30.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.30.0...osfact-v0.30.1) - 2026-12-02
 
 ### Added
