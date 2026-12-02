@@ -25,6 +25,8 @@ pub struct Fetch {
     pub url: String,
     pub into: String,
     pub archive: Archive,
+    /// The one file of the download wanted (path inside it), when the rest is not: a deb only; None unpacks all.
+    pub only: Option<String>,
 }
 
 /// The tools a root tree is made with, once their downloads are unpacked under WORK.

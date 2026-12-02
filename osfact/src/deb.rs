@@ -67,6 +67,7 @@ impl PackageFormat for Deb {
             file,
             into: EMULATOR_DIR.to_string(),
             archive: Archive::Deb,
+            only: Some(e.program.clone()),
         }])
     }
 
