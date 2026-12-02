@@ -137,9 +137,49 @@ fn run(cmd: &mut Command) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// A machine kind the debs are packed and installed for: nfpm's ARCH, the container platform, and the target the two
+/// binaries are built for (none: the host's).
+struct Arch {
+    nfpm: &'static str,
+    /// ELF e_machine, little-endian bytes as hex: x86-64 is 0x3e, AArch64 is 0xb7 (elf(5), EM_X86_64, EM_AARCH64)
+    elf_machine: &'static str,
+    platform: &'static str,
+    target: Option<&'static str>,
+}
+
+const AMD64: Arch = Arch {
+    nfpm: "amd64",
+    elf_machine: "3e00",
+    platform: "linux/amd64",
+    target: None,
+};
+
+/// The phone's kind: static musl binaries, the aarch64 GCC links them (as health/build.sh and ci.yml do), and the
+/// containers run under qemu-user.
+const ARM64: Arch = Arch {
+    nfpm: "arm64",
+    elf_machine: "b700",
+    platform: "linux/arm64",
+    target: Some("aarch64-unknown-linux-musl"),
+};
+
+/// The two real tests stage into the same target/deb-* directories, so they run one after the other.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 #[ignore = "needs nfpm, docker and the network"]
 fn each_deb_installs_in_a_clean_trixie_and_lists_its_unit() {
+    pack_and_install(&AMD64);
+}
+
+#[test]
+#[ignore = "needs nfpm, docker with qemu-user registered (docker/setup-qemu-action), the aarch64 GCC and the network"]
+fn each_deb_installs_in_an_arm64_trixie_under_qemu() {
+    pack_and_install(&ARM64);
+}
+
+fn pack_and_install(arch: &Arch) {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let out = std::env::temp_dir().join(format!("osfact-packaged-deb-{}", std::process::id()));
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).unwrap();
@@ -148,19 +188,28 @@ fn each_deb_installs_in_a_clean_trixie_and_lists_its_unit() {
     remove_made_by_a_container(&neard);
     let _ = fs::remove_dir_all(&staged);
     fs::create_dir_all(&staged).unwrap();
-    neard_tree(&out, &neard);
+    neard_tree(&out, &neard, arch);
+    let mut built = vec!["target", "release"];
     for package in ["lpoco-health", "lpoco-ffs-acm"] {
-        run(Command::new("cargo").current_dir(lab_tools()).args([
-            "build",
-            "--release",
-            "--locked",
-            "-p",
-            package,
-        ]));
+        let mut cargo = Command::new("cargo");
+        cargo
+            .current_dir(lab_tools())
+            .args(["build", "--release", "--locked", "-p", package]);
+        if let Some(target) = arch.target {
+            cargo.args(["--target", target]).env(
+                "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER",
+                "aarch64-linux-gnu-gcc",
+            );
+            built = vec!["target", target, "release"];
+        }
+        run(&mut cargo);
     }
     for bin in ["lpoco-health", "console-scale"] {
         fs::copy(
-            lab_tools().join("target/release").join(bin),
+            built
+                .iter()
+                .fold(lab_tools(), |dir, part| dir.join(part))
+                .join(bin),
             staged.join(bin),
         )
         .unwrap();
@@ -168,7 +217,7 @@ fn each_deb_installs_in_a_clean_trixie_and_lists_its_unit() {
     for (name, _) in PACKAGES {
         let mut nfpm = Command::new("nfpm");
         nfpm.current_dir(lab_tools())
-            .env("ARCH", "amd64")
+            .env("ARCH", arch.nfpm)
             .env("VERSION", "0.0.1")
             .args(["package", "--packager", "deb", "--config"])
             .arg(format!("packaging/deb/{name}.nfpm.yaml"))
@@ -177,14 +226,19 @@ fn each_deb_installs_in_a_clean_trixie_and_lists_its_unit() {
         run(&mut nfpm);
     }
     for (name, units) in PACKAGES {
+        // dpkg's own architecture of the container is the arch the deb names: apt refuses a deb of another one
         let listed = run(Command::new("docker")
-            .args(["run", "--rm", "-v"])
+            .args(["run", "--rm", "--platform", arch.platform, "-v"])
             .arg(format!("{}:/debs:ro", out.display()))
             .args(["debian:trixie", "sh", "-ec"])
             .arg(format!(
-                "apt-get update -q >/dev/null && apt-get install -y -q /debs/{name}_*.deb >/dev/null && dpkg -L {name} \
+                "test \"$(dpkg --print-architecture)\" = {} \
+                 && apt-get update -q >/dev/null && apt-get install -y -q /debs/{name}_*.deb >/dev/null && dpkg -L {name} \
+                 && test \"$(dpkg-query -W -f='${{Architecture}}' {name})\" = {} \
+                 && for b in $(dpkg -L {name} | grep -E '^/usr/(bin|libexec/nfc)/'); do if test -f $b && ! test -L $b; then test \"$(od -An -tx1 -j18 -N2 $b | tr -d ' \n')\" = {} || {{ echo wrong-machine $b; exit 1; }}; fi; done \
                  && for u in $(dpkg -L {name} | grep '\\.service$'); do for e in $(sed -n 's/^ExecStart=\\([^ ]*\\).*/\\1/p' $u); do test -x $e || {{ echo ExecStart-missing $e; exit 1; }}; done; done \
-                 && ! {{ test -x /usr/libexec/nfc/neard && ldd /usr/libexec/nfc/neard | grep 'not found'; }}"
+                 && ! {{ test -x /usr/libexec/nfc/neard && ldd /usr/libexec/nfc/neard | grep 'not found'; }}",
+                arch.nfpm, arch.nfpm, arch.elf_machine
             )));
         for unit in *units {
             assert!(
@@ -200,9 +254,10 @@ fn each_deb_installs_in_a_clean_trixie_and_lists_its_unit() {
     let _ = fs::remove_dir_all(&out);
 }
 
-/// neard's tree of `make install`, built in trixie from the tarball the APKBUILD names (its sha512 is checked against the
-/// APKBUILD's) with the APKBUILD's configure arguments; its files are the container root's, so it is removed by a container.
-fn neard_tree(work: &Path, root: &Path) {
+/// neard's tree of `make install`, built in trixie for the machine kind from the tarball the APKBUILD names (its sha512 is
+/// checked against the APKBUILD's) with the APKBUILD's configure arguments; its files are the container root's, so it is
+/// removed by a container.
+fn neard_tree(work: &Path, root: &Path, arch: &Arch) {
     let apkbuild = packaging("neard/APKBUILD");
     let sums = apkbuild
         .lines()
@@ -230,7 +285,7 @@ fn neard_tree(work: &Path, root: &Path) {
         + ":"
         + run(Command::new("id").arg("-g")).trim();
     run(Command::new("docker")
-        .args(["run", "--rm", "-v"])
+        .args(["run", "--rm", "--platform", arch.platform, "-v"])
         .arg(format!("{}:/src", src.display()))
         .arg("-e")
         .arg(format!("OWNER={owner}"))
@@ -256,5 +311,34 @@ fn remove_made_by_a_container(dir: &Path) {
                 .args(["debian:trixie", "rm", "-rf"])
                 .arg(format!("/w/{}", name.to_string_lossy())));
         }
+    }
+}
+
+fn ci() -> String {
+    let path = lab_tools().join(".github/workflows/ci.yml");
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The arm64 half is run by a CI job (item ours-as-deb-arm64): the ignored arm64 test under qemu-user, with what it needs.
+/// Sources: docker/setup-qemu-action's README (registers qemu-user binfmt handlers so `--platform linux/arm64` runs),
+///   https://github.com/docker/setup-qemu-action, read 2026-12-02; nfpm's release checksums.txt for v2.49.0
+///   (the sha256 of nfpm_2.49.0_Linux_x86_64.tar.gz, fetched 2026-12-02); the cross-build lines are ci.yml's own
+///   (lpoco/tests/ci_cross.rs).
+#[test]
+fn ci_packs_and_installs_the_arm64_debs_under_qemu() {
+    let ci = ci();
+    let job = ci
+        .split("\n  osfact-deb-arm64:")
+        .nth(1)
+        .expect("a ci job named osfact-deb-arm64");
+    for needed in [
+        "docker/setup-qemu-action",
+        "platforms: arm64",
+        "aarch64-unknown-linux-musl",
+        "2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7",
+        "--test packaged_deb",
+        "each_deb_installs_in_an_arm64_trixie_under_qemu",
+    ] {
+        assert!(job.contains(needed), "the arm64 job has {needed}");
     }
 }
