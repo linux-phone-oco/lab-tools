@@ -95,7 +95,7 @@
           "type": "string"
         },
         "format": {
-          "description": "The package format: the one word osfact's code knows (`apk`).",
+          "description": "The package format: the one word osfact's code knows (`apk`, `deb`).",
           "type": "string"
         },
         "release": {

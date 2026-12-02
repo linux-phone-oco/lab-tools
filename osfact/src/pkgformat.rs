@@ -44,8 +44,9 @@ pub trait PackageFormat {
 pub fn for_format(format: &str) -> Result<Box<dyn PackageFormat>, String> {
     match format {
         "apk" => Ok(Box::new(crate::apk::Apk)),
+        "deb" => Ok(Box::new(crate::deb::Deb)),
         other => Err(format!(
-            "osfact knows no package format '{other}' (known: apk)"
+            "osfact knows no package format '{other}' (known: apk, deb)"
         )),
     }
 }

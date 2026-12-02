@@ -174,6 +174,8 @@ pub fn tree(job: &TreeJob) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", job.distro_file.display()))?;
     let profile = distro::read(&text)?;
     let format = pkgformat::for_format(&profile.distro.format)?;
+    // what the build's first stage refuses, refused here too: the tree is never made with a made-up machine kind
+    format.fetches(&profile, std::env::consts::ARCH, &job.arch)?;
     make_tree(&Shell { dry: false }, &*format, &profile, job)
 }
 

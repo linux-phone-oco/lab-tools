@@ -159,8 +159,8 @@ fn two_packages_writing_one_path_are_refused() {
 
 #[test]
 fn a_table_only_distribution_is_refused_by_check_until_its_format_has_an_adapter() {
-    // source: osfact/src/relations.rs: distro.format must be a format osfact has an adapter for (apk only so far)
-    for dist in ["debian", "fedora", "archlinux"] {
+    // source: osfact/src/relations.rs: distro.format must be a format osfact has an adapter for (apk and deb so far)
+    for dist in ["fedora", "archlinux"] {
         let text = std::fs::read_to_string(common::distribution_file(dist)).unwrap();
         assert!(text.contains("Table-only"), "{dist} says it is table-only");
         let p = distro::read(&text).unwrap();
