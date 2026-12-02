@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.20](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.19...lpoco-lab-v0.59.20) - 2026-12-02
+
+### Added
+
+- *(osfact)* a foreign-arch deb root, its emulator a .deb (osfact-root-deb) ([#707](https://github.com/linux-phone-oco/lab-tools/pull/707))
+
 ## [0.59.19](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.18...lpoco-lab-v0.59.19) - 2026-12-02
 
 ### Other
