@@ -38,6 +38,13 @@
           "type": "null"
         }
       ]
+    },
+    "composition": {
+      "description": "The parts each distribution's image takes on this device, each with the run that proved it here.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Composition"
+      }
     }
   },
   "required": [
@@ -987,6 +994,56 @@
       "required": [
         "via"
       ]
+    },
+    "Composition": {
+      "description": "The parts an image of one distribution takes on this device, each with the run that proved it here. A proving run\nis the device's to say (one commons part is proven on one device and not on another), so it is declared here and\nnot in the part's file.",
+      "type": "object",
+      "properties": {
+        "distribution": {
+          "description": "The distribution the image is of, as its distribution.toml names it.",
+          "type": "string"
+        },
+        "part": {
+          "description": "The parts the image takes beyond the device's own proven ones, in any order (composing derives the order).",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclaredPart"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "distribution"
+      ]
+    },
+    "DeclaredPart": {
+      "description": "One part of a declared image: its name and the run that proved it on this device.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The part's name, as a `parts/` folder holds it (`health/suite`); a part no tree holds is refused at compose.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PartName"
+            }
+          ]
+        },
+        "run": {
+          "description": "The run that proved the part on this device, one word. Absent: the part is unproven and the image brings it up now.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "PartName": {
+      "description": "A part's name: its path under `parts/` without `.toml`, plain lower-case words joined by `-` and `/`.",
+      "type": "string"
     }
   }
 }

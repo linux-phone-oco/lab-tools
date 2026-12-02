@@ -9,6 +9,7 @@
 use crate::boot::Boot;
 use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
 use crate::layer::Layer;
+use crate::part::PartName;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -161,6 +162,60 @@ pub struct Identity {
     pub serial_env: Option<String>,
 }
 
+/// The parts an image of one distribution takes on this device, each with the run that proved it here. A proving run
+/// is the device's to say (one commons part is proven on one device and not on another), so it is declared here and
+/// not in the part's file.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Composition {
+    /// The distribution the image is of, as its distribution.toml names it.
+    pub distribution: String,
+    /// The parts the image takes beyond the device's own proven ones, in any order (composing derives the order).
+    #[serde(default)]
+    pub part: Vec<DeclaredPart>,
+}
+
+/// One part of a declared image: its name and the run that proved it on this device.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredPart {
+    /// The part's name, as a `parts/` folder holds it (`health/suite`); a part no tree holds is refused at compose.
+    pub name: PartName,
+    /// The run that proved the part on this device, one word. Absent: the part is unproven and the image brings it up now.
+    pub run: Option<String>,
+}
+
+impl Composition {
+    /// Whether the table lists each part once and each run as one word.
+    fn check(&self) -> Result<(), String> {
+        let mut seen: Vec<&PartName> = Vec::new();
+        for p in &self.part {
+            if seen.contains(&&p.name) {
+                return Err(format!(
+                    "lists part {} twice (a part has one run on a device)",
+                    p.name.as_str()
+                ));
+            }
+            seen.push(&p.name);
+            if let Some(r) = &p.run {
+                if r == "unproven" {
+                    return Err(format!(
+                        "part {}: a run named \"unproven\" says the opposite (leave `run` out)",
+                        p.name.as_str()
+                    ));
+                }
+                if r.is_empty() || r.contains(char::is_whitespace) {
+                    return Err(format!(
+                        "part {}: its run {r:?} is not one word",
+                        p.name.as_str()
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The tables of a declaration that are the device's: the lab's own tables are not osfact's and are not read.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Declaration {
@@ -170,6 +225,9 @@ pub struct Declaration {
     /// The header facts of the device's boot image, and the lab's keys that boot it.
     pub boot: Option<Boot>,
     pub install: Option<InstallTables>,
+    /// The parts each distribution's image takes on this device, each with the run that proved it here.
+    #[serde(default)]
+    pub composition: Vec<Composition>,
 }
 
 /// Whether the tables osfact owns in a declaration (device.toml) are ones it reads: every key spelled as osfact
@@ -185,6 +243,18 @@ pub fn check(text: &str) -> Result<Declaration, String> {
             s.check()
                 .map_err(|e| format!("the declaration: install step {} {e}", n + 1))?;
         }
+    }
+    let mut distributions: Vec<&str> = Vec::new();
+    for c in &d.composition {
+        if distributions.contains(&c.distribution.as_str()) {
+            return Err(format!(
+                "the declaration: composition of {} is given twice",
+                c.distribution
+            ));
+        }
+        distributions.push(&c.distribution);
+        c.check()
+            .map_err(|e| format!("the declaration: composition of {} {e}", c.distribution))?;
     }
     Ok(d)
 }
