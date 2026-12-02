@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.4](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.3...osfact-v0.26.4) - 2026-12-02
+
+### Added
+
+- *(osfact)* the commons part health/suite carries the lpoco-health suite and its OpenRC script ([#701](https://github.com/linux-phone-oco/lab-tools/pull/701))
+
 ## [0.26.3](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.2...osfact-v0.26.3) - 2026-12-02
 
 ### Other
