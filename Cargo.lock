@@ -660,6 +660,7 @@ dependencies = [
  "argenv-resolve",
  "hound",
  "ideal-agent",
+ "lpoco-attended",
  "lpoco-host",
  "lpoco-manifest 0.61.11",
  "lpoco-tone",

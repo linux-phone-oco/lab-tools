@@ -7,10 +7,10 @@
 //! landed, so the face is drawn again. Nobody asks for any of it.
 
 use crate::device::Device;
-use crate::notify::Notify;
 use crate::phone::Phone;
 use crate::{gather, suite};
 use anyhow::Result;
+use lpoco_attended::notify::Tell;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -100,7 +100,7 @@ pub fn watch(device: &Device, manifest_dir: &Path) -> Result<()> {
 
 /// The journal line for a change, and the same words to the author when a notify file says where: a publish
 /// that fails is said in the journal, never stops the watch.
-pub fn say(said: &Said, codename: &str, notify: Option<&Notify>) {
+pub fn say(said: &Said, codename: &str, notify: Option<&Tell>) {
     let (title, body) = match said {
         Said::Unhealthy(t) => (format!("{codename}: unhealthy"), t.clone()),
         Said::WellAgain => (
@@ -115,8 +115,8 @@ pub fn say(said: &Said, codename: &str, notify: Option<&Notify>) {
 }
 
 /// The notify file lpoco-attended uses, read once at the start: without one the journal is all, and that is said once.
-fn notify_at_start(path: &Path) -> Option<Notify> {
-    match Notify::read(path) {
+fn notify_at_start(path: &Path) -> Option<Tell> {
+    match Tell::read(path) {
         Ok(n) => Some(n),
         Err(e) => {
             println!("lpoco-lab watch: {e} - changes of health are in the journal only");
@@ -234,14 +234,14 @@ mod change_tests {
 #[cfg(test)]
 mod publish_tests {
     use super::*;
-    use crate::notify::tests::{file, serve};
+    use lpoco_attended::notify::stand_in::{file, serve};
 
     /// The proof's whole run on fake reports: well, well, a failing check twice, well again, well.
     #[test]
     fn one_message_per_change_of_health_and_none_while_well() {
         let (port, seen) = serve();
         // the notify file is the test's own, pinned to a stand-in server: never the author's
-        let n = Notify::read(&file("watch", port, "")).unwrap();
+        let n = Tell::read(&file("watch", port, "")).unwrap();
         let mut a = Alerting::default();
         let boots = [
             alert_text("walleye", true, "r: healthy: 29 pass"),

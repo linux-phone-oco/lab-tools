@@ -29,3 +29,7 @@ toml = "0.8"
 name = "lpoco-attended"
 path = "src/bin/lpoco-attended/main.rs"
 
+
+[features]
+# the stand-in ntfy server and notify file of notify::stand_in, for another crate's tests of what publishes
+stand-in = []

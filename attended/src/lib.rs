@@ -28,7 +28,7 @@ pub mod call;
 mod cli;
 mod device;
 pub mod install;
-mod notify;
+pub mod notify;
 pub(crate) mod prompt;
 mod source;
 pub mod steps;
