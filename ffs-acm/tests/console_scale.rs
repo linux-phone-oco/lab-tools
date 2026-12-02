@@ -17,10 +17,11 @@ fn console_scale(args: &[&str]) -> Output {
         "CONSOLE_SCALE_MODE",
         "CONSOLE_SCALE_VTS",
         "CONSOLE_SCALE_SETFONT",
-        "CONSOLE_SCALE_FONTS_DIR",
     ] {
         c.env_remove(v);
     }
+    // no fonts of the host: the name the rule chose stays (the host's /usr/share/consolefonts is not the test's business)
+    c.env("CONSOLE_SCALE_FONTS_DIR", "/nonexistent");
     c.output().unwrap()
 }
 
