@@ -2086,6 +2086,13 @@
           ],
           "format": "uint32",
           "minimum": 0
+        },
+        "self_reboot_hold": {
+          "description": "the script that, run on the phone, holds the reboot of `self_reboot_window` from then on (walleye's inits\nkeep on while a file exists: `touch /tmp/hold`), when the image has one; it is declared only beside a\nwindow, and none says the image's reboot cannot be held",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
