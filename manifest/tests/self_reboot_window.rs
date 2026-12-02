@@ -113,3 +113,40 @@ fn a_boot_wait_equal_to_the_window_is_read() {
         Some(180)
     );
 }
+
+/// What holds the deadman is the image's own fact (item attended-ask-outlasts-boot-fallback): walleye's inits keep
+/// petting while /tmp/hold exists (google-walleye-lab build/initramfs-mainline/init-late, its petter:
+/// `while [ $n -lt 90 ] || [ -e /tmp/hold ]`), and its PMIC procedure sends `touch /tmp/hold` before a prompt
+/// (procedures/steps/src/pmic.rs, s2_type_is_seven).
+#[test]
+fn an_image_declares_what_holds_its_self_reboot() {
+    let m = manifest_with("self_reboot_window = 180\nself_reboot_hold = \"touch /tmp/hold\"\n");
+    assert_eq!(
+        m.images.as_ref().unwrap().named["test"]
+            .self_reboot_hold
+            .as_deref(),
+        Some("touch /tmp/hold")
+    );
+    let m = manifest_with("self_reboot_window = 180\n");
+    assert_eq!(
+        m.images.as_ref().unwrap().named["test"].self_reboot_hold,
+        None
+    );
+}
+
+#[test]
+fn a_hold_of_no_window_or_of_no_words_is_refused_at_read() {
+    let e = Manifest::parse(
+        "[device]\ncodename = \"p\"\n[images.test]\npath = \"t.img\"\nself_reboot_hold = \"touch /tmp/hold\"\n",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("self_reboot_hold") && e.contains("self_reboot_window"),
+        "{e}"
+    );
+    let e = Manifest::parse(
+        "[device]\ncodename = \"p\"\n[images.test]\npath = \"t.img\"\nself_reboot_window = 180\nself_reboot_hold = \" \"\n",
+    )
+    .unwrap_err();
+    assert!(e.contains("self_reboot_hold"), "{e}");
+}

@@ -32,6 +32,10 @@ pub struct Image {
     /// seconds after its boot that the image's own init reboots the phone (a deadman), when it has one: a run
     /// whose step bounds pass it is refused ([`Image::check_bounds`]); none says it is not known yet
     pub self_reboot_window: Option<u32>,
+    /// the script that, run on the phone, holds the reboot of `self_reboot_window` from then on (walleye's inits
+    /// keep on while a file exists: `touch /tmp/hold`), when the image has one; it is declared only beside a
+    /// window, and none says the image's reboot cannot be held
+    pub self_reboot_hold: Option<String>,
 }
 
 impl Image {
@@ -112,6 +116,18 @@ impl Images {
             }
             if i.self_reboot_window == Some(0) {
                 return Err(format!("{at} self_reboot_window must be at least 1 second"));
+            }
+            if let Some(hold) = &i.self_reboot_hold {
+                if hold.trim().is_empty() {
+                    return Err(format!(
+                        "{at} self_reboot_hold is empty: say the script that holds the reboot, or leave it out"
+                    ));
+                }
+                if i.self_reboot_window.is_none() {
+                    return Err(format!(
+                        "{at} self_reboot_hold holds a reboot the image does not declare: say its self_reboot_window too"
+                    ));
+                }
             }
             if i.boot_wait == Some(0) {
                 return Err(format!("{at} boot_wait must be at least 1 second"));
