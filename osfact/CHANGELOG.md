@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.3](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.30.2...osfact-v0.30.3) - 2026-12-02
+
+### Added
+
+- *(packaging)* lpoco-health, console-scale and neard as .deb with systemd units ([#719](https://github.com/linux-phone-oco/lab-tools/pull/719))
+
 ## [0.30.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.30.1...osfact-v0.30.2) - 2026-12-02
 
 ### Other
