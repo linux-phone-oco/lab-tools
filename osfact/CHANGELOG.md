@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.3](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.2...osfact-v0.26.3) - 2026-12-02
+
+### Other
+
+- *(osfact)* the manifest dir and the shared distributions come from tests/common/mod.rs ([#699](https://github.com/linux-phone-oco/lab-tools/pull/699))
+
 ## [0.26.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.26.1...osfact-v0.26.2) - 2026-12-01
 
 ### Fixed

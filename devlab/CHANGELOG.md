@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.16](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.15...lpoco-lab-v0.59.16) - 2026-12-02
+
+### Other
+
+- *(osfact)* the manifest dir and the shared distributions come from tests/common/mod.rs ([#699](https://github.com/linux-phone-oco/lab-tools/pull/699))
+
 ## [0.59.15](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.14...lpoco-lab-v0.59.15) - 2026-12-01
 
 ### Other
