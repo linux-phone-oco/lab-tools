@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# OpenRC form of lpoco-awake.service (lab-tools, health package): `lpoco-health awake` holds the kernel wake lock
+# `lpoco-awake` so sxmo's autosuspend never drops the lab's USB link. Written as OpenRC's guides say: the default start and
+# stop, kept by supervise-daemon (the daemon stays in the foreground), which restarts it as the unit's Restart=always
+# does - at once after one second, without a limit (respawn_max=0). Stopping releases the lock, as ExecStopPost does.
+# Sources: openrc-run(8), OpenRC service-script-guide.md and supervise-daemon-guide.md.
+
+description="Awake always: the lab phone must not idle-suspend nor drop its USB link (lpoco-health awake)"
+
+supervisor=supervise-daemon
+command=/usr/bin/lpoco-health
+command_args=awake
+pidfile="/run/${RC_SVCNAME}.pid"
+respawn_delay=1
+respawn_max=0
+error_log=/var/log/lpoco-awake.log
+
+depend() {
+	need localmount
+	after sysfs
+}
+
+stop_post() {
+	echo lpoco-awake > /sys/power/wake_unlock 2>/dev/null
+	return 0
+}

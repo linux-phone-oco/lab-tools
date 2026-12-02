@@ -62,3 +62,17 @@ switched_off() {
 	[ -n "$_l" ] || return 1
 	say "$1" "$2" skip "switched off: $(printf '%s' "$_l" | cut -f2) (by $(printf '%s' "$_l" | cut -f3), $(printf '%s' "$_l" | cut -f4))"
 }
+
+# service_state NAME - whether the phone's init system runs service NAME: "active", or the word it gave (inactive, failed,
+# stopped, crashed, not installed). Asks systemd (NAME.service) or, where there is none, OpenRC (rc-service); a phone with
+# neither says "unknown" - not measured.
+service_state() {
+	if command -v systemctl >/dev/null 2>&1; then
+		systemctl is-active "$1.service" 2>/dev/null || true
+	elif command -v rc-service >/dev/null 2>&1; then
+		rc-service -e "$1" >/dev/null 2>&1 || { echo "not installed"; return 0; }
+		if _s=$(rc-service "$1" status 2>&1); then echo active; else printf '%s\n' "$_s" | sed -n 's/.*status: *//p' | head -n1; fi
+	else
+		echo unknown
+	fi
+}

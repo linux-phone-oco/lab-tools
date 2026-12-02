@@ -51,6 +51,11 @@ kind = "service"
 target = "alpine"
 folder = "alpine"
 
+# The package a neutral service name lives in, where it is not the service's own name: the keep-awake service lpoco-awake is a
+# script of lpoco-health (health/suite/lpoco-awake.initd, its -openrc subpackage), part health/awake (item lpoco-awake-openrc).
+[names.packages]
+lpoco-awake = ["lpoco-health"]
+
 [services]
 sysinit = ["udev", "udev-trigger", "udev-settle"]
 boot = ["networking"]
