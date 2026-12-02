@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# neard 0.20 as a .deb for a systemd root (Debian trixie), which does not carry it (checked against trixie's index,
+# packages.debian.org, 2026-12-02), beside its apk (packaging/neard/APKBUILD). target/deb-neard is the tree of `make DESTDIR=...
+# install` of the same source with the same configure arguments as the APKBUILD, built for ARCH in trixie (the
+# test osfact/tests/packaged_deb.rs does it in a container); the unit is ours, not upstream's (neard.initd's twin).
+# `ARCH=arm64 VERSION=0.20 nfpm package --packager deb --config packaging/deb/neard.nfpm.yaml`
+name: neard
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: net
+priority: optional
+maintainer: linux-phone-oco
+description: "Near Field Communication manager daemon (linux-phone-oco)"
+homepage: https://git.kernel.org/pub/scm/network/nfc/neard.git
+license: GPL-2.0-only
+depends: [dbus, libglib2.0-0t64, libnl-3-200, libnl-genl-3-200]
+contents:
+  - src: target/deb-neard/etc/dbus-1/system.d/org.neard.conf
+    dst: /etc/dbus-1/system.d/org.neard.conf
+    type: config
+  - src: target/deb-neard
+    dst: /
+    type: tree
+  - src: packaging/neard/neard.service
+    dst: /usr/lib/systemd/system/neard.service

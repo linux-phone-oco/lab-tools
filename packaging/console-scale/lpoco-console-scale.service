@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# systemd unit of the lpoco-console-scale package (linux-phone-oco/lab-tools), the form of lpoco-console-scale.initd for
+# a systemd root (Debian): once at boot, console-scale reads the panel's physical size from the framebuffer and sets the
+# console font on each VT (docs decision 2026-12-01-console-scale-from-the-panels-own-size-at-boot). A panel that
+# reports no size leaves the font as it is.
+[Unit]
+Description=Sets the console font from the panel's own physical size (console-scale)
+After=local-fs.target systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/console-scale
+
+[Install]
+WantedBy=multi-user.target

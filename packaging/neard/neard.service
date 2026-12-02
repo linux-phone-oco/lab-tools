@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# systemd unit of the neard package (linux-phone-oco/lab-tools), the form of neard.initd for a systemd root (Debian).
+# neard takes its D-Bus name org.neard on the system bus; -n (--nodaemon, src/main.c of neard 0.20) keeps it in the foreground.
+[Unit]
+Description=Near Field Communication manager
+Requires=dbus.socket
+After=dbus.socket
+
+[Service]
+Type=dbus
+BusName=org.neard
+ExecStart=/usr/libexec/nfc/neard -n
+
+[Install]
+WantedBy=multi-user.target
