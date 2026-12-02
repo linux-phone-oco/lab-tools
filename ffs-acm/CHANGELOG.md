@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.19](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.59.18...lpoco-ffs-acm-v0.59.19) - 2026-12-02
+
+### Other
+
+- *(osfact)* the real Debian root build runs on ubuntu-24.04 (osfact-root-deb) ([#705](https://github.com/linux-phone-oco/lab-tools/pull/705))
+
 ## [0.59.18](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.59.17...lpoco-ffs-acm-v0.59.18) - 2026-12-02
 
 ### Added
