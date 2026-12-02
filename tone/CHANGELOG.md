@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.29](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.28...lpoco-tone-v0.59.29) - 2026-12-02
+
+### Added
+
+- *(devlab)* suite, health and watch take --connection ([#731](https://github.com/linux-phone-oco/lab-tools/pull/731))
+
 ## [0.59.28](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.59.27...lpoco-tone-v0.59.28) - 2026-12-02
 
 ### Added
