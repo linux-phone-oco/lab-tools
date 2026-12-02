@@ -453,6 +453,10 @@ pub struct Distro {
     /// boot") or `absent` (OpenRC's dbus reads an empty one as broken and makes an absent one with `dbus-uuidgen --ensure`).
     #[serde(default)]
     pub per_machine_form: PerMachineForm,
+    /// Files a package script makes for this build that the init makes again at the first boot (ssh host keys): removed
+    /// after the scripts, whatever `per_machine_form` says, so two builds are the same bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_at_first_boot: Vec<String>,
     /// Names a part may want that this distribution has no package for yet (not in its index, not mapped): a part that
     /// wants one is refused naming the part and the distribution, before any build.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

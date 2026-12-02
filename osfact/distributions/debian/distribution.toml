@@ -15,6 +15,13 @@ packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
 # machine id at the first boot when it is empty: machine-id(5)). Sources: os-release(5); dpkg(1) status file.
 required_paths = ["etc/os-release", "var/lib/dpkg/status"]
 per_machine = ["etc/machine-id"]
+# openssh-server's postinst makes the host keys, random per build; the trees carry sshd-keygen.service in ssh.service.wants, which should make them again at the first boot (the lab's first boot proves it)
+# (measured: CI run 46806743674, the only files two builds differed in)
+made_at_first_boot = [
+  "etc/ssh/ssh_host_ecdsa_key", "etc/ssh/ssh_host_ecdsa_key.pub",
+  "etc/ssh/ssh_host_ed25519_key", "etc/ssh/ssh_host_ed25519_key.pub",
+  "etc/ssh/ssh_host_rsa_key", "etc/ssh/ssh_host_rsa_key.pub",
+]
 
 # deb's bare < and > mean <= and >=: its strict forms are << and >> (Debian policy 7.1)
 [package]

@@ -92,6 +92,8 @@ fn a_dry_run_lists_the_mmdebstrap_install_and_the_deb_checks_and_runs_none() {
         "SOURCE_DATE_EPOCH=1767225600 TZ=UTC LC_ALL=C mmdebstrap --mode=root --variant=minbase",
         "trixie",
         "empty the files that name one machine: etc/machine-id",
+        // source: CI run 46806743674, diff of the two kept trees - the six ssh_host_* files were the only differing files; sshd-keygen.service (in the wants links of the same trees) makes them at first boot
+        "remove the files each machine makes at its first boot: etc/ssh/ssh_host_ecdsa_key",
         "check: the root has etc/os-release, var/lib/dpkg/status",
         "check: the two builds are the same bytes",
     ] {

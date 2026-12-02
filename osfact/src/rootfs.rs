@@ -300,6 +300,24 @@ fn tidy_after_scripts(
             Ok(())
         },
     )?;
+    if !profile.distro.made_at_first_boot.is_empty() {
+        sh.step(
+            &format!(
+                "remove the files each machine makes at its first boot: {}",
+                profile.distro.made_at_first_boot.join(", ")
+            ),
+            || {
+                for done in after_scripts::settle_per_machine(
+                    tree,
+                    &profile.distro.made_at_first_boot,
+                    PerMachineForm::Absent,
+                )? {
+                    say(&format!("removed {done}"));
+                }
+                Ok(())
+            },
+        )?;
+    }
     let day = after_scripts::day_of(FILE_EPOCH.parse().map_err(|e| format!("{e}"))?);
     sh.step(
         &format!("set the shadow file's last-change day to {day}"),
