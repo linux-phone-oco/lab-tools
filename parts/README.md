@@ -9,4 +9,4 @@ The words and the rules: [`osfact/docs/design.md`](../osfact/docs/design.md); ch
 |---|---|
 | `qcom/` | parts shared by Qualcomm phones: `modem-userland` (the IPC router, the remote file system, TFTP for the DSPs) |
 | `console/` | parts every device with a panel can take: `readable` (the console font chosen at boot from the panel's own size: kbd, Terminus, modetest and the `lpoco-console-scale` service) |
-| `health/` | the health suite any device carries: `suite` (the `lpoco-health` runner and its generic checks, run once after boot by its service) |
+| `health/` | the health suite any device carries: `suite` (the `lpoco-health` runner and its generic checks, run once after boot by its service); `awake` (the keep-awake service: the kernel wake lock `lpoco-awake` held always - a systemd unit, or under OpenRC the script `lpoco-awake` of the `-openrc` subpackage) |

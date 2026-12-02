@@ -1,0 +1,8 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: docs item lpoco-awake-openrc (walleye's ask, google-walleye-lab #1768: on its OpenRC root the awake checks
+# could not pass, the keep-awake service had no OpenRC form). lpoco-health awake holds the kernel wake lock
+# `lpoco-awake`; the package ships it as a systemd unit (lpoco-awake.service) and, in the -openrc subpackage, as
+# health/suite/lpoco-awake.initd - a supervise-daemon service that restarts it as the unit does.
+for = "a lab phone that must not idle-suspend: the kernel wake lock held always by the lpoco-health package's keep-awake service (under systemd lpoco-awake.service, under OpenRC the script of the -openrc subpackage)"
+packages = ["lpoco-health"]
+services = ["lpoco-awake"]
