@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# lpoco-health as a .deb for a systemd root (Debian trixie), beside its apk (packaging/alpine/APKBUILD): the same files, the
+# same names; the apk's OpenRC scripts are not in it. Packed by nfpm from the lab-tools root (docs item
+# lpoco-health-and-ours-as-deb): `ARCH=arm64 VERSION=X nfpm package --packager deb --config packaging/deb/lpoco-health.nfpm.yaml`,
+# with the lpoco-health binary built for ARCH staged in target/deb-bin (health/build.sh builds it).
+name: lpoco-health
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: admin
+priority: optional
+maintainer: linux-phone-oco
+description: "The phone's health: scheduled tests, their results, and switches with reasons (linux-phone-oco)"
+homepage: https://github.com/linux-phone-oco/lab-tools
+license: MIT OR Apache-2.0
+replaces: [devlab-health]
+provides: [devlab-health]
+conflicts: [devlab-health]
+contents:
+  - src: target/deb-bin/lpoco-health
+    dst: /usr/bin/lpoco-health
+    file_info:
+      mode: 0755
+  - src: health/suite/lib.sh
+    dst: /usr/lib/lpoco-health/lib.sh
+  - src: health/suite/checks
+    dst: /usr/lib/lpoco-health/checks
+    type: tree
+  - src: health/suite/conditions
+    dst: /usr/lib/lpoco-health/conditions
+    type: tree
+  - src: health/suite/lpoco-health.service
+    dst: /usr/lib/systemd/system/lpoco-health.service
+  - src: health/suite/lpoco-health.timer
+    dst: /usr/lib/systemd/system/lpoco-health.timer
+  - src: health/suite/lpoco-awake.service
+    dst: /usr/lib/systemd/system/lpoco-awake.service
+  # the names the phone's own checks used before the rename, until they call the new ones
+  - src: ../lpoco-health
+    dst: /usr/lib/devlab/health
+    type: symlink
+  - src: lpoco-health
+    dst: /usr/bin/devlab-health
+    type: symlink
