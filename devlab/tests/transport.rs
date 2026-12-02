@@ -618,3 +618,73 @@ fn an_adb_root_that_exits_nonzero_fails_naming_adb_root() {
         "{err}"
     );
 }
+
+/// A phone whose default [connection] has no login (telnet), and whose [connections.root] is ssh by key: walleye's
+/// shape (google-walleye-lab #1793). Source: the walleye device.toml's [connections.root] fields (ssh, login = key).
+fn two_connections(s: &Scratch, port: u16) -> String {
+    let key = s.0.join("id_test");
+    std::fs::write(&key, "not a real key\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    format!(
+        "{}[connections.root]\ntransport = \"ssh\"\nlogin = \"key\"\nidentity = \"{}\"\nuser = \"root\"\naddresses = [\"172.16.43.1\"]\n",
+        telnet_device(port),
+        key.display()
+    )
+}
+
+#[test]
+fn suite_health_and_watch_reach_the_phone_by_the_named_connection() {
+    let s = Scratch::new("named");
+    let port = serve_a_shell();
+    stand_in(
+        &s.0,
+        "ssh",
+        "case \"$*\" in *' true') exit 0;; esac\nexec sh -s",
+    );
+    stand_in(
+        &s.0,
+        "lpoco-health",
+        "echo \"the report of $1 over the root connection\"",
+    );
+    let manifest = two_connections(&s, port);
+    let (code, out, err) = run(
+        &s,
+        &manifest,
+        &["suite", "latest", "--connection", "root"],
+        "",
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("the report of latest over the root connection"),
+        "the suite read [connections.root], not the default: {out}"
+    );
+    assert!(!out.contains("not applicable"), "{out}");
+    // health and watch go on past the first read (a watch never ends): they are asked what they take
+    for command in ["health", "watch"] {
+        let (code, out, err) = run(&s, &manifest, &[command, "--help"], "");
+        assert!(
+            code == 0 && out.contains("--connection <NAME>"),
+            "{command}: {out} {err}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_connection_name_is_refused_naming_the_declared_ones() {
+    let s = Scratch::new("unknown");
+    let port = serve_a_shell();
+    let manifest = two_connections(&s, port);
+    for args in [&["suite", "latest"][..], &["health"][..], &["watch"][..]] {
+        let mut a = args.to_vec();
+        a.extend(["--connection", "nope"]);
+        let (code, _, err) = run(&s, &manifest, &a, "");
+        assert_ne!(code, 0, "{a:?}");
+        assert!(
+            err.contains("[connections.nope]") && err.contains("declared: root"),
+            "{a:?}: {err}"
+        );
+    }
+}
