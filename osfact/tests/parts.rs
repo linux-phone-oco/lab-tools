@@ -12,6 +12,8 @@
 //! the init's file shapes: OpenRC's `rc-update add NAME RUNLEVEL` link RUNLEVEL/NAME -> /etc/init.d/NAME and an `-openrc`
 //!   subpackage per service (tests/services.rs, tests/fixtures/apk/init-scripts).
 
+mod common;
+
 use osfact::compose;
 use osfact::distro::{self, Profile};
 use osfact::tree::{self, Roots};
@@ -31,7 +33,7 @@ fn roots() -> Roots {
 }
 
 fn alpine() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml")
+    common::alpine_file()
 }
 
 fn shared() -> Profile {

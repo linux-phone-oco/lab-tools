@@ -11,6 +11,8 @@
 //! the spec's line shapes: the kernel's gen_init_cpio (dir, nod, file, slink), read by lpoco-bringup's initramfs.rs;
 //! the parts: tests/fixtures/ramdisk/walleye/parts, written from those two captures.
 
+mod common;
+
 use osfact::distro;
 use osfact::ramdisk::{self, Ramdisk};
 use osfact::tree::{self, Roots};
@@ -30,8 +32,7 @@ fn composed(named: &[&str]) -> Result<Ramdisk, Vec<String>> {
         commons: None,
     })
     .expect("the parts read");
-    let alpine =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml");
+    let alpine = common::alpine_file();
     let profile = distro::read(&fs::read_to_string(alpine).unwrap()).unwrap();
     let named: Vec<String> = named.iter().map(|n| n.to_string()).collect();
     osfact::compose::image(profile, &loaded, &named).map(|i| i.ramdisk)
@@ -174,8 +175,7 @@ fn a_ramdisk_path_set_two_ways_by_two_parts_is_refused_naming_both() {
         commons: None,
     })
     .unwrap();
-    let alpine =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml");
+    let alpine = common::alpine_file();
     let profile = distro::read(&fs::read_to_string(alpine).unwrap()).unwrap();
     let refused = osfact::compose::image(profile, &loaded, &["one".into(), "two".into()])
         .expect_err("two sources for one path");
@@ -216,7 +216,7 @@ fn the_command_writes_the_spec_and_the_list_the_library_makes() {
         .arg("--device")
         .arg(fixtures().join("ramdisk/walleye/device.toml"))
         .arg("--distro")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml"))
+        .arg(common::alpine_file())
         .arg("--out")
         .arg(&out)
         .output()
@@ -270,8 +270,7 @@ fn compose_refuses_what_the_spec_cannot_hold_naming_the_part() {
         )
         .unwrap();
     }
-    let alpine =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml");
+    let alpine = common::alpine_file();
     for name in ["up", "fixed", "mode", "list"] {
         let loaded = tree::load(&Roots {
             device: Some(dir.clone()),

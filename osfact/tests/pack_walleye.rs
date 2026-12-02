@@ -13,6 +13,8 @@
 //! The first tests run anywhere. The last builds for real and needs the network, fakeroot, mke2fs, debugfs and sha256sum:
 //!     cargo test -p osfact --test pack_walleye -- --ignored
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -44,7 +46,7 @@ fn pack(device: &Path, parts: &Path, out: &Path, extra: &[&str]) -> Output {
         .args(["pack", "now", "--device"])
         .arg(device)
         .arg("--distro")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml"))
+        .arg(common::alpine_file())
         .arg("--built")
         .arg(parts)
         .arg("--out")

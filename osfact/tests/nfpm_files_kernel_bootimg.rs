@@ -16,6 +16,8 @@
 //! the kernel-install layout `/usr/lib/modules/RELEASE/{vmlinuz,dtb/..}`: kernel-install(8), as the doc comment of
 //!   `nfpm::kernel_package` says.
 
+mod common;
+
 use osfact::boot::Boot;
 use osfact::layer::Layer;
 use osfact::nfpm::{self, Item, PackageSpec, Source};
@@ -171,10 +173,7 @@ fn the_kernel_package_lays_out_what_kernel_install_reads_and_is_arm64() {
         .find(|i| matches!(i.source, Source::Dir(_)))
         .unwrap();
     assert_eq!(tree.mode, 0o755);
-    let text = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/debian/distribution.toml"),
-    )
-    .unwrap();
+    let text = fs::read_to_string(common::distribution_file("debian")).unwrap();
     let table = osfact::distro::read(&text).unwrap().package.unwrap();
     let y = nfpm::nfpm_yaml(&p, &table, None, "0.1.0", &es, None).unwrap();
     assert!(y.contains("arch: arm64\n"), "{y}");

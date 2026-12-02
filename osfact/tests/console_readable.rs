@@ -16,31 +16,24 @@
 //!   (the nfc part) has them;
 //! the package recipe's shape: packaging/neard (its sibling) and tests/packaged_neard.rs.
 
+mod common;
+
 use osfact::compose;
 use osfact::distro::{self, Profile};
 use osfact::tree::{self, Roots};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-
-fn manifest() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
-}
 
 /// walleye's device parts (a fixture) and the real commons: the tree lab-tools ships.
 fn roots() -> Roots {
     Roots {
-        device: Some(manifest().join("tests/fixtures/google-walleye")),
+        device: Some(common::manifest().join("tests/fixtures/google-walleye")),
         distro: None,
-        commons: Some(manifest().join("..")),
+        commons: Some(common::manifest().join("..")),
     }
 }
 
 fn alpine() -> Profile {
-    distro::read(
-        &std::fs::read_to_string(manifest().join("distributions/alpine/distribution.toml"))
-            .unwrap(),
-    )
-    .unwrap()
+    distro::read(&std::fs::read_to_string(common::alpine_file()).unwrap()).unwrap()
 }
 
 fn named(names: &[&str]) -> Vec<String> {
@@ -77,7 +70,8 @@ fn walleye_composes_with_console_readable_and_gets_its_packages_service_and_chec
 #[test]
 fn console_readable_names_nothing_of_one_device_or_distribution() {
     // a commons part is for any device: it holds no device value and no file, and the shared distribution maps its names
-    let text = std::fs::read_to_string(manifest().join("../parts/console/readable.toml")).unwrap();
+    let text =
+        std::fs::read_to_string(common::manifest().join("../parts/console/readable.toml")).unwrap();
     for word in [
         "walleye",
         "alpine",
@@ -96,7 +90,7 @@ fn console_readable_names_nothing_of_one_device_or_distribution() {
 #[test]
 fn the_step_is_packaged_beside_neard_in_the_one_repository() {
     // the recipe: packaging/console-scale, a package of the same repository as lpoco-health and neard (tests/packaged_neard.rs)
-    let dir = manifest().join("../packaging/console-scale");
+    let dir = common::manifest().join("../packaging/console-scale");
     let apkbuild = std::fs::read_to_string(dir.join("APKBUILD")).unwrap();
     assert!(apkbuild.contains("pkgname=lpoco-console-scale"));
     assert!(apkbuild.contains("subpackages=\"$pkgname-openrc\""));
@@ -108,7 +102,7 @@ fn the_step_is_packaged_beside_neard_in_the_one_repository() {
     let ours: toml::Value =
         toml::from_str(&std::fs::read_to_string(dir.join("conveyor.toml")).unwrap()).unwrap();
     let health: toml::Value = toml::from_str(
-        &std::fs::read_to_string(manifest().join("../packaging/conveyor.toml")).unwrap(),
+        &std::fs::read_to_string(common::manifest().join("../packaging/conveyor.toml")).unwrap(),
     )
     .unwrap();
     assert_eq!(
@@ -124,7 +118,7 @@ fn the_step_is_packaged_beside_neard_in_the_one_repository() {
 fn the_recipe_the_script_the_bin_and_the_workflow_agree() {
     // sources: packaging/neard and tests/packaged_neard.rs (the shape of a package of the one repository); ffs-acm/Cargo.toml
     // [[bin]] (the program's name); .github/workflows/packages.yml (the job)
-    let dir = manifest().join("../packaging/console-scale");
+    let dir = common::manifest().join("../packaging/console-scale");
     let apkbuild = std::fs::read_to_string(dir.join("APKBUILD")).unwrap();
     let ours: toml::Value =
         toml::from_str(&std::fs::read_to_string(dir.join("conveyor.toml")).unwrap()).unwrap();
@@ -143,13 +137,14 @@ fn the_recipe_the_script_the_bin_and_the_workflow_agree() {
     );
     assert!(apkbuild.lines().any(|l| l.starts_with("# Origin: ")));
     assert!(apkbuild.contains("\"$pkgdir\"/usr/bin/console-scale"));
-    let cargo = std::fs::read_to_string(manifest().join("../ffs-acm/Cargo.toml")).unwrap();
+    let cargo = std::fs::read_to_string(common::manifest().join("../ffs-acm/Cargo.toml")).unwrap();
     assert!(
         cargo.contains("name = \"console-scale\""),
         "the bin the recipe builds"
     );
     let workflow =
-        std::fs::read_to_string(manifest().join("../.github/workflows/packages.yml")).unwrap();
+        std::fs::read_to_string(common::manifest().join("../.github/workflows/packages.yml"))
+            .unwrap();
     assert!(workflow.contains("declaration: packaging/console-scale/conveyor.toml"));
     assert!(workflow.contains("lpoco-ffs-acm-v*) console=\"$given\""));
     assert!(workflow.contains("needs: [tag, alpine, alpine-neard]"));
@@ -160,7 +155,8 @@ fn the_recipe_is_deliverable_a_real_version_and_a_sum_for_its_tarball() {
     // sources: the item lpoco-console-scale-delivered (docs); abuild's sha512sums format (packaging/neard/APKBUILD: "<128 hex>  <file>");
     // the file name is what source= expands to ($pkgname-$pkgver.tar.gz). Nothing here moves with a release.
     let apkbuild =
-        std::fs::read_to_string(manifest().join("../packaging/console-scale/APKBUILD")).unwrap();
+        std::fs::read_to_string(common::manifest().join("../packaging/console-scale/APKBUILD"))
+            .unwrap();
     let var = |name: &str| {
         apkbuild
             .lines()

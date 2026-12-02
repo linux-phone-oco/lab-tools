@@ -10,14 +10,12 @@
 //! the bootimg tools and export targets: layer/src/lib.rs `bootimg_package` deps and `EXPORT_TARGETS`;
 //! the distribution: distributions/alpine/distribution.toml.
 
+mod common;
+
 use osfact::distro;
-use std::path::Path;
 
 fn alpine() -> distro::Profile {
-    let text = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("distributions/alpine/distribution.toml"),
-    )
-    .unwrap();
+    let text = std::fs::read_to_string(common::alpine_file()).unwrap();
     distro::read(&text).expect("the shared distribution reads")
 }
 

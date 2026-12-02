@@ -8,15 +8,12 @@
 //! wrote before this change (layer/src/lib.rs `file_name_for` at lab-tools 031ab27: `_all.deb`, `.noarch.rpm`,
 //! `-any.pkg.tar.zst`); the release `0` of an apk is that file's `APK_RELEASE`.
 
+mod common;
+
 use osfact::distro;
-use std::path::Path;
 
 fn distribution(name: &str) -> distro::Package {
-    let text = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("distributions/{name}/distribution.toml")),
-    )
-    .unwrap();
+    let text = std::fs::read_to_string(common::distribution_file(name)).unwrap();
     distro::read(&text)
         .expect("the distribution file reads")
         .package

@@ -10,20 +10,15 @@
 //!   script, the kernel-install plugin, the apk firmware service);
 //! the file bodies: the same lines of that code, which layer/tests/pack.rs and bootimg.rs pin byte for byte.
 
+mod common;
+
 use osfact::distro::{
     self, BootTriggerKind, FirmwareKind, FirstInstall, InitramfsTool, Package as Table,
 };
 use osfact::mechanism::{self, Glue};
-use std::path::Path;
 
 fn table_of(name: &str) -> Table {
-    let text = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("distributions")
-            .join(name)
-            .join("distribution.toml"),
-    )
-    .unwrap();
+    let text = std::fs::read_to_string(common::distribution_file(name)).unwrap();
     distro::read(&text)
         .expect("the distribution file reads")
         .package
