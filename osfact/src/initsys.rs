@@ -4,7 +4,8 @@
 //! preset its own tool would make, and the package the init needs for it. A second init is one more type here and
 //! one more line in `for_init`; nothing else changes.
 
-use crate::root_links::Enable;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 /// The level a part's services go to, in an init that has levels.
 pub const PART_LEVEL: &str = "default";
@@ -12,14 +13,29 @@ pub const PART_LEVEL: &str = "default";
 /// The image's one preset file, which composing writes from every service's line.
 pub const PRESET_FILE: &str = "etc/systemd/system-preset/50-osfact.preset";
 
+/// How an init switches one service on in the root: the one shape its own tool would make.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Wired {
+    /// A link in the root (OpenRC: `rc-update add`): its path relative to the root and the absolute path it points to.
+    Link { path: String, target: String },
+    /// A line of a preset file (systemd.preset(5)): the file's path relative to the root and the line.
+    Preset { file: String, line: String },
+}
+
+impl Wired {
+    /// Where the service is wired, in words: said when one service is wired two ways.
+    pub fn place(&self) -> String {
+        match self {
+            Wired::Link { path, .. } => path.clone(),
+            Wired::Preset { file, line } => format!("{file}: {line}"),
+        }
+    }
+}
+
 /// What enabling one service puts in the root.
 pub struct Wiring {
-    /// Where the service is wired, in words (a link's path, a preset line): said when one service is wired two ways.
-    pub place: String,
-    /// The link its init's tool would make.
-    pub link: Option<Enable>,
-    /// A line of the image's preset file.
-    pub preset: Option<String>,
+    pub how: Wired,
     /// The package the init needs for the service, beside the service's own.
     pub package: Option<String>,
 }
@@ -88,14 +104,11 @@ impl InitSystem for Openrc {
     }
 
     fn enable(&self, service: &str, package: &str, level: &str) -> Result<Wiring, String> {
-        let path = format!("etc/runlevels/{level}/{service}");
         Ok(Wiring {
-            place: path.clone(),
-            link: Some(Enable {
-                path,
+            how: Wired::Link {
+                path: format!("etc/runlevels/{level}/{service}"),
                 target: format!("/etc/init.d/{service}"),
-            }),
-            preset: None,
+            },
             package: Some(format!("{package}-openrc")),
         })
     }
@@ -136,11 +149,11 @@ impl InitSystem for Systemd {
                 "systemd has no runlevel '{level}' (a service is enabled or not): {service}"
             ));
         }
-        let line = format!("enable {service}.service");
         Ok(Wiring {
-            place: format!("{PRESET_FILE}: {line}"),
-            link: None,
-            preset: Some(line),
+            how: Wired::Preset {
+                file: PRESET_FILE.to_string(),
+                line: format!("enable {service}.service"),
+            },
             package: None,
         })
     }

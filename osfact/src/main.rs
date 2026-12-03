@@ -4,7 +4,7 @@
 mod cli;
 
 use argenv_resolve::{InputResolveExt, OnProblems, Resolution};
-use cli::{Command, Contract};
+use cli::{Command, Contract, Format};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -15,7 +15,7 @@ fn main() {
             "{}",
             cli::usage(
                 "osfact",
-                "os-factory: a device's installable image. Commands: install now --plan FILE --dry-run; rootfs now --distro FILE --arch ARCH --out DIR; pack now --device FILE --distro FILE --built DIR --out DIR [--commons DIR] [--with PARTS]; init now --device NAME --out DIR."
+                "os-factory: a device's installable image. Commands: compose --device FILE --distro FILE --format json; install now --plan FILE --dry-run; rootfs now --distro FILE --arch ARCH --out DIR; pack now --device FILE --distro FILE --built DIR --out DIR [--commons DIR] [--with PARTS]; init now --device NAME --out DIR."
             )
         );
         return;
@@ -32,11 +32,12 @@ fn main() {
 
 fn run(r: &Resolution) -> Result<(), String> {
     let command = Contract::COMMAND.get_from(r).ok_or(
-        "osfact needs a command: install, rootfs, pack, init, schema or check (see --help)",
+        "osfact needs a command: install, rootfs, pack, ramdisk, init, schema, check or compose (see --help)",
     )?;
     match command {
         Command::Schema => return schema(r),
         Command::Check => return check(r),
+        Command::Compose => return compose(r),
         _ => {}
     }
     Contract::VERB
@@ -49,18 +50,35 @@ fn run(r: &Resolution) -> Result<(), String> {
         Command::Pack => pack(r),
         Command::Init => init(r),
         Command::Ramdisk => ramdisk(r),
-        Command::Schema | Command::Check => unreachable!("answered above"),
+        Command::Schema | Command::Check | Command::Compose => unreachable!("answered above"),
     }
 }
 
 fn schema(r: &Resolution) -> Result<(), String> {
     let kind = Contract::KIND
         .get_from(r)
-        .ok_or("schema needs --kind KIND (declaration, distro, install or part)")?;
+        .ok_or("schema needs --kind KIND (declaration, distro, install, part or composition)")?;
     print!(
         "{}",
         osfact::schema::of(osfact::schema::Kind::parse(&kind)?)
     );
+    Ok(())
+}
+
+/// Prints the composition of the device, the distribution and the parts named, as data. Nothing is built or written,
+/// and a refusal prints no half answer.
+fn compose(r: &Resolution) -> Result<(), String> {
+    let need = |v: Option<String>, flag: &str| v.ok_or(format!("compose needs {flag}"));
+    let Format::Json = Contract::FORMAT
+        .get_from(r)
+        .ok_or("compose needs --format json (the one form it prints)")?;
+    let composed = osfact::composition::of(&osfact::pack::ImageRequest {
+        device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
+        distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
+        commons: Contract::COMMONS.get_from(r).map(Into::into),
+        with: with_list(Contract::WITH.get_from(r)),
+    })?;
+    print!("{}", osfact::composition::json(&composed));
     Ok(())
 }
 

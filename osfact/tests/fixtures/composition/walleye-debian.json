@@ -1,0 +1,163 @@
+{
+  "device": "google-walleye",
+  "distribution": {
+    "name": "debian",
+    "release": "trixie",
+    "format": "deb",
+    "init": "systemd"
+  },
+  "kernel_tag": "topic/pmic-wdt-wake-in-suspend",
+  "parts": [
+    {
+      "name": "core",
+      "origin": "device",
+      "proven": null,
+      "packages": [],
+      "services": [],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "display",
+      "origin": "device",
+      "proven": null,
+      "packages": [],
+      "services": [],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "qcom/modem-userland",
+      "origin": "commons",
+      "proven": null,
+      "packages": [
+        {
+          "neutral": "qrtr",
+          "names": [
+            "qrtr-tools"
+          ]
+        },
+        {
+          "neutral": "rmtfs",
+          "names": [
+            "rmtfs"
+          ]
+        },
+        {
+          "neutral": "tqftpserv",
+          "names": [
+            "tqftpserv"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "rmtfs",
+          "name": "rmtfs",
+          "init_package": null
+        },
+        {
+          "neutral": "tqftpserv",
+          "name": "tqftpserv",
+          "init_package": null
+        }
+      ],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "modem",
+      "origin": "device",
+      "proven": null,
+      "packages": [
+        {
+          "neutral": "modemmanager",
+          "names": [
+            "modemmanager"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "modemmanager",
+          "name": "ModemManager",
+          "init_package": null
+        }
+      ],
+      "files": [],
+      "health": [
+        "modem-seen",
+        "modem-registered"
+      ]
+    }
+  ],
+  "packages": [
+    "systemd-sysv",
+    "openssh-server",
+    "e2fsprogs",
+    "qrtr-tools",
+    "rmtfs",
+    "tqftpserv",
+    "modemmanager"
+  ],
+  "services": [
+    {
+      "name": "rmtfs",
+      "wiring": {
+        "kind": "preset",
+        "file": "etc/systemd/system-preset/50-osfact.preset",
+        "line": "enable rmtfs.service"
+      }
+    },
+    {
+      "name": "tqftpserv",
+      "wiring": {
+        "kind": "preset",
+        "file": "etc/systemd/system-preset/50-osfact.preset",
+        "line": "enable tqftpserv.service"
+      }
+    },
+    {
+      "name": "ModemManager",
+      "wiring": {
+        "kind": "preset",
+        "file": "etc/systemd/system-preset/50-osfact.preset",
+        "line": "enable ModemManager.service"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "etc/systemd/system-preset/50-osfact.preset",
+      "mode": "644",
+      "content": "enable ModemManager.service\nenable rmtfs.service\nenable tqftpserv.service\n"
+    },
+    {
+      "path": "usr/share/osfact/composition",
+      "mode": "644",
+      "content": "kernel topic/pmic-wdt-wake-in-suspend\npart core unproven\npart display unproven\npart qcom/modem-userland unproven\npart modem unproven\n"
+    }
+  ],
+  "ramdisk": {
+    "modules": [],
+    "files": [],
+    "links": []
+  },
+  "kernel": {
+    "topics": [],
+    "config": [
+      "build/walleye.config",
+      "build/walleye-display.config",
+      "build/walleye-modem.config"
+    ],
+    "overlays": []
+  },
+  "health": [
+    "modem-seen",
+    "modem-registered"
+  ],
+  "firmware_from_partitions": [
+    "modem",
+    "mba"
+  ]
+}

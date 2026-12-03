@@ -12,6 +12,7 @@ pub mod apk;
 pub mod avb;
 pub mod boot;
 pub mod compose;
+pub mod composition;
 pub mod deb;
 pub mod declaration;
 pub mod device;

@@ -1,0 +1,406 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Composed",
+  "description": "One image's resolved composition.",
+  "type": "object",
+  "properties": {
+    "device": {
+      "description": "The device's codename (`[device] codename`).",
+      "type": "string"
+    },
+    "distribution": {
+      "$ref": "#/definitions/Distribution"
+    },
+    "kernel_tag": {
+      "description": "The kernel the image is built from (`[layer.kernel] tag`), when the declaration names one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parts": {
+      "description": "The parts in composed order: needs first, then name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Part"
+      }
+    },
+    "packages": {
+      "description": "Every package the root build installs, in the distribution's names: its base set, then the parts'.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "services": {
+      "description": "Every service switched on, by the name the init knows it by: the distribution's own, then the parts'.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Service"
+      }
+    },
+    "files": {
+      "description": "Every file osfact places in the root that no package ships.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/File"
+      }
+    },
+    "ramdisk": {
+      "$ref": "#/definitions/Ramdisk"
+    },
+    "kernel": {
+      "description": "What the parts ask of the kernel.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/KernelNeeds"
+        }
+      ]
+    },
+    "health": {
+      "description": "The health checks run after the install, by id.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "firmware_from_partitions": {
+      "description": "The device partitions firmware is read from at install.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "device",
+    "distribution",
+    "parts",
+    "packages",
+    "services",
+    "files",
+    "ramdisk",
+    "kernel",
+    "health",
+    "firmware_from_partitions"
+  ],
+  "definitions": {
+    "Distribution": {
+      "description": "The distribution the image is of.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "release": {
+          "type": "string"
+        },
+        "format": {
+          "description": "Its package format (apk, deb).",
+          "type": "string"
+        },
+        "init": {
+          "description": "Its init (openrc, systemd).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "release",
+        "format",
+        "init"
+      ]
+    },
+    "Part": {
+      "description": "One composed part and what it resolved to in the distribution's names.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its path under `parts/`.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Where it was found: `device`, `distribution` or `commons`.",
+          "type": "string"
+        },
+        "proven": {
+          "description": "The run that proved it; none: it is the part this image brings up.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PackageNames"
+          }
+        },
+        "services": {
+          "description": "Its services; how each is switched on is the composition's `services` entry of the same `name`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceName"
+          }
+        },
+        "files": {
+          "description": "The paths of the files it wants, relative to the root: each is one of the composition's `files`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "health": {
+          "description": "The health checks that prove it, by id.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "origin",
+        "packages",
+        "services",
+        "files",
+        "health"
+      ]
+    },
+    "PackageNames": {
+      "description": "A neutral package name and the distribution's packages for it.",
+      "type": "object",
+      "properties": {
+        "neutral": {
+          "type": "string"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "neutral",
+        "names"
+      ]
+    },
+    "ServiceName": {
+      "description": "A neutral service name, the name the distribution's init knows it by, and the package that init needs for it\nbeside the service's own (OpenRC: the `-openrc` subpackage).",
+      "type": "object",
+      "properties": {
+        "neutral": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "init_package": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "neutral",
+        "name"
+      ]
+    },
+    "Service": {
+      "description": "One service switched on in the image: the name its init knows it by and the link or preset line that does it.\nA distribution that runs one service at several levels gives one of these per level.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "wiring": {
+          "$ref": "#/definitions/Wired"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "wiring"
+      ]
+    },
+    "Wired": {
+      "description": "How an init switches one service on in the root: the one shape its own tool would make.",
+      "oneOf": [
+        {
+          "description": "A link in the root (OpenRC: `rc-update add`): its path relative to the root and the absolute path it points to.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "link"
+            },
+            "path": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "path",
+            "target"
+          ]
+        },
+        {
+          "description": "A line of a preset file (systemd.preset(5)): the file's path relative to the root and the line.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preset"
+            },
+            "file": {
+              "type": "string"
+            },
+            "line": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "file",
+            "line"
+          ]
+        }
+      ]
+    },
+    "File": {
+      "description": "One file in the root.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its path relative to the root.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "Its permission bits in octal, as `stat -c %a` prints them (644).",
+          "type": "string",
+          "pattern": "^[0-7]{1,4}$"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "mode",
+        "content"
+      ]
+    },
+    "Ramdisk": {
+      "description": "The ramdisk the parts ask for, joined.",
+      "type": "object",
+      "properties": {
+        "modules": {
+          "description": "Modules loaded before the root, in load order, each a path under `lib/modules/RELEASE/`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RamdiskFile"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RamdiskLink"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "modules",
+        "files",
+        "links"
+      ]
+    },
+    "RamdiskFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its path in the ramdisk.",
+          "type": "string"
+        },
+        "from": {
+          "description": "Its name in the folder the ramdisk is built from.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "Its permission bits in octal, as `stat -c %a` prints them (755).",
+          "type": "string",
+          "pattern": "^[0-7]{1,4}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "from",
+        "mode"
+      ]
+    },
+    "RamdiskLink": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "target"
+      ]
+    },
+    "KernelNeeds": {
+      "description": "What a part asks of the kernel: topic branches (the device's list says their order), config fragments and device-tree\noverlays, each named by its path in the lab.",
+      "type": "object",
+      "properties": {
+        "topics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "config": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "overlays": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

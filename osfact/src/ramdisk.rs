@@ -12,6 +12,9 @@ use std::collections::BTreeSet;
 /// Where the generated list sits in the ramdisk and in the build's folder.
 pub const LIST: &str = "early-modules.list";
 
+/// The mode of a ramdisk file that names none.
+pub const DEFAULT_MODE: u32 = 0o755;
+
 /// What a part asks of the ramdisk.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -183,7 +186,7 @@ pub fn generate(ramdisk: &Ramdisk, release: &str) -> Result<Generated, String> {
             "file /{} {} {:o} 0 0",
             f.path,
             f.from,
-            f.mode.unwrap_or(0o755)
+            f.mode.unwrap_or(DEFAULT_MODE)
         ));
     }
     let mut seen: BTreeSet<&str> = BTreeSet::new();
