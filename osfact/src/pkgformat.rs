@@ -116,7 +116,9 @@ impl Index {
         Ok(index)
     }
 
-    /// Whether a package of this name, or one that provides it, is in the files read.
+    /// Whether a package of this name, or one that provides it, is in the files read. A name several packages provide
+    /// and none carries is held here, though the format's tool may ask which one is meant: check says a name exists,
+    /// the build says whether it installs.
     pub fn holds(&self, name: &str) -> bool {
         self.names.contains(name)
     }

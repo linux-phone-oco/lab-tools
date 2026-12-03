@@ -139,7 +139,11 @@ fn check(r: &Resolution) -> Result<(), String> {
     let plan = Contract::PLAN.get_from(r);
     let built = Contract::BUILT.get_from(r);
     let commons = Contract::COMMONS.get_from(r);
-    let index = with_list(Contract::INDEX.get_from(r));
+    let given = Contract::INDEX.get_from(r);
+    let index = with_list(given.clone());
+    if given.is_some() && index.is_empty() {
+        return Err("check --index names no file".into());
+    }
     if !index.is_empty() && distro.is_none() {
         return Err(
             "check --index holds the packages of one distribution: it needs --distro".into(),
@@ -233,7 +237,8 @@ fn parts_tree(
         .err()
         .unwrap_or_default();
     if let (Some(profile), false) = (&profile, index.is_empty()) {
-        refused.extend(not_in_index(profile, &loaded, index)?);
+        // an index that does not read is one more refusal, beside what composing found
+        refused.extend(not_in_index(profile, &loaded, index).unwrap_or_else(|e| vec![e]));
     }
     if refused.is_empty() {
         Ok(())

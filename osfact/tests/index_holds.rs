@@ -159,6 +159,55 @@ fn osfact_check(args: &[&str]) -> (bool, String) {
     )
 }
 
+/// The apk side and a service's own package: with only our repository's index given, neard and its init's package
+/// (neard-openrc, tests/fixtures/apk/init-scripts) are held; kbd, which two parts want, is refused once; dnsmasq's
+/// init package is refused naming the service.
+#[test]
+fn a_service_s_init_package_is_asked_too_and_a_name_two_parts_want_is_refused_once() {
+    let dir = distribution_with_part("apk", "alpine", &["neard", "kbd"]);
+    fs::write(
+        dir.join("parts/lab/served.toml"),
+        "for = \"a part with services\"\npackages = [\"kbd\"]\nservices = [\"neard\", \"dnsmasq\"]\n",
+    )
+    .expect("the second part");
+    let refused = not_held(&dir, &index_of("apk", &[fixture(OUR_APK)]));
+    let naming = |word: &str| -> Vec<&String> {
+        refused
+            .iter()
+            .filter(|l| l.ends_with(&format!("holds no package {word}")))
+            .collect()
+    };
+    assert!(
+        naming("neard").is_empty() && naming("neard-openrc").is_empty(),
+        "{refused:#?}"
+    );
+    assert_eq!(naming("kbd").len(), 1, "once: {refused:#?}");
+    let of_service = naming("dnsmasq-openrc");
+    assert_eq!(of_service.len(), 1, "{refused:#?}");
+    assert!(
+        of_service[0].contains("lab/served") && of_service[0].contains("service dnsmasq"),
+        "{refused:#?}"
+    );
+}
+
+#[test]
+fn an_index_that_does_not_read_is_refused_beside_what_composing_found() {
+    let dir = distribution_with_part("unread", "debian", &["neard"]);
+    fs::write(
+        dir.join("parts/lab/unit.toml"),
+        "for = \"a part only openrc reads\"\n\n[[file]]\npath = \"etc/conf.d/x\"\ncontent = \"\"\n",
+    )
+    .expect("the part");
+    let distro = dir.join("distribution.toml");
+    let (ok, said) = osfact_check(&["--distro", distro.to_str().unwrap(), "--index", "absent"]);
+    assert!(
+        !ok && said.contains("absent") && said.contains("etc/conf.d/x"),
+        "{said}"
+    );
+    let (ok, said) = osfact_check(&["--distro", distro.to_str().unwrap(), "--index", ","]);
+    assert!(!ok && said.contains("names no file"), "{said}");
+}
+
 #[test]
 fn check_with_an_index_refuses_the_gap_and_without_one_says_ok() {
     let dir = distribution_with_part("check", "debian", &["neard"]);
