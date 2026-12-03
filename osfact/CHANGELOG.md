@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.32.0...osfact-v0.33.0) - 2026-12-03
+
+### Added
+
+- *(osfact)* verify --root checks a built root against its composition ([#745](https://github.com/linux-phone-oco/lab-tools/pull/745))
+
 ## [0.32.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.31.1...osfact-v0.32.0) - 2026-12-03
 
 ### Added

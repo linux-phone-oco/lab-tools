@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.33](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.59.32...lpoco-bringup-v0.59.33) - 2026-12-03
+
+### Added
+
+- *(osfact)* verify --root checks a built root against its composition ([#745](https://github.com/linux-phone-oco/lab-tools/pull/745))
+
 ## [0.59.32](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.59.31...lpoco-bringup-v0.59.32) - 2026-12-03
 
 ### Added
