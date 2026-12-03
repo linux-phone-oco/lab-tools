@@ -28,7 +28,7 @@ fn profile() -> distro::Profile {
 fn the_deb_install_is_one_mmdebstrap_run_as_root_of_the_namespace() {
     let p = profile();
     let tools = Deb.tools(Path::new("/w"));
-    let cmd = Deb.root_tree(&p, &tools, Path::new("/t"), "aarch64");
+    let cmd = common::install_command(&Deb, &p, &tools, "/t", "aarch64");
     // a root of another machine kind than the host's also skips mmdebstrap's arch-test (mmdebstrap(1))
     let skip = if std::env::consts::ARCH == "aarch64" {
         ""
@@ -44,7 +44,7 @@ fn the_deb_install_is_one_mmdebstrap_run_as_root_of_the_namespace() {
         )
     );
     assert_eq!(
-        Deb.root_tree(&p, &tools, Path::new("/t"), "x86_64")
+        common::install_command(&Deb, &p, &tools, "/t", "x86_64")
             .iter()
             .find(|a| a.starts_with("--architectures")),
         Some(&"--architectures=amd64".to_string())
@@ -223,12 +223,12 @@ fn a_native_root_fetches_only_the_keyring_and_a_foreign_one_skips_the_hosts_qemu
         "a native root fetches the keyring only"
     );
     let tools = Deb.tools(Path::new("/w"));
-    let foreign = Deb.root_tree(&p, &tools, Path::new("/t"), "aarch64");
+    let foreign = common::install_command(&Deb, &p, &tools, "/t", "aarch64");
     assert!(
         foreign.contains(&"--skip=check/qemu".to_string()),
         "{foreign:?}"
     );
-    let native = Deb.root_tree(&p, &tools, Path::new("/t"), std::env::consts::ARCH);
+    let native = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
     assert!(
         !native.iter().any(|a| a.starts_with("--skip")),
         "{native:?}"

@@ -81,6 +81,13 @@
           "type": "null"
         }
       ]
+    },
+    "pinned": {
+      "description": "The exact version of every package the root holds, from the packages file of an earlier pack (`pack now --pins`):\nthe root build installs these versions and no other. Written by the pack into the composed distribution, never\nkept in a distribution's own file.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PackageVersion"
+      }
     }
   },
   "additionalProperties": false,
@@ -660,6 +667,23 @@
           "type": "string",
           "const": "install-count-one"
         }
+      ]
+    },
+    "PackageVersion": {
+      "description": "One package at the exact version a root held, in the distribution's own words.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
       ]
     }
   }

@@ -42,6 +42,11 @@ pub struct Profile {
     /// 2026-12-01-osfact-package-format-differences-are-data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<Package>,
+    /// The exact version of every package the root holds, from the packages file of an earlier pack (`pack now --pins`):
+    /// the root build installs these versions and no other. Written by the pack into the composed distribution, never
+    /// kept in a distribution's own file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<crate::pinned::PackageVersion>,
 }
 
 /// `[package]`: the per-format words of the distribution's packages.
@@ -585,7 +590,13 @@ pub fn only_the_distro(profile: &Profile) -> Vec<String> {
             e.path
         )
     });
-    files.chain(links).collect()
+    let pins = (!profile.pinned.is_empty()).then(|| {
+        format!(
+            "[[pinned]]: {} pinned versions are one root's (pack now --pins FILE), never the distribution's",
+            profile.pinned.len()
+        )
+    });
+    files.chain(links).chain(pins).collect()
 }
 
 /// A distribution's words for the neutral names parts use (design.md section 4); a name with no entry is the

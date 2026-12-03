@@ -4,13 +4,27 @@
 //! The source of every argument is named in tests/rootfs_apk.rs (its header).
 
 use crate::distro::Profile;
-use crate::pkgformat::{Archive, Fetch, PackageFormat, Tools, EMULATOR_DIR};
-use std::collections::BTreeSet;
+use crate::pkgformat::{self, Archive, Fetch, InstallStep, PackageFormat, Tools, EMULATOR_DIR};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 pub struct Apk;
 
 const TOOLS_PACKAGE: &str = "apk-tools-static";
+
+/// The packages a root is asked to hold, one name a line: apk's own file, which it reads before every
+/// change and writes after it.
+const WORLD: &str = "etc/apk/world";
+
+/// The virtual package a pinned install hangs its pins on while it runs (apk's `add --virtual`), removed before the
+/// root is done. A pinned install is four steps: apk makes the tree's empty database; the world is written, the base
+/// set by name; `add --virtual` installs everything in one transaction, each package at its pinned version and none of
+/// the pins in the world; `del` takes the holder away. Measured with apk-tools-static 3.0.9-r0, scripts run, against an
+/// index holding newer releases: the tree of the unpinned install of the same versions (docs research
+/// apk-installs-pinned-versions-as-the-unpinned-install-does). The name sorts after every package's, on purpose: a
+/// holder read first orders the install by the pins' names, and a file then meets its owner's group before the script
+/// that makes it (measured: dbus-daemon-launch-helper before dbus).
+pub const PINS_HOLDER: &str = "zz-osfact-pins";
 
 impl PackageFormat for Apk {
     fn fetches(
@@ -72,51 +86,96 @@ impl PackageFormat for Apk {
         }
     }
 
-    fn root_tree(&self, p: &Profile, tools: &Tools, tree: &Path, arch: &str) -> Vec<String> {
-        let d = &p.distro;
-        let mut cmd: Vec<String> = [
-            &*tools.installer.to_string_lossy(),
-            "--root",
-            &tree.to_string_lossy(),
-            "--keys-dir",
-            &tools.keys.to_string_lossy(),
-            "--initdb",
-            "--no-cache",
-            "--no-interactive",
-            "--arch",
-            arch,
-        ]
-        .map(String::from)
-        .to_vec();
-        for repo in &d.repositories {
-            cmd.push("-X".into());
-            cmd.push(format!("{}/v{}/{repo}", d.mirror, d.release));
+    fn root_tree(
+        &self,
+        p: &Profile,
+        tools: &Tools,
+        tree: &Path,
+        arch: &str,
+    ) -> Result<Vec<InstallStep>, String> {
+        let apk = |first: bool, verb: &[&str], names: Vec<String>| {
+            let mut cmd = on_tree(p, tools, tree, arch, first);
+            cmd.extend(verb.iter().map(|w| w.to_string()));
+            cmd.extend(names);
+            InstallStep::Run(cmd)
+        };
+        let base = p.distro.packages.clone();
+        if p.pinned.is_empty() {
+            return Ok(vec![apk(true, &["add"], base)]);
         }
-        for repo in &p.repository {
-            cmd.push("-X".into());
-            cmd.push(repo.url.clone());
+        // apk orders an install by its world, name by name: the holder is read last, so the base set orders the install
+        // as it does unpinned and the holder only says which version of each
+        if let Some(later) = base.iter().find(|name| name.as_str() >= PINS_HOLDER) {
+            return Err(format!(
+                "package {later} sorts after {PINS_HOLDER}, the package the pins hang on: the pinned install would not be ordered as the unpinned one"
+            ));
         }
-        cmd.push("add".into());
-        cmd.extend(d.packages.iter().cloned());
-        cmd
+        let mut pins: Vec<String> = p
+            .pinned
+            .iter()
+            .map(|v| format!("{}={}", v.name, v.version))
+            .collect();
+        pins.sort();
+        Ok(vec![
+            apk(true, &["add"], Vec::new()),
+            InstallStep::Write {
+                path: tree.join(WORLD),
+                text: base.iter().map(|name| format!("{name}\n")).collect(),
+            },
+            apk(false, &["add", "--virtual", PINS_HOLDER], pins),
+            apk(false, &["del", PINS_HOLDER], Vec::new()),
+        ])
     }
 
     fn build_records(&self) -> &'static [&'static str] {
-        // apk's log names the build's own directory and times: a build record, not part of the system
-        &["var/log/apk.log"]
+        // apk's log names the build's own directory and times: a build record, not part of the system; so is the lock
+        // file a second apk command on the same tree leaves (the pinned install runs three)
+        &["var/log/apk.log", "lib/apk/db/lock"]
     }
 
     fn database(&self) -> &'static str {
         "lib/apk/db/installed"
     }
 
-    fn installed(&self, text: &str) -> BTreeSet<String> {
-        // one line `P:NAME` per installed package (the database is the index format with the files added)
-        text.lines()
-            .filter_map(|l| l.strip_prefix("P:"))
-            .map(str::to_string)
-            .collect()
+    fn installed_versions(&self, text: &str) -> Result<BTreeMap<String, String>, String> {
+        // one stanza per installed package, its lines `P:NAME` and `V:VERSION` (the database is the index format with
+        // the files added)
+        pkgformat::each_once(text.split("\n\n").filter_map(|stanza| {
+            let field = |key: &str| stanza.lines().find_map(|l| l.strip_prefix(key));
+            let name = field("P:")?;
+            Some(match field("V:") {
+                Some(version) => Ok((name.to_string(), version.to_string())),
+                None => Err(format!("package {name} has no V: line (its version)")),
+            })
+        }))
     }
+}
+
+/// apk on TREE with the profile's keys and repositories, up to its verb; FIRST makes the tree's database.
+fn on_tree(p: &Profile, tools: &Tools, tree: &Path, arch: &str, first: bool) -> Vec<String> {
+    let d = &p.distro;
+    let mut cmd: Vec<String> = [
+        &*tools.installer.to_string_lossy(),
+        "--root",
+        &tree.to_string_lossy(),
+        "--keys-dir",
+        &tools.keys.to_string_lossy(),
+    ]
+    .map(String::from)
+    .to_vec();
+    if first {
+        cmd.push("--initdb".into());
+    }
+    cmd.extend(["--no-cache", "--no-interactive", "--arch", arch].map(String::from));
+    for repo in &d.repositories {
+        cmd.push("-X".into());
+        cmd.push(format!("{}/v{}/{repo}", d.mirror, d.release));
+    }
+    for repo in &p.repository {
+        cmd.push("-X".into());
+        cmd.push(repo.url.clone());
+    }
+    cmd
 }
 
 fn first_repository(p: &Profile) -> Result<&str, String> {

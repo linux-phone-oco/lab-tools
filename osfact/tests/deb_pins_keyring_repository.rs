@@ -107,7 +107,7 @@ fn mmdebstrap_trusts_the_folder_the_package_unpacked_to_and_the_host_keys_are_no
     let p = shipped();
     let tools = Deb.tools(Path::new("/w"));
     assert_eq!(tools.keys, Path::new("/w/keys-pkg/etc/apt/trusted.gpg.d"));
-    let cmd = Deb.root_tree(&p, &tools, Path::new("/t"), std::env::consts::ARCH);
+    let cmd = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
     assert!(
         cmd.contains(&"--keyring=/w/keys-pkg/etc/apt/trusted.gpg.d".to_string()),
         "{cmd:?}"
@@ -234,9 +234,7 @@ fn a_part_naming_our_package_composes_into_the_root_with_our_repository_and_its_
         keys: keys.to_path_buf(),
         ..tools
     };
-    let cmd = Deb
-        .root_tree(&p, &tools, Path::new("/t"), std::env::consts::ARCH)
-        .join(" ");
+    let cmd = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH).join(" ");
     for want in [
         "--keyring=/w/keys",
         "--include=systemd-sysv,openssh-server,e2fsprogs,lab-tools-example",
@@ -245,7 +243,7 @@ fn a_part_naming_our_package_composes_into_the_root_with_our_repository_and_its_
         assert!(cmd.contains(want), "no `{want}` in {cmd}");
     }
     // the source is one argument, after the distribution's own mirror
-    let argv = Deb.root_tree(&p, &tools, Path::new("/t"), std::env::consts::ARCH);
+    let argv = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
     let mirror = argv
         .iter()
         .position(|a| a == "https://deb.debian.org/debian")

@@ -356,17 +356,24 @@ fn a_unit_no_preset_can_switch_on_fails() {
 fn each_format_reads_the_names_its_own_database_holds() {
     let names = |format: &str, root: &Path| {
         let format = pkgformat::for_format(format).expect("the format");
-        format.installed(&fs::read_to_string(root.join(format.database())).expect("the database"))
+        format
+            .installed(&fs::read_to_string(root.join(format.database())).expect("the database"))
+            .expect("a database the format reads")
     };
     let apk = names("apk", &unpacked(ALPINE_ROOT, "apk-names"));
     // `grep -c '^P:'` of the captured database: 72
     assert_eq!(apk.len(), 72);
     assert!(apk.contains("openrc") && apk.contains("lpoco-health"));
     // a `Status:` that is not a field's start (a description's continuation line begins with a space) names no state
+    // (an installed package has its `Version:`, a mandatory field of deb-control(5): the adapter reads both)
     let format = pkgformat::for_format("deb").expect("the format");
-    let described = "Package: a\nStatus: deinstall ok config-files\nDescription: x\n Status: install ok installed\n\nPackage: b\nStatus: install ok installed\n";
+    let described = "Package: a\nStatus: deinstall ok config-files\nDescription: x\n Status: install ok installed\n\nPackage: b\nStatus: install ok installed\nVersion: 1\n";
     assert_eq!(
-        format.installed(described).into_iter().collect::<Vec<_>>(),
+        format
+            .installed(described)
+            .expect("a status")
+            .into_iter()
+            .collect::<Vec<_>>(),
         ["b"]
     );
     let deb = names("deb", &unpacked(DEBIAN_ROOT, "deb-names"));

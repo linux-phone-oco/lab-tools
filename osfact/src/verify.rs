@@ -116,7 +116,7 @@ fn packages(
 ) -> Vec<Line> {
     let database = format.database();
     let installed: Result<BTreeSet<String>, String> =
-        root.read(database).map(|text| format.installed(&text));
+        root.read(database).and_then(|text| format.installed(&text));
     wanted
         .iter()
         .map(|name| {

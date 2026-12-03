@@ -22,3 +22,20 @@ pub fn distribution_file(name: &str) -> PathBuf {
         .join(name)
         .join("distribution.toml")
 }
+
+/// The one command a format installs an unpinned profile with (a pinned profile takes more, or is refused).
+pub fn install_command(
+    format: &dyn osfact::pkgformat::PackageFormat,
+    profile: &osfact::distro::Profile,
+    tools: &osfact::pkgformat::Tools,
+    tree: &str,
+    arch: &str,
+) -> Vec<String> {
+    let steps = format
+        .root_tree(profile, tools, Path::new(tree), arch)
+        .expect("an unpinned profile installs");
+    let [osfact::pkgformat::InstallStep::Run(one)] = steps.as_slice() else {
+        panic!("one command: {steps:?}")
+    };
+    one.clone()
+}

@@ -25,6 +25,8 @@ pub struct Request {
     pub commons: Option<PathBuf>,
     /// Parts named in addition to the device's proven ones (unproven, the lab's, the distribution's own).
     pub with: Vec<String>,
+    /// The packages file of an earlier pack (its OUT/packages): the root installs exactly these versions. `--pins`.
+    pub pins: Option<PathBuf>,
     pub out: PathBuf,
     pub size_mib: u64,
     pub dry_run: bool,
@@ -464,17 +466,45 @@ fn declared_parts(
         .collect())
 }
 
-/// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
-/// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
-/// distribution file as it is, saying which parts it would add).
-fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathBuf, String> {
+/// What the request composes, with the pins it names: the image whose profile the root is built from.
+pub fn distribution_of(req: &Request) -> Result<compose::Image, String> {
     let mut image = compose_image(&ImageRequest {
         device_file: req.device_file.clone(),
         distro_file: req.distro_file.clone(),
         commons: req.commons.clone(),
         with: req.with.clone(),
     })?;
+    if let Some(file) = &req.pins {
+        let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        image.profile.pinned =
+            crate::pinned::read(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        // no pin means an unpinned install to the root build: a file given as pins that holds none is refused here
+        if image.profile.pinned.is_empty() {
+            return Err(format!(
+                "{}: pins no package (an empty packages file would install each package's newest)",
+                file.display()
+            ));
+        }
+    }
+    Ok(image)
+}
+
+/// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
+/// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
+/// distribution file as it is, saying which parts it would add).
+fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathBuf, String> {
+    let mut image = distribution_of(req)?;
     say(&add_composition(&mut image, kernel_tag)?);
+    if let Some(file) = &req.pins {
+        say(&format!(
+            "pins: {} packages from {} (the root installs each at its version, and no other)",
+            image.profile.pinned.len(),
+            file.display()
+        ));
+        if req.dry_run {
+            say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one: the real run makes the database, writes the world, installs the pins and checks the root holds exactly them)");
+        }
+    }
     say(&format!(
         "image: {} parts: {}",
         image.profile.distro.name,
