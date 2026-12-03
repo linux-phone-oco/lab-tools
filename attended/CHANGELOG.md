@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.29](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.28...lpoco-attended-v0.47.29) - 2026-12-03
+
+### Fixed
+
+- *(attended)* a boot step keeps the bound it is given as its deadline; bounds tested at the binary ([#751](https://github.com/linux-phone-oco/lab-tools/pull/751))
+
 ## [0.47.28](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.27...lpoco-attended-v0.47.28) - 2026-12-03
 
 ### Other
