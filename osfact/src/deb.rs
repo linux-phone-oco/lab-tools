@@ -9,8 +9,8 @@
 //! one more file among the keys apt is given (tests/deb_pins_keyring_repository.rs).
 
 use crate::distro::Profile;
-use crate::pkgformat::{Archive, Fetch, PackageFormat, Tools, EMULATOR_DIR};
-use std::collections::BTreeSet;
+use crate::pkgformat::{self, Archive, Fetch, InstallStep, PackageFormat, Tools, EMULATOR_DIR};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 pub struct Deb;
@@ -80,7 +80,21 @@ impl PackageFormat for Deb {
         }
     }
 
-    fn root_tree(&self, p: &Profile, tools: &Tools, tree: &Path, arch: &str) -> Vec<String> {
+    fn root_tree(
+        &self,
+        p: &Profile,
+        tools: &Tools,
+        tree: &Path,
+        arch: &str,
+    ) -> Result<Vec<InstallStep>, String> {
+        if !p.pinned.is_empty() {
+            // an archive keeps only a package's current version, so a pinned deb root needs the archive as it was (a
+            // snapshot), not NAME=VERSION arguments: not built yet, and never installed unpinned instead
+            return Err(format!(
+                "the deb adapter installs no pinned versions yet (docs item {PINS_ITEM}): {} pins were given",
+                p.pinned.len()
+            ));
+        }
         let d = &p.distro;
         let mut cmd: Vec<String> = [
             &*tools.installer.to_string_lossy(),
@@ -114,7 +128,7 @@ impl PackageFormat for Deb {
                 repo.components.join(" ")
             ));
         }
-        cmd
+        Ok(vec![InstallStep::Run(cmd)])
     }
 
     fn build_records(&self) -> &'static [&'static str] {
@@ -132,19 +146,24 @@ impl PackageFormat for Deb {
         "var/lib/dpkg/status"
     }
 
-    fn installed(&self, text: &str) -> BTreeSet<String> {
-        text.split("\n\n").filter_map(installed_package).collect()
+    fn installed_versions(&self, text: &str) -> Result<BTreeMap<String, String>, String> {
+        // a package installed for two machine kinds has two stanzas of one name: refused, not said as one
+        pkgformat::each_once(text.split("\n\n").filter_map(installed_package))
     }
 }
+
+/// The docs backlog item that makes the deb adapter install pinned versions.
+const PINS_ITEM: &str = "osfact-deb-pack-installs-pinned-versions";
 
 /// What dpkg's status says of a package that is unpacked and configured (dpkg(1), "Package states": `installed`), the
 /// last word of its `Status:` line (want, error flag, state). A package whose triggers still wait (`triggers-pending`,
 /// `triggers-awaited`) is not counted: a built root is one whose install ran to its end.
 const STATE_INSTALLED: &str = "installed";
 
-/// The name of one stanza's package, when its state is installed: a package removed with its configuration kept
-/// (`config-files`) or left half way (`unpacked`, `half-configured`) is in the file and not in the root.
-fn installed_package(stanza: &str) -> Option<String> {
+/// The name and version of one stanza's package (its `Package:` and `Version:` fields, deb-control(5)), when its state
+/// is installed: a package removed with its configuration kept (`config-files`) or left half way (`unpacked`,
+/// `half-configured`) is in the file and not in the root.
+fn installed_package(stanza: &str) -> Option<Result<(String, String), String>> {
     let field = |name: &str| {
         stanza
             .lines()
@@ -152,7 +171,16 @@ fn installed_package(stanza: &str) -> Option<String> {
             .map(str::trim)
     };
     let state = field("Status")?.split_whitespace().last()?;
-    (state == STATE_INSTALLED).then(|| field("Package").map(str::to_string))?
+    if state != STATE_INSTALLED {
+        return None;
+    }
+    let name = field("Package")?;
+    Some(match field("Version") {
+        Some(version) => Ok((name.to_string(), version.to_string())),
+        None => Err(format!(
+            "package {name} is installed and has no Version field"
+        )),
+    })
 }
 
 /// A file name leaves out the version's epoch (`1:10.0` is `10.0`): the deb policy, 5.6.12.

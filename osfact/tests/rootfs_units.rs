@@ -41,9 +41,7 @@ fn a_missing_pin_is_named() {
 fn the_install_runs_its_scripts_and_is_checked_against_the_keys() {
     let p = distro::read(APK_PROFILE).expect("profile");
     let tools = Apk.tools(Path::new("/w"));
-    let cmd = Apk
-        .root_tree(&p, &tools, Path::new("/w/tree-1"), "aarch64")
-        .join(" ");
+    let cmd = common::install_command(&Apk, &p, &tools, "/w/tree-1", "aarch64").join(" ");
     assert!(cmd.starts_with("/w/tools/sbin/apk.static --root /w/tree-1 --keys-dir /w/keys-pkg/usr/share/apk/keys --initdb --no-cache"));
     assert!(
         !cmd.contains("--usermode") && !cmd.contains("--no-scripts"),

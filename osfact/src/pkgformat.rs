@@ -4,7 +4,7 @@
 //! second format (deb) is one more adapter and one more line in `for_format`, and nothing else changes.
 
 use crate::distro::Profile;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Under WORK, where the emulator's package is unpacked.
@@ -36,6 +36,15 @@ pub struct Tools {
     pub keys: PathBuf,
 }
 
+/// One step of an install into a tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallStep {
+    /// A command (program first) of the format's tool.
+    Run(Vec<String>),
+    /// A file of the format's own, written whole before the next command reads it.
+    Write { path: PathBuf, text: String },
+}
+
 pub trait PackageFormat {
     /// The downloads (each must be pinned in the profile), for a host of the given machine kind: the format's tools and
     /// keys, and, when the root is for another machine kind (TARGET_ARCH), the profile's emulator for it.
@@ -47,15 +56,44 @@ pub trait PackageFormat {
     ) -> Result<Vec<Fetch>, String>;
     /// Where the tools are after the downloads were unpacked under WORK.
     fn tools(&self, work: &Path) -> Tools;
-    /// The command (program first) that installs the profile's packages into an empty TREE, scripts included: it is run
-    /// as the root of a user namespace of the build (rootfs.rs), with the emulator registered when the arch differs.
-    fn root_tree(&self, profile: &Profile, tools: &Tools, tree: &Path, arch: &str) -> Vec<String>;
+    /// The steps, in order, that install the profile's packages into an empty TREE, scripts included:
+    /// each command is run as the root of a user namespace of the build (rootfs.rs), with the emulator registered when the arch
+    /// differs. A profile with pinned versions installs those and no other, and leaves the tree the unpinned install of
+    /// the same versions leaves; a format that cannot yet is refused, never installed unpinned.
+    fn root_tree(
+        &self,
+        profile: &Profile,
+        tools: &Tools,
+        tree: &Path,
+        arch: &str,
+    ) -> Result<Vec<InstallStep>, String>;
     /// Files the install leaves that name the build, not the system: removed from the tree, relative to it.
     fn build_records(&self) -> &'static [&'static str];
     /// Where a root keeps the format's record of what is installed in it, relative to the root.
     fn database(&self) -> &'static str;
+    /// Each package that record's TEXT says is installed, with its version.
+    /// A record that names a package without its version, or one name twice, is refused: nothing is left out.
+    fn installed_versions(&self, text: &str) -> Result<BTreeMap<String, String>, String>;
     /// The names of the packages that record's TEXT says are installed.
-    fn installed(&self, text: &str) -> BTreeSet<String>;
+    fn installed(&self, text: &str) -> Result<BTreeSet<String>, String> {
+        Ok(self.installed_versions(text)?.into_keys().collect())
+    }
+}
+
+/// The packages of a record, each name once: a name met twice is refused naming it.
+pub fn each_once(
+    found: impl Iterator<Item = Result<(String, String), String>>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut versions = BTreeMap::new();
+    for package in found {
+        let (name, version) = package?;
+        if let Some(other) = versions.insert(name.clone(), version.clone()) {
+            return Err(format!(
+                "package {name} is installed twice ({other} and {version})"
+            ));
+        }
+    }
+    Ok(versions)
 }
 
 pub fn for_format(format: &str) -> Result<Box<dyn PackageFormat>, String> {

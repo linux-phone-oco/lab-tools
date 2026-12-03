@@ -28,6 +28,7 @@ pub mod namespace;
 pub mod nfpm;
 pub mod pack;
 pub mod part;
+pub mod pinned;
 pub mod pkgformat;
 pub mod ramdisk;
 pub mod relations;

@@ -307,6 +307,7 @@ fn pack(r: &Resolution) -> Result<(), String> {
         built: need(Contract::BUILT.get_from(r), "--built DIR")?.into(),
         commons: Contract::COMMONS.get_from(r).map(Into::into),
         with: with_list(Contract::WITH.get_from(r)),
+        pins: Contract::PINS.get_from(r).map(Into::into),
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
         size_mib: Contract::SIZE_MIB
             .get_from(r)

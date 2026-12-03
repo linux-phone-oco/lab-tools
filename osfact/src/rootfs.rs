@@ -4,12 +4,15 @@
 //! when the root is of another machine kind), an ext4 image of its tar (mke2fs -d), built twice and compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
 use crate::distro::{self, PerMachineForm, Profile};
-use crate::pkgformat::{self, Archive, PackageFormat, Tools};
-use crate::{after_scripts, namespace, root_links};
+use crate::pkgformat::{self, Archive, InstallStep, PackageFormat, Tools};
+use crate::{after_scripts, namespace, pinned, root_links};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// In OUT, the versions the root holds: the root's own packages file, kept outside the image.
+pub const PACKAGES_FILE: &str = "packages";
 
 /// Every file's time, so the image is the same twice (2026-01-01 UTC).
 const FILE_EPOCH: &str = "1767225600";
@@ -258,19 +261,96 @@ fn make_tree(
     // the root directory's mode goes into the image: fixed, never the caller's umask
     sh.run(&["chmod", "0755", path(&job.tree)], &[])?;
     register_emulator(sh, profile, &job.work, &job.arch)?;
-    let install = format.root_tree(profile, &tools, &job.tree, &job.arch);
-    // a fixed environment for the scripts: the same bytes whoever builds
-    sh.run_all(
-        &install,
-        &[
-            ("SOURCE_DATE_EPOCH", FILE_EPOCH),
-            ("TZ", "UTC"),
-            ("LC_ALL", "C"),
-        ],
-    )?;
+    for step in format.root_tree(profile, &tools, &job.tree, &job.arch)? {
+        match step {
+            // a fixed environment for the scripts: the same bytes whoever builds
+            InstallStep::Run(command) => sh.run_all(
+                &command,
+                &[
+                    ("SOURCE_DATE_EPOCH", FILE_EPOCH),
+                    ("TZ", "UTC"),
+                    ("LC_ALL", "C"),
+                ],
+            )?,
+            InstallStep::Write { path: file, text } => sh.step(
+                &format!(
+                    "write {}: {}",
+                    file.display(),
+                    text.split_whitespace().collect::<Vec<_>>().join(" ")
+                ),
+                || fs::write(&file, &text).map_err(|e| format!("{}: {e}", file.display())),
+            )?,
+        }
+    }
     tidy_after_scripts(sh, format, profile, &job.tree)?;
     link_what_the_profile_declares(sh, profile, &job.tree)?;
+    say_the_versions_held(sh, format, profile, job)?;
     tar_tree(sh, &job.tree, &job.tarball)
+}
+
+/// The root says the version of every package it holds (`pinned::PACKAGES_PATH`), read from the format's database now
+/// that the install ran; a root built from pins must hold exactly them. A copy is left beside the tar, for the build to
+/// keep outside the image.
+fn say_the_versions_held(
+    sh: &Shell,
+    format: &dyn PackageFormat,
+    profile: &Profile,
+    job: &TreeJob,
+) -> Result<(), String> {
+    // a dry run installs nothing, so it has no database to read
+    let versions = if sh.dry {
+        Default::default()
+    } else {
+        versions_held(format, &job.tree)?
+    };
+    if !profile.pinned.is_empty() {
+        sh.check(
+            &format!(
+                "the root holds exactly its {} pinned versions",
+                profile.pinned.len()
+            ),
+            || pinned::held(&profile.pinned, &versions),
+        )?;
+    }
+    sh.step(
+        &format!(
+            "write the version of every installed package to {}",
+            pinned::PACKAGES_PATH
+        ),
+        || {
+            let said = pinned::text(&versions);
+            let in_root = job.tree.join(pinned::PACKAGES_PATH);
+            let beside = packages_beside(&job.tarball);
+            if let Some(dir) = in_root.parent() {
+                fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            // never over a file a part or the distribution placed there: the root build writes it
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&in_root)
+                .and_then(|mut f| std::io::Write::write_all(&mut f, said.as_bytes()))
+                .map_err(|e| format!("{}: {e}", in_root.display()))?;
+            fs::write(&beside, said).map_err(|e| format!("{}: {e}", beside.display()))
+        },
+    )
+}
+
+/// What the format's database in TREE says is installed, each package with its version.
+fn versions_held(
+    format: &dyn PackageFormat,
+    tree: &Path,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let database = tree.join(format.database());
+    let text = fs::read_to_string(&database).map_err(|e| format!("{}: {e}", database.display()))?;
+    format
+        .installed_versions(&text)
+        .map_err(|e| format!("{}: {e}", database.display()))
+}
+
+/// The copy of a tree's packages file kept beside its tar (`tree-1.tar` gives `tree-1.packages`).
+fn packages_beside(tarball: &Path) -> PathBuf {
+    tarball.with_extension("packages")
 }
 
 /// the format trusts one keys dir: with repositories of ours, a copy of the format's keys with each repository's key written
@@ -524,6 +604,16 @@ fn publish(sh: &Shell, req: &Request, first: &Path, second: &Path) -> Result<(),
             ))
     })?;
     sh.run(&["cp", path(first), path(&image)], &[])?;
+    // what the root holds, kept beside the image: the pins of a later pack of the same root (pack now --pins)
+    let packages = req.out.join(PACKAGES_FILE);
+    sh.run(
+        &[
+            "cp",
+            path(&packages_beside(&root_tar(&req.out))),
+            path(&packages),
+        ],
+        &[],
+    )?;
     // the trees hold files of the namespace's other ids: only its root can remove them
     let trees =
         ["work/tree-1", "work/tree-2"].map(|t| req.out.join(t).to_string_lossy().into_owned());
@@ -533,6 +623,10 @@ fn publish(sh: &Shell, req: &Request, first: &Path, second: &Path) -> Result<(),
     if !sh.dry {
         say("built twice: equal");
         say(&format!("rootfs.img sha256 {}", sha256(&image)?));
+        say(&format!(
+            "packages: {} (every installed package and its version)",
+            packages.display()
+        ));
     }
     Ok(())
 }
