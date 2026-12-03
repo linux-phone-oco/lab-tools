@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item health-openrc-after-boot (the package half): the lpoco-health package ships its OpenRC script as
 //! the `-openrc` subpackage at /etc/init.d/lpoco-health, and a root composed for Alpine with the service enabled lists it
-//! in the default runlevel and asks for that subpackage. (The script's wait and run are tested in
-//! health/tests/after_boot.rs.)
+//! in the default runlevel and asks for that subpackage. (The wait and run are tested in health/tests/after_boot.rs, the
+//! script on a real OpenRC in health/tests/openrc_after_boot_state.rs.)
 //!
 //! Where each expected value comes from (a check names its source):
 //! the `-openrc` subpackage and the script at /etc/init.d/NAME: Alpine's own packages (tests/fixtures/apk/init-scripts
@@ -42,7 +42,11 @@ fn the_package_ships_the_script_as_its_openrc_subpackage() {
     );
     let script = std::fs::read_to_string(root().join("health/suite/lpoco-health.initd")).unwrap();
     assert!(script.starts_with("#!/sbin/openrc-run\n"));
-    assert!(script.contains("lpoco-health -- after-boot"));
+    assert!(script.contains("/usr/bin/lpoco-health after-boot"));
+    assert!(
+        !script.contains("start-stop-daemon --start"),
+        "a oneshot gives OpenRC no daemon to watch (health/tests/openrc_after_boot_state.rs)"
+    );
     assert!(
         script.contains("--pidfile"),
         "stop needs the pidfile to find the wait"

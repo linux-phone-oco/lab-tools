@@ -2,10 +2,20 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # OpenRC form of lpoco-health.timer (lab-tools, health package): the health suite once after boot, when the services have
 # started and the signal processors loaded. `lpoco-health after-boot` waits LPOCO_HEALTH_SETTLE seconds (120) and runs
-# the runner once, writing the report the watch reads. `stop` ends the wait (the pidfile names it); once the run is over the
-# process is gone, which OpenRC may show as crashed - the report, not the service state, is what the watch reads.
+# the runner once, writing the report the watch reads.
+# A oneshot, not a daemon: the wait is started in the background by the shell, never by start-stop-daemon as a start, which
+# would give OpenRC a daemon to watch - and a daemon that is gone reads `crashed` (start-stop-daemon(8): "If
+# start-stop-daemon is used in an OpenRC service, then OpenRC can in turn check to see if the daemon is still running. If
+# not, then the service is marked as crashed"). So `started` says only that this boot's wait was started: whether the run was
+# made and what it found is in the report, which - not the service state - is what the watch reads; a binary that cannot
+# run shows in /var/log/lpoco-health-boot.log. `stop` ends a wait still running and waits for it to be gone: found by the
+# pidfile and only if that process is still /usr/bin/lpoco-health (the pidfile stays after the run, so a pid given again to
+# another lpoco-health, such as `awake`, would be taken for the wait - not seen, and stop comes at shutdown).
+# Sources: openrc-run(8) (a service's own start and stop functions), start-stop-daemon(8), OpenRC service-script-guide.md.
+# Proof on a real OpenRC: health/tests/openrc_after_boot_state.rs.
 
 description="The phone's health, run once after boot (lpoco-health)"
+pidfile="/run/${RC_SVCNAME}.pid"
 
 depend() {
 	need localmount
@@ -15,8 +25,13 @@ depend() {
 
 start() {
 	ebegin "Scheduling lpoco-health after boot"
-	start-stop-daemon --start --background --quiet --pidfile "/run/${RC_SVCNAME}.pid" --make-pidfile \
-		--stdout /var/log/lpoco-health-boot.log --stderr /var/log/lpoco-health-boot.log \
-		--exec /usr/bin/lpoco-health -- after-boot
-	eend $?
+	/usr/bin/lpoco-health after-boot </dev/null >>/var/log/lpoco-health-boot.log 2>&1 &
+	if echo $! > "$pidfile"; then eend 0; else eend 1 "cannot write $pidfile"; fi
+}
+
+stop() {
+	ebegin "Ending lpoco-health's wait after boot"
+	start-stop-daemon --stop --quiet --pidfile "$pidfile" --retry TERM/5 --exec /usr/bin/lpoco-health 2>/dev/null
+	rm -f "$pidfile"
+	eend 0
 }
