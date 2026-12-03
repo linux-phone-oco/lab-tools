@@ -10,7 +10,6 @@ use osfact::distro::{FirmwareKind, InitramfsTool};
 use osfact::mechanism;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 /// The package model and its nfpm config are osfact's (osfact::nfpm); what differs per format is the distribution's
 /// `[package]` table (`Format::table`).
@@ -63,33 +62,26 @@ impl Format {
         Self::TOKENS[self as usize]
     }
 
-    /// What the format's distribution says: its profile, read from the distribution files osfact carries
-    /// (osfact/distributions/NAME/distribution.toml), once.
+    /// What the format's distribution says: its profile, asked of osfact, which carries the distribution files
+    /// (`osfact::distro::carried`, osfact/distributions/NAME/distribution.toml).
     fn profile(self) -> &'static osfact::distro::Profile {
-        static PROFILES: OnceLock<Vec<osfact::distro::Profile>> = OnceLock::new();
-        let profiles = PROFILES.get_or_init(|| {
-            [
-                include_str!("../../osfact/distributions/alpine/distribution.toml"),
-                include_str!("../../osfact/distributions/debian/distribution.toml"),
-                include_str!("../../osfact/distributions/fedora/distribution.toml"),
-                include_str!("../../osfact/distributions/archlinux/distribution.toml"),
-            ]
-            .map(|text| {
-                let profile =
-                    osfact::distro::read(text).expect("a distribution file of osfact reads");
-                assert!(
-                    profile.package.is_some(),
-                    "a distribution file of lpoco-layer has its [package] table"
-                );
-                profile
-            })
-            .into()
-        });
         // the row is the one whose [distro] format is this format's token, not one by position
-        profiles
+        let mut of_format = osfact::distro::carried()
             .iter()
-            .find(|p| p.distro.format == self.token())
-            .expect("osfact carries a distribution file for every package format")
+            .filter(|p| p.distro.format == self.token());
+        let profile = of_format
+            .next()
+            .expect("osfact carries a distribution file for every package format");
+        assert!(
+            of_format.next().is_none(),
+            "osfact carries two distributions of the format {}: lpoco-layer packs with one, and which is not said",
+            self.token()
+        );
+        assert!(
+            profile.package.is_some(),
+            "a distribution file of lpoco-layer has its [package] table"
+        );
+        profile
     }
 
     /// What the format's distribution says a program writing its packages needs: its `[package]` table.
