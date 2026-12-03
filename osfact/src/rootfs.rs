@@ -5,7 +5,7 @@
 
 use crate::distro::{self, PerMachineForm, Profile};
 use crate::pkgformat::{self, Archive, InstallStep, PackageFormat, Tools};
-use crate::{after_scripts, namespace, pinned, root_links};
+use crate::{after_scripts, initsys, namespace, pinned, root_links};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -261,6 +261,12 @@ fn make_tree(
     // the root directory's mode goes into the image: fixed, never the caller's umask
     sh.run(&["chmod", "0755", path(&job.tree)], &[])?;
     register_emulator(sh, profile, &job.work, &job.arch)?;
+    let switch_on =
+        initsys::for_init(&profile.distro.init)?.switch_on_at_build(&job.tree, &profile.file);
+    if let Some(tool) = switch_on.first().and_then(|command| command.first()) {
+        // the init's own tool is the host's: asked for before the install, not after it
+        sh.run(&[tool, "--version"], &[])?;
+    }
     for step in format.root_tree(profile, &tools, &job.tree, &job.arch)? {
         match step {
             // a fixed environment for the scripts: the same bytes whoever builds
@@ -283,7 +289,7 @@ fn make_tree(
         }
     }
     tidy_after_scripts(sh, format, profile, &job.tree)?;
-    link_what_the_profile_declares(sh, profile, &job.tree)?;
+    link_what_the_profile_declares(sh, profile, &job.tree, &switch_on)?;
     say_the_versions_held(sh, format, profile, job)?;
     tar_tree(sh, &job.tree, &job.tarball)
 }
@@ -471,11 +477,12 @@ fn tidy_after_scripts(
 }
 
 /// What the profile declares and no script makes: the links it names, the services it switches on, the files it
-/// writes; then the paths it requires.
+/// writes, and what its init still needs run to start the services those files wire; then the paths it requires.
 fn link_what_the_profile_declares(
     sh: &Shell,
     profile: &Profile,
     tree: &Path,
+    switch_on: &[Vec<String>],
 ) -> Result<(), String> {
     for spec in &profile.link_list {
         if sh.dry {
@@ -514,6 +521,9 @@ fn link_what_the_profile_declares(
                 spec.path
             ));
         }
+    }
+    for command in switch_on {
+        sh.run_all(command, &[])?;
     }
     sh.check(
         &format!("the root has {}", profile.distro.required_paths.join(", ")),

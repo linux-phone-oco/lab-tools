@@ -565,6 +565,8 @@ pub fn read(text: &str) -> Result<Profile, String> {
     }
     crate::root_links::check_file_paths(&profile.file)
         .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    crate::initsys::for_init(&profile.distro.init)
+        .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     Ok(profile)
 }
 

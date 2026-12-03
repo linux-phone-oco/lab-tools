@@ -298,3 +298,76 @@ fn a_real_aarch64_build_runs_the_scripts_under_the_emulator_and_is_the_same_byte
         "the packages are arm64"
     );
 }
+
+// Item osfact-systemd-root-first-boot-applies-presets: after the profile's files are written, the build applies the
+// image's own preset to the units it names (systemctl(1): `--root`, `preset`, `--preset-mode=enable-only`), since the
+// root's empty machine id makes its boot no first boot (machine-id(5)). The preset file is the one composing writes
+// (src/compose.rs, `preset_file`); a profile without it - the shipped distribution alone - gets no such step.
+#[test]
+fn a_dry_run_applies_the_images_preset_to_its_units_after_writing_it() {
+    let out = scratch("rootfs-deb-preset");
+    let said = String::from_utf8(dry_run(&out).stdout).expect("UTF-8");
+    assert!(!said.contains("systemctl"), "no preset, no step:\n{said}");
+
+    let composed = scratch("rootfs-deb-preset.toml");
+    let shipped =
+        std::fs::read_to_string(common::distribution_file("debian")).expect("distribution");
+    std::fs::write(
+        &composed,
+        format!(
+            "{shipped}\n[[file]]\npath = \"{}\"\ncontent = \"enable ModemManager.service\\nenable rmtfs.service\\n\"\n",
+            osfact::initsys::PRESET_FILE
+        ),
+    )
+    .expect("the composed profile");
+    let run = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["rootfs", "now", "--dry-run", "--distro"])
+        .arg(&composed)
+        .args(["--arch", std::env::consts::ARCH, "--out"])
+        .arg(&out)
+        .output()
+        .expect("osfact runs");
+    std::fs::remove_file(&composed).expect("the composed profile goes");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let said = String::from_utf8(run.stdout).expect("UTF-8");
+    let written = said
+        .find(&format!("write {}", osfact::initsys::PRESET_FILE))
+        .expect("the preset file is written");
+    let applied = said
+        .find("preset --preset-mode=enable-only ModemManager.service rmtfs.service")
+        .unwrap_or_else(|| panic!("the preset is not applied:\n{said}"));
+    assert!(written < applied, "applied before it is written:\n{said}");
+    assert!(
+        said[applied..].contains("check: the root has"),
+        "the checks follow:\n{said}"
+    );
+    let line = said[..applied].lines().last().expect("the command's start");
+    assert!(
+        line.trim_end().starts_with("systemctl --root ")
+            && line.trim_end().ends_with("/work/tree-1"),
+        "the root is the first build's tree: {line}"
+    );
+}
+
+// An init osfact has no adapter for is refused when the profile is read, before any install (the root build asks the
+// init's adapter what to run). Source: src/initsys.rs, `INITS` and `for_init`.
+#[test]
+fn a_profile_whose_init_osfact_does_not_know_is_refused_when_read() {
+    let shipped =
+        std::fs::read_to_string(common::distribution_file("debian")).expect("distribution");
+    let other = shipped.replace("init = \"systemd\"", "init = \"runit\"");
+    assert_ne!(other, shipped);
+    let Err(e) = distro::read(&other) else {
+        panic!("a profile with an unknown init was read")
+    };
+    assert!(
+        e.contains("osfact refuses this distro profile")
+            && e.contains("'runit'")
+            && e.contains("openrc, systemd"),
+        "{e}"
+    );
+}
