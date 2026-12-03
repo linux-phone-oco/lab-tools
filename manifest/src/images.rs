@@ -2,6 +2,7 @@
 //! `[images]` and `[procedures.NAME]`: the images a procedure puts on the phone, by name, and the values only one
 //! procedure uses (decision 2026-11-19-attended-keys-in-the-manifest).
 
+use osfact::part::PartName;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -36,6 +37,12 @@ pub struct Image {
     /// keep on while a file exists: `touch /tmp/hold`), when the image has one; it is declared only beside a
     /// window, and none says the image's reboot cannot be held
     pub self_reboot_hold: Option<String>,
+    /// the one root part this image brings up, as a `parts/` folder holds it (`ufs`, `qcom/modem-userland`): its
+    /// root is the device's proven `[[composition]]` plus this part, which has no proving run yet (osfact's
+    /// composition says `part NAME unproven`; decision 2026-12-01-bringup-on-the-composed-base, point 1). The key
+    /// goes when a run proves the part, which then stands in `[[composition]]` with that run; none says the image
+    /// brings no part up
+    pub unproven_part: Option<PartName>,
 }
 
 impl Image {

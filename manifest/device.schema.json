@@ -2093,6 +2093,17 @@
             "string",
             "null"
           ]
+        },
+        "unproven_part": {
+          "description": "the one root part this image brings up, as a `parts/` folder holds it (`ufs`, `qcom/modem-userland`): its\nroot is the device's proven `[[composition]]` plus this part, which has no proving run yet (osfact's\ncomposition says `part NAME unproven`; decision 2026-12-01-bringup-on-the-composed-base, point 1). The key\ngoes when a run proves the part, which then stands in `[[composition]]` with that run; none says the image\nbrings no part up",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PartName"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

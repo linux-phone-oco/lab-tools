@@ -281,6 +281,14 @@ device's `device.toml` (postmarketOS deviceinfo's words: `kernel_offset`, `ramdi
 is proven against mkbootimg by test (`bringup/tests/pack_v0.rs`; where android-tools is absent the test says
 "not measured: no mkbootimg"). Swap, initramfs and the rest are their own items.
 
+An image that brings one root part up says so: `[images.NAME] unproven_part = "ufs"` (a part name as osfact reads
+it, `qcom/modem-userland` too; anything else is refused when the manifest is read). Its root is the device's proven
+`[[composition]]` plus that part with no run yet (decision 2026-12-01-bringup-on-the-composed-base, point 1); the key
+goes when a run proves the part and it enters `[[composition]]` with that run. Asked through the library
+(`Manifest::parse(..)`, `images.named[NAME].unproven_part`) or in a procedure (`dev("images.NAME.unproven_part")`, which ends the run on an image that names none);
+no lpoco program acts on it yet, and that the part is absent from `[[composition]]` is not checked here (osfact alone
+reads that table). Proof: `manifest/tests/image_unproven_part.rs`.
+
 ### lpoco bringup image ensure: an image by its sha256, from a store or a recipe
 
     lpoco bringup image ensure NAME [--device device.toml] [--cache DIR] [--seed DIR] [--source DIR] [--dry-run | --rebuild]
