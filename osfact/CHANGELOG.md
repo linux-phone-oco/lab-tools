@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.35.0...osfact-v0.36.0) - 2026-12-03
+
+### Added
+
+- *(osfact)* check --index refuses a package no given index holds ([#755](https://github.com/linux-phone-oco/lab-tools/pull/755))
+
 ## [0.35.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.34.0...osfact-v0.35.0) - 2026-12-03
 
 ### Added
