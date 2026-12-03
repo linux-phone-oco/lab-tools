@@ -44,7 +44,7 @@ pub fn judge(hash: &str, subject: &str, carried: &BTreeMap<String, String>) -> O
     };
     let Some(want) = carried.get(item) else {
         return Some(format!(
-            "{hash}: {tag}({item}) names an item this base does not carry (tad q carried): {subject}"
+            "{hash}: {tag}({item}) names an item no base of --records carries (tad q carried): {subject}"
         ));
     };
     let backport_ok = tag == "BACKPORT" && matches!(want.as_str(), "UPSTREAM" | "FROMGIT");
@@ -175,13 +175,35 @@ pub fn check(
     Ok(refused)
 }
 
-/// The base's carried items, from its `tad q carried`.
-pub fn carried_from(tad: &str, records: &Path) -> Result<BTreeMap<String, String>, String> {
-    Ok(carried(&run(
-        tad,
-        records,
-        &["q", "carried", "--format", "csv"],
-    )?))
+/// The carried items of every base `records` names (a PATH-like list, `DOCS:LAB`), each from its own
+/// `tad q carried`: a row lives in the base where its work was done (decision
+/// 2026-12-03-a-carried-topic-s-upstream-item-row-lives-where), so an item two bases carry is an error naming both.
+/// A base's path holds no `:`.
+pub fn carried_from(tad: &str, records: &str) -> Result<BTreeMap<String, String>, String> {
+    let bases: Vec<&str> = records.split(':').filter(|b| !b.is_empty()).collect();
+    if bases.is_empty() {
+        return Err("--records names no base".into());
+    }
+    let mut tags = BTreeMap::new();
+    let mut home: BTreeMap<String, &str> = BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for base in bases {
+        let place = std::fs::canonicalize(base).map_err(|e| format!("base {base}: {e}"))?;
+        if !seen.insert(place) {
+            return Err(format!("--records names base {base} twice"));
+        }
+        let csv = run(tad, Path::new(base), &["q", "carried", "--format", "csv"])
+            .map_err(|e| format!("base {base}: {e}"))?;
+        for (item, tag) in carried(&csv) {
+            if let Some(first) = home.insert(item.clone(), base) {
+                return Err(format!(
+                    "upstream item {item} has a row in two bases, {first} and {base}: it lives in one (tad q carried)"
+                ));
+            }
+            tags.insert(item, tag);
+        }
+    }
+    Ok(tags)
 }
 
 /// `rhizoid assemble LIST`: its report as it printed it, and its exit code (1 is a conflict or a difference, whose

@@ -95,7 +95,7 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
     if (command == Some(Command::Kernel))
         != matches!(verb, Verb::Assemble | Verb::Publish | Verb::Propose)
     {
-        return Err("assemble, publish and propose are for the kernel: lpoco-bringup kernel assemble LIST --lists FILE --repo DIR --records DIR | kernel publish TAG --repo DIR | kernel propose LIST --topic BRANCH --lists FILE --repo DIR --records DIR --build PROGRAM".into());
+        return Err("assemble, publish and propose are for the kernel: lpoco-bringup kernel assemble LIST --lists FILE --repo DIR --records DIR[:DIR] | kernel publish TAG --repo DIR | kernel propose LIST --topic BRANCH --lists FILE --repo DIR --records DIR[:DIR] --build PROGRAM".into());
     }
     if command == Some(Command::Kernel) {
         return kernel(verb, r);
@@ -348,10 +348,10 @@ fn kernel(verb: Verb, r: &argenv_resolve::Resolution) -> Result<i32, String> {
         return Ok(0);
     }
     let lists = need(Contract::LISTS.get_from(r), "--lists FILE")?;
-    let records = need(Contract::RECORDS.get_from(r), "--records DIR")?;
+    let records = need(Contract::RECORDS.get_from(r), "--records DIR[:DIR]")?;
     let tad = Contract::TAD.get_from(r).unwrap_or_else(|| "tad".into());
     let text = fs::read_to_string(&lists).map_err(|e| format!("cannot read {lists}: {e}"))?;
-    let carried = k::carried_from(&tad, Path::new(&records))?;
+    let carried = k::carried_from(&tad, &records)?;
     if verb == Verb::Propose {
         use lpoco_bringup::propose as pr;
         let topic = need(Contract::TOPIC.get_from(r), "--topic BRANCH")?;
