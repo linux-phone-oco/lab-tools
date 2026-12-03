@@ -536,6 +536,8 @@ pub fn run_step(s: Step) {
         }
         st.from_reached = true;
     }
+    // before the bounds are judged: a held window is over, and the ask's own bound counts against none
+    let hold = hold_before_ask(&s, &path, n);
     if s.prompts() && c.until_first_prompt {
         let skipped = STATE.lock().unwrap_or_else(|e| e.into_inner()).skipped;
         let resume = if repeated {
@@ -547,6 +549,15 @@ pub fn run_step(s: Step) {
                 .map_or(String::new(), |p| format!(" --stage {p}"));
             format!("resume with{stage} --from {name:?}")
         };
+        // the phone is left booted until the author comes: its reboot is held now, not when the run is resumed
+        if let Some(hold) = hold.as_ref().filter(|_| !c.dry) {
+            println!("{indent}{}", hold.said());
+            if let Err(why) = hold.send() {
+                note("FAIL", &path, &why);
+                eprintln!("{}: stopped at {kind} {n} {name:?}: {why}", c.name);
+                leave_failed();
+            }
+        }
         note(
             "stop",
             &name,
@@ -579,7 +590,10 @@ pub fn run_step(s: Step) {
             .doer
             .as_deref()
             .map_or(String::new(), |d| format!(" (by {d})"));
-        println!("{indent}{kind} {n}: {name} - dry run, not run{by}");
+        let held = hold
+            .as_ref()
+            .map_or(String::new(), |h| format!("; {}", h.said()));
+        println!("{indent}{kind} {n}: {name} - dry run, not run{by}{held}");
         note(
             "dry",
             &path,
@@ -594,6 +608,10 @@ pub fn run_step(s: Step) {
                     .unwrap_or_default()
             ),
         );
+        if let Some(hold) = hold.as_ref().filter(|_| c.export) {
+            // the hold is a script the phone would get: filed under the step with the checks' own, not sent
+            let _ = hold.send();
+        }
         if c.export && s.kind == Kind::Check {
             // the check's closure runs so the scripts it sends the phone are logged; what it answers is not read
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.execute()));
@@ -613,11 +631,17 @@ pub fn run_step(s: Step) {
     note("begin", &path, &format!("{kind}{by}"));
     set_deadline(s.bound);
     // a step that panics fails like one that returns an error: the way backs owed must still run
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.execute()))
-        .unwrap_or_else(|_| {
-            note("PANIC", &path, "the step panicked; the way backs owed run");
-            Err("the step panicked".to_string())
-        });
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(hold) = &hold {
+            println!("{indent}  {}", hold.said());
+            hold.send()?;
+        }
+        s.execute()
+    }))
+    .unwrap_or_else(|_| {
+        note("PANIC", &path, "the step panicked; the way backs owed run");
+        Err("the step panicked".to_string())
+    });
     set_deadline(None);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).step.clear();
     if let Err(why) = &result {
@@ -737,6 +761,72 @@ fn judge_window(s: &Step, path: &str, n: u32) {
             s.name
         );
         leave_failed();
+    }
+}
+
+/// What holds the booted image's own reboot, sent to the phone before a person is asked inside its window.
+struct Hold {
+    image: String,
+    script: String,
+}
+
+impl Hold {
+    fn said(&self) -> String {
+        format!(
+            "first the reboot of image {} is held (self_reboot_hold: {})",
+            self.image, self.script
+        )
+    }
+
+    /// Send it by the device's default connection; the ask does not open when the phone did not take it.
+    fn send(&self) -> Result<(), String> {
+        phone().sh(&self.script).map(|_| ()).map_err(|why| {
+            format!(
+                "image {}'s self_reboot_hold did not hold its reboot, so the person is not asked: {why}",
+                self.image
+            )
+        })
+    }
+}
+
+/// A person's answer has no bound, so it is never waited for inside an image's `self_reboot_window` (walleye's run
+/// 30: the ok came 166 s after the ask and the phone had restarted itself; item attended-ask-outlasts-boot-fallback).
+/// A step that asks a person while such a window is open gets the image's `self_reboot_hold` to send first, and the
+/// window is over from there: the bounds after it are held to nothing. Where the image declares no hold the run ends
+/// here, a dry run too: the ask belongs before the boot.
+fn hold_before_ask(s: &Step, path: &str, n: u32) -> Option<Hold> {
+    if !s.prompts() {
+        return None;
+    }
+    let c = config();
+    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let image = st.window.as_ref()?.0.clone();
+    let declared = c.manifest.images.as_ref()?.named.get(&image)?;
+    let window = declared.self_reboot_window?;
+    match &declared.self_reboot_hold {
+        Some(script) => {
+            st.window = None;
+            Some(Hold {
+                image,
+                script: script.clone(),
+            })
+        }
+        None => {
+            drop(st);
+            let why = format!(
+                "image {image} reboots itself {window} s after its boot (self_reboot_window) and declares no \
+                 self_reboot_hold: a person's answer cannot be waited for inside it - ask before the boot, or \
+                 declare what holds the image's reboot"
+            );
+            note("FAIL", path, &why);
+            eprintln!(
+                "{}: stopped at {} {n} {:?}: {why}",
+                c.name,
+                s.kind.word(),
+                s.name
+            );
+            leave_failed();
+        }
     }
 }
 

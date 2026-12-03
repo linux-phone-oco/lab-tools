@@ -32,6 +32,8 @@ fn main() {
         Ok("window-inside-dry" | "window-inside") => window_run(5),
         Ok("window-check-past-dry") => window_check_run(130),
         Ok("window-check-inside-dry") => window_check_run(30),
+        Ok("ask-in-window") => ask_in_window(),
+        Ok("ask-before-boot") => ask_before_boot(),
         Ok("back" | "back-dry") => run_step(back_to_known_good()),
         Ok("probe-bad-name") => run_step(check_probe("x; reboot")),
         _ => run_step(wait_for_phone(3, 0)),
@@ -52,4 +54,21 @@ fn window_check_run(last: u32) {
     check_from_within("the field is read", "docs/boot.md", last, || {
         Ok::<(), String>(())
     });
+}
+
+/// A boot from memory, then a person is asked and the test draws: the ask is inside the image's own window, so
+/// the image's hold goes first, and neither the ask's own 200 s nor the 20 s of the last step is held to a window.
+fn ask_in_window() {
+    run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()));
+    let ask = lpoco_attended::steps::confirm("stand at the phone / the words are on the glass");
+    run_step(ask.within(200));
+    run_step(Step::new(Kind::Do, "the test draws", || phone().sh("draw")).within(20));
+}
+
+/// The same, the person asked first: the ok is waited for with no phone to race, then the boot and the test,
+/// inside the window.
+fn ask_before_boot() {
+    confirm("stand at the phone / it lies face up");
+    run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()));
+    run_step(Step::new(Kind::Do, "the test draws", || phone().sh("draw")).within(1));
 }
