@@ -15,7 +15,7 @@ fn main() {
             "{}",
             cli::usage(
                 "osfact",
-                "os-factory: a device's installable image. Commands: compose --device FILE --distro FILE --format json; install now --plan FILE --dry-run; rootfs now --distro FILE --arch ARCH --out DIR; pack now --device FILE --distro FILE --built DIR --out DIR [--commons DIR] [--with PARTS]; init now --device NAME --out DIR."
+                "os-factory: a device's installable image. Commands: compose --device FILE --distro FILE --format json; verify --root DIR|TARBALL --composition FILE; install now --plan FILE --dry-run; rootfs now --distro FILE --arch ARCH --out DIR; pack now --device FILE --distro FILE --built DIR --out DIR [--commons DIR] [--with PARTS]; init now --device NAME --out DIR."
             )
         );
         return;
@@ -32,12 +32,13 @@ fn main() {
 
 fn run(r: &Resolution) -> Result<(), String> {
     let command = Contract::COMMAND.get_from(r).ok_or(
-        "osfact needs a command: install, rootfs, pack, ramdisk, init, schema, check or compose (see --help)",
+        "osfact needs a command: install, rootfs, pack, ramdisk, init, schema, check, compose or verify (see --help)",
     )?;
     match command {
         Command::Schema => return schema(r),
         Command::Check => return check(r),
         Command::Compose => return compose(r),
+        Command::Verify => return verify(r),
         _ => {}
     }
     Contract::VERB
@@ -50,7 +51,9 @@ fn run(r: &Resolution) -> Result<(), String> {
         Command::Pack => pack(r),
         Command::Init => init(r),
         Command::Ramdisk => ramdisk(r),
-        Command::Schema | Command::Check | Command::Compose => unreachable!("answered above"),
+        Command::Schema | Command::Check | Command::Compose | Command::Verify => {
+            unreachable!("answered above")
+        }
     }
 }
 
@@ -68,18 +71,65 @@ fn schema(r: &Resolution) -> Result<(), String> {
 /// Prints the composition of the device, the distribution and the parts named, as data. Nothing is built or written,
 /// and a refusal prints no half answer.
 fn compose(r: &Resolution) -> Result<(), String> {
-    let need = |v: Option<String>, flag: &str| v.ok_or(format!("compose needs {flag}"));
     let Format::Json = Contract::FORMAT
         .get_from(r)
         .ok_or("compose needs --format json (the one form it prints)")?;
-    let composed = osfact::composition::of(&osfact::pack::ImageRequest {
+    let composed = osfact::composition::of(&image_request(r, "compose")?)?;
+    print!("{}", osfact::composition::json(&composed));
+    Ok(())
+}
+
+/// The device, the distribution and the parts a composition is made from, as COMMAND was given them.
+fn image_request(r: &Resolution, command: &str) -> Result<osfact::pack::ImageRequest, String> {
+    let need = |v: Option<String>, flag: &str| v.ok_or(format!("{command} needs {flag}"));
+    Ok(osfact::pack::ImageRequest {
         device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
         commons: Contract::COMMONS.get_from(r).map(Into::into),
         with: with_list(Contract::WITH.get_from(r)),
-    })?;
-    print!("{}", osfact::composition::json(&composed));
-    Ok(())
+    })
+}
+
+/// Checks a built root against its composition and prints a pass or fail line for each thing asked of it; any fail
+/// fails the command. The root is only read.
+fn verify(r: &Resolution) -> Result<(), String> {
+    let given = Contract::ROOT
+        .get_from(r)
+        .ok_or("verify needs --root DIR|TARBALL")?;
+    let composed = composition_given(r)?;
+    let root = osfact::root_tree::RootTree::open(std::path::Path::new(&given))?;
+    let lines = osfact::verify::root(&composed, &root)?;
+    for line in &lines {
+        println!("{line}");
+    }
+    match osfact::verify::failed(&lines) {
+        0 => Ok(()),
+        n => Err(format!(
+            "verify: {n} of {} answers of {given} fail",
+            lines.len()
+        )),
+    }
+}
+
+/// The composition verify checks against: the file compose printed, or the one made here from the device and the
+/// distribution; both given is refused, since they could differ.
+fn composition_given(r: &Resolution) -> Result<osfact::composition::Composed, String> {
+    let Some(file) = Contract::COMPOSITION.get_from(r) else {
+        return osfact::composition::of(&image_request(r, "verify without --composition")?);
+    };
+    let composes = [
+        Contract::DEVICE.get_from(r),
+        Contract::DISTRO.get_from(r),
+        Contract::COMMONS.get_from(r),
+        Contract::WITH.get_from(r),
+    ];
+    if composes.iter().any(Option::is_some) {
+        return Err(
+            "verify takes --composition FILE or what composes one (--device, --distro, --commons, --with), not both"
+                .into(),
+        );
+    }
+    osfact::composition::read(&read(&file)?).map_err(|e| format!("{file}: {e}"))
 }
 
 /// Checks each file given, all of them, and fails once with every refusal.

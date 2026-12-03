@@ -5,6 +5,7 @@
 
 use crate::distro::Profile;
 use crate::pkgformat::{Archive, Fetch, PackageFormat, Tools, EMULATOR_DIR};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub struct Apk;
@@ -103,6 +104,18 @@ impl PackageFormat for Apk {
     fn build_records(&self) -> &'static [&'static str] {
         // apk's log names the build's own directory and times: a build record, not part of the system
         &["var/log/apk.log"]
+    }
+
+    fn database(&self) -> &'static str {
+        "lib/apk/db/installed"
+    }
+
+    fn installed(&self, text: &str) -> BTreeSet<String> {
+        // one line `P:NAME` per installed package (the database is the index format with the files added)
+        text.lines()
+            .filter_map(|l| l.strip_prefix("P:"))
+            .map(str::to_string)
+            .collect()
     }
 }
 

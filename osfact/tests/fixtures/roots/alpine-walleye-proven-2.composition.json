@@ -1,0 +1,315 @@
+{
+  "device": "google-walleye",
+  "distribution": {
+    "name": "alpine",
+    "release": "3.24",
+    "format": "apk",
+    "init": "openrc"
+  },
+  "kernel_tag": "int/walleye/proven/v7.3/2",
+  "parts": [
+    {
+      "name": "console/readable",
+      "origin": "commons",
+      "proven": "29",
+      "packages": [
+        {
+          "neutral": "kbd",
+          "names": [
+            "kbd"
+          ]
+        },
+        {
+          "neutral": "font-terminus",
+          "names": [
+            "font-terminus"
+          ]
+        },
+        {
+          "neutral": "libdrm-tests",
+          "names": [
+            "libdrm-tests"
+          ]
+        },
+        {
+          "neutral": "lpoco-console-scale",
+          "names": [
+            "lpoco-console-scale"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "lpoco-console-scale",
+          "name": "lpoco-console-scale",
+          "init_package": "lpoco-console-scale-openrc"
+        }
+      ],
+      "files": [],
+      "health": [
+        "console-readable"
+      ]
+    },
+    {
+      "name": "core",
+      "origin": "device",
+      "proven": "26",
+      "packages": [],
+      "services": [],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "health/awake",
+      "origin": "commons",
+      "proven": "29",
+      "packages": [
+        {
+          "neutral": "lpoco-health",
+          "names": [
+            "lpoco-health"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "lpoco-awake",
+          "name": "lpoco-awake",
+          "init_package": "lpoco-health-openrc"
+        }
+      ],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "health/suite",
+      "origin": "commons",
+      "proven": "26",
+      "packages": [
+        {
+          "neutral": "lpoco-health",
+          "names": [
+            "lpoco-health"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "lpoco-health",
+          "name": "lpoco-health",
+          "init_package": "lpoco-health-openrc"
+        }
+      ],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "lab/health",
+      "origin": "device",
+      "proven": "26",
+      "packages": [],
+      "services": [],
+      "files": [
+        "etc/lpoco-health/health.env",
+        "usr/lib/lpoco-health/device/base/kernel-from-proven-list.sh",
+        "usr/lib/lpoco-health/device/base/touch-axes.sh"
+      ],
+      "health": []
+    },
+    {
+      "name": "lab/usb-access",
+      "origin": "device",
+      "proven": "26",
+      "packages": [
+        {
+          "neutral": "dnsmasq",
+          "names": [
+            "dnsmasq"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "dnsmasq",
+          "name": "dnsmasq",
+          "init_package": "dnsmasq-openrc"
+        }
+      ],
+      "files": [
+        "etc/network/interfaces",
+        "etc/dnsmasq.conf",
+        "etc/conf.d/dnsmasq",
+        "root/.ssh/authorized_keys"
+      ],
+      "health": []
+    }
+  ],
+  "packages": [
+    "alpine-base",
+    "openssh",
+    "e2fsprogs",
+    "eudev",
+    "udev-init-scripts",
+    "udev-init-scripts-openrc",
+    "eudev-openrc",
+    "dbus",
+    "dbus-openrc",
+    "kbd",
+    "font-terminus",
+    "libdrm-tests",
+    "lpoco-console-scale",
+    "lpoco-console-scale-openrc",
+    "lpoco-health",
+    "lpoco-health-openrc",
+    "dnsmasq",
+    "dnsmasq-openrc"
+  ],
+  "services": [
+    {
+      "name": "networking",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/boot/networking",
+        "target": "/etc/init.d/networking"
+      }
+    },
+    {
+      "name": "udev-postmount",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/udev-postmount",
+        "target": "/etc/init.d/udev-postmount"
+      }
+    },
+    {
+      "name": "dbus",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/dbus",
+        "target": "/etc/init.d/dbus"
+      }
+    },
+    {
+      "name": "sshd",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/sshd",
+        "target": "/etc/init.d/sshd"
+      }
+    },
+    {
+      "name": "udev",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/sysinit/udev",
+        "target": "/etc/init.d/udev"
+      }
+    },
+    {
+      "name": "udev-trigger",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/sysinit/udev-trigger",
+        "target": "/etc/init.d/udev-trigger"
+      }
+    },
+    {
+      "name": "udev-settle",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/sysinit/udev-settle",
+        "target": "/etc/init.d/udev-settle"
+      }
+    },
+    {
+      "name": "lpoco-console-scale",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/lpoco-console-scale",
+        "target": "/etc/init.d/lpoco-console-scale"
+      }
+    },
+    {
+      "name": "lpoco-awake",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/lpoco-awake",
+        "target": "/etc/init.d/lpoco-awake"
+      }
+    },
+    {
+      "name": "lpoco-health",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/lpoco-health",
+        "target": "/etc/init.d/lpoco-health"
+      }
+    },
+    {
+      "name": "dnsmasq",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/dnsmasq",
+        "target": "/etc/init.d/dnsmasq"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "etc/lpoco-health/health.env",
+      "mode": "644",
+      "content": "# the device manifest's [health], as devlab writes it (parts/lab/health.toml says where the words come from; tests/host/osfact-health-in-root.sh reads the root back against device.toml)\nDEVICE='google-walleye'\nSOUND_CARDS=''\nREMOTEPROCS=''\nKNOWN_WARNINGS=''\nKNOWN_FAILED_UNITS=''\nABSENT='jack'\nGAPS=''\nDATA_BUDGET_MB='250'\nSUSPEND_IRQ_MAX=''\nSUSPEND_GUARD=''\nSUSPEND_QUIET=''\nSUSPEND_STOP=''\nSUSPEND_TRACE_DYNDBG=''\nSUSPEND_TRACE_IRQ=''\nAWAKE_GATES=''\nCOMPOSED_KERNEL_MARK='-proven-'\nTEST_TONE_DBFS='-40'\nTEST_VOLUME='25%'\nPIECE_FILES='/usr/lib/lpoco-health/device/base/kernel-from-proven-list.sh /usr/lib/lpoco-health/device/base/touch-axes.sh'\n"
+    },
+    {
+      "path": "usr/lib/lpoco-health/device/base/kernel-from-proven-list.sh",
+      "mode": "644",
+      "content": "#!/bin/sh\n# walleye's own check: the running kernel is walleye's one kernel - built from a tag int/walleye/proven/v7.3/N of the list\n# proven in kernel/topics.toml (every proven part's topic, the board dts and defconfig inside them), so its release ends\n# in -proven-N (LOCALVERSION). Fails on every per-part kernel (7.3.0-00011-gb24d9bc68235-dirty on 2026-11-28) until\n# item walleye-proven-list is done (decision 2026-11-29-walleye-kernel-work-in-topics-one-proven-list, in docs).\n. /usr/lib/devlab/health/lib.sh\nrel=$(cat /proc/sys/kernel/osrelease 2>/dev/null)\nif [ -z \"$rel\" ]; then\n\tsay kernel-from-proven-list kernel skip \"no /proc/sys/kernel/osrelease to read (not known yet)\"\n\texit 0\nfi\nok=\ncase \"$rel\" in\n*-proven-[0-9]*) ok=true ;;\nesac\ncheck kernel-from-proven-list kernel \"$ok\" \"release $rel (wanted: ...-proven-N, from int/walleye/proven/v7.3/N)\"\n"
+    },
+    {
+      "path": "usr/lib/lpoco-health/device/base/touch-axes.sh",
+      "mode": "644",
+      "content": "#!/bin/sh\n# walleye's own check: the touchscreen is bound with its multi-touch axes - /proc/bus/input/devices lists the Synaptics touchscreen with EV_ABS\n# (EV bit 3) and ABS_MT_POSITION_X and _Y (ABS bits 53 and 54, linux/input-event-codes.h), which the driver's F12 function registers. Run 19's tree bound it\n# with EV=1 and no axes, and gave no events; run 21's has EV=b, ABS=6f3800001000003 and gave 351 events (tests/fixtures/phone-text/touch-axes-run*-input-devices.cap).\n# The F12 line of the decision is not asked of dmesg: run 21's kernel log has no F12 line (mainline's rmi_f12 prints none), so the axes are what shows F12.\n# Kept short on purpose: the proven-health procedure sends each check as one line of at most 700 characters to the image's shell.\n# Decision 2026-12-02-walleye-proven-touch-is-an-unattended-axes-check. A person's guided test stays for a touch change.\n. \"${LPOCO_HEALTH_LIB:-/usr/lib/devlab/health/lib.sh}\"\nlist=\"${LPOCO_HEALTH_ROOT:-}/proc/bus/input/devices\"\nif [ ! -r \"$list\" ]; then\n\tsay touch-axes touch skip \"no input list to read (not known yet)\"\n\texit 0\nfi\nblk=$(sed -n '/^N: Name=\"Synaptics/,/^$/{p;/^$/q}' \"$list\")\nif [ -z \"$blk\" ]; then\n\tsay touch-axes touch fail \"no Synaptics touchscreen bound\"\n\texit 0\nfi\nev=$(echo \"$blk\" | sed -n 's/^B: EV=//p')\nabs=$(echo \"$blk\" | sed -n 's/^B: ABS=//p')\nabs=${abs##* }\nok=\nif [ -n \"$ev\" ] && [ -n \"$abs\" ] && [ $((0x$ev & 8)) -ne 0 ] && [ $(((0x$abs >> 53) & 3)) -eq 3 ]; then\n\tok=true\nfi\ncheck touch-axes touch \"$ok\" \"EV=$ev ABS=$abs (wanted EV_ABS, ABS_MT_POSITION_X/Y)\"\n"
+    },
+    {
+      "path": "etc/network/interfaces",
+      "mode": "644",
+      "content": "auto lo\niface lo inet loopback\n\nauto usb0\niface usb0 inet static\n    address 172.16.43.1\n    netmask 255.255.255.0\n"
+    },
+    {
+      "path": "etc/dnsmasq.conf",
+      "mode": "644",
+      "content": "# usb0 only, DHCP only: one lease for the lab host\ninterface=usb0\nbind-dynamic\nport=0\nuser=root\n# no router and no DNS server offered: this cable is not the host's way out\ndhcp-option=3\ndhcp-option=6\ndhcp-range=172.16.43.2,172.16.43.2,255.255.255.0,12h\n"
+    },
+    {
+      "path": "etc/conf.d/dnsmasq",
+      "mode": "644",
+      "content": "user=\"root\"\ngroup=\"root\"\n"
+    },
+    {
+      "path": "root/.ssh/authorized_keys",
+      "mode": "600",
+      "content": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIABDgtKBSUKzdJhommQadLse8FP4c6WT9ZsAoRAch5CD walleye-test-image-key (replaceable)\n"
+    },
+    {
+      "path": "usr/share/osfact/composition",
+      "mode": "644",
+      "content": "kernel int/walleye/proven/v7.3/2\npart console/readable 29\npart core 26\npart health/awake 29\npart health/suite 26\npart lab/health 26\npart lab/usb-access 26\n"
+    }
+  ],
+  "ramdisk": {
+    "modules": [],
+    "files": [],
+    "links": []
+  },
+  "kernel": {
+    "topics": [],
+    "config": [
+      "build/walleye.config"
+    ],
+    "overlays": []
+  },
+  "health": [
+    "console-readable"
+  ],
+  "firmware_from_partitions": []
+}

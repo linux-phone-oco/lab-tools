@@ -4,6 +4,7 @@
 //! second format (deb) is one more adapter and one more line in `for_format`, and nothing else changes.
 
 use crate::distro::Profile;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Under WORK, where the emulator's package is unpacked.
@@ -51,6 +52,10 @@ pub trait PackageFormat {
     fn root_tree(&self, profile: &Profile, tools: &Tools, tree: &Path, arch: &str) -> Vec<String>;
     /// Files the install leaves that name the build, not the system: removed from the tree, relative to it.
     fn build_records(&self) -> &'static [&'static str];
+    /// Where a root keeps the format's record of what is installed in it, relative to the root.
+    fn database(&self) -> &'static str;
+    /// The names of the packages that record's TEXT says are installed.
+    fn installed(&self, text: &str) -> BTreeSet<String>;
 }
 
 pub fn for_format(format: &str) -> Result<Box<dyn PackageFormat>, String> {

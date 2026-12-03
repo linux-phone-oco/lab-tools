@@ -122,6 +122,12 @@ pub fn json(composed: &Composed) -> String {
     text
 }
 
+/// A composition read back from the JSON the command printed.
+pub fn read(text: &str) -> Result<Composed, String> {
+    serde_json::from_str(text)
+        .map_err(|e| format!("not a composition (osfact compose --format json): {e}"))
+}
+
 /// The device's codename and its kernel tag, from its declaration.
 fn declared(req: &ImageRequest) -> Result<(String, Option<String>), String> {
     let file = req.device_file.display();

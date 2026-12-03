@@ -10,6 +10,7 @@
 
 use crate::distro::Profile;
 use crate::pkgformat::{Archive, Fetch, PackageFormat, Tools, EMULATOR_DIR};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub struct Deb;
@@ -126,6 +127,32 @@ impl PackageFormat for Deb {
             "var/cache/ldconfig/aux-cache",
         ]
     }
+
+    fn database(&self) -> &'static str {
+        "var/lib/dpkg/status"
+    }
+
+    fn installed(&self, text: &str) -> BTreeSet<String> {
+        text.split("\n\n").filter_map(installed_package).collect()
+    }
+}
+
+/// What dpkg's status says of a package that is unpacked and configured (dpkg(1), "Package states": `installed`), the
+/// last word of its `Status:` line (want, error flag, state). A package whose triggers still wait (`triggers-pending`,
+/// `triggers-awaited`) is not counted: a built root is one whose install ran to its end.
+const STATE_INSTALLED: &str = "installed";
+
+/// The name of one stanza's package, when its state is installed: a package removed with its configuration kept
+/// (`config-files`) or left half way (`unpacked`, `half-configured`) is in the file and not in the root.
+fn installed_package(stanza: &str) -> Option<String> {
+    let field = |name: &str| {
+        stanza
+            .lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
+            .map(str::trim)
+    };
+    let state = field("Status")?.split_whitespace().last()?;
+    (state == STATE_INSTALLED).then(|| field("Package").map(str::to_string))?
 }
 
 /// A file name leaves out the version's epoch (`1:10.0` is `10.0`): the deb policy, 5.6.12.

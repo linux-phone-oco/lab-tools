@@ -4,6 +4,7 @@
 //! preset its own tool would make, and the package the init needs for it. A second init is one more type here and
 //! one more line in `for_init`; nothing else changes.
 
+use crate::root_tree::RootTree;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,15 @@ pub trait InitSystem {
 
     /// Whether the init switches a unit on by a preset its package ships (systemd), as against a link in the root (OpenRC).
     fn presets_units(&self) -> bool;
+
+    /// Whether a built ROOT has the service switched on as WIRED says, in this init's own shape: what was found, or
+    /// what is missing. A wiring of another init's shape is refused.
+    fn switched_on(&self, root: &RootTree, wired: &Wired) -> Result<String, String>;
+}
+
+/// The wiring is not one this init makes.
+fn not_this_inits(init: &str, wired: &Wired) -> String {
+    format!("{} is not how {init} switches a service on", wired.place())
 }
 
 /// Runlevel links to `/etc/init.d` scripts, each script in the package's `-openrc` subpackage.
@@ -111,6 +121,25 @@ impl InitSystem for Openrc {
             },
             package: Some(format!("{package}-openrc")),
         })
+    }
+
+    fn switched_on(&self, root: &RootTree, wired: &Wired) -> Result<String, String> {
+        let Wired::Link { path, target } = wired else {
+            return Err(not_this_inits("openrc", wired));
+        };
+        match root.link(path) {
+            None => return Err(format!("{path} is not a link in the root")),
+            Some(found) if &found != target => {
+                return Err(format!("{path} points to {found}, not {target}"))
+            }
+            Some(_) => {}
+        }
+        if root.find(target).is_none() {
+            return Err(format!(
+                "{path} points to {target}, which is not in the root"
+            ));
+        }
+        Ok(format!("{path} -> {target}"))
     }
 }
 
@@ -156,6 +185,95 @@ impl InitSystem for Systemd {
             },
             package: None,
         })
+    }
+
+    fn switched_on(&self, root: &RootTree, wired: &Wired) -> Result<String, String> {
+        let Wired::Preset { file, line } = wired else {
+            return Err(not_this_inits("systemd", wired));
+        };
+        let unit = line
+            .strip_prefix(PRESET_ENABLE)
+            .ok_or_else(|| format!("{file}: '{line}' enables nothing"))?;
+        if !root.read(file)?.lines().any(|l| l == line) {
+            return Err(format!("{file} has no line '{line}'"));
+        }
+        let at = UNIT_PATHS
+            .iter()
+            .map(|dir| format!("{dir}/{unit}"))
+            .find(|path| root.find(path).is_some())
+            .ok_or_else(|| {
+                format!(
+                    "'{line}' in {file}, but the root has no unit {unit} in {}",
+                    UNIT_PATHS.join(", ")
+                )
+            })?;
+        let state = enable_state(root, unit)?;
+        Ok(format!("'{line}' in {file}, unit {at}, {state}"))
+    }
+}
+
+/// How a preset line starts that switches a unit on (systemd.preset(5)). Not asked here: whether a preset file
+/// read before the image's own says otherwise of the same unit (the first matching line of all files wins); where the
+/// host has systemctl its answer for the root covers a unit already enabled, not that order.
+const PRESET_ENABLE: &str = "enable ";
+
+/// Where an image keeps its system units, relative to the root, first found first (systemd.unit(5), table 1, without
+/// the folders made at run time; `lib/` for a root whose /lib is not a link to /usr/lib).
+const UNIT_PATHS: &[&str] = &[
+    "etc/systemd/system",
+    "usr/local/lib/systemd/system",
+    "usr/lib/systemd/system",
+    "lib/systemd/system",
+];
+
+/// What `systemctl is-enabled` prints for a unit that is started at boot, and for one a preset can still switch on
+/// (systemctl(1), table "is-enabled output").
+const STATES_ENABLED: &[&str] = &["enabled", "enabled-runtime"];
+const STATE_DISABLED: &str = "disabled";
+
+/// Where systemd keeps the machine's id, and what it holds when the next boot is the machine's first (machine-id(5),
+/// "First boot semantics": a missing file or this word; an empty file is not a first boot).
+const MACHINE_ID: &str = "etc/machine-id";
+const MACHINE_ID_FIRST_BOOT: &str = "uninitialized";
+
+/// What the host's systemctl says of UNIT in the root, in words - or why the preset line will not start it: a preset is
+/// applied at a machine's first boot only, so a unit that is not enabled yet in a root past its first boot stays off,
+/// and a unit that is masked or has no `[Install]` section (`static`) no preset switches on. A host without systemctl
+/// leaves this unasked, and says so.
+fn enable_state(root: &RootTree, unit: &str) -> Result<String, String> {
+    let asked = std::process::Command::new("systemctl")
+        .arg("--root")
+        .arg(root.dir())
+        .args(["is-enabled", unit])
+        .output();
+    let out = match asked {
+        Ok(out) => out,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok("systemctl is not on the host: its state not asked".into())
+        }
+        Err(e) => return Err(format!("systemctl could not be asked of {unit}: {e}")),
+    };
+    let state = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if STATES_ENABLED.contains(&state.as_str()) {
+        return Ok(format!("systemctl says {state}"));
+    }
+    if state != STATE_DISABLED {
+        return Err(format!(
+            "systemctl --root is-enabled {unit} says '{state}' ({}): the preset cannot switch it on",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    if root.find(MACHINE_ID).is_none() {
+        return Ok(format!("systemctl says {state}, the preset is applied at the first boot ({MACHINE_ID} is absent)"));
+    }
+    match root.read(MACHINE_ID) {
+        Err(e) => Err(e),
+        Ok(id) if id.trim() == MACHINE_ID_FIRST_BOOT => Ok(format!(
+            "systemctl says {state}, the preset is applied at the first boot ({MACHINE_ID} says {MACHINE_ID_FIRST_BOOT})"
+        )),
+        Ok(_) => Err(format!(
+            "systemctl --root is-enabled {unit} says {state} and {MACHINE_ID} is in the root, so its next boot is not a first boot and applies no preset"
+        )),
     }
 }
 
