@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.35](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.34...lpoco-host-v0.59.35) - 2026-12-03
+
+### Added
+
+- *(osfact)* check refuses a part's file only another init reads ([#753](https://github.com/linux-phone-oco/lab-tools/pull/753))
+
 ## [0.59.34](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.59.33...lpoco-host-v0.59.34) - 2026-12-03
 
 ### Added
