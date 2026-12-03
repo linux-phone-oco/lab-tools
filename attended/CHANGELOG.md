@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.27](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.26...lpoco-attended-v0.47.27) - 2026-12-03
+
+### Added
+
+- *(attended)* a person is never asked inside a running self-reboot window ([#741](https://github.com/linux-phone-oco/lab-tools/pull/741))
+
 ## [0.47.26](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.25...lpoco-attended-v0.47.26) - 2026-12-02
 
 ### Other
