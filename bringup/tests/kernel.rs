@@ -473,3 +473,107 @@ fn an_empty_reproduces_is_refused() {
     assert_ne!(o.status.code(), Some(0), "{}", text(&o));
     assert!(!l.called.exists(), "rhizoid ran");
 }
+
+/// Two bases under the lab's directory, and a tad that answers by the base it runs in: `docs` carries item `two`
+/// (OURS), `lab` carries item `one` (FROMLIST) - the split of decision
+/// 2026-12-03-a-carried-topic-s-upstream-item-row-lives-where (walleye's proven/3: seven docs rows, q6afe's in the lab).
+/// The header and row shape are the lab fixture's above (`tad q carried --format csv`). The --records value naming both.
+fn split_bases(l: &mut Lab, lab_rows: &str) -> String {
+    let (docs, lab) = (l.dir.join("docs"), l.dir.join("lab"));
+    fs::create_dir_all(&docs).unwrap();
+    fs::create_dir_all(&lab).unwrap();
+    l.tad = script(
+        &l.dir,
+        "tad-split",
+        &format!(
+            "echo 'id,upstream,carried_in,state,tag,applied_upstream,last_update,fork_does,title'\n\
+             case \"$PWD\" in\n\
+             */docs) echo 'two,lkml,linux/topic/two,withdrawn,OURS,NULL,2026-11-23,ask,two' ;;\n\
+             */lab) {lab_rows} ;;\n\
+             *) echo \"not a base: $PWD\" >&2; exit 2 ;;\n\
+             esac"
+        ),
+    );
+    format!("{}:{}", docs.display(), lab.display())
+}
+
+const LAB_ONE: &str =
+    "echo 'one,lkml,linux/topic/one,sent,FROMLIST,NULL,2026-11-23,wait,\"[PATCH 1/1] one, a title\"'";
+
+fn assemble_in(l: &Lab, records: &str) -> Output {
+    let repo = l.repo.to_str().unwrap().to_string();
+    bringup(&[
+        "kernel",
+        "assemble",
+        "ufs-off",
+        "--lists",
+        &l.lists,
+        "--repo",
+        &repo,
+        "--records",
+        records,
+        "--tad",
+        &l.tad,
+        "--rhizoid",
+        &l.rhizoid,
+    ])
+}
+
+#[test]
+fn a_list_whose_rows_are_split_between_docs_and_the_lab_base_passes_the_record_check() {
+    let mut l = lab("splitbases", "FROMLIST(one): a series");
+    let records = split_bases(&mut l, LAB_ONE);
+    let o = assemble_in(&l, &records);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(l.called.exists(), "rhizoid did not run: {}", text(&o));
+}
+
+#[test]
+fn a_topic_with_a_row_in_neither_base_is_still_refused() {
+    let mut l = lab("splitnorow", "FROMLIST(one): a series");
+    let records = split_bases(&mut l, LAB_ONE);
+    git(&l.repo, &["branch", "topic/ghost", "topic/one"]);
+    let lists = fs::read_to_string(&l.lists).unwrap()
+        + "[[lists.ufs-off.entries]]\nbranch = \"topic/ghost\"\nfor = \"g\"\nstate = \"trying\"\n";
+    fs::write(&l.lists, lists).unwrap();
+    let o = assemble_in(&l, &records);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(
+        text(&o).contains("topic/ghost") && text(&o).contains("no upstream-item row"),
+        "{}",
+        text(&o)
+    );
+    assert!(!l.called.exists(), "rhizoid ran");
+}
+
+#[test]
+fn an_item_two_bases_carry_is_refused_naming_both() {
+    let mut l = lab("splittwice", "FROMLIST(one): a series");
+    let lab_rows = format!(
+        "{LAB_ONE}; echo 'two,lkml,linux/topic/two,sent,FROMLIST,NULL,2026-11-23,wait,two'"
+    );
+    let records = split_bases(&mut l, &lab_rows);
+    let o = assemble_in(&l, &records);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    let said = text(&o);
+    assert!(
+        said.contains("item two ")
+            && said
+                .find("/docs")
+                .zip(said.find("/lab"))
+                .is_some_and(|(d, l)| d < l),
+        "{said}"
+    );
+    assert!(!l.called.exists(), "rhizoid ran");
+}
+
+#[test]
+fn a_base_named_twice_is_refused_as_the_argument_not_the_rows() {
+    let mut l = lab("splitsame", "FROMLIST(one): a series");
+    let records = split_bases(&mut l, LAB_ONE);
+    let docs = records.split(':').next().unwrap();
+    let o = assemble_in(&l, &format!("{docs}:{docs}/."));
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("twice"), "{}", text(&o));
+    assert!(!l.called.exists(), "rhizoid ran");
+}

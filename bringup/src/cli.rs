@@ -31,11 +31,11 @@
 //!                                                a snapshot of what the stock OS does (device tree, gpio, pinctrl, regulators, clocks, interrupts, drivers) taken over adb or ssh
 //!   lpoco-bringup reference diff PART --live DIR --ours DIR [--match WORDS]
 //!                                                every difference between two snapshots for one part, named; exit 1 on a difference, 2 when the part is not known yet
-//!   lpoco-bringup kernel assemble LIST --lists FILE --repo DIR --records DIR [--reproduces COMMIT] [--rhizoid PROGRAM] [--tad PROGRAM]
+//!   lpoco-bringup kernel assemble LIST --lists FILE --repo DIR --records DIR[:DIR] [--reproduces COMMIT] [--rhizoid PROGRAM] [--tad PROGRAM]
 //!                                                the record checks of one list (every topic has an upstream-item row, every carried subject its item's tag; exit 1 on a miss), then rhizoid assemble makes int/DEVICE/LIST/BASE/N
 //!   lpoco-bringup kernel publish TAG --repo DIR [--device device.toml] [--rhizoid PROGRAM]
 //!                                                once an [images.NAME] kernel_tag names TAG: push the tag, end rhizoid's worktree for it (--force)
-//!   lpoco-bringup kernel propose LIST --topic BRANCH --lists FILE --repo DIR --records DIR --build PROGRAM [--health FILE] [--device device.toml --image-name NAME]
+//!   lpoco-bringup kernel propose LIST --topic BRANCH --lists FILE --repo DIR --records DIR[:DIR] --build PROGRAM [--health FILE] [--device device.toml --image-name NAME]
 //!                                                a topic change enters the proven list LIST only when the list with it assembles, builds and every health result passes:
 //!                                                else the list stays at N and the refusal names the topics and the check; a pass is tag N+1, the entries known-good with the run id, the image naming it
 //!   lpoco-bringup --version                     this program's version (the lpoco family's one version)
@@ -381,9 +381,9 @@ contract! {
         key: "records",
         ty: Type::String,
         subcommands: &[Command::Kernel],
-        arg: Some(Arg { value_name: "DIR", ..Arg::long("records") }),
+        arg: Some(Arg { value_name: "DIR[:DIR]", ..Arg::long("records") }),
         env: Some(Env::new("LPOCO_RECORDS")),
-        summary: "kernel assemble: the base whose upstream-item rows the topics are checked against (tad q carried runs there).",
+        summary: "kernel assemble, propose: the bases whose upstream-item rows the topics are checked against, DOCS:LAB as in PATH, so no path with a colon (tad q carried runs in each; a row lives in one).",
         ..Input::EMPTY
     };
 
