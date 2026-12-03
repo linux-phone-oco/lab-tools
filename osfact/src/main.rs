@@ -163,6 +163,7 @@ fn check(r: &Resolution) -> Result<(), String> {
         Err(e) => refused.push(e),
     };
     if let Some(file) = device.clone() {
+        let given = distro.as_deref().map(distribution_named);
         note(
             &file,
             read(&file).and_then(|t| {
@@ -170,7 +171,16 @@ fn check(r: &Resolution) -> Result<(), String> {
                     &file,
                     &t,
                     built.as_deref().map(std::path::Path::new),
-                )
+                )?;
+                match &given {
+                    // a --distro file that does not read is refused as itself; which distribution it is, is not known
+                    Some(None) => Ok(()),
+                    known => osfact::relations::composed_distributions(
+                        &file,
+                        &t,
+                        known.as_ref().and_then(|name| name.as_deref()),
+                    ),
+                }
             }),
         );
     }
@@ -202,6 +212,13 @@ fn check(r: &Resolution) -> Result<(), String> {
     } else {
         Err(refused.join("\n"))
     }
+}
+
+/// The name of the distribution a --distro file is of; none when the file does not read (check says that of the
+/// file itself).
+fn distribution_named(file: &str) -> Option<String> {
+    let profile = osfact::distro::read(&read(file).ok()?).ok()?;
+    Some(profile.distro.name)
 }
 
 /// The parts beside the device and the distribution and in the commons: each read, its needs found, and each one

@@ -66,6 +66,41 @@ pub fn declaration(file: &str, text: &str, parts: Option<&Path>) -> Result<(), S
     Ok(())
 }
 
+/// A declaration's compositions: each is of a distribution osfact knows - one it carries or the one given beside it
+/// (`given`, the name of --distro's distribution). A table of any other is never an image's (pack keeps the table of
+/// the image's distribution), so a misspelled name would drop its parts and their runs without a word.
+pub fn composed_distributions(file: &str, text: &str, given: Option<&str>) -> Result<(), String> {
+    let d = declaration::check(text).map_err(|e| format!("{file}: {e}"))?;
+    let mut known: Vec<&str> = distro::carried()
+        .iter()
+        .map(|p| p.distro.name.as_str())
+        .chain(given)
+        .collect();
+    known.sort_unstable();
+    known.dedup();
+    let refused: Vec<String> = d
+        .composition
+        .iter()
+        .filter(|c| !known.contains(&c.distribution.as_str()))
+        .map(|c| {
+            refusal(
+                file,
+                "composition.distribution",
+                format!(
+                    "{} is no distribution osfact knows ({}; one of your own is known when given with --distro)",
+                    c.distribution,
+                    known.join(", ")
+                ),
+            )
+        })
+        .collect();
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused.join("\n"))
+    }
+}
+
 /// An install.toml: read, each image a file (the path as `install` resolves it, from the current folder) whose sha256 is the one the plan names.
 pub fn plan(file: &str, text: &str) -> Result<(), String> {
     let p = install::read(text).map_err(|e| format!("{file}: {e}"))?;

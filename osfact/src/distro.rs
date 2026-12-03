@@ -544,6 +544,20 @@ impl Profile {
     }
 }
 
+/// The distributions osfact carries (`distributions/NAME/distribution.toml`), read once: the one list of them, asked
+/// by what needs a distribution by name or by format. The list is the folder's own, compiled in (build.rs), so a
+/// distribution added there is carried and this source names none.
+pub fn carried() -> &'static [Profile] {
+    const FILES: &[&str] = &include!(concat!(env!("OUT_DIR"), "/carried.rs"));
+    static CARRIED: std::sync::OnceLock<Vec<Profile>> = std::sync::OnceLock::new();
+    CARRIED.get_or_init(|| {
+        FILES
+            .iter()
+            .map(|text| read(text).expect("a distribution file osfact carries reads"))
+            .collect()
+    })
+}
+
 pub fn read(text: &str) -> Result<Profile, String> {
     let profile: Profile =
         toml::from_str(text).map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
