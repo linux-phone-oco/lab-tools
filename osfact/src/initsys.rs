@@ -2,7 +2,7 @@
 //! The init adapter: what a distribution's init needs to start a service named neutrally (design.md section 4). A
 //! part says `services = ["rmtfs"]`; the init a distribution names (`init = "openrc"`) turns it into the link or the
 //! preset its own tool would make, and the package the init needs for it. A second init is one more type here and
-//! one more line in `for_init`; nothing else changes.
+//! one more line in `INITS`; nothing else changes.
 
 use crate::root_tree::RootTree;
 use schemars::JsonSchema;
@@ -73,6 +73,10 @@ pub trait InitSystem {
     /// Whether the init switches a unit on by a preset its package ships (systemd), as against a link in the root (OpenRC).
     fn presets_units(&self) -> bool;
 
+    /// The folders of a root, relative to it, that this init reads and no other part of a system does: a file there is
+    /// said to this init. A file under none of them is not the init's to judge.
+    fn reads(&self) -> &'static [&'static str];
+
     /// Whether a built ROOT has the service switched on as WIRED says, in this init's own shape: what was found, or
     /// what is missing. A wiring of another init's shape is refused.
     fn switched_on(&self, root: &RootTree, wired: &Wired) -> Result<String, String>;
@@ -111,6 +115,10 @@ impl InitSystem for Openrc {
 
     fn presets_units(&self) -> bool {
         false
+    }
+
+    fn reads(&self) -> &'static [&'static str] {
+        OPENRC_READS
     }
 
     fn enable(&self, service: &str, package: &str, level: &str) -> Result<Wiring, String> {
@@ -170,6 +178,10 @@ impl InitSystem for Systemd {
 
     fn presets_units(&self) -> bool {
         true
+    }
+
+    fn reads(&self) -> &'static [&'static str] {
+        SYSTEMD_READS
     }
 
     fn enable(&self, service: &str, _package: &str, level: &str) -> Result<Wiring, String> {
@@ -277,12 +289,76 @@ fn enable_state(root: &RootTree, unit: &str) -> Result<String, String> {
     }
 }
 
+/// What OpenRC alone reads: a service's settings beside its script, the host's settings and the links of its runlevels
+/// (openrc-run(8), "FILES": ../conf.d/${RC_SVCNAME}, /etc/rc.conf; rc-update(8): /etc/runlevels). Not etc/init.d: the
+/// scripts there systemd reads too, through its SysV generator (systemd-sysv-generator(8), systemd 257: "wrapper
+/// .service units for System V init scripts in /etc/init.d/*"), so a script there is not said to one init.
+const OPENRC_READS: &[&str] = &["etc/conf.d", "etc/rc.conf", "etc/runlevels"];
+
+/// What systemd alone reads: its own folders, which hold every unit and preset folder an image keeps (systemd.unit(5),
+/// table 1; systemd.preset(5), "Synopsis"; `lib/` for a root whose /lib is not a link to /usr/lib).
+const SYSTEMD_READS: &[&str] = &[
+    "etc/systemd",
+    "usr/local/lib/systemd",
+    "usr/lib/systemd",
+    "lib/systemd",
+];
+
+/// Makes an init's adapter.
+type Adapter = fn() -> Box<dyn InitSystem>;
+
+/// The inits osfact has an adapter for, by the name a distribution's `init` says.
+const INITS: &[(&str, Adapter)] = &[
+    ("openrc", || Box::new(Openrc)),
+    ("systemd", || Box::new(Systemd)),
+];
+
 pub fn for_init(init: &str) -> Result<Box<dyn InitSystem>, String> {
-    match init {
-        "openrc" => Ok(Box::new(Openrc)),
-        "systemd" => Ok(Box::new(Systemd)),
-        other => Err(format!(
-            "osfact knows no init '{other}' (known: openrc, systemd)"
+    match INITS.iter().find(|(name, _)| *name == init) {
+        Some((_, adapter)) => Ok(adapter()),
+        None => Err(format!(
+            "osfact knows no init '{init}' (known: {})",
+            INITS
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
+    }
+}
+
+/// What a distribution's init reads, and what only the other known inits read.
+pub struct Reads {
+    own: &'static [&'static str],
+    others: Vec<(&'static str, &'static [&'static str])>,
+}
+
+impl Reads {
+    /// For INIT, the distribution's; an init osfact has no adapter for is refused.
+    pub fn of(init: &str) -> Result<Reads, String> {
+        Ok(Reads {
+            own: for_init(init)?.reads(),
+            others: INITS
+                .iter()
+                .filter(|(name, _)| *name != init)
+                .map(|(name, adapter)| (*name, adapter().reads()))
+                .collect(),
+        })
+    }
+
+    /// The init that reads PATH (relative to the root) when the distribution's does not: a file there is said to an
+    /// init the root does not run, so nothing reads it. None for a path the distribution's init reads or no init does.
+    pub fn only_another(&self, path: &str) -> Option<&'static str> {
+        let under = |dirs: &[&str]| {
+            dirs.iter()
+                .any(|dir| std::path::Path::new(path).starts_with(dir))
+        };
+        if under(self.own) {
+            return None;
+        }
+        self.others
+            .iter()
+            .find(|(_, dirs)| under(dirs))
+            .map(|(name, _)| *name)
     }
 }

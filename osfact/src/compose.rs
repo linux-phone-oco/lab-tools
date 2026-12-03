@@ -315,11 +315,22 @@ fn add_part(
             .services
             .extend(service(image, wires, &who, &l.file, s, refused));
     }
+    // an init osfact has no adapter for is refused once, here: its files cannot be judged
+    let reads = initsys::Reads::of(&image.profile.distro.init)
+        .map_err(|e| refused.push(format!("{dist}: {e}")))
+        .ok();
     for f in &l.part.file {
         if !crate::root_links::plain(&f.path) {
             refused.push(format!(
                 "{who} ({}) has file '{}': not a path of plain names relative to the root",
                 l.file, f.path
+            ));
+            continue;
+        }
+        if let Some(other) = reads.as_ref().and_then(|r| r.only_another(&f.path)) {
+            refused.push(format!(
+                "{who} ({}) has file {}: only {other} reads it, and {dist}'s init is {}, which never does",
+                l.file, f.path, image.profile.distro.init
             ));
             continue;
         }

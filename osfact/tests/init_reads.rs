@@ -52,7 +52,6 @@ fn a_part_whose_files_its_init_reads_composes() {
 }
 
 #[test]
-#[ignore = "fails until osfact's init adapter says which paths it reads and check refuses a part's file only another init reads (item osfact-check-sees-a-distribution-gap)"]
 fn the_debian_gap_is_refused_naming_the_file_only_openrc_reads() {
     let refused = compose_with("debian").expect_err(
         "lab/usb-access writes etc/conf.d/dnsmasq, which systemd never reads: check must refuse it on debian",
@@ -65,4 +64,34 @@ fn the_debian_gap_is_refused_naming_the_file_only_openrc_reads() {
             && e.contains("systemd"),
         "the refusal names the part, the file, the init that reads it and the distribution's init: {e}"
     );
+}
+
+/// The other direction, from systemd.unit(5) (table 1: /usr/lib/systemd/system is on the unit load path) and
+/// openrc-run(8) (a service is a script in /etc/init.d): a unit a part writes is read by no one under OpenRC.
+#[test]
+fn a_unit_file_is_refused_where_the_init_is_openrc() {
+    let device = usb_access_only("alpine-unit");
+    fs::write(
+        device.join("parts/lab/unit.toml"),
+        "for = \"a part that writes a unit\"\n\n[[file]]\npath = \"usr/lib/systemd/system/x.service\"\ncontent = \"\"\n",
+    )
+    .expect("the part");
+    let file = common::distribution_file("alpine");
+    let profile = distro::read(&fs::read_to_string(&file).unwrap()).unwrap();
+    let roots = tree::Roots {
+        device: Some(device),
+        distro: file.parent().map(Path::to_path_buf),
+        commons: None,
+    };
+    let refused = compose::each(Some(profile), &tree::load(&roots).expect("the parts read"))
+        .expect_err("openrc never reads a unit");
+    let e = refused.join("\n");
+    assert!(
+        e.contains("lab/unit")
+            && e.contains("usr/lib/systemd/system/x.service")
+            && e.contains("only systemd reads it")
+            && e.contains("openrc"),
+        "{e}"
+    );
+    assert!(!e.contains("usb-access"), "the neutral part composes: {e}");
 }
