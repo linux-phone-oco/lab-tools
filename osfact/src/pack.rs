@@ -474,7 +474,7 @@ fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathB
         commons: req.commons.clone(),
         with: req.with.clone(),
     })?;
-    add_composition(&mut image, kernel_tag)?;
+    say(&add_composition(&mut image, kernel_tag)?);
     say(&format!(
         "image: {} parts: {}",
         image.profile.distro.name,
@@ -538,11 +538,14 @@ pub fn composition_text(
 }
 
 /// The composition file into the image's profile, once the kernel is named; without a `[layer.kernel] tag` the root says
-/// nothing of its kernel and the pack says so.
-pub fn add_composition(image: &mut compose::Image, kernel_tag: Option<&str>) -> Result<(), String> {
+/// nothing of its kernel. Returns what was done in one line, for the pack to say (nothing is printed here: the
+/// composition asked as data adds the same file).
+pub fn add_composition(
+    image: &mut compose::Image,
+    kernel_tag: Option<&str>,
+) -> Result<String, String> {
     let Some(tag) = kernel_tag else {
-        say("composition: not written (the declaration has no [layer.kernel] tag)");
-        return Ok(());
+        return Ok("composition: not written (the declaration has no [layer.kernel] tag)".into());
     };
     if image
         .profile
@@ -555,14 +558,13 @@ pub fn add_composition(image: &mut compose::Image, kernel_tag: Option<&str>) -> 
         ));
     }
     let content = composition_text(tag, &image.proving)?;
-    say(&format!(
-        "composition: {COMPOSITION_PATH}, kernel {tag}, {} parts",
-        image.proving.len()
-    ));
     image.profile.file.push(crate::root_links::File {
         path: COMPOSITION_PATH.to_string(),
         content,
         mode: 0o644,
     });
-    Ok(())
+    Ok(format!(
+        "composition: {COMPOSITION_PATH}, kernel {tag}, {} parts",
+        image.proving.len()
+    ))
 }

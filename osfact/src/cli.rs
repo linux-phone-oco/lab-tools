@@ -9,6 +9,7 @@
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install, part), projected from the types that read it
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
 //!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--built DIR] [--commons DIR]   check each file given: it is read and what it refers to exists, and the parts beside the device and the distribution and in the commons read, resolve their needs and compose; changes nothing
+//!   osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] --format json   print the resolved composition of the device, the distribution and the parts as data (schema: osfact schema --kind composition); composes as pack does, builds and changes nothing
 
 use argenv_resolve::*;
 
@@ -23,6 +24,7 @@ pub enum Command {
     Schema,
     Check,
     Ramdisk,
+    Compose,
 }
 
 impl FromRaw for Command {
@@ -36,6 +38,7 @@ impl FromRaw for Command {
             "schema" => Some(Command::Schema),
             "check" => Some(Command::Check),
             "ramdisk" => Some(Command::Ramdisk),
+            "compose" => Some(Command::Compose),
             _ => None,
         }
     }
@@ -56,13 +59,29 @@ impl FromRaw for Verb {
     }
 }
 
+/// The form `compose` prints in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    Json,
+}
+
+impl FromRaw for Format {
+    fn from_raw(s: &str) -> Option<Format> {
+        match s.trim() {
+            "json" => Some(Format::Json),
+            _ => None,
+        }
+    }
+}
+
 contract! {
     COMMAND: Command = Input {
         key: "command",
         ty: Type::Enum,
-        allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check", "ramdisk"],
+        allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check", "ramdisk", "compose"],
         arg: Some(Arg::positional(0)),
-        summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile; pack, ramdisk, init, schema, check: see the usage above).",
+        summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile; pack, ramdisk, init, schema, check, compose: see the usage above).",
         ..Input::EMPTY
     };
 
@@ -90,9 +109,9 @@ contract! {
     DISTRO: String, Command = Input {
         key: "distro",
         ty: Type::String,
-        subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check, Command::Ramdisk],
+        subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check, Command::Ramdisk, Command::Compose],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("distro") }),
-        summary: "rootfs, pack, check, ramdisk: the distribution file (its package format, repositories, base packages and services); init: the new distribution's name.",
+        summary: "rootfs, pack, check, ramdisk, compose: the distribution file (its package format, repositories, base packages and services); init: the new distribution's name.",
         ..Input::EMPTY
     };
 
@@ -156,9 +175,9 @@ contract! {
     DEVICE: String, Command = Input {
         key: "device",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check, Command::Init, Command::Ramdisk],
+        subcommands: &[Command::Pack, Command::Check, Command::Init, Command::Ramdisk, Command::Compose],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
-        summary: "pack, check, ramdisk: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
+        summary: "pack, check, ramdisk, compose: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
         ..Input::EMPTY
     };
 
@@ -183,18 +202,18 @@ contract! {
     COMMONS: String, Command = Input {
         key: "commons",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check, Command::Ramdisk],
+        subcommands: &[Command::Pack, Command::Check, Command::Ramdisk, Command::Compose],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("commons") }),
-        summary: "pack, check, ramdisk: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
+        summary: "pack, check, ramdisk, compose: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
         ..Input::EMPTY
     };
 
     WITH: String, Command = Input {
         key: "with",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Ramdisk],
+        subcommands: &[Command::Pack, Command::Ramdisk, Command::Compose],
         arg: Some(Arg { value_name: "PARTS", ..Arg::long("with") }),
-        summary: "pack, ramdisk: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
+        summary: "pack, ramdisk, compose: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
         ..Input::EMPTY
     };
 
@@ -212,7 +231,17 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Schema],
         arg: Some(Arg { value_name: "KIND", ..Arg::long("kind") }),
-        summary: "schema: the kind of file whose JSON Schema is printed (declaration, distro, install or part).",
+        summary: "schema: the kind whose JSON Schema is printed (declaration, distro, install, part or composition).",
+        ..Input::EMPTY
+    };
+
+    FORMAT: Format, Command = Input {
+        key: "format",
+        ty: Type::Enum,
+        allowed: &["json"],
+        subcommands: &[Command::Compose],
+        arg: Some(Arg { value_name: "FORMAT", ..Arg::long("format") }),
+        summary: "compose: the form the composition is printed in (json).",
         ..Input::EMPTY
     };
 

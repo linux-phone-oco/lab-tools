@@ -1,0 +1,318 @@
+{
+  "device": "google-walleye",
+  "distribution": {
+    "name": "alpine",
+    "release": "3.24",
+    "format": "apk",
+    "init": "openrc"
+  },
+  "kernel_tag": "topic/pmic-wdt-wake-in-suspend",
+  "parts": [
+    {
+      "name": "core",
+      "origin": "device",
+      "proven": null,
+      "packages": [],
+      "services": [],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "display",
+      "origin": "device",
+      "proven": null,
+      "packages": [],
+      "services": [],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "lab/usb-access",
+      "origin": "device",
+      "proven": null,
+      "packages": [
+        {
+          "neutral": "dnsmasq",
+          "names": [
+            "dnsmasq"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "dnsmasq",
+          "name": "dnsmasq",
+          "init_package": "dnsmasq-openrc"
+        }
+      ],
+      "files": [
+        "etc/network/interfaces",
+        "etc/dnsmasq.conf",
+        "etc/conf.d/dnsmasq",
+        "root/.ssh/authorized_keys"
+      ],
+      "health": []
+    },
+    {
+      "name": "nfc",
+      "origin": "device",
+      "proven": null,
+      "packages": [
+        {
+          "neutral": "neard",
+          "names": [
+            "neard"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "neard",
+          "name": "neard",
+          "init_package": "neard-openrc"
+        }
+      ],
+      "files": [],
+      "health": [
+        "nfc-device"
+      ]
+    },
+    {
+      "name": "qcom/modem-userland",
+      "origin": "commons",
+      "proven": null,
+      "packages": [
+        {
+          "neutral": "qrtr",
+          "names": [
+            "qrtr"
+          ]
+        },
+        {
+          "neutral": "rmtfs",
+          "names": [
+            "rmtfs"
+          ]
+        },
+        {
+          "neutral": "tqftpserv",
+          "names": [
+            "tqftpserv"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "rmtfs",
+          "name": "rmtfs",
+          "init_package": "rmtfs-openrc"
+        },
+        {
+          "neutral": "tqftpserv",
+          "name": "tqftpserv",
+          "init_package": "tqftpserv-openrc"
+        }
+      ],
+      "files": [],
+      "health": []
+    },
+    {
+      "name": "modem",
+      "origin": "device",
+      "proven": null,
+      "packages": [
+        {
+          "neutral": "modemmanager",
+          "names": [
+            "modemmanager"
+          ]
+        }
+      ],
+      "services": [
+        {
+          "neutral": "modemmanager",
+          "name": "modemmanager",
+          "init_package": "modemmanager-openrc"
+        }
+      ],
+      "files": [],
+      "health": [
+        "modem-seen",
+        "modem-registered"
+      ]
+    }
+  ],
+  "packages": [
+    "alpine-base",
+    "openssh",
+    "e2fsprogs",
+    "eudev",
+    "udev-init-scripts",
+    "udev-init-scripts-openrc",
+    "eudev-openrc",
+    "dbus",
+    "dbus-openrc",
+    "dnsmasq",
+    "dnsmasq-openrc",
+    "neard",
+    "neard-openrc",
+    "qrtr",
+    "rmtfs",
+    "tqftpserv",
+    "rmtfs-openrc",
+    "tqftpserv-openrc",
+    "modemmanager",
+    "modemmanager-openrc"
+  ],
+  "services": [
+    {
+      "name": "networking",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/boot/networking",
+        "target": "/etc/init.d/networking"
+      }
+    },
+    {
+      "name": "udev-postmount",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/udev-postmount",
+        "target": "/etc/init.d/udev-postmount"
+      }
+    },
+    {
+      "name": "dbus",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/dbus",
+        "target": "/etc/init.d/dbus"
+      }
+    },
+    {
+      "name": "sshd",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/sshd",
+        "target": "/etc/init.d/sshd"
+      }
+    },
+    {
+      "name": "udev",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/sysinit/udev",
+        "target": "/etc/init.d/udev"
+      }
+    },
+    {
+      "name": "udev-trigger",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/sysinit/udev-trigger",
+        "target": "/etc/init.d/udev-trigger"
+      }
+    },
+    {
+      "name": "udev-settle",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/sysinit/udev-settle",
+        "target": "/etc/init.d/udev-settle"
+      }
+    },
+    {
+      "name": "dnsmasq",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/dnsmasq",
+        "target": "/etc/init.d/dnsmasq"
+      }
+    },
+    {
+      "name": "neard",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/neard",
+        "target": "/etc/init.d/neard"
+      }
+    },
+    {
+      "name": "rmtfs",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/rmtfs",
+        "target": "/etc/init.d/rmtfs"
+      }
+    },
+    {
+      "name": "tqftpserv",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/tqftpserv",
+        "target": "/etc/init.d/tqftpserv"
+      }
+    },
+    {
+      "name": "modemmanager",
+      "wiring": {
+        "kind": "link",
+        "path": "etc/runlevels/default/modemmanager",
+        "target": "/etc/init.d/modemmanager"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "etc/network/interfaces",
+      "mode": "644",
+      "content": "auto lo\niface lo inet loopback\n\nauto usb0\niface usb0 inet static\n    address 172.16.43.1\n    netmask 255.255.255.0\n"
+    },
+    {
+      "path": "etc/dnsmasq.conf",
+      "mode": "644",
+      "content": "# usb0 only, DHCP only: one lease for the lab host\ninterface=usb0\nbind-dynamic\nport=0\nuser=root\n# no router and no DNS server offered: this cable is not the host's way out\ndhcp-option=3\ndhcp-option=6\ndhcp-range=172.16.43.2,172.16.43.2,255.255.255.0,12h\n"
+    },
+    {
+      "path": "etc/conf.d/dnsmasq",
+      "mode": "644",
+      "content": "user=\"root\"\ngroup=\"root\"\n"
+    },
+    {
+      "path": "root/.ssh/authorized_keys",
+      "mode": "600",
+      "content": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIABDgtKBSUKzdJhommQadLse8FP4c6WT9ZsAoRAch5CD walleye-test-image-key (replaceable)\n"
+    },
+    {
+      "path": "usr/share/osfact/composition",
+      "mode": "644",
+      "content": "kernel topic/pmic-wdt-wake-in-suspend\npart core unproven\npart display unproven\npart lab/usb-access unproven\npart nfc unproven\npart qcom/modem-userland unproven\npart modem unproven\n"
+    }
+  ],
+  "ramdisk": {
+    "modules": [],
+    "files": [],
+    "links": []
+  },
+  "kernel": {
+    "topics": [],
+    "config": [
+      "build/walleye.config",
+      "build/walleye-display.config",
+      "build/walleye-nfc.config",
+      "build/walleye-modem.config"
+    ],
+    "overlays": [
+      "dt/msm8998-google-walleye-nfc.dtso"
+    ]
+  },
+  "health": [
+    "nfc-device",
+    "modem-seen",
+    "modem-registered"
+  ],
+  "firmware_from_partitions": [
+    "modem",
+    "mba"
+  ]
+}

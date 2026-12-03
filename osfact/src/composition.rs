@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The composition as data: what one device, one distribution and the parts named resolve to, as a value a test or
+//! another tool asks osfact for instead of reading the parts' TOML (docs decision
+//! 2026-12-02-system-relations-are-osfact-s-typed-model, point 2). `of` composes as `pack` does - the same
+//! parts, the same refusals of composing, the file the pack writes in the root - and builds nothing; what `pack` asks of
+//! a declaration beyond composing (a boot it can pack, an install it can plan) is `osfact check`'s to say.
+//! `osfact compose --format json` prints it; its JSON Schema is `schema/composition.schema.json`, projected from these types like the others.
+//!
+//! What it does not say yet: which init or program reads each file. That relation is not typed anywhere in osfact
+//! (docs items osfact-check-sees-a-distribution-gap and osfact-file-names-its-reader add it, each with its field here).
+
+use crate::compose::{Image, PackageNames, Service, ServiceName};
+use crate::pack::{self, ImageRequest};
+use crate::part::KernelNeeds;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::fs;
+
+/// One image's resolved composition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Composed {
+    /// The device's codename (`[device] codename`).
+    pub device: String,
+    pub distribution: Distribution,
+    /// The kernel the image is built from (`[layer.kernel] tag`), when the declaration names one.
+    pub kernel_tag: Option<String>,
+    /// The parts in composed order: needs first, then name.
+    pub parts: Vec<Part>,
+    /// Every package the root build installs, in the distribution's names: its base set, then the parts'.
+    pub packages: Vec<String>,
+    /// Every service switched on, by the name the init knows it by: the distribution's own, then the parts'.
+    pub services: Vec<Service>,
+    /// Every file osfact places in the root that no package ships.
+    pub files: Vec<File>,
+    pub ramdisk: Ramdisk,
+    /// What the parts ask of the kernel.
+    pub kernel: KernelNeeds,
+    /// The health checks run after the install, by id.
+    pub health: Vec<String>,
+    /// The device partitions firmware is read from at install.
+    pub firmware_from_partitions: Vec<String>,
+}
+
+/// The distribution the image is of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Distribution {
+    pub name: String,
+    pub release: String,
+    /// Its package format (apk, deb).
+    pub format: String,
+    /// Its init (openrc, systemd).
+    pub init: String,
+}
+
+/// One composed part and what it resolved to in the distribution's names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    /// Its path under `parts/`.
+    pub name: String,
+    /// Where it was found: `device`, `distribution` or `commons`.
+    pub origin: String,
+    /// The run that proved it; none: it is the part this image brings up.
+    pub proven: Option<String>,
+    pub packages: Vec<PackageNames>,
+    /// Its services; how each is switched on is the composition's `services` entry of the same `name`.
+    pub services: Vec<ServiceName>,
+    /// The paths of the files it wants, relative to the root: each is one of the composition's `files`.
+    pub files: Vec<String>,
+    /// The health checks that prove it, by id.
+    pub health: Vec<String>,
+}
+
+/// One file in the root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    /// Its path relative to the root.
+    pub path: String,
+    /// Its permission bits in octal, as `stat -c %a` prints them (644).
+    #[schemars(regex(pattern = "^[0-7]{1,4}$"))]
+    pub mode: String,
+    pub content: String,
+}
+
+/// The ramdisk the parts ask for, joined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Ramdisk {
+    /// Modules loaded before the root, in load order, each a path under `lib/modules/RELEASE/`.
+    pub modules: Vec<String>,
+    pub files: Vec<RamdiskFile>,
+    pub links: Vec<crate::ramdisk::RamdiskLink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RamdiskFile {
+    /// Its path in the ramdisk.
+    pub path: String,
+    /// Its name in the folder the ramdisk is built from.
+    pub from: String,
+    /// Its permission bits in octal, as `stat -c %a` prints them (755).
+    #[schemars(regex(pattern = "^[0-7]{1,4}$"))]
+    pub mode: String,
+}
+
+/// The composition of the request, or every refusal composing finds.
+pub fn of(req: &ImageRequest) -> Result<Composed, String> {
+    let (device, kernel_tag) = declared(req)?;
+    let mut image = pack::compose_image(req)?;
+    pack::add_composition(&mut image, kernel_tag.as_deref())?;
+    Ok(project(device, kernel_tag, image))
+}
+
+/// The composition as the command prints it: pretty JSON with a closing newline.
+pub fn json(composed: &Composed) -> String {
+    let mut text = serde_json::to_string_pretty(composed).expect("a composition is JSON");
+    text.push('\n');
+    text
+}
+
+/// The device's codename and its kernel tag, from its declaration.
+fn declared(req: &ImageRequest) -> Result<(String, Option<String>), String> {
+    let file = req.device_file.display();
+    let text = fs::read_to_string(&req.device_file).map_err(|e| format!("{file}: {e}"))?;
+    let declaration = crate::declaration::check(&text).map_err(|e| format!("{file}: {e}"))?;
+    let tag = declaration.layer.and_then(|l| l.kernel).map(|k| k.tag);
+    Ok((declaration.device.codename, tag))
+}
+
+fn octal(mode: u32) -> String {
+    format!("{mode:o}")
+}
+
+fn project(device: String, kernel_tag: Option<String>, image: Image) -> Composed {
+    // the run of each part is the one composing settled (a part's own, or the declaration's), found by name
+    let mut runs: std::collections::BTreeMap<String, Option<String>> =
+        image.proving.into_iter().collect();
+    let parts = image
+        .resolved
+        .into_iter()
+        .map(|r| Part {
+            proven: runs
+                .remove(&r.name)
+                .expect("composing records each part's run with what it resolved to"),
+            name: r.name,
+            origin: r.origin,
+            packages: r.packages,
+            services: r.services,
+            files: r.files,
+            health: r.health,
+        })
+        .collect();
+    let distro = image.profile.distro;
+    Composed {
+        device,
+        distribution: Distribution {
+            name: distro.name,
+            release: distro.release,
+            format: distro.format,
+            init: distro.init,
+        },
+        kernel_tag,
+        parts,
+        packages: distro.packages,
+        services: image.wired,
+        files: image
+            .profile
+            .file
+            .into_iter()
+            .map(|f| File {
+                path: f.path,
+                mode: octal(f.mode),
+                content: f.content,
+            })
+            .collect(),
+        ramdisk: Ramdisk {
+            modules: image.ramdisk.modules,
+            files: image
+                .ramdisk
+                .file
+                .into_iter()
+                .map(|f| RamdiskFile {
+                    path: f.path,
+                    from: f.from,
+                    mode: octal(f.mode.unwrap_or(crate::ramdisk::DEFAULT_MODE)),
+                })
+                .collect(),
+            links: image.ramdisk.link,
+        },
+        kernel: image.kernel,
+        health: image.health,
+        firmware_from_partitions: image.firmware_from_partitions,
+    }
+}

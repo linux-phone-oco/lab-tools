@@ -6,11 +6,13 @@
 
 use crate::declaration::DeclaredPart;
 use crate::distro::{self, Names, Profile};
-use crate::initsys::{self, Wiring};
+use crate::initsys::{self, Wired, Wiring};
 use crate::part::{KernelNeeds, PartName};
 use crate::ramdisk::Ramdisk;
-use crate::root_links::File;
+use crate::root_links::{Enable, File};
 use crate::tree::Loaded;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One image's resolved declaration.
@@ -27,6 +29,55 @@ pub struct Image {
     pub ramdisk: Ramdisk,
     /// Each of `parts` with the run that proved it, or none: the unproven part is the one this image brings up.
     pub proving: Vec<(String, Option<String>)>,
+    /// What each of `parts` resolved to in the distribution's names, in the same order.
+    pub resolved: Vec<Resolved>,
+    /// Each service the image runs, by the name its init knows it by, with how it is switched on: the distribution's
+    /// own first, then the parts', each place once.
+    pub wired: Vec<Service>,
+}
+
+/// What one part resolved to in a distribution: its neutral names in the distribution's, and the files it wants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    /// The part's name.
+    pub name: String,
+    /// Where the part was found: `device`, `distribution` or `commons`.
+    pub origin: String,
+    /// Each package the part wants, with the distribution's packages for it.
+    pub packages: Vec<PackageNames>,
+    /// Each service the part wants, with the name the distribution's init knows it by.
+    pub services: Vec<ServiceName>,
+    /// The paths of the files the part wants in the root, relative to it (a file two parts want alike is in both).
+    pub files: Vec<String>,
+    /// The health checks that prove the part, by id.
+    pub health: Vec<String>,
+}
+
+/// A neutral package name and the distribution's packages for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PackageNames {
+    pub neutral: String,
+    pub names: Vec<String>,
+}
+
+/// A neutral service name, the name the distribution's init knows it by, and the package that init needs for it
+/// beside the service's own (OpenRC: the `-openrc` subpackage).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceName {
+    pub neutral: String,
+    pub name: String,
+    pub init_package: Option<String>,
+}
+
+/// One service switched on in the image: the name its init knows it by and the link or preset line that does it.
+/// A distribution that runs one service at several levels gives one of these per level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Service {
+    pub name: String,
+    pub wiring: Wired,
 }
 
 /// The image of `profile` with the device's proven parts (those not under `lab/`) and the `named` ones, each with the
@@ -60,6 +111,8 @@ pub fn image_declared(
         firmware_from_partitions: Vec::new(),
         ramdisk: Ramdisk::default(),
         proving: Vec::new(),
+        resolved: Vec::new(),
+        wired: Vec::new(),
     };
     let mut files = Files::of(&image.profile);
     let mut wires = Wires::default();
@@ -68,6 +121,7 @@ pub fn image_declared(
         add_part(&mut image, &mut files, &mut wires, l, &mut refused);
     }
     preset_file(&mut image.profile, &wires, &mut refused);
+    image.wired = wires.wired;
     declared_runs(&mut image, declared, &index, &mut refused);
     // the names are spent: the written profile holds the packages, links and files they resolved to
     image.profile.names = Names::default();
@@ -224,6 +278,14 @@ fn add_part(
         .proving
         .push((l.name.as_str().to_string(), l.part.proven.clone()));
     let dist = image.profile.distro.name.clone();
+    let mut resolved = Resolved {
+        name: l.name.as_str().to_string(),
+        origin: l.origin.to_string(),
+        packages: Vec::new(),
+        services: Vec::new(),
+        files: Vec::new(),
+        health: l.part.health.clone(),
+    };
     for p in &l.part.packages {
         if image.profile.distro.unpackaged.contains(p) {
             refused.push(format!(
@@ -231,9 +293,14 @@ fn add_part(
                 l.file
             ));
         } else {
-            for own in image.profile.names.packages_of(p) {
-                push_once(&mut image.profile.distro.packages, &own);
+            let names = image.profile.names.packages_of(p);
+            for own in &names {
+                push_once(&mut image.profile.distro.packages, own);
             }
+            resolved.packages.push(PackageNames {
+                neutral: p.clone(),
+                names,
+            });
         }
     }
     for s in &l.part.services {
@@ -244,7 +311,9 @@ fn add_part(
             ));
             continue;
         }
-        service(image, wires, &who, &l.file, s, refused);
+        resolved
+            .services
+            .extend(service(image, wires, &who, &l.file, s, refused));
     }
     for f in &l.part.file {
         if !crate::root_links::plain(&f.path) {
@@ -261,15 +330,17 @@ fn add_part(
                     f.path, l.file
                 ))
             }
-            Some(_) => {}
+            Some(_) => resolved.files.push(f.path.clone()),
             None => {
                 files
                     .by_path
                     .insert(f.path.clone(), (who.clone(), f.clone()));
                 image.profile.file.push(f.clone());
+                resolved.files.push(f.path.clone());
             }
         }
     }
+    image.resolved.push(resolved);
     if let Some(r) = &l.part.ramdisk {
         add_ramdisk(image, files, &who, &l.file, r, refused);
     }
@@ -301,10 +372,12 @@ struct Wires {
     /// The init's name of a service to who wired it and where (a distribution may wire one at several levels).
     by_service: BTreeMap<String, Vec<(String, String)>>,
     presets: BTreeSet<String>,
+    /// Each service at each place it is wired, in the order composing met them.
+    wired: Vec<Service>,
 }
 
 /// A part's service: wired by the distribution's init at the part level, with the package the init needs for it.
-/// A service the distribution runs elsewhere is refused naming both.
+/// A service the distribution runs elsewhere is refused naming both. Returns the names it resolved to, or none when refused.
 fn service(
     image: &mut Image,
     wires: &mut Wires,
@@ -312,7 +385,7 @@ fn service(
     file: &str,
     neutral: &str,
     refused: &mut Vec<String>,
-) {
+) -> Option<ServiceName> {
     let who = format!("{by} ({file})");
     let dist = image.profile.distro.name.clone();
     let name = image.profile.names.service_of(neutral).to_string();
@@ -320,27 +393,36 @@ fn service(
         refused.push(format!(
             "{who} has service {neutral}, which {dist} names '{name}': not a plain name"
         ));
-        return;
+        return None;
     }
     let Some(package) = image.profile.names.packages_of(neutral).into_iter().next() else {
         refused.push(format!(
             "{who} has service {neutral}, whose package {dist} maps to none"
         ));
-        return;
+        return None;
     };
     let init = match initsys::for_init(&image.profile.distro.init) {
         Ok(init) => init,
         Err(e) => {
             refused.push(format!("{who} has service {neutral} ({dist}): {e}"));
-            return;
+            return None;
         }
     };
     match init.enable(&name, &package, initsys::PART_LEVEL) {
         Ok(wiring) => {
+            let resolved = ServiceName {
+                neutral: neutral.to_string(),
+                name: name.clone(),
+                init_package: wiring.package.clone(),
+            };
             wires.wire(&name, &who, false, &wiring, refused);
             add_wiring(&mut image.profile, wires, wiring);
+            Some(resolved)
         }
-        Err(e) => refused.push(format!("{who} has service {neutral} ({dist}): {e}")),
+        Err(e) => {
+            refused.push(format!("{who} has service {neutral} ({dist}): {e}"));
+            None
+        }
     }
 }
 
@@ -377,29 +459,35 @@ impl Wires {
     /// Records that WHO wired SERVICE at the wiring's place. A part's wiring of a service the distribution wires
     /// elsewhere is refused naming both; the same place again is the same wiring.
     fn wire(&mut self, name: &str, who: &str, base: bool, w: &Wiring, refused: &mut Vec<String>) {
+        let at = w.how.place();
         let wired = self.by_service.entry(name.to_string()).or_default();
-        if wired.iter().any(|(_, place)| *place == w.place) {
+        if wired.iter().any(|(_, place)| *place == at) {
             return;
         }
         if let (false, Some((other, place))) = (base, wired.first()) {
             refused.push(format!(
-                "service {name} is set two ways: {other} runs it at {place} and {who} at {}",
-                w.place
+                "service {name} is set two ways: {other} runs it at {place} and {who} at {at}"
             ));
         }
-        wired.push((who.to_string(), w.place.clone()));
+        wired.push((who.to_string(), at));
+        self.wired.push(Service {
+            name: name.to_string(),
+            wiring: w.how.clone(),
+        });
     }
 }
 
 /// Puts a wiring in the profile: its link, its preset line and the package its init needs, each once.
 fn add_wiring(profile: &mut Profile, wires: &mut Wires, w: Wiring) {
-    if let Some(link) = w.link {
-        if !profile.enable.iter().any(|e| e.path == link.path) {
-            profile.enable.push(link);
+    match w.how {
+        Wired::Link { path, target } => {
+            if !profile.enable.iter().any(|e| e.path == path) {
+                profile.enable.push(Enable { path, target });
+            }
         }
-    }
-    if let Some(line) = w.preset {
-        wires.presets.insert(line);
+        Wired::Preset { line, .. } => {
+            wires.presets.insert(line);
+        }
     }
     if let Some(p) = w.package {
         push_once(&mut profile.distro.packages, &p);
@@ -536,7 +624,7 @@ fn add_ramdisk(
         }
     };
     for f in &r.file {
-        let mode = f.mode.unwrap_or(0o755);
+        let mode = f.mode.unwrap_or(crate::ramdisk::DEFAULT_MODE);
         if set(&f.path, format!("{} mode {mode:o}", f.from), refused) {
             image.ramdisk.file.push(f.clone());
         }
