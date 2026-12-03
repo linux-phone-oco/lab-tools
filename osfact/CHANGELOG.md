@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.37.0...osfact-v0.37.1) - 2026-12-03
+
+### Added
+
+- *(osfact)* check --device refuses a composition of a distribution osfact does not know ([#761](https://github.com/linux-phone-oco/lab-tools/pull/761))
+
 ## [0.37.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.36.0...osfact-v0.37.0) - 2026-12-03
 
 ### Added
