@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.41](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.40...lpoco-health-v0.59.41) - 2026-12-03
+
+### Added
+
+- *(manifest)* an image names the one root part it brings up (unproven_part) ([#765](https://github.com/linux-phone-oco/lab-tools/pull/765))
+
 ## [0.59.40](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.59.39...lpoco-health-v0.59.40) - 2026-12-03
 
 ### Fixed
