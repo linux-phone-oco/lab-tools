@@ -756,7 +756,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lpoco"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "argenv-resolve",
  "regex",
@@ -779,13 +779,13 @@ dependencies = [
 
 [[package]]
 name = "lpoco-bringup"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "abootimg-oxide",
  "argenv-resolve",
  "flate2",
- "lpoco-manifest 0.63.7",
- "osfact 0.37.1",
+ "lpoco-manifest 0.63.8",
+ "osfact 0.37.2",
  "serde",
  "serde_json",
  "sha2",
@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-ffs-acm"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "argenv-resolve",
  "libc",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-health"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "argenv-resolve",
  "lpoco-tone",
@@ -814,11 +814,11 @@ dependencies = [
 
 [[package]]
 name = "lpoco-host"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "argenv-resolve",
  "glob",
- "lpoco-manifest 0.63.7",
+ "lpoco-manifest 0.63.8",
  "serde",
  "serde_json",
  "sha1",
@@ -828,16 +828,16 @@ dependencies = [
 
 [[package]]
 name = "lpoco-lab"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "anyhow",
  "argenv-resolve",
  "hound",
  "ideal-agent",
  "lpoco-host",
- "lpoco-manifest 0.63.7",
+ "lpoco-manifest 0.63.8",
  "lpoco-tone",
- "osfact 0.37.1",
+ "osfact 0.37.2",
  "rmcp",
  "serde",
  "serde_json",
@@ -847,11 +847,11 @@ dependencies = [
 
 [[package]]
 name = "lpoco-layer"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "argenv-resolve",
- "lpoco-manifest 0.63.7",
- "osfact 0.37.1",
+ "lpoco-manifest 0.63.8",
+ "osfact 0.37.2",
  "serde",
  "toml",
 ]
@@ -871,10 +871,10 @@ dependencies = [
 
 [[package]]
 name = "lpoco-manifest"
-version = "0.63.7"
+version = "0.63.8"
 dependencies = [
  "argenv-resolve",
- "osfact 0.37.1",
+ "osfact 0.37.2",
  "schemars",
  "serde",
  "serde_json",
@@ -883,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-tone"
-version = "0.59.39"
+version = "0.59.40"
 dependencies = [
  "anyhow",
  "argenv-resolve",
@@ -995,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "osfact"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "abootimg-oxide",
  "argenv-resolve",

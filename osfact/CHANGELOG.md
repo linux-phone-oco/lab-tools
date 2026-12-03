@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.37.1...osfact-v0.37.2) - 2026-12-03
+
+### Fixed
+
+- *(health)* the OpenRC after-boot service is a oneshot, never read as crashed ([#763](https://github.com/linux-phone-oco/lab-tools/pull/763))
+
 ## [0.37.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.37.0...osfact-v0.37.1) - 2026-12-03
 
 ### Added
