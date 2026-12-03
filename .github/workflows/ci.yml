@@ -131,3 +131,16 @@ jobs:
           echo "$HOME/nfpm" >> "$GITHUB_PATH"
       - timeout-minutes: 45
         run: cargo test -p osfact --test packaged_deb -- --ignored --nocapture each_deb_installs_in_an_arm64_trixie_under_qemu
+  # lpoco-health's OpenRC script on a real OpenRC (backlog lpoco-health-service-reads-crashed-in-rc-status; proof:
+  # health/tests/openrc_after_boot_state.rs, the ignored tests): an Alpine container with openrc from apk, the script as the
+  # package installs it and lpoco-health built static for the runner's machine (musl, as the phone's is).
+  health-openrc:
+    name: lpoco-health's after-boot service on OpenRC (Alpine container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: cargo build --locked -p lpoco-health --target x86_64-unknown-linux-musl
+      - run: LPOCO_HEALTH_STATIC="$PWD/target/x86_64-unknown-linux-musl/debug/lpoco-health" cargo test --locked -p lpoco-health --test openrc_after_boot_state -- --ignored --nocapture
