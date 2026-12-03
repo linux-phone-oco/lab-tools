@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.36](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.59.35...lpoco-v0.59.36) - 2026-12-03
+
+### Added
+
+- *(osfact)* check --index refuses a package no given index holds ([#755](https://github.com/linux-phone-oco/lab-tools/pull/755))
+
 ## [0.59.35](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.59.34...lpoco-v0.59.35) - 2026-12-03
 
 ### Added
