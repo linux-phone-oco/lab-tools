@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.38](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.59.37...lpoco-ffs-acm-v0.59.38) - 2026-12-03
+
+### Fixed
+
+- *(bringup)* the kernel record check reads every base --records names ([#759](https://github.com/linux-phone-oco/lab-tools/pull/759))
+
 ## [0.59.37](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.59.36...lpoco-ffs-acm-v0.59.37) - 2026-12-03
 
 ### Added
