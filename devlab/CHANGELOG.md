@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.37](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.36...lpoco-lab-v0.59.37) - 2026-12-03
+
+### Added
+
+- *(osfact)* a systemd root's composed units are switched on at build ([#757](https://github.com/linux-phone-oco/lab-tools/pull/757))
+
 ## [0.59.36](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.59.35...lpoco-lab-v0.59.36) - 2026-12-03
 
 ### Added
