@@ -6,7 +6,7 @@ and its own docs folder (`docs/`). Why it is so, and when it leaves for its own 
 
 | folder | what it is |
 |---|---|
-| `src/` | the crate: `boot` (the boot-format interface; `android_bootimg`, `avb`, `fdt` are its first adapter and its parts), `install` (install.toml read, listed and run: boot from RAM, push the root image compressed with its sha256 checked on the device, enter it by chroot, the declared way back on a failure; a plan that flashes is refused; `device` is the real device it runs on), `pack` (one declaration, one distribution and the parts composed to the root image, the boot image and install.toml, with their sha256 and the install command), `part` (a part: one declared unit of an image), `tree` (the parts found by where they are, in the device's, the distribution's and the commons' `parts/`), `compose` (the pure function of a distribution and parts to one resolved image: lists add, a value set twice is refused naming both, `needs` pulled once), `composition` (that image as data: what `osfact compose --format json` prints), `ramdisk` (the ramdisk of an image generated from the parts' early modules, files and links: a cpio spec and the module list), `init` (the tree of a new device or distribution), `rootfs` (a distribution to a rootless root tree and an ext4 image, built twice and compared; `pkgformat` is its interface, `apk` its first adapter, `distro` the distribution file), the `osfact` command (`cli.rs`, argenv) |
+| `src/` | the crate: `boot` (the boot-format interface; `android_bootimg`, `avb`, `fdt` are its first adapter and its parts), `install` (install.toml read, listed and run: boot from RAM, push the root image compressed with its sha256 checked on the device, enter it by chroot, the declared way back on a failure; a plan that flashes is refused; `device` is the real device it runs on), `pack` (one declaration, one distribution and the parts composed to the root image, the boot image and install.toml, with their sha256 and the install command), `part` (a part: one declared unit of an image), `tree` (the parts found by where they are, in the device's, the distribution's and the commons' `parts/`), `compose` (the pure function of a distribution and parts to one resolved image: lists add, a value set twice is refused naming both, `needs` pulled once), `composition` (that image as data: what `osfact compose --format json` prints), `verify` (a built root checked against that composition: what `osfact verify --root` prints; `root_tree` is the root read without leaving it), `ramdisk` (the ramdisk of an image generated from the parts' early modules, files and links: a cpio spec and the module list), `init` (the tree of a new device or distribution), `rootfs` (a distribution to a rootless root tree and an ext4 image, built twice and compared; `pkgformat` is its interface, `apk` its first adapter, `distro` the distribution file), the `osfact` command (`cli.rs`, argenv) |
 | `schema/` | the JSON Schema of each file osfact reads (declaration, distro, install, part) and of the composition it prints, generated from the types (`osfact schema --kind K`), held byte-equal by tests/schema.rs; each file pins it in `#:schema`; `osfact check` checks what the files refer to (`relations`) |
 | `distributions/` | osfact's reference distributions, each a tree: `alpine/distribution.toml` is the one Alpine every device is built with - the distribution and nothing else; a file, a service link or a package a part wants in it is refused by `osfact check` and `pack` (`distro::only_the_distro`, `compose`) |
 | `tests/` | the boundary, the parts proof (`parts.rs`: walleye's parts and the shared distribution compose to today's profile) and the failing walleye test the first build makes pass |
@@ -30,3 +30,27 @@ kernel, and the health ids. A test or a tool asks for it and never reads the par
 
 Not in the answer yet: which init or program reads each file (docs items osfact-check-sees-a-distribution-gap and
 osfact-file-names-its-reader). Proof: `tests/composition_as_data.rs`.
+
+## Asking osfact whether a built root is its composition
+
+`osfact verify --root DIR|TARBALL (--composition FILE | --device FILE --distro FILE [--commons DIR] [--with PARTS])`
+checks a built root - a folder, or a tar of one such as `pack`'s `root.tar.gz` - against its composition: the JSON
+`compose` printed, or the one composed here from the same arguments `compose` takes. It only reads (a tar is unpacked
+beside the host's temporary files and removed), and a host test calls it once and reads no more than its status (docs
+decision 2026-12-02-system-relations-are-osfact-s-typed-model, points 2 and 3). It prints one line of the health
+contract per thing asked, `pass|fail TEST COMPONENT detail`, and ends with status 2 when any fails:
+
+| TEST | COMPONENT | passes when |
+|---|---|---|
+| `root-os-release` | the distribution's name | the root's os-release (`etc/os-release`, else `usr/lib/os-release`) says `ID=` that name |
+| `root-package` | each package, in the distribution's name | the format's own database lists it as installed: apk's `lib/apk/db/installed` (`P:NAME`), dpkg's `var/lib/dpkg/status` (`Status: install ok installed`); each adapter of `pkgformat` reads its own |
+| `root-service` | each service, by the init's name | it is switched on in the init's own shape (`initsys`): for OpenRC the runlevel link is in the root, points where the composition says and its init script is there; for systemd the preset file has the line, the unit is in the root's unit path, and - when the host has `systemctl` - `systemctl --root is-enabled` says it is enabled, or disabled in a root whose next boot is its first (no `etc/machine-id`, or `uninitialized`: only then is a preset applied). A unit that is masked, has no `[Install]` section, or is disabled in a root past its first boot fails |
+| `root-file` | each file's path | the file is in the root with the composition's text |
+
+Links are followed inside the root, never into the host. From Rust: `osfact::verify::root(&composed, &RootTree::open(path)?)`
+gives the same answers as values (`verify::Line`).
+
+What it does not say: that the root boots or a service starts; the mode or owner of a file; whether a preset file read before the image's own says otherwise of a unit; anything no composition
+names (a user a package's script makes, the init's own program, a file's reader - docs item
+osfact-file-names-its-reader); and for a distribution whose os-release `ID` is not its name here, the first line
+fails until the distribution file says its `ID`. Proof: `tests/verify_root.rs`.

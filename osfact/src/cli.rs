@@ -10,6 +10,7 @@
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
 //!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--built DIR] [--commons DIR]   check each file given: it is read and what it refers to exists, and the parts beside the device and the distribution and in the commons read, resolve their needs and compose; changes nothing
 //!   osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] --format json   print the resolved composition of the device, the distribution and the parts as data (schema: osfact schema --kind composition); composes as pack does, builds and changes nothing
+//!   osfact verify --root DIR|TARBALL (--composition FILE | --device FILE --distro FILE [--commons DIR] [--with PARTS])   check a built root against its composition (the JSON compose prints, or composed here): each package in the format's database, each service switched on in the init's shape, each file, the os-release; prints pass|fail lines, changes nothing
 
 use argenv_resolve::*;
 
@@ -25,6 +26,7 @@ pub enum Command {
     Check,
     Ramdisk,
     Compose,
+    Verify,
 }
 
 impl FromRaw for Command {
@@ -39,6 +41,7 @@ impl FromRaw for Command {
             "check" => Some(Command::Check),
             "ramdisk" => Some(Command::Ramdisk),
             "compose" => Some(Command::Compose),
+            "verify" => Some(Command::Verify),
             _ => None,
         }
     }
@@ -79,9 +82,9 @@ contract! {
     COMMAND: Command = Input {
         key: "command",
         ty: Type::Enum,
-        allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check", "ramdisk", "compose"],
+        allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check", "ramdisk", "compose", "verify"],
         arg: Some(Arg::positional(0)),
-        summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile; pack, ramdisk, init, schema, check, compose: see the usage above).",
+        summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile; pack, ramdisk, init, schema, check, compose, verify: see the usage above).",
         ..Input::EMPTY
     };
 
@@ -109,9 +112,9 @@ contract! {
     DISTRO: String, Command = Input {
         key: "distro",
         ty: Type::String,
-        subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check, Command::Ramdisk, Command::Compose],
+        subcommands: &[Command::Rootfs, Command::Tree, Command::Pack, Command::Check, Command::Ramdisk, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("distro") }),
-        summary: "rootfs, pack, check, ramdisk, compose: the distribution file (its package format, repositories, base packages and services); init: the new distribution's name.",
+        summary: "rootfs, pack, check, ramdisk, compose, verify: the distribution file (its package format, repositories, base packages and services); init: the new distribution's name.",
         ..Input::EMPTY
     };
 
@@ -175,9 +178,9 @@ contract! {
     DEVICE: String, Command = Input {
         key: "device",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check, Command::Init, Command::Ramdisk, Command::Compose],
+        subcommands: &[Command::Pack, Command::Check, Command::Init, Command::Ramdisk, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
-        summary: "pack, check, ramdisk, compose: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
+        summary: "pack, check, ramdisk, compose, verify: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
         ..Input::EMPTY
     };
 
@@ -202,18 +205,18 @@ contract! {
     COMMONS: String, Command = Input {
         key: "commons",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check, Command::Ramdisk, Command::Compose],
+        subcommands: &[Command::Pack, Command::Check, Command::Ramdisk, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("commons") }),
-        summary: "pack, check, ramdisk, compose: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
+        summary: "pack, check, ramdisk, compose, verify: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
         ..Input::EMPTY
     };
 
     WITH: String, Command = Input {
         key: "with",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Ramdisk, Command::Compose],
+        subcommands: &[Command::Pack, Command::Ramdisk, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "PARTS", ..Arg::long("with") }),
-        summary: "pack, ramdisk, compose: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
+        summary: "pack, ramdisk, compose, verify: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
         ..Input::EMPTY
     };
 
@@ -242,6 +245,24 @@ contract! {
         subcommands: &[Command::Compose],
         arg: Some(Arg { value_name: "FORMAT", ..Arg::long("format") }),
         summary: "compose: the form the composition is printed in (json).",
+        ..Input::EMPTY
+    };
+
+    ROOT: String, Command = Input {
+        key: "root",
+        ty: Type::String,
+        subcommands: &[Command::Verify],
+        arg: Some(Arg { value_name: "ROOT", ..Arg::long("root") }),
+        summary: "verify: the built root, a folder or a tar of one (pack's root.tar.gz).",
+        ..Input::EMPTY
+    };
+
+    COMPOSITION: String, Command = Input {
+        key: "composition",
+        ty: Type::String,
+        subcommands: &[Command::Verify],
+        arg: Some(Arg { value_name: "FILE", ..Arg::long("composition") }),
+        summary: "verify: the composition the root is checked against, as compose --format json printed it; without it the composition is made from --device and --distro.",
         ..Input::EMPTY
     };
 
