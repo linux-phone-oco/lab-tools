@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "rust-ide-one": {
+      "source": { "source": "github", "repo": "grenudi/rust-ide-one" }
+    }
+  },
+  "enabledPlugins": {
+    "rust-ide-one@rust-ide-one": true
+  }
+}
