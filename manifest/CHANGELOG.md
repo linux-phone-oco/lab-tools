@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.63.8...lpoco-manifest-v0.64.0) - 2026-12-03
+
+### Added
+
+- *(manifest)* an image names the one root part it brings up (unproven_part) ([#765](https://github.com/linux-phone-oco/lab-tools/pull/765))
+
 ## [0.63.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.63.7...lpoco-manifest-v0.63.8) - 2026-12-03
 
 ### Other
