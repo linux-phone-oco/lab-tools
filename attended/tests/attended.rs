@@ -2344,3 +2344,113 @@ fn hang_lasted(started: &Path) -> u64 {
         .as_secs()
         .saturating_sub(at)
 }
+
+/// A command line for `[kernels] pre_boot` or `way_back` (argv, no shell): a script in the device's folder that
+/// takes `seconds` and then leaves the file it returns, so a command that was cut is told from one that ended.
+fn slow_command(dir: &Path, name: &str, seconds: u32) -> (String, PathBuf) {
+    let ended = dir.join(format!("{name}-ended"));
+    let script = dir.join(name);
+    fs::write(
+        &script,
+        format!("sleep {seconds}\ntouch {}\n", ended.display()),
+    )
+    .unwrap();
+    (format!("sh {}", script.display()), ended)
+}
+
+/// The words of `call::CallError::Deadline { bound: 2, started: true }` (attended/src/call.rs, its Display): the
+/// bounded cases of examples/library.rs say `.within(2)`.
+const CUT_AT_2: &str = "the step's bound of 2 s passed; the call was cut";
+
+// Item attended-bounds-binary-tests: the bounds of lab-tools #633 seen at the binary, through a procedure a lane
+// would write. A boot step's `pre_boot` gate goes through steps::run_argv.
+#[test]
+fn a_bounded_boots_pre_boot_gate_is_cut_at_the_bound_naming_it_and_nothing_is_booted() {
+    let dir = tmp("bound-gate");
+    declare_fastboot_boot(&dir, 4);
+    usb_tree(&dir, Some(("1d6b", "0104")));
+    let (gate, ended) = slow_command(&dir, "slow-gate", 30);
+    declare_pre_boot(&dir, &[gate]);
+    let o = devlab_calls(&dir, "boot-bounded", "z21", 0);
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(t.contains("pre_boot") && t.contains(CUT_AT_2), "{t}");
+    assert!(!ended.exists(), "the gate was waited out: {t}");
+    let args = fs::read_to_string(dir.join("args")).unwrap_or_default();
+    assert!(!args.contains("fastboot boot"), "{args}");
+}
+
+#[test]
+fn a_bounded_boots_image_ensure_is_cut_at_the_bound_naming_it_and_nothing_is_booted() {
+    let dir = fastboot_with_recipe("bound-ensure");
+    // the stand-in takes 30 s to ensure (a run that is not a dry run asks it only so)
+    let ended = dir.join("ensure-ended");
+    fs::write(
+        dir.join("bringup"),
+        format!(
+            "#!/bin/sh\nsleep 30\ntouch {e}\necho {d}/store/boot-z21.img\n",
+            d = dir.display(),
+            e = ended.display()
+        ),
+    )
+    .unwrap();
+    let o = devlab_calls(&dir, "boot-bounded", "z21", 0);
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(
+        t.contains("lpoco-bringup image ensure z21") && t.contains(CUT_AT_2),
+        "{t}"
+    );
+    assert!(!ended.exists(), "ensure was waited out: {t}");
+    let args = fs::read_to_string(dir.join("args")).unwrap_or_default();
+    assert!(!args.contains("fastboot boot"), "{args}");
+}
+
+#[test]
+fn a_bounded_way_back_steps_command_is_cut_at_the_bound_naming_it() {
+    let dir = tmp("bound-back");
+    declare_fastboot_boot(&dir, 4);
+    let (back, ended) = slow_command(&dir, "slow-back", 30);
+    declare_way_back(&dir, &[back], None);
+    let o = devlab_calls(&dir, "back-bounded", "", 0);
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(t.contains("way_back") && t.contains(CUT_AT_2), "{t}");
+    assert!(!ended.exists(), "the way back was waited out: {t}");
+}
+
+// The deadline is cleared when the cut step ends (run_step), before its way backs run: that is what this pins.
+#[test]
+fn a_way_back_owed_by_a_step_cut_at_its_bound_runs_past_that_bound_to_its_end() {
+    let dir = tmp("bound-owed-back");
+    declare_fastboot_boot(&dir, 4);
+    // the step's bound is 2 s; the way back's command takes 4 s
+    let (back, ended) = slow_command(&dir, "slow-back", 4);
+    declare_way_back(&dir, &[back], None);
+    let o = devlab_calls(&dir, "back-owed-past-bound", "", 0);
+    let t = said(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(t.contains("a bounded step") && t.contains(CUT_AT_2), "{t}");
+    assert!(ended.exists(), "the way back was cut: {t}");
+    assert!(t.contains("way_back command passed"), "{t}");
+}
+
+#[test]
+fn a_bounded_boot_that_ends_inside_its_bound_passes_and_its_window_still_counts_its_wait() {
+    // a gate that ends at once, the gadget on the bus: the boot's bound of 600 s is not reached
+    let dir = tmp("bound-boot-inside");
+    declare_fastboot_boot(&dir, 4);
+    usb_tree(&dir, Some(("1d6b", "0104")));
+    declare_pre_boot(&dir, &["true".to_string()]);
+    let o = devlab_calls(&dir, "boot-bounded-wide", "z21", 0);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    let args = fs::read_to_string(dir.join("args")).unwrap();
+    assert!(args.contains("fastboot boot now"), "{args}");
+    // the window's figures as above (wait 170 s, window 180 s): a boot bounded to 600 s and a step of 5 s end at
+    // 175 s, inside it; counted by its bound the boot alone would be past the window
+    let dir = tmp("bound-boot-window");
+    declare_fastboot_boot(&dir, 170);
+    declare_window(&dir, 180);
+    let o = devlab_calls(&dir, "boot-bounded-wide-dry", "z21", 0);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+}
