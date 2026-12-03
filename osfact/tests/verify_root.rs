@@ -461,3 +461,116 @@ fn verify_refuses_what_it_cannot_check() {
     assert!(said(verify(&composition, ALPINE_COMPOSITION)).contains("tar could not unpack it"));
     assert!(said(verify(&fixture("roots/none"), ALPINE_COMPOSITION)).contains("roots/none"));
 }
+
+/// Every path under DIR, sorted, a link with where it points.
+fn listing(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(at) = left.pop() {
+        for entry in fs::read_dir(&at).expect("a folder") {
+            let path = entry.expect("an entry").path();
+            let meta = fs::symlink_metadata(&path).expect("its kind");
+            if meta.is_dir() {
+                left.push(path);
+            } else if meta.is_symlink() {
+                let to = fs::read_link(&path).expect("a link");
+                found.push(format!("{} -> {}", path.display(), to.display()));
+            } else {
+                found.push(path.display().to_string());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+// Item osfact-systemd-root-first-boot-applies-presets (docs decision
+// 2026-12-03-osfact-switches-its-composed-units-on-at-build): a root osfact builds for systemd keeps its machine id
+// empty, as Debian's own roots do, so its boot is not a first boot and applies no preset (machine-id(5), "First boot
+// semantics", rule 4); the build therefore applies the image's preset itself, to the units the composition names and
+// no other, with the init's own tool, and asks each to be on. Sources: systemctl(1), `preset UNIT...`,
+// `--preset-mode=enable-only`, `is-enabled` and `--root`; systemd.preset(5): files are read in name order and the first
+// line matching a unit decides; systemd.unit(5), `[Install]`. The units a first-boot preset of everything would also
+// switch on in Debian 13 (systemd-networkd, ssh.socket and 16 more): docs research
+// debian-first-boot-preset-switches-on-more-than-ours, measured in a debian:trixie container. The unit left-off.service
+// and the file 10-distribution.preset are this test's own, standing for a unit and a preset the composition does not name.
+#[test]
+fn the_build_switches_on_the_composed_units_and_no_other_in_a_root_past_its_first_boot() {
+    if !host_has_systemctl() {
+        eprintln!("skipped: the host has no systemctl");
+        return;
+    }
+    let root = debian_root("deb-switched-on-at-build");
+    fs::write(
+        root.join("usr/lib/systemd/system/left-off.service"),
+        "[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=multi-user.target\n",
+    )
+    .expect("a unit no composition names");
+    let units = root.join("etc/systemd/system");
+    let rmtfs = units.join("multi-user.target.wants/rmtfs.service");
+    let as_packaged = listing(&units);
+    fs::remove_file(&rmtfs).expect("the link the package's script made");
+    let files: Vec<osfact::root_links::File> = composition_of(DEBIAN_COMPOSITION)
+        .files
+        .into_iter()
+        .map(|f| osfact::root_links::File {
+            path: f.path,
+            content: f.content,
+            mode: 0o644,
+        })
+        .collect();
+    let init = osfact::initsys::for_init("systemd").expect("the init");
+    let commands = init.switch_on_at_build(&root, &files);
+    let at = root.to_str().expect("a UTF-8 path");
+    assert_eq!(
+        commands
+            .iter()
+            .map(|c| c.join(" "))
+            .collect::<Vec<_>>(),
+        [
+            format!("systemctl --root {at} preset --preset-mode=enable-only ModemManager.service rmtfs.service tqftpserv.service"),
+            format!("systemctl --root {at} is-enabled ModemManager.service"),
+            format!("systemctl --root {at} is-enabled rmtfs.service"),
+            format!("systemctl --root {at} is-enabled tqftpserv.service"),
+        ]
+    );
+    let run = |command: &Vec<String>| {
+        Command::new(&command[0])
+            .args(&command[1..])
+            .output()
+            .expect("systemctl runs")
+    };
+    for command in &commands {
+        let ran = run(command);
+        assert!(ran.status.success(), "{command:?}: {ran:?}");
+    }
+    let out = verify(&root, DEBIAN_COMPOSITION);
+    assert!(out.status.success(), "{out:?}");
+    assert!(lines(&out).contains(&"pass root-service rmtfs 'enable rmtfs.service' in etc/systemd/system-preset/50-osfact.preset, unit usr/lib/systemd/system/rmtfs.service, systemctl says enabled".to_string()), "{:#?}", lines(&out));
+    // only the link taken away came back: left-off.service, which no preset line switches off, is still off
+    assert_eq!(listing(&units), as_packaged);
+
+    // a preset read before the image's says otherwise of two units: the one already on stays on (enable-only) ...
+    fs::write(
+        root.join("etc/systemd/system-preset/10-distribution.preset"),
+        "disable tqftpserv.service\ndisable rmtfs.service\n",
+    )
+    .expect("an earlier preset");
+    for command in &commands {
+        let ran = run(command);
+        assert!(ran.status.success(), "{command:?}: {ran:?}");
+    }
+    assert_eq!(listing(&units), as_packaged);
+    // ... and the one that is off stays off, which the build's own question of it catches
+    fs::remove_file(&rmtfs).expect("the link");
+    let stopped: Vec<String> = commands
+        .iter()
+        .filter(|command| !run(command).status.success())
+        .map(|command| command[3..].join(" "))
+        .collect();
+    assert_eq!(stopped, ["is-enabled rmtfs.service"]);
+
+    // an init that links its services in the root has nothing left to switch on
+    let openrc = osfact::initsys::for_init("openrc").expect("the init");
+    assert!(openrc.switch_on_at_build(&root, &files).is_empty());
+}

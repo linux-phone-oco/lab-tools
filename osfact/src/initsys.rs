@@ -4,9 +4,11 @@
 //! preset its own tool would make, and the package the init needs for it. A second init is one more type here and
 //! one more line in `INITS`; nothing else changes.
 
+use crate::root_links::File;
 use crate::root_tree::RootTree;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// The level a part's services go to, in an init that has levels.
 pub const PART_LEVEL: &str = "default";
@@ -80,6 +82,11 @@ pub trait InitSystem {
     /// Whether a built ROOT has the service switched on as WIRED says, in this init's own shape: what was found, or
     /// what is missing. A wiring of another init's shape is refused.
     fn switched_on(&self, root: &RootTree, wired: &Wired) -> Result<String, String>;
+
+    /// The commands, in order, that switch on in the tree at ROOT just built the services the image's own FILES wire
+    /// for this init, and then ask of each that it is on - none, where what the root holds already starts them
+    /// (OpenRC's links) or the image wires no service. Every one of them is the same program.
+    fn switch_on_at_build(&self, root: &Path, files: &[File]) -> Vec<Vec<String>>;
 }
 
 /// The wiring is not one this init makes.
@@ -148,6 +155,10 @@ impl InitSystem for Openrc {
             ));
         }
         Ok(format!("{path} -> {target}"))
+    }
+
+    fn switch_on_at_build(&self, _root: &Path, _files: &[File]) -> Vec<Vec<String>> {
+        Vec::new()
     }
 }
 
@@ -222,7 +233,46 @@ impl InitSystem for Systemd {
         let state = enable_state(root, unit)?;
         Ok(format!("'{line}' in {file}, unit {at}, {state}"))
     }
+
+    /// The image's preset applied to the units it names, by systemctl on the tree, then each asked to be on
+    /// (systemctl(1): `--root`, `preset UNIT...`, `is-enabled`; `enable-only` switches nothing off; a unit the named
+    /// ones pull in with `Also=` is switched on with them). A first boot would apply every preset to every unit, the
+    /// distribution's own choices over, so the build does not rest on one (decision
+    /// 2026-12-03-osfact-switches-its-composed-units-on-at-build); where a root's machine id does make its boot a
+    /// first boot, that boot applies the same preset again and changes nothing. The preset file is the one composing
+    /// writes, one `enable UNIT` a line (compose.rs, `preset_file`): a path with one owner. Not asked: a unit without
+    /// an `[Install]` section, which `is-enabled` calls static and passes - `osfact verify --root` fails it.
+    fn switch_on_at_build(&self, root: &Path, files: &[File]) -> Vec<Vec<String>> {
+        let units: Vec<&str> = files
+            .iter()
+            .filter(|f| f.path == PRESET_FILE)
+            .flat_map(|f| f.content.lines())
+            .filter_map(|line| line.strip_prefix(PRESET_ENABLE))
+            .collect();
+        if units.is_empty() {
+            return Vec::new();
+        }
+        let root = root.to_string_lossy();
+        let systemctl = |words: &[&str]| -> Vec<String> {
+            [SYSTEMCTL, "--root", &root]
+                .iter()
+                .chain(words)
+                .map(|s| s.to_string())
+                .collect()
+        };
+        let preset = [&["preset", PRESET_MODE][..], &units[..]].concat();
+        std::iter::once(systemctl(&preset))
+            .chain(units.iter().map(|unit| systemctl(&["is-enabled", unit])))
+            .collect()
+    }
 }
+
+/// systemd's own tool for a unit's state, run from the host on a root (`--root`).
+const SYSTEMCTL: &str = "systemctl";
+
+/// Applies the `enable` lines of the presets only: a unit the root already runs is never switched off (systemctl(1),
+/// `--preset-mode=`).
+const PRESET_MODE: &str = "--preset-mode=enable-only";
 
 /// How a preset line starts that switches a unit on (systemd.preset(5)). Not asked here: whether a preset file
 /// read before the image's own says otherwise of the same unit (the first matching line of all files wins); where the
@@ -253,7 +303,7 @@ const MACHINE_ID_FIRST_BOOT: &str = "uninitialized";
 /// and a unit that is masked or has no `[Install]` section (`static`) no preset switches on. A host without systemctl
 /// leaves this unasked, and says so.
 fn enable_state(root: &RootTree, unit: &str) -> Result<String, String> {
-    let asked = std::process::Command::new("systemctl")
+    let asked = std::process::Command::new(SYSTEMCTL)
         .arg("--root")
         .arg(root.dir())
         .args(["is-enabled", unit])

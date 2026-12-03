@@ -14,7 +14,9 @@ packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
 # The package that carries the archive's signing keys (apt trusts the ones it ships, nothing of the host's): a pinned .deb of the pool.
 keys_package = "debian-archive-keyring"
 # Paths the finished root must have, and the file a package script makes that names one machine (systemd makes a new
-# machine id at the first boot when it is empty: machine-id(5)). Sources: os-release(5); dpkg(1) status file.
+# machine id at boot when it is empty, and that boot is not a first boot: machine-id(5), "First boot semantics" - so no
+# preset is applied at boot, and the build applies the image's own to its units, src/initsys.rs `switch_on_at_build`).
+# Sources: os-release(5); dpkg(1) status file.
 required_paths = ["etc/os-release", "var/lib/dpkg/status"]
 per_machine = ["etc/machine-id"]
 # openssh-server's postinst makes the host keys, random per build; the trees carry sshd-keygen.service in ssh.service.wants, which should make them again at the first boot (the lab's first boot proves it)
