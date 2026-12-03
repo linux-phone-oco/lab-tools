@@ -78,6 +78,60 @@ pub trait PackageFormat {
     fn installed(&self, text: &str) -> Result<BTreeSet<String>, String> {
         Ok(self.installed_versions(text)?.into_keys().collect())
     }
+    /// Every name the TEXT of one unpacked repository index of the format holds: each package and each name a package
+    /// provides, without versions. A stanza that names no package is refused: the text is not an index.
+    fn index_names(&self, text: &str) -> Result<BTreeSet<String>, String>;
+}
+
+/// The names the indexes of a distribution's repositories hold, read from the files given: what `osfact check --index`
+/// asks before any build. It holds what its files hold and no more: a repository whose index is not given holds
+/// nothing here.
+#[derive(Debug)]
+pub struct Index {
+    files: Vec<String>,
+    names: BTreeSet<String>,
+}
+
+impl Index {
+    /// Reads each of FILES as an unpacked index of FORMAT (deb: a `Packages`; apk: the `APKINDEX` inside
+    /// APKINDEX.tar.gz). A file that does not read, is not text or holds no package is refused naming it.
+    pub fn read(format: &dyn PackageFormat, files: &[PathBuf]) -> Result<Index, String> {
+        let mut index = Index {
+            files: Vec::new(),
+            names: BTreeSet::new(),
+        };
+        for file in files {
+            let at = file.display();
+            let text = std::fs::read_to_string(file)
+                .map_err(|e| format!("{at}: {e} (an index is given unpacked, as text)"))?;
+            let names = format
+                .index_names(&text)
+                .map_err(|e| format!("{at}: not a package index: {e}"))?;
+            if names.is_empty() {
+                return Err(format!("{at}: not a package index: it holds no package"));
+            }
+            index.names.extend(names);
+            index.files.push(at.to_string());
+        }
+        Ok(index)
+    }
+
+    /// Whether a package of this name, or one that provides it, is in the files read. A name several packages provide
+    /// and none carries is held here, though the format's tool may ask which one is meant: check says a name exists,
+    /// the build says whether it installs.
+    pub fn holds(&self, name: &str) -> bool {
+        self.names.contains(name)
+    }
+
+    /// The files read, as a refusal names them.
+    pub fn files(&self) -> String {
+        self.files.join(", ")
+    }
+}
+
+/// The stanzas of an index or database text: its paragraphs, the empty ones left out.
+pub fn stanzas(text: &str) -> impl Iterator<Item = &str> {
+    text.split("\n\n").filter(|s| !s.trim().is_empty())
 }
 
 /// The packages of a record, each name once: a name met twice is refused naming it.

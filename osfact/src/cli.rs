@@ -8,7 +8,7 @@
 //!   osfact init now (--device NAME | --distribution NAME) --out DIR   write the tree of a new device or distribution: its file, parts/core.toml, each with its #:schema line; refuses a file that exists
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install, part), projected from the types that read it
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
-//!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--built DIR] [--commons DIR]   check each file given: it is read and what it refers to exists, and the parts beside the device and the distribution and in the commons read, resolve their needs and compose; changes nothing
+//!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--built DIR] [--commons DIR] [--index FILES]   check each file given: it is read and what it refers to exists, and the parts beside the device and the distribution and in the commons read, resolve their needs and compose; with --index (the unpacked index of every repository the distribution takes packages from) a package no index holds is refused; changes nothing
 //!   osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] --format json   print the resolved composition of the device, the distribution and the parts as data (schema: osfact schema --kind composition); composes as pack does, builds and changes nothing
 //!   osfact verify --root DIR|TARBALL (--composition FILE | --device FILE --distro FILE [--commons DIR] [--with PARTS])   check a built root against its composition (the JSON compose prints, or composed here): each package in the format's database, each service switched on in the init's shape, each file, the os-release; prints pass|fail lines, changes nothing
 
@@ -226,6 +226,15 @@ contract! {
         subcommands: &[Command::Pack],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("pins") }),
         summary: "pack: the packages file of an earlier pack (its OUT/packages, the root's usr/share/osfact/packages): the root installs exactly those versions, so the same inputs pack to the same bytes later.",
+        ..Input::EMPTY
+    };
+
+    INDEX: String, Command = Input {
+        key: "index",
+        ty: Type::String,
+        subcommands: &[Command::Check],
+        arg: Some(Arg { value_name: "FILES", ..Arg::long("index") }),
+        summary: "check: the unpacked index (deb: Packages; apk: APKINDEX) of every repository the distribution takes packages from, ours included, comma-separated: a package the composition installs that none of them holds is refused. Needs --distro; read, never fetched.",
         ..Input::EMPTY
     };
 

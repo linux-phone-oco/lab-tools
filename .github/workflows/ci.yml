@@ -96,6 +96,8 @@ jobs:
           cd e2fsprogs-1.47.2 && ./configure --prefix="$HOME/e2fs" --without-udev-rules-dir --without-crond-dir --without-systemd-unit-dir --disable-fsck --disable-e2initrd-helper -q && make -j"$(nproc)" -s && make -s install
           echo "$HOME/e2fs/sbin" >> "$GITHUB_PATH"; echo "$HOME/e2fs/bin" >> "$GITHUB_PATH"
       - run: cargo test -p osfact --test rootfs_deb -- --ignored --nocapture
+      # the package half of osfact-check-sees-a-distribution-gap, on the archive itself: neard is in no trixie index (curl, xz)
+      - run: cargo test -p osfact --test index_holds -- --ignored --nocapture
       # a failed comparison keeps both trees (files of the namespace's other ids): say which files differ
       - name: which files the two builds differ in
         if: failure()

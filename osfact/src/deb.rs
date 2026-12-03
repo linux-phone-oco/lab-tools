@@ -10,7 +10,7 @@
 
 use crate::distro::Profile;
 use crate::pkgformat::{self, Archive, Fetch, InstallStep, PackageFormat, Tools, EMULATOR_DIR};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub struct Deb;
@@ -149,6 +149,31 @@ impl PackageFormat for Deb {
     fn installed_versions(&self, text: &str) -> Result<BTreeMap<String, String>, String> {
         // a package installed for two machine kinds has two stanzas of one name: refused, not said as one
         pkgformat::each_once(text.split("\n\n").filter_map(installed_package))
+    }
+
+    fn index_names(&self, text: &str) -> Result<BTreeSet<String>, String> {
+        let mut names = BTreeSet::new();
+        for stanza in pkgformat::stanzas(text) {
+            let field = |name: &str| {
+                stanza
+                    .lines()
+                    .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
+                    .map(str::trim)
+            };
+            let package = field("Package").ok_or_else(|| {
+                let first = stanza.lines().next().unwrap_or_default();
+                format!("a stanza has no Package: field (it starts '{first}')")
+            })?;
+            names.insert(package.to_string());
+            // Provides: a comma-separated list, each name with an optional version in brackets (deb-control(5))
+            let provided = field("Provides").unwrap_or_default().split(',');
+            names.extend(
+                provided
+                    .filter_map(|p| p.split(['(', ' ']).find(|word| !word.is_empty()))
+                    .map(str::to_string),
+            );
+        }
+        Ok(names)
     }
 }
 
