@@ -35,9 +35,31 @@ fn main() {
         Ok("ask-in-window") => ask_in_window(),
         Ok("ask-before-boot") => ask_before_boot(),
         Ok("back" | "back-dry") => run_step(back_to_known_good()),
+        Ok("boot-bounded") => {
+            run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()).within(2))
+        }
+        Ok("back-bounded") => run_step(back_to_known_good().within(2)),
+        Ok("back-owed-past-bound") => back_owed_past_bound(),
+        Ok("boot-bounded-wide" | "boot-bounded-wide-dry") => {
+            // the boot's own bound (600 s, over its gates and its ensure too) is not what its window counts
+            run_step(boot_once(&std::env::var("KERNEL").unwrap_or_default()).within(600));
+            run_step(Step::new(Kind::Do, "the display is read", || Ok::<(), String>(())).within(5));
+        }
         Ok("probe-bad-name") => run_step(check_probe("x; reboot")),
         _ => run_step(wait_for_phone(3, 0)),
     }
+}
+
+/// A group whose step, bounded to 2 s, makes a call of 40 s: the step is cut at its bound, and the group's way back
+/// (the device's `[kernels] way_back`) then runs, for as long as its commands take.
+fn back_owed_past_bound() {
+    run_group(
+        group(
+            "the bounded work",
+            [Step::new(Kind::Do, "a bounded step", || phone().sh("sleep 40")).within(2)],
+        )
+        .way_back(back_to_known_good()),
+    );
 }
 
 /// A boot from memory, then two steps that say how long they may take: `last` is the bound of the second.

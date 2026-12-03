@@ -148,14 +148,15 @@ impl Step {
         }
     }
 
-    /// At run time the bound is the step's deadline: each call to the phone inside it gets the time left and is cut
-    /// there, failing the step naming the bound; so is a host command (a gate, `image ensure`) and a wait that tries again (the boot wait), which end at the bound too.
-    /// Say the most seconds the step may take. After a boot of an image that declares a `self_reboot_window`, the
-    /// run is refused (a dry run too) at the first step whose bound ends past it, naming the steps.
+    /// Say the most seconds the step may take. At run time the bound is the step's deadline: each call to the phone
+    /// inside it gets the time left and is cut there, failing the step naming the bound; so is a host command (a
+    /// gate, `image ensure`, a `way_back` line) and a wait that tries again (the boot wait), which end at the bound too.
+    /// After a boot of an image that declares a `self_reboot_window`, the run is refused (a dry run too) at the first
+    /// step whose bound ends past it, naming the steps. A boot's own bound is a deadline like any other, over its
+    /// gates, its image ensure and its wait; in the window it opens it still counts as its wait for the image, which
+    /// starts at the boot.
     pub fn within(mut self, seconds: u32) -> Step {
-        if self.boots.is_none() {
-            self.bound = Some(seconds); // a boot keeps its own bound: the wait for the image
-        }
+        self.bound = Some(seconds);
         self
     }
 
