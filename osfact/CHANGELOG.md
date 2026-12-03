@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.34.0...osfact-v0.35.0) - 2026-12-03
+
+### Added
+
+- *(osfact)* check refuses a part's file only another init reads ([#753](https://github.com/linux-phone-oco/lab-tools/pull/753))
+
 ## [0.34.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.33.0...osfact-v0.34.0) - 2026-12-03
 
 ### Added
