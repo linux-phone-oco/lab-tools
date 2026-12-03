@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.32](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.59.31...lpoco-ffs-acm-v0.59.32) - 2026-12-03
+
+### Added
+
+- *(osfact)* [**breaking**] compose --format json prints the resolved composition as data ([#743](https://github.com/linux-phone-oco/lab-tools/pull/743))
+
 ## [0.59.31](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.59.30...lpoco-ffs-acm-v0.59.31) - 2026-12-02
 
 ### Added
