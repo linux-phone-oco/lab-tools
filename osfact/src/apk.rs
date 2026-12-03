@@ -5,7 +5,7 @@
 
 use crate::distro::Profile;
 use crate::pkgformat::{self, Archive, Fetch, InstallStep, PackageFormat, Tools, EMULATOR_DIR};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub struct Apk;
@@ -148,6 +148,26 @@ impl PackageFormat for Apk {
                 None => Err(format!("package {name} has no V: line (its version)")),
             })
         }))
+    }
+
+    fn index_names(&self, text: &str) -> Result<BTreeSet<String>, String> {
+        let mut names = BTreeSet::new();
+        for stanza in pkgformat::stanzas(text) {
+            let field = |key: &str| stanza.lines().find_map(|l| l.strip_prefix(key));
+            let package = field("P:").ok_or_else(|| {
+                let first = stanza.lines().next().unwrap_or_default();
+                format!("a stanza has no P: line (it starts '{first}')")
+            })?;
+            names.insert(package.to_string());
+            // p: what the package provides, space-separated, each name with an optional =VERSION
+            let provided = field("p:").unwrap_or_default().split_whitespace();
+            names.extend(
+                provided
+                    .filter_map(|p| p.split('=').next())
+                    .map(str::to_string),
+            );
+        }
+        Ok(names)
     }
 }
 

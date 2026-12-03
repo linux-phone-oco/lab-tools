@@ -8,6 +8,7 @@ use crate::declaration::DeclaredPart;
 use crate::distro::{self, Names, Profile};
 use crate::initsys::{self, Wired, Wiring};
 use crate::part::{KernelNeeds, PartName};
+use crate::pkgformat::Index;
 use crate::ramdisk::Ramdisk;
 use crate::root_links::{Enable, File};
 use crate::tree::Loaded;
@@ -566,6 +567,50 @@ pub fn each(profile: Option<Profile>, loaded: &[Loaded]) -> Result<(), Vec<Strin
         refused.retain(|r| seen.insert(r.clone()));
         Err(refused)
     }
+}
+
+/// What `osfact check --index` adds to [`each`]: every package the distribution installs by itself, and every one a
+/// part composed alone adds, that INDEX does not hold - each refusal naming who wants it, the distribution and the
+/// index files read. A part that does not compose says nothing here: `each` has refused it.
+pub fn not_in_index(profile: &Profile, loaded: &[Loaded], index: &Index) -> Vec<String> {
+    let dist = &profile.distro.name;
+    let lacks = |own: &str| format!("{dist}'s index ({}) holds no package {own}", index.files());
+    let mut refused = Vec::new();
+    for own in profile.distro.packages.iter().filter(|p| !index.holds(p)) {
+        refused.push(format!("{dist}: [distro] packages: {}", lacks(own)));
+    }
+    let mut said: BTreeSet<String> = profile.distro.packages.iter().cloned().collect();
+    for l in loaded {
+        let Ok(image) = image(profile.clone(), loaded, &[l.name.as_str().to_string()]) else {
+            continue;
+        };
+        for part in &image.resolved {
+            let of_packages = part.packages.iter().flat_map(|p| {
+                let wants = format!("wants {}", p.neutral);
+                p.names.iter().map(move |own| (wants.clone(), own))
+            });
+            let of_services = part.services.iter().filter_map(|s| {
+                let own = s.init_package.as_ref()?;
+                Some((format!("has service {}, whose init needs", s.neutral), own))
+            });
+            for (why, own) in of_packages.chain(of_services) {
+                if !index.holds(own) && said.insert(own.clone()) {
+                    refused.push(format!("part {} {why}: {}", part.name, lacks(own)));
+                }
+            }
+        }
+        // what composing added by another way than a part's own names (a tool the distribution's tables name)
+        for own in &image.profile.distro.packages {
+            if !index.holds(own) && said.insert(own.clone()) {
+                refused.push(format!(
+                    "the composition of part {} installs {own}: {}",
+                    l.name.as_str(),
+                    lacks(own)
+                ));
+            }
+        }
+    }
+    refused
 }
 
 /// A service name: one plain word (the init's script name), never a path.

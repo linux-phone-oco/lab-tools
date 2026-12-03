@@ -139,6 +139,12 @@ fn check(r: &Resolution) -> Result<(), String> {
     let plan = Contract::PLAN.get_from(r);
     let built = Contract::BUILT.get_from(r);
     let commons = Contract::COMMONS.get_from(r);
+    let index = with_list(Contract::INDEX.get_from(r));
+    if !index.is_empty() && distro.is_none() {
+        return Err(
+            "check --index holds the packages of one distribution: it needs --distro".into(),
+        );
+    }
     if built.is_some() && device.is_none() {
         return Err(
             "check --built says where the declaration's device tree is: it needs --device".into(),
@@ -179,7 +185,12 @@ fn check(r: &Resolution) -> Result<(), String> {
     if device.is_some() || distro.is_some() || commons.is_some() {
         note(
             "the parts",
-            parts_tree(device.as_deref(), distro.as_deref(), commons.as_deref()),
+            parts_tree(
+                device.as_deref(),
+                distro.as_deref(),
+                commons.as_deref(),
+                &index,
+            ),
         );
     }
     if refused.is_empty() {
@@ -191,11 +202,12 @@ fn check(r: &Resolution) -> Result<(), String> {
 
 /// The parts beside the device and the distribution and in the commons: each read, its needs found, and each one
 /// composed alone with the distribution (when one is given), so a loop, an unknown need or a name the distribution has
-/// no package for is found before a pack.
+/// no package for is found before a pack; with index files, a package none of them holds too.
 fn parts_tree(
     device: Option<&str>,
     distro: Option<&str>,
     commons: Option<&str>,
+    index: &[String],
 ) -> Result<(), String> {
     let beside = |f: Option<&str>| {
         f.and_then(|f| std::path::Path::new(f).parent().map(|p| p.to_path_buf()))
@@ -217,7 +229,29 @@ fn parts_tree(
         Some(f) => Some(osfact::distro::read(&read(f)?).map_err(|e| format!("{f}: {e}"))?),
         None => None,
     };
-    osfact::compose::each(profile, &loaded).map_err(|e| e.join("\n"))
+    let mut refused = osfact::compose::each(profile.clone(), &loaded)
+        .err()
+        .unwrap_or_default();
+    if let (Some(profile), false) = (&profile, index.is_empty()) {
+        refused.extend(not_in_index(profile, &loaded, index)?);
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused.join("\n"))
+    }
+}
+
+/// The packages the distribution and each part install that the index files given do not hold.
+fn not_in_index(
+    profile: &osfact::distro::Profile,
+    loaded: &[osfact::tree::Loaded],
+    files: &[String],
+) -> Result<Vec<String>, String> {
+    let format = osfact::pkgformat::for_format(&profile.distro.format)?;
+    let files: Vec<std::path::PathBuf> = files.iter().map(Into::into).collect();
+    let index = osfact::pkgformat::Index::read(format.as_ref(), &files)?;
+    Ok(osfact::compose::not_in_index(profile, loaded, &index))
 }
 
 fn ramdisk(r: &Resolution) -> Result<(), String> {

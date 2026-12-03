@@ -1,0 +1,108 @@
+C:Q1yqd5KMgQWacHF0BIdxWxPGnPG6Q=
+P:lpoco-console-scale
+V:0.59.13-r0
+A:aarch64
+S:221399
+I:463448
+T:Sets the console font from the panel's own physical size at boot (linux-phone-oco)
+U:https://github.com/linux-phone-oco/lab-tools
+L:MIT OR Apache-2.0
+o:lpoco-console-scale
+t:1796163418
+D:kbd font-terminus so:libc.musl-aarch64.so.1 so:libgcc_s.so.1
+p:cmd:console-scale=0.59.13-r0
+
+C:Q10Bi9VlbibeBjJKX1RGupkBN1sN0=
+P:lpoco-console-scale-openrc
+V:0.59.13-r0
+A:aarch64
+S:1896
+I:623
+T:Sets the console font from the panel's own physical size at boot (linux-phone-oco) (OpenRC init scripts)
+U:https://github.com/linux-phone-oco/lab-tools
+L:MIT OR Apache-2.0
+o:lpoco-console-scale
+t:1796163418
+i:openrc lpoco-console-scale=0.59.13-r0
+
+C:Q1RsWTttOajqXewG2aRyzZ60YtSdg=
+P:lpoco-health
+V:0.59.35-r0
+A:aarch64
+S:360120
+I:701602
+T:The phone's health: scheduled tests, their results, and switches with reasons (linux-phone-oco)
+U:https://github.com/linux-phone-oco/lab-tools
+L:MIT OR Apache-2.0
+o:lpoco-health
+t:1796301360
+D:so:libc.musl-aarch64.so.1 so:libgcc_s.so.1
+p:devlab-health=0.59.35-r0 cmd:devlab-health=0.59.35-r0 cmd:lpoco-health=0.59.35-r0
+
+C:Q15J42ty4uC0Vwt4bYia4nfeYdi/I=
+P:lpoco-health-openrc
+V:0.59.35-r0
+A:aarch64
+S:2579
+I:2008
+T:The phone's health: scheduled tests, their results, and switches with reasons (linux-phone-oco) (OpenRC init scripts)
+U:https://github.com/linux-phone-oco/lab-tools
+L:MIT OR Apache-2.0
+o:lpoco-health
+t:1796301360
+i:openrc lpoco-health=0.59.35-r0
+
+C:Q111gLCd7TKfo4Mb95J+viTrfV7RI=
+P:neard
+V:0.20-r0
+A:aarch64
+S:138709
+I:481438
+T:Near Field Communication manager daemon (linux-phone-oco)
+U:https://git.kernel.org/pub/scm/network/nfc/neard.git
+L:GPL-2.0-only
+o:neard
+t:1795997478
+D:dbus so:libc.musl-aarch64.so.1 so:libdbus-1.so.3 so:libglib-2.0.so.0 so:libnl-3.so.200 so:libnl-genl-3.so.200
+p:cmd:nciattach=0.20-r0 cmd:nfctool=0.20-r0
+
+C:Q1z3e8EMLCxdI5iA6al6nUZpJkI2c=
+P:neard-dev
+V:0.20-r0
+A:aarch64
+S:10823
+I:36782
+T:Near Field Communication manager daemon (linux-phone-oco) (development files)
+U:https://git.kernel.org/pub/scm/network/nfc/neard.git
+L:GPL-2.0-only
+o:neard
+t:1795997478
+D:pc:dbus-1>=1.2 pc:glib-2.0>=2.28 pc:libnl-3.0 pc:libnl-genl-3.0 pkgconfig
+p:pc:neard=0.20
+
+C:Q1CO0HzWWIy530RTCM1iXi3CBL+8Y=
+P:neard-doc
+V:0.20-r0
+A:aarch64
+S:5630
+I:3712
+T:Near Field Communication manager daemon (linux-phone-oco) (documentation)
+U:https://git.kernel.org/pub/scm/network/nfc/neard.git
+L:GPL-2.0-only
+o:neard
+t:1795997478
+i:docs neard=0.20-r0
+
+C:Q1BSG8VBeOSUN1NcsACkjGfeekapE=
+P:neard-openrc
+V:0.20-r0
+A:aarch64
+S:1827
+I:468
+T:Near Field Communication manager daemon (linux-phone-oco) (OpenRC init scripts)
+U:https://git.kernel.org/pub/scm/network/nfc/neard.git
+L:GPL-2.0-only
+o:neard
+t:1795997478
+i:openrc neard=0.20-r0
+
