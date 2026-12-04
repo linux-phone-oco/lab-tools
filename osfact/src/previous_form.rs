@@ -45,7 +45,7 @@ impl PreviousForm {
     pub fn warning(&self) -> String {
         let (major, minor) = self.refused_from;
         format!(
-            "{} is the previous form, read until osfact {major}.{minor} refuses it: it is now {}",
+            "{} is the previous form, read until osfact {major}.{minor} refuses it (and the lpoco-lab release that carries it): it is now {}",
             self.was, self.now
         )
     }

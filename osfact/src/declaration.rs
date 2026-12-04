@@ -297,7 +297,9 @@ impl<'de> Deserialize<'de> for Leases {
                 })
                 .map_err(serde::de::Error::custom);
         }
-        if !LEASE_OF_THE_DEVICE.is_read() {
+        // the previous form has no table in it: a table of both kinds is neither form, and is refused as today's
+        let of_both_kinds = table.values().any(toml::Value::is_table);
+        if of_both_kinds || !LEASE_OF_THE_DEVICE.is_read() {
             return Err(serde::de::Error::custom(
                 "[install.lease] is one table per image, [install.lease.IMAGE] (the image whose init reads the lease): a lease of the whole device would be carried by the plans of its images that read none",
             ));

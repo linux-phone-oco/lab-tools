@@ -104,3 +104,13 @@ fn a_previous_form_with_a_value_that_cannot_be_kept_is_still_refused() {
     osfact::declaration::check(&format!("{FIXTURE}\n{wrong}"))
         .expect_err("a path that is not absolute");
 }
+
+/// A table of both kinds - a lease's own keys beside an image's table - is neither form: it is refused naming the
+/// form of today, not as the previous form with a key it does not know.
+#[test]
+fn a_table_of_both_forms_is_refused_naming_the_form_of_today() {
+    let both = format!("{PREVIOUS_LEASE}\n[install.lease.proven-4-lease]\npath = \"/run/walleye/lease\"\nreach = 90\nperiod = 30\nhard_limit = 900\n");
+    let refusal =
+        osfact::declaration::check(&format!("{FIXTURE}\n{both}")).expect_err("neither form");
+    assert!(refusal.contains("[install.lease.IMAGE]"), "{refusal}");
+}
