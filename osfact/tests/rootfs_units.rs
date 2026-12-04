@@ -63,7 +63,7 @@ fn the_downloads_are_the_pinned_packages_of_the_host_machine() {
     // the emulator of the root's machine kind, from the repository the profile names, for the host
     assert_eq!(
         f[2].url,
-        "https://dl-cdn.alpinelinux.org/alpine/v3.24/community/x86_64/qemu-aarch64-11.0.3-r0.apk"
+        "https://dl-cdn.alpinelinux.org/alpine/v3.24/community/x86_64/qemu-aarch64-11.0.5-r0.apk"
     );
     assert_eq!(f[2].into, "emulator");
 }

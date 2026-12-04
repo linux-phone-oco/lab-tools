@@ -125,8 +125,8 @@ dhcp-range=172.16.43.2,172.16.43.2,255.255.255.0,12h
 # dependencies, in the community repository for the host's machine kind (docs research osfact-install-scripts-under-qemu, 2026-11-30).
 [[pin]]
 name = "qemu-aarch64"
-version = "11.0.3-r0"
-sha256 = "64715ab0ae3f9f1e82325c2fa0855113495aa61a71a5e309a1df5798ac01d1e4"
+version = "11.0.5-r0"
+sha256 = "8efa278f2b5aa0118846189aab6affa889483c2d7e7ff785fd4a2d834f2f7371"
 
 [[emulator]]
 arch = "aarch64"

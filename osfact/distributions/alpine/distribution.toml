@@ -75,8 +75,8 @@ sha256 = "dd211936d544f4050924ce8aec078d24e7b1b036ae70b30bd07867349587c708"
 # with no dependencies, in the community repository for the host's arch).
 [[pin]]
 name = "qemu-aarch64"
-version = "11.0.3-r0"
-sha256 = "64715ab0ae3f9f1e82325c2fa0855113495aa61a71a5e309a1df5798ac01d1e4"
+version = "11.0.5-r0"
+sha256 = "8efa278f2b5aa0118846189aab6affa889483c2d7e7ff785fd4a2d834f2f7371"
 
 [[emulator]]
 arch = "aarch64"
