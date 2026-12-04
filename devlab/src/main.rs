@@ -500,7 +500,11 @@ fn main() -> Result<()> {
     }
     if let Cmd::ManifestCheck = &cli.cmd {
         let file = device::Device::locate(cli.device.as_deref(), &std::env::current_dir()?)?;
-        println!("{}", device::Device::check(&file, VERSION)?);
+        let checked = device::Device::check(&file, VERSION)?;
+        for warning in &checked.warnings {
+            eprintln!("warning: {warning}");
+        }
+        println!("{}", checked.read);
         return Ok(());
     }
     let (dev, file) = device::Device::load(cli.device.as_deref(), &std::env::current_dir()?)?;

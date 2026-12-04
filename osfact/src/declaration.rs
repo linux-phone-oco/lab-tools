@@ -11,6 +11,7 @@ use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
 use crate::layer::Layer;
 use crate::lease::Lease;
 use crate::part::PartName;
+use crate::previous_form::{PreviousForm, LEASE_OF_THE_DEVICE};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -274,21 +275,39 @@ pub fn check(text: &str) -> Result<Declaration, String> {
 /// `[install.lease.IMAGE]`: the leases a device's images read, each by the name of its image (the name the lab's
 /// `[images.IMAGE]` gives it; that table is the lab's and is not read here).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Leases(BTreeMap<String, Lease>);
+pub struct Leases {
+    by_image: BTreeMap<String, Lease>,
+    /// The one lease of the whole device, where the table is written in its previous form
+    /// (`previous_form::LEASE_OF_THE_DEVICE`): then no image has a lease of its own.
+    of_the_device: Option<Lease>,
+}
 
 impl<'de> Deserialize<'de> for Leases {
     /// A table of tables. The table of one lease for the whole device (`[install.lease]` with `path`, as osfact
-    /// 0.38 read it) is refused naming the form that replaced it, not as a value of the wrong kind.
+    /// 0.38 read it) is the previous form: read while `previous_form::LEASE_OF_THE_DEVICE` is, then refused naming
+    /// the form that replaced it, not as a value of the wrong kind.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Leases, D::Error> {
         let table = toml::Table::deserialize(d)?;
-        if table.values().any(|v| !v.is_table()) {
+        if table.values().all(toml::Value::is_table) {
+            return toml::Value::Table(table)
+                .try_into()
+                .map(|by_image| Leases {
+                    by_image,
+                    of_the_device: None,
+                })
+                .map_err(serde::de::Error::custom);
+        }
+        if !LEASE_OF_THE_DEVICE.is_read() {
             return Err(serde::de::Error::custom(
                 "[install.lease] is one table per image, [install.lease.IMAGE] (the image whose init reads the lease): a lease of the whole device would be carried by the plans of its images that read none",
             ));
         }
         toml::Value::Table(table)
             .try_into()
-            .map(Leases)
+            .map(|lease| Leases {
+                by_image: BTreeMap::new(),
+                of_the_device: Some(lease),
+            })
             .map_err(serde::de::Error::custom)
     }
 }
@@ -296,7 +315,10 @@ impl<'de> Deserialize<'de> for Leases {
 impl Leases {
     /// Whether each lease is named by one word and can be kept by its own values.
     fn check(&self) -> Result<(), String> {
-        for (image, lease) in &self.0 {
+        if let Some(lease) = &self.of_the_device {
+            lease.check().map_err(|e| format!("install lease: {e}"))?;
+        }
+        for (image, lease) in &self.by_image {
             if image.is_empty() || image.contains(char::is_whitespace) {
                 return Err(format!(
                     "install lease of image {image:?}: an image's name is one word"
@@ -309,21 +331,42 @@ impl Leases {
         Ok(())
     }
 
-    /// The lease of each image that reads one, by the image's name.
+    /// The lease of each image that reads one, by the image's name. A lease of the whole device (the previous
+    /// form) is no image's and is not here.
     pub fn by_image(&self) -> &BTreeMap<String, Lease> {
-        &self.0
+        &self.by_image
+    }
+
+    /// The previous form the table is written in, if it is.
+    fn previous_form(&self) -> Option<&'static PreviousForm> {
+        self.of_the_device.as_ref().map(|_| &LEASE_OF_THE_DEVICE)
     }
 
     /// The lease the plan of `image` carries: its own, or none where it declares none. A pack that names no image
-    /// is refused where images declare leases: which plan it makes is not known.
+    /// is refused where images declare leases: which plan it makes is not known. A lease of the whole device (the
+    /// previous form) is carried by every plan, as osfact 0.38 carried it.
     pub fn of(&self, image: Option<&str>) -> Result<Option<&Lease>, String> {
+        if let Some(lease) = &self.of_the_device {
+            return Ok(Some(lease));
+        }
         match image {
-            Some(image) => Ok(self.0.get(image)),
-            None if self.0.is_empty() => Ok(None),
+            Some(image) => Ok(self.by_image.get(image)),
+            None if self.by_image.is_empty() => Ok(None),
             None => Err(format!(
                 "[install.lease] declares a lease for {} and the pack names no image: say --image NAME (an image that declares none packs a plan without a lease)",
-                self.0.keys().map(String::as_str).collect::<Vec<_>>().join(", ")
+                self.by_image.keys().map(String::as_str).collect::<Vec<_>>().join(", ")
             )),
         }
+    }
+}
+
+impl Declaration {
+    /// The previous forms this declaration is written in (`previous_form`): each still read, each a warning its
+    /// reader gives.
+    pub fn previous_forms(&self) -> Vec<&'static PreviousForm> {
+        self.install
+            .iter()
+            .filter_map(|i| i.lease.previous_form())
+            .collect()
     }
 }

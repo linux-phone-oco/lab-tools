@@ -169,3 +169,33 @@ fn a_lease_of_an_image_the_manifest_does_not_declare_is_refused_naming_it() {
         "{err}"
     );
 }
+
+/// Item manifest-breaking-change-keeps-followers-landing: a device.toml in the previous release's form is read one
+/// breaking release more, with a warning that names the form, the form that replaced it and the release that
+/// refuses it - so a lab whose pinned release reads only the old form still passes "read by its pinned lpoco-lab
+/// and the newest" while it moves. The old form is google-walleye-lab's own `[install.lease]` table, captured from
+/// its device.toml at d1f5fc95 (the parent of #1892, which renamed it by hand): the form lpoco-lab 0.59.42 read
+/// and 0.60.0 refused.
+const LEASE_OF_THE_DEVICE: &str =
+    include_str!("../../osfact/tests/fixtures/previous-forms/install-lease-of-the-device.toml");
+
+#[test]
+fn the_previous_form_of_the_lease_passes_with_a_named_warning() {
+    let s = Scratch::new("lease-previous-form");
+    let f = s.file(&format!("{CONNECTED}{ROOT}{LEASE_OF_THE_DEVICE}"));
+    let (code, out, err) = with_device(&s, &f);
+    if !osfact::previous_form::LEASE_OF_THE_DEVICE.is_read() {
+        // the release that refuses the form has come: the test follows the version, so that release needs no hand here
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(err.contains("[install.lease.IMAGE]"), "{err}");
+        return;
+    }
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("warning:")
+            && err.contains("[install.lease]")
+            && err.contains("[install.lease.IMAGE]")
+            && err.contains("osfact 0.40"),
+        "{err}"
+    );
+}
