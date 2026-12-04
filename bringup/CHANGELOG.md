@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.60.0...lpoco-bringup-v0.60.1) - 2026-12-04
+
+### Added
+
+- *(osfact)* a previous form of device.toml is read one breaking release more, with a warning ([#779](https://github.com/linux-phone-oco/lab-tools/pull/779))
+
 ## [0.60.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.59.43...lpoco-bringup-v0.60.0) - 2026-12-04
 
 ### Added
