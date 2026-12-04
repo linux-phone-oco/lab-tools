@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! What osfact reads from a device's declaration (device.toml) beyond [boot]: the machine kind of the device's
 //! packages (`[device] arch`) and the tables that say how the root image reaches the booted image's RAM
-//! (`[install.connection]`, `[install.root]`, `[install.way_back]`). These types are the one definition: `pack` reads
+//! (`[install.connection]`, `[install.root]`, `[install.way_back]`, `[install.lease]`). These types are the one definition: `pack` reads
 //! them, and a program that validates the rest of the device.toml (lpoco-manifest) keeps them unread and calls
 //! `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of `[device]` no
 //! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse).
@@ -9,6 +9,7 @@
 use crate::boot::Boot;
 use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
 use crate::layer::Layer;
+use crate::lease::Lease;
 use crate::part::PartName;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -58,6 +59,10 @@ pub struct InstallTables {
     pub root_connection: Option<RootConnection>,
     /// How a phone that is in Android is brought to fastboot before the boot (adb reboot bootloader).
     pub from_android: Option<FromAndroid>,
+    /// The boot lease the host keeps while an install's steps run, where the booted image restarts the device by
+    /// itself unless one is ahead: its file on the device, how far ahead each write reaches, how often it is
+    /// written, and the device's hard limit.
+    pub lease: Option<Lease>,
     pub root: Option<Root>,
     pub way_back: Option<WayBackCommand>,
     /// The steps that put an image on the device, in order: each writes one output to one named place by one transport,
@@ -242,6 +247,10 @@ pub fn check(text: &str) -> Result<Declaration, String> {
         for (n, s) in i.step.iter().enumerate() {
             s.check()
                 .map_err(|e| format!("the declaration: install step {} {e}", n + 1))?;
+        }
+        if let Some(l) = &i.lease {
+            l.check()
+                .map_err(|e| format!("the declaration: install lease: {e}"))?;
         }
     }
     let mut distributions: Vec<&str> = Vec::new();

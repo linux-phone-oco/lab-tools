@@ -182,6 +182,13 @@ fn marked(text: &str) -> Option<(i32, String)> {
 }
 
 impl Device for Live {
+    fn second(&mut self) -> Result<Box<dyn Device + Send>, String> {
+        // the same device by the same declared ways: a shell session and ssh calls of its own
+        Ok(Box::new(
+            Live::new(self.serial.clone(), self.connection.clone()).with_root(self.root.clone()),
+        ))
+    }
+
     fn connect_root(&mut self, wait_s: u32) -> Result<(), String> {
         let rc = self
             .root

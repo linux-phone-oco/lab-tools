@@ -3,12 +3,15 @@
 //! The skeleton knows one way and nothing is written to the device: boot an image from RAM over fastboot (step
 //! `boot-from-ram`), push the root image - compressed, its sha256 checked on the device - into RAM over the
 //! declared connection (`push`), enter it (`enter`, by chroot), and on any failure the declared way back.
+//! Where the booted image restarts the device by itself unless a host keeps a lease ahead, the plan declares it
+//! (`lease`) and the run keeps it beside its steps, to its end (`crate::lease`).
 //! What it does not allow (a write to the device, an unknown transport, an entry it does not run) does not parse:
 //! a refused plan fails at `read`, naming the value (a later item, osfact-install-flash, adds the writes).
 //!
 //! The device is reached through the `Device` trait: `device::Live` is the real one (fastboot, a root shell over
 //! TCP, a pushed stream), a test brings a stand-in.
 
+use crate::lease::{HandedOver, Keeper, Lease};
 use crate::rootfs;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
@@ -38,6 +41,10 @@ pub struct Install {
     /// otherwise); a phone already in fastboot is left as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_android: Option<FromAndroid>,
+    /// The boot lease the host keeps while the steps run, where the booted image restarts the device by itself
+    /// unless one is ahead: written every period from the connection's answer to the plan's end, then left to lapse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<Lease>,
     pub image: Vec<Image>,
     pub step: Vec<Step>,
     /// What a run that went through every step leaves: the device where the last step put it (`stay`, the default:
@@ -464,6 +471,16 @@ pub fn read(text: &str) -> Result<Plan, String> {
             "the way back via shell needs back_on (the host command that ends with status 0 once the device is on its known good: a restart that is only sent is never known to have worked)".into(),
         );
     }
+    if let Some(l) = &i.lease {
+        if i.connection.is_none() {
+            return refuse(
+                "[install.lease] needs [install.connection]: the lease is written in the booted image's shell".into(),
+            );
+        }
+        if let Err(why) = l.check().and_then(|()| l.check_bounds(&bounds(i))) {
+            return refuse(format!("lease: {why}"));
+        }
+    }
     if let Some(f) = &i.from_android {
         for (key, argv) in f.argvs() {
             if !argv_ok(argv) {
@@ -530,6 +547,33 @@ pub fn read(text: &str) -> Result<Plan, String> {
         return refuse("the way back cannot be via network".into());
     }
     Ok(plan)
+}
+
+/// The seconds a plan declares for what it waits on after the boot, in order: the connection's answer, each push,
+/// the root's sshd and each enter's check (what a step runs between them is not declared and not counted).
+fn bounds(i: &Install) -> Vec<(String, u32)> {
+    let mut v = Vec::new();
+    if let Some(c) = &i.connection {
+        v.push(("the connection's wait".to_string(), c.wait));
+    }
+    for s in &i.step {
+        match s.action {
+            StepAction::BootFromRam => {}
+            StepAction::Push => v.push((format!("the push of {}", s.write), s.wait.unwrap_or(0))),
+            StepAction::Enter => {
+                if let (Some(Enter::SwitchRoot), Some(rc)) = (s.how, &i.root_connection) {
+                    v.push(("the root's sshd".to_string(), rc.wait));
+                }
+                if s.check.is_some() {
+                    v.push((
+                        format!("the check of {}", s.write),
+                        s.check_wait.unwrap_or(DEFAULT_CHECK_WAIT),
+                    ));
+                }
+            }
+        }
+    }
+    v
 }
 
 /// A host command as argv: a program and its arguments, no control character in any word.
@@ -624,6 +668,13 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
                         "wait for the connection {}:{} ({} s)",
                         c.address, c.shell_port, c.wait
                     ));
+                    if let Some(l) = &i.lease {
+                        out.push(format!(
+                            "the lease {}: {}",
+                            l.path,
+                            l.said(c, i.root_connection.as_ref())?
+                        ));
+                    }
                 }
             }
             StepAction::Push => {
@@ -656,7 +707,11 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
     }
     out.push(match i.after {
         After::Stay => {
-            "after the last step: the device stays in the root (after = \"stay\")".to_string()
+            match &i.lease {
+                None => "after the last step: the device stays in the root (after = \"stay\")",
+                Some(_) => "after the last step: the device stays in the root until its lease lapses, then falls back by itself (after = \"stay\")",
+            }
+            .to_string()
         }
         After::WayBack => {
             "after the last step: the way back below is run (after = \"way-back\")".to_string()
@@ -728,6 +783,11 @@ pub trait Device {
     /// One command over ssh in the root that took over, ended within `wait_s` seconds.
     fn root_shell(&mut self, _command: &str, _wait_s: u32) -> Result<Shell, String> {
         Err("this device has no root connection".into())
+    }
+    /// A second connection to the same device, of its own: what is asked of it never waits on this one (the lease
+    /// is written through it while a step holds this one).
+    fn second(&mut self) -> Result<Box<dyn Device + Send>, String> {
+        Err("this device opens no second connection".into())
     }
 }
 
@@ -823,7 +883,13 @@ fn reach_fastboot(f: &FromAndroid, device: &mut dyn Device) -> Result<(), String
 /// `say` gets one line per step as it starts.
 pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let i = &plan.install;
-    let mut phase = Phase::InRamdisk;
+    let handed_over = HandedOver::default();
+    let phase = || match handed_over.get() {
+        true => Phase::HandedOver,
+        false => Phase::InRamdisk,
+    };
+    let mut lease = Keeper::of(i.lease.as_ref(), device)
+        .map_err(|why| format!("before step 1 (the lease's own connection) failed: {why}"))?;
     if let Some(f) = &i.from_android {
         say("bring the phone to fastboot");
         reach_fastboot(f, device)
@@ -832,19 +898,33 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
     for (n, s) in i.step.iter().enumerate() {
         let at = format!("step {} ({})", n + 1, step_name(s));
         say(&at);
-        if let Err(why) = step(i, s, device, &mut phase) {
-            let (Ok(back) | Err(back)) = go_back(&i.way_back, device, phase);
-            return Err(format!("{at} failed: {why}; {back}"));
+        // the booted image's shell answers once the first step is done (the boot): the lease is written from then on
+        let done = step(i, s, device, &handed_over).and_then(|()| match n {
+            0 => lease.start(&handed_over),
+            _ => Ok(()),
+        });
+        if let Err(why) = done {
+            let lapsed = lease
+                .end()
+                .map_or(String::new(), |said| format!("; {said}"));
+            let (Ok(back) | Err(back)) = go_back(&i.way_back, device, phase());
+            return Err(format!("{at} failed: {why}{lapsed}; {back}"));
         }
+    }
+    if let Some(said) = lease.end() {
+        say(&said);
     }
     match i.after {
         After::Stay => {
-            say("the run is done: the device stays in the root it entered (after = \"stay\"); the way back is not run");
+            say(match &i.lease {
+                None => "the run is done: the device stays in the root it entered (after = \"stay\"); the way back is not run",
+                Some(_) => "the run is done: the way back is not run (after = \"stay\"); the device stays in the root it entered until its lease lapses, then falls back by itself",
+            });
             Ok(())
         }
         After::WayBack => {
             say("the run is done: taking the device back (after = \"way-back\")");
-            let said = go_back(&i.way_back, device, phase)?;
+            let said = go_back(&i.way_back, device, phase())?;
             say(&said);
             Ok(())
         }
@@ -877,7 +957,7 @@ fn step_name(s: &Step) -> String {
     }
 }
 
-fn step(i: &Install, s: &Step, d: &mut dyn Device, phase: &mut Phase) -> Result<(), String> {
+fn step(i: &Install, s: &Step, d: &mut dyn Device, handed_over: &HandedOver) -> Result<(), String> {
     let m = image(i, &s.write);
     match s.action {
         StepAction::BootFromRam => {
@@ -889,7 +969,7 @@ fn step(i: &Install, s: &Step, d: &mut dyn Device, phase: &mut Phase) -> Result<
             Ok(())
         }
         StepAction::Push => push(s, m, d),
-        StepAction::Enter => enter(i, s, d, phase),
+        StepAction::Enter => enter(i, s, d, handed_over),
     }
 }
 
@@ -1066,7 +1146,12 @@ fn enter_lines(i: &Install, s: &Step) -> Result<EnterLines, String> {
 /// The pushed root is unpacked into a tmpfs, the file removed, the command started in the chroot (or, by switch-root,
 /// handed the ramdisk's place: the telnet shell is gone, the root's sshd answers), the check run every second until
 /// it holds or its wait is over - over ssh after a switch-root.
-fn enter(i: &Install, s: &Step, d: &mut dyn Device, phase: &mut Phase) -> Result<(), String> {
+fn enter(
+    i: &Install,
+    s: &Step,
+    d: &mut dyn Device,
+    handed_over: &HandedOver,
+) -> Result<(), String> {
     let lines = enter_lines(i, s)?;
     let root = s.root.as_deref().expect("read checked");
     let ok = |d: &mut dyn Device, c: &str, ssh: bool| -> Result<(), String> {
@@ -1099,7 +1184,7 @@ fn enter(i: &Install, s: &Step, d: &mut dyn Device, phase: &mut Phase) -> Result
     }
     if let Some((to, wait)) = &lines.over_ssh {
         // a line sent may have handed over even when its answer is lost: the way back goes to the root first from here
-        *phase = Phase::HandedOver;
+        handed_over.set();
         // the line that ends the shell may lose its answer to the handover itself: an error here is not a failure,
         // the sshd answering is the proof; a status the shell did say is
         if let Ok(r) = d.shell(&lines.start, 60) {
@@ -1147,7 +1232,7 @@ fn digest_in(text: &str) -> Option<String> {
 }
 
 /// A path on the device: absolute, so no plan value can be read by a command as an option (`-rf`), and one word.
-fn path(v: &str) -> Result<String, String> {
+pub(crate) fn path(v: &str) -> Result<String, String> {
     if !v.starts_with('/') {
         return Err(
             "it is not an absolute path (a value that starts with `-` would be an option)".into(),

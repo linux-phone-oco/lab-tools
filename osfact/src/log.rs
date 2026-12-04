@@ -6,28 +6,45 @@
 
 use crate::install::{Device, Shell, WayBack};
 use std::io::Write;
+use std::ops::DerefMut;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-/// A device whose every operation is written to `out` before its result is handed back.
-pub struct Logged<'a> {
-    inner: &'a mut dyn Device,
-    out: Box<dyn Write + 'a>,
+/// A device whose every operation is written to `out` before its result is handed back. `D` holds the device: lent
+/// (the run's), or owned (its second connection, whose lines are marked with `who` in the same file).
+pub struct Logged<D> {
+    inner: D,
+    out: Arc<Mutex<Box<dyn Write + Send>>>,
     began: Instant,
+    who: &'static str,
 }
 
-impl<'a> Logged<'a> {
-    pub fn new(inner: &'a mut dyn Device, out: Box<dyn Write + 'a>) -> Logged<'a> {
+impl<'a> Logged<&'a mut dyn Device> {
+    pub fn new(inner: &'a mut dyn Device, out: Box<dyn Write + Send>) -> Self {
         Logged {
             inner,
-            out,
+            out: Arc::new(Mutex::new(out)),
             began: Instant::now(),
+            who: "",
         }
     }
+}
 
+impl<D> Logged<D>
+where
+    D: DerefMut,
+    D::Target: Device,
+{
     fn note(&mut self, text: &str) -> Result<(), String> {
         let at = self.began.elapsed().as_secs_f32();
-        writeln!(self.out, "[{at:7.1} s] {text}")
-            .and_then(|()| self.out.flush())
+        let who = self.who;
+        // one line, one lock: the lines of the two connections never mix inside a line
+        let mut out = self
+            .out
+            .lock()
+            .map_err(|_| "the run's log: its writer failed")?;
+        writeln!(out, "[{at:7.1} s] {who}{text}")
+            .and_then(|()| out.flush())
             .map_err(|e| format!("the run's log: {e}"))
     }
 
@@ -46,7 +63,23 @@ impl<'a> Logged<'a> {
     }
 }
 
-impl Device for Logged<'_> {
+impl<D> Device for Logged<D>
+where
+    D: DerefMut,
+    D::Target: Device,
+{
+    fn second(&mut self) -> Result<Box<dyn Device + Send>, String> {
+        self.note("> open a second connection")?;
+        let r = self.inner.second();
+        let own = self.after("< second connection", r, |_| "opened".into())?;
+        Ok(Box::new(Logged {
+            inner: own,
+            out: self.out.clone(),
+            began: self.began,
+            who: "second: ",
+        }))
+    }
+
     fn boot(&mut self, file: &str) -> Result<(), String> {
         self.note(&format!("> fastboot boot {file}"))?;
         let r = self.inner.boot(file);
