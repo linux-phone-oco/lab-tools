@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.59.43...lpoco-bringup-v0.60.0) - 2026-12-04
+
+### Added
+
+- *(osfact)* [**breaking**] a boot lease is one image's ([install.lease.IMAGE]); pack is told the image (--image) ([#771](https://github.com/linux-phone-oco/lab-tools/pull/771))
+
 ## [0.59.43](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.59.42...lpoco-bringup-v0.59.43) - 2026-12-04
 
 ### Fixed
