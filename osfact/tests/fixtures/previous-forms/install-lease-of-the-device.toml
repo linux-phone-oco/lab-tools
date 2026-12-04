@@ -1,0 +1,5 @@
+[install.lease]
+path = "/run/walleye/lease"
+reach = 90
+period = 30
+hard_limit = 900

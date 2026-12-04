@@ -559,11 +559,8 @@ fn a_pack_that_names_no_image_is_refused_where_images_declare_leases() {
     assert!(said.contains("--image") && said.contains(HELD), "{said}");
 }
 
-#[test]
-fn the_per_device_lease_table_is_refused_naming_the_per_image_one() {
-    let said = refused(&with_lease(&LEASE.replace("lease.held", "lease")));
-    assert!(said.contains("[install.lease.IMAGE]"), "{said}");
-}
+// The table of one lease for the whole device is the previous form: read until its release, refused from it
+// (tests/previous_form.rs holds both).
 
 #[test]
 fn a_lease_of_an_image_whose_name_is_not_one_word_is_refused() {

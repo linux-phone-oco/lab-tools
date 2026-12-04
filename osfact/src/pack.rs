@@ -73,6 +73,9 @@ fn read_declaration(file: &Path, image: Option<&str>) -> Result<Declared, String
     plan_text_for_image(&text, &Packed::unmeasured(), image)
         .map_err(|e| format!("{}: {e}", file.display()))?;
     let decl = declaration::check(&text)?;
+    for form in decl.previous_forms() {
+        say(&format!("warning: {}: {}", file.display(), form.warning()));
+    }
     say(&lease_said(&decl, image)?);
     let kernel_tag = decl.layer.and_then(|l| l.kernel).map(|k| k.tag);
     Ok(Declared {

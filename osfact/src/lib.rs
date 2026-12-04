@@ -31,6 +31,7 @@ pub mod pack;
 pub mod part;
 pub mod pinned;
 pub mod pkgformat;
+pub mod previous_form;
 pub mod ramdisk;
 pub mod relations;
 pub mod root_links;

@@ -37,6 +37,14 @@ pub struct Device {
     pub user_config: Vec<lpoco_manifest::UserConfig>,
 }
 
+/// What `lpoco-lab manifest check` found in a manifest it reads.
+pub struct Checked {
+    /// That the file is read, and by which version.
+    pub read: String,
+    /// Each previous form the file is still written in, with the release that refuses it.
+    pub warnings: Vec<String>,
+}
+
 impl Device {
     /// This device reached by the connection NAME ([connections.NAME]), or as it is for none. A name the manifest
     /// does not declare is refused, saying so.
@@ -194,8 +202,9 @@ impl Device {
     }
 
     /// `lpoco-lab manifest check`: whether this version reads the manifest as every command does (`Device::parse`) -
-    /// parse and validate only, nothing written. An error names the file, the version and the reason.
-    pub fn check(path: &Path, version: &str) -> Result<String> {
+    /// parse and validate only, nothing written. An error names the file, the version and the reason; a form a
+    /// breaking release replaced is read one release more and comes back as a warning (`osfact::previous_form`).
+    pub fn check(path: &Path, version: &str) -> Result<Checked> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let refused = |reason: String| {
@@ -208,12 +217,20 @@ impl Device {
         // the tables osfact owns are unread above: osfact alone reads and refuses them
         let declared = osfact::declaration::check(&text).map_err(refused)?;
         // where the two meet: a boot lease (osfact's table) is of one image (the manifest's)
+        // (a lease of the whole device, the previous form, is no image's: it is read as it was, without this check)
         if let Some(install) = &declared.install {
             Manifest::parse(&text)
                 .and_then(|m| m.check_leases(install.lease.by_image()))
                 .map_err(refused)?;
         }
-        Ok(format!("{}: read by lpoco-lab {version}", path.display()))
+        Ok(Checked {
+            read: format!("{}: read by lpoco-lab {version}", path.display()),
+            warnings: declared
+                .previous_forms()
+                .iter()
+                .map(|form| format!("{}: {}", path.display(), form.warning()))
+                .collect(),
+        })
     }
 
     /// Leave the manifest's addresses in the state, so that the lab's guard knows this phone when an agent
