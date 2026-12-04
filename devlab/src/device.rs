@@ -206,7 +206,13 @@ impl Device {
         };
         Device::parse(&text).map_err(|e| refused(format!("{e:#}")))?;
         // the tables osfact owns are unread above: osfact alone reads and refuses them
-        osfact::declaration::check(&text).map_err(refused)?;
+        let declared = osfact::declaration::check(&text).map_err(refused)?;
+        // where the two meet: a boot lease (osfact's table) is of one image (the manifest's)
+        if let Some(install) = &declared.install {
+            Manifest::parse(&text)
+                .and_then(|m| m.check_leases(install.lease.by_image()))
+                .map_err(refused)?;
+        }
         Ok(format!("{}: read by lpoco-lab {version}", path.display()))
     }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Item osfact-install-plan-renews-a-lease: a device whose boot image restarts the phone by itself unless a host
-//! keeps a lease ahead declares the lease in `[install.lease]` of device.toml; `pack` carries it into the plan, and
+//! keeps a lease ahead declares the lease in `[install.lease.IMAGE]` of device.toml, by the image that reads it; `pack` carries it into that image's plan, and
 //! `install now` writes it every `period` seconds while its steps run - over the ramdisk's shell, then over the
 //! root's ssh once the root has taken over - and stops at the plan's end, so the device falls back by itself.
 //! Every test starts from a device.toml, not from a hand-written plan.
@@ -20,7 +20,7 @@
 //! The device is a stand-in whose push and whose check take seconds, so the writes beside them are counted.
 
 use osfact::install::{self, Device, Shell, WayBack};
-use osfact::pack::{plan_text, Packed};
+use osfact::pack::{plan_text, plan_text_for_image, Packed};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -33,7 +33,7 @@ const LINE: &str =
     "mkdir -p /run/walleye && echo $(( $(cut -d. -f1 /proc/uptime) + 60 )) > /run/walleye/lease";
 
 const LEASE: &str = r#"
-[install.lease]
+[install.lease.held]
 path = "/run/walleye/lease"
 reach = 60
 period = 1
@@ -94,14 +94,15 @@ impl Work {
     }
 
     fn plan(&self, declaration: &str) -> install::Plan {
-        let text = plan_text(declaration, &self.packed()).expect("pack makes a plan");
+        let text = plan_text_for_image(declaration, &self.packed(), Some(HELD))
+            .expect("pack makes a plan");
         install::read(&text).expect("the plan reads")
     }
 }
 
 fn refused(declaration: &str) -> String {
     let w = Work::new("refused");
-    plan_text(declaration, &w.packed()).expect_err("refused")
+    plan_text_for_image(declaration, &w.packed(), Some(HELD)).expect_err("refused")
 }
 
 /// What the stand-in does wrong, if anything.
@@ -508,4 +509,66 @@ fn the_runs_log_holds_the_lease_writes_marked_as_the_second_connections() {
             && text.contains(&format!("second: > ssh: {LINE}")),
         "{text}"
     );
+}
+
+// Item install-lease-and-hard-limit-per-image: the lease is the image's, `[install.lease.IMAGE]`, and the pack is
+// told the image it packs (`--image`). Source: google-walleye-lab's device.toml at 1e2871e1 - the one device
+// declares [images.proven-4] (its init has no petter line: the boot ends at its 180 s window whatever is written)
+// beside [images.proven-4-lease] (build/initramfs-osfact-lease/init: walleye-petter --hard-limit 900), and with
+// the per-device table the plans of both carried the lease (#1879).
+
+/// The image of the test's declaration whose init reads a lease.
+const HELD: &str = "held";
+
+#[test]
+fn a_plan_packed_for_an_image_that_declares_no_lease_carries_none() {
+    let w = Work::new("other-image");
+    let text =
+        plan_text_for_image(&with_lease(LEASE), &w.packed(), Some("plain")).expect("the plan");
+    assert!(
+        install::read(&text).expect("reads").install.lease.is_none(),
+        "{text}"
+    );
+}
+
+#[test]
+fn each_image_is_held_to_its_own_hard_limit() {
+    // the fixture's waits sum to 190 s (a_plan_whose_bounds_pass_the_hard_limit_is_refused_naming_the_sum)
+    let short = LEASE
+        .replace("lease.held", "lease.short")
+        .replace("hard_limit = 3600", "hard_limit = 189");
+    let both = format!("{}{short}", with_lease(LEASE));
+    let w = Work::new("two-limits");
+    let plan = plan_text_for_image(&both, &w.packed(), Some(HELD)).expect("held's 3600 s fits");
+    assert_eq!(
+        install::read(&plan)
+            .unwrap()
+            .install
+            .lease
+            .map(|l| l.hard_limit),
+        Some(3600)
+    );
+    let said = plan_text_for_image(&both, &w.packed(), Some("short")).expect_err("short's 189 s");
+    assert!(said.contains("190") && said.contains("189"), "{said}");
+}
+
+#[test]
+fn a_pack_that_names_no_image_is_refused_where_images_declare_leases() {
+    let w = Work::new("no-image");
+    let said = plan_text(&with_lease(LEASE), &w.packed()).expect_err("refused");
+    assert!(said.contains("--image") && said.contains(HELD), "{said}");
+}
+
+#[test]
+fn the_per_device_lease_table_is_refused_naming_the_per_image_one() {
+    let said = refused(&with_lease(&LEASE.replace("lease.held", "lease")));
+    assert!(said.contains("[install.lease.IMAGE]"), "{said}");
+}
+
+#[test]
+fn a_lease_of_an_image_whose_name_is_not_one_word_is_refused() {
+    let said = refused(&with_lease(
+        &LEASE.replace("lease.held", "lease.\"two words\""),
+    ));
+    assert!(said.contains("two words"), "{said}");
 }

@@ -58,6 +58,7 @@ fn request(distro: PathBuf, pins: Option<PathBuf>, out: &Path) -> pack::Request 
         commons: None,
         with: Vec::new(),
         pins,
+        image: None,
         out: out.join("out"),
         size_mib: 256,
         dry_run: true,

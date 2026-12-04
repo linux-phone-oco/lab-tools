@@ -4,7 +4,7 @@
 //!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure); --dry-run lists its commands and changes nothing
 //!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image, built twice and compared
 //!   osfact tree now --distro FILE --arch ARCH --work DIR --tree DIR --tarball FILE   (run inside the build's user namespace by rootfs, not by hand) the root tree with its packages' scripts run, tidied, and its tar
-//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts, and OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those)
+//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts, and OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those)
 //!   osfact init now (--device NAME | --distribution NAME) --out DIR   write the tree of a new device or distribution: its file, parts/core.toml, each with its #:schema line; refuses a file that exists
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install, part), projected from the types that read it
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
@@ -226,6 +226,15 @@ contract! {
         subcommands: &[Command::Pack],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("pins") }),
         summary: "pack: the packages file of an earlier pack (its OUT/packages, the root's usr/share/osfact/packages): the root installs exactly those versions, so the same inputs pack to the same bytes later.",
+        ..Input::EMPTY
+    };
+
+    IMAGE: String, Command = Input {
+        key: "image",
+        ty: Type::String,
+        subcommands: &[Command::Pack],
+        arg: Some(Arg { value_name: "NAME", ..Arg::long("image") }),
+        summary: "pack: the name of the boot image packed, as the device names its images: the plan carries that image's boot lease ([install.lease.NAME] of the device's declaration), or none where it declares none. Needed where an image of the device declares a lease.",
         ..Input::EMPTY
     };
 

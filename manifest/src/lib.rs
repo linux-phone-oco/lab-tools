@@ -8,8 +8,10 @@ pub mod images;
 pub mod kernel_build;
 pub mod static_build;
 
+use osfact::lease::Lease;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 // the device-neutral tables are osfact's types (decision 2026-11-27-osfact-own-rust-in-lab-tools): one definition,
 // re-exported here so device.toml stays one file with one schema
@@ -87,6 +89,30 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// Whether each boot lease osfact read (`[install.lease.IMAGE]`, given by image: osfact's
+    /// `Leases::by_image`) is of an image this manifest declares, with a hard limit past that image's own
+    /// `self_reboot_window` - at or before the window the image restarts the device with or without a lease.
+    pub fn check_leases(&self, leases: &BTreeMap<String, Lease>) -> Result<(), String> {
+        let none = BTreeMap::new();
+        let images = self.images.as_ref().map_or(&none, |i| &i.named);
+        for (name, lease) in leases {
+            let Some(image) = images.get(name) else {
+                let declared: Vec<&str> = images.keys().map(String::as_str).collect();
+                return Err(format!(
+                    "install.lease.{name}: no [images.{name}] is declared (a lease is of one image; declared: {})",
+                    declared.join(", ")
+                ));
+            };
+            if let Some(window) = image.self_reboot_window.filter(|w| lease.hard_limit <= *w) {
+                return Err(format!(
+                    "install.lease.{name}: hard_limit {} is not past the image's self_reboot_window {window}: the lease would hold nothing",
+                    lease.hard_limit
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn parse(text: &str) -> Result<Manifest, String> {
         refuse_renamed_words(text)?;
         let mut m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;

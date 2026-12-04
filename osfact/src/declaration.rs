@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! What osfact reads from a device's declaration (device.toml) beyond [boot]: the machine kind of the device's
 //! packages (`[device] arch`) and the tables that say how the root image reaches the booted image's RAM
-//! (`[install.connection]`, `[install.root]`, `[install.way_back]`, `[install.lease]`). These types are the one definition: `pack` reads
+//! (`[install.connection]`, `[install.root]`, `[install.way_back]`, `[install.lease.IMAGE]`). These types are the one definition: `pack` reads
 //! them, and a program that validates the rest of the device.toml (lpoco-manifest) keeps them unread and calls
 //! `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of `[device]` no
 //! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse).
@@ -13,6 +13,7 @@ use crate::lease::Lease;
 use crate::part::PartName;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// The machine kind of a device's packages, as the package managers name it: never the host's.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, JsonSchema)]
@@ -59,10 +60,13 @@ pub struct InstallTables {
     pub root_connection: Option<RootConnection>,
     /// How a phone that is in Android is brought to fastboot before the boot (adb reboot bootloader).
     pub from_android: Option<FromAndroid>,
-    /// The boot lease the host keeps while an install's steps run, where the booted image restarts the device by
-    /// itself unless one is ahead: its file on the device, how far ahead each write reaches, how often it is
-    /// written, and the device's hard limit.
-    pub lease: Option<Lease>,
+    /// The boot lease the host keeps while an install's steps run, by the image whose init reads one
+    /// (`[install.lease.IMAGE]`: a booted image that restarts the device by itself unless a lease is ahead): its
+    /// file on the device, how far ahead each write reaches, how often it is written, and the image's hard limit.
+    /// An image with no table here reads no lease, and its plan carries none.
+    #[serde(default)]
+    #[schemars(with = "BTreeMap<String, Lease>")]
+    pub lease: Leases,
     pub root: Option<Root>,
     pub way_back: Option<WayBackCommand>,
     /// The steps that put an image on the device, in order: each writes one output to one named place by one transport,
@@ -248,10 +252,9 @@ pub fn check(text: &str) -> Result<Declaration, String> {
             s.check()
                 .map_err(|e| format!("the declaration: install step {} {e}", n + 1))?;
         }
-        if let Some(l) = &i.lease {
-            l.check()
-                .map_err(|e| format!("the declaration: install lease: {e}"))?;
-        }
+        i.lease
+            .check()
+            .map_err(|e| format!("the declaration: {e}"))?;
     }
     let mut distributions: Vec<&str> = Vec::new();
     for c in &d.composition {
@@ -266,4 +269,61 @@ pub fn check(text: &str) -> Result<Declaration, String> {
             .map_err(|e| format!("the declaration: composition of {} {e}", c.distribution))?;
     }
     Ok(d)
+}
+
+/// `[install.lease.IMAGE]`: the leases a device's images read, each by the name of its image (the name the lab's
+/// `[images.IMAGE]` gives it; that table is the lab's and is not read here).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Leases(BTreeMap<String, Lease>);
+
+impl<'de> Deserialize<'de> for Leases {
+    /// A table of tables. The table of one lease for the whole device (`[install.lease]` with `path`, as osfact
+    /// 0.38 read it) is refused naming the form that replaced it, not as a value of the wrong kind.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Leases, D::Error> {
+        let table = toml::Table::deserialize(d)?;
+        if table.values().any(|v| !v.is_table()) {
+            return Err(serde::de::Error::custom(
+                "[install.lease] is one table per image, [install.lease.IMAGE] (the image whose init reads the lease): a lease of the whole device would be carried by the plans of its images that read none",
+            ));
+        }
+        toml::Value::Table(table)
+            .try_into()
+            .map(Leases)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+impl Leases {
+    /// Whether each lease is named by one word and can be kept by its own values.
+    fn check(&self) -> Result<(), String> {
+        for (image, lease) in &self.0 {
+            if image.is_empty() || image.contains(char::is_whitespace) {
+                return Err(format!(
+                    "install lease of image {image:?}: an image's name is one word"
+                ));
+            }
+            lease
+                .check()
+                .map_err(|e| format!("install lease of image {image}: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// The lease of each image that reads one, by the image's name.
+    pub fn by_image(&self) -> &BTreeMap<String, Lease> {
+        &self.0
+    }
+
+    /// The lease the plan of `image` carries: its own, or none where it declares none. A pack that names no image
+    /// is refused where images declare leases: which plan it makes is not known.
+    pub fn of(&self, image: Option<&str>) -> Result<Option<&Lease>, String> {
+        match image {
+            Some(image) => Ok(self.0.get(image)),
+            None if self.0.is_empty() => Ok(None),
+            None => Err(format!(
+                "[install.lease] declares a lease for {} and the pack names no image: say --image NAME (an image that declares none packs a plan without a lease)",
+                self.0.keys().map(String::as_str).collect::<Vec<_>>().join(", ")
+            )),
+        }
+    }
 }

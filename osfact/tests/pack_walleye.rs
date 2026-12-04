@@ -715,3 +715,43 @@ fn a_way_back_with_a_connection_and_no_command_is_refused_naming_it() {
     .expect_err("refused");
     assert!(said.contains("command"), "{said}");
 }
+
+/// Item install-lease-and-hard-limit-per-image, at the command: the lease is the image's
+/// (`[install.lease.IMAGE]`), and `--image` says which image is packed. The values are google-walleye-lab's
+/// (device.toml at 1e2871e1: [images.proven-4-lease]'s lease; [images.proven-4] reads none).
+#[test]
+fn the_pack_says_the_lease_of_the_image_it_is_told_and_none_for_another() {
+    let dir = scratch("pack-image-lease");
+    fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("device.toml");
+    let lease = "\n[install.lease.proven-4-lease]\npath = \"/run/walleye/lease\"\nreach = 90\nperiod = 30\nhard_limit = 900\n";
+    let text = fs::read_to_string(device()).expect("fixture") + lease;
+    fs::write(&file, text).expect("write");
+    let said = |extra: &[&str]| {
+        let run = pack(&file, &dir.join("parts"), &dir.join("out"), extra);
+        (
+            run.status.success(),
+            String::from_utf8_lossy(&run.stdout).into_owned(),
+            String::from_utf8_lossy(&run.stderr).into_owned(),
+        )
+    };
+    let (ok, out, err) = said(&["--dry-run", "--image", "proven-4-lease"]);
+    assert!(ok, "{out}{err}");
+    assert!(
+        out.contains("lease for image proven-4-lease: /run/walleye/lease every 30 s, 90 s ahead, never past 900 s"),
+        "{out}"
+    );
+    let (ok, out, err) = said(&["--dry-run", "--image", "proven-4"]);
+    assert!(ok, "{out}{err}");
+    assert!(
+        out.contains("lease for image proven-4: none (declared for proven-4-lease)"),
+        "{out}"
+    );
+    let (ok, out, err) = said(&["--dry-run"]);
+    assert!(!ok, "a pack that names no image passed: {out}");
+    assert!(
+        err.contains("--image") && err.contains("proven-4-lease"),
+        "{err}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

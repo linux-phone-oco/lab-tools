@@ -27,6 +27,9 @@ pub struct Request {
     pub with: Vec<String>,
     /// The packages file of an earlier pack (its OUT/packages): the root installs exactly these versions. `--pins`.
     pub pins: Option<PathBuf>,
+    /// The name of the boot image packed, as the device names its images: its plan carries that image's lease
+    /// (`[install.lease.IMAGE]`). `--image`.
+    pub image: Option<String>,
     pub out: PathBuf,
     pub size_mib: u64,
     pub dry_run: bool,
@@ -43,7 +46,7 @@ struct Declared {
 
 /// What the pack does, in order; each step is one named call below.
 pub fn make(req: &Request) -> Result<(), String> {
-    let declared = read_declaration(&req.device_file)?;
+    let declared = read_declaration(&req.device_file, req.image.as_deref())?;
     let distro_file = compose_distribution(req, declared.kernel_tag.as_deref())?;
     rootfs::make(&rootfs::Request {
         distro_file,
@@ -63,21 +66,44 @@ pub fn make(req: &Request) -> Result<(), String> {
     write_plan(req, &declared, &packed)
 }
 
-fn read_declaration(file: &Path) -> Result<Declared, String> {
+fn read_declaration(file: &Path, image: Option<&str>) -> Result<Declared, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (arch, boot) = relations::packable(&file.display().to_string(), &text)?;
     // the plan is made once before any build, only to refuse a declaration it cannot plan from
-    plan_text(&text, &Packed::unmeasured()).map_err(|e| format!("{}: {e}", file.display()))?;
-    let kernel_tag = declaration::check(&text)?
-        .layer
-        .and_then(|l| l.kernel)
-        .map(|k| k.tag);
+    plan_text_for_image(&text, &Packed::unmeasured(), image)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    let decl = declaration::check(&text)?;
+    say(&lease_said(&decl, image)?);
+    let kernel_tag = decl.layer.and_then(|l| l.kernel).map(|k| k.tag);
     Ok(Declared {
         file: file.to_path_buf(),
         text,
         arch,
         boot,
         kernel_tag,
+    })
+}
+
+/// Which lease the plan carries, said before anything is built: an image named with a slip packs a plan without one.
+fn lease_said(decl: &declaration::Declaration, image: Option<&str>) -> Result<String, String> {
+    let Some(tables) = &decl.install else {
+        return Ok("lease: none (the declaration has no [install])".into());
+    };
+    let of = image.map_or(String::new(), |i| format!(" for image {i}"));
+    if let Some(l) = tables.lease.of(image)? {
+        return Ok(format!(
+            "lease{of}: {} every {} s, {} s ahead, never past {} s of uptime",
+            l.path, l.period, l.reach, l.hard_limit
+        ));
+    }
+    let others: Vec<&str> = tables.lease.by_image().keys().map(String::as_str).collect();
+    Ok(if others.is_empty() {
+        format!("lease{of}: none (no image of the device declares one)")
+    } else {
+        format!(
+            "lease{of}: none (declared for {}): the boot ends at the image's own window",
+            others.join(", ")
+        )
     })
 }
 
@@ -195,14 +221,26 @@ fn write_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String
         say(&format!("install: {command}"));
         return Ok(());
     }
-    let text = plan_text(&d.text, packed)?;
+    let text = plan_text_for_image(&d.text, packed, req.image.as_deref())?;
     fs::write(&plan_file, text).map_err(|e| format!("{}: {e}", plan_file.display()))?;
     say(&format!("install: {command}"));
     Ok(())
 }
 
-/// The text of install.toml for one declaration and the images made: what is returned is what `install::read` accepts.
+/// The text of install.toml for one declaration and the images made, of a pack that names no image: refused where
+/// an image of the device declares a lease.
 pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
+    plan_text_for_image(declaration, packed, None)
+}
+
+/// The text of install.toml for one declaration and the images made: what is returned is what `install::read` accepts.
+/// `image_name` is the name of the boot image packed (`--image`): the plan carries that image's lease
+/// (`[install.lease.IMAGE]`), or none where it declares none.
+pub fn plan_text_for_image(
+    declaration: &str,
+    packed: &Packed,
+    image_name: Option<&str>,
+) -> Result<String, String> {
     let decl = declaration::check(declaration)?;
     let boot = Boot::from_declaration(declaration)?;
     let back_wait = boot
@@ -237,7 +275,10 @@ pub fn plan_text(declaration: &str, packed: &Packed) -> Result<String, String> {
         .and_then(|i| i.after)
         .unwrap_or_default();
     let from_android = decl.install.as_ref().and_then(|i| i.from_android.clone());
-    let lease = decl.install.as_ref().and_then(|i| i.lease.clone());
+    let lease = match &decl.install {
+        Some(i) => i.lease.of(image_name)?.cloned(),
+        None => None,
+    };
     let install = match decl.install.as_ref().and_then(|i| i.connection.clone()) {
         None => Install {
             device: decl.device.codename.clone(),

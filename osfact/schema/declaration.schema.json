@@ -666,15 +666,11 @@
           ]
         },
         "lease": {
-          "description": "The boot lease the host keeps while an install's steps run, where the booted image restarts the device by\nitself unless one is ahead: its file on the device, how far ahead each write reaches, how often it is\nwritten, and the device's hard limit.",
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InstallLease"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "description": "The boot lease the host keeps while an install's steps run, by the image whose init reads one\n(`[install.lease.IMAGE]`: a booted image that restarts the device by itself unless a lease is ahead): its\nfile on the device, how far ahead each write reaches, how often it is written, and the image's hard limit.\nAn image with no table here reads no lease, and its plan carries none.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/InstallLease"
+          }
         },
         "root": {
           "anyOf": [
@@ -818,7 +814,7 @@
       ]
     },
     "InstallLease": {
-      "description": "`[install.lease]`: the lease the host keeps while the plan's steps run.",
+      "description": "`[install.lease.IMAGE]` of a declaration, `[install.lease]` of a plan: the lease the host keeps while the plan's steps run.",
       "type": "object",
       "properties": {
         "path": {
@@ -838,7 +834,7 @@
           "minimum": 0
         },
         "hard_limit": {
-          "description": "The device's hard limit: the uptime, in seconds, past which no lease holds its boot. A plan whose declared\nbounds sum past it is refused, as is a `reach` not short of it.",
+          "description": "The image's hard limit: the uptime, in seconds, past which no lease holds its boot. A plan whose declared\nbounds sum past it is refused, as is a `reach` not short of it.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
