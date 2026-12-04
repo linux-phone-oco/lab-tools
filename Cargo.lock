@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-attended"
-version = "0.47.29"
+version = "0.47.30"
 dependencies = [
  "argenv-resolve",
  "lpoco-manifest 0.63.2",
