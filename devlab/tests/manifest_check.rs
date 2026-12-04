@@ -142,3 +142,30 @@ fn a_misspelled_osfact_key_is_refused_through_osfact_naming_it() {
         "{err}"
     );
 }
+
+/// A boot lease is one image's (item install-lease-and-hard-limit-per-image): osfact reads the lease, the manifest
+/// the images, and the check holds the two together. The values are google-walleye-lab's (device.toml at 1e2871e1:
+/// [images.proven-4-lease] and its lease).
+const LEASE: &str = "[install.connection]\naddress = \"172.16.43.1\"\nshell_port = 23\nwait = 60\n\
+    [install.lease.proven-4-lease]\npath = \"/run/walleye/lease\"\nreach = 90\nperiod = 30\nhard_limit = 900\n";
+
+#[test]
+fn a_lease_of_a_declared_image_passes() {
+    let s = Scratch::new("lease-ok");
+    let image = "[images.proven-4-lease]\npath = \"images-proven-4-lease/boot-proven-4-lease.img\"\nself_reboot_window = 180\n";
+    let f = s.file(&format!("{CONNECTED}{ROOT}{LEASE}{image}"));
+    let (code, out, err) = with_device(&s, &f);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_lease_of_an_image_the_manifest_does_not_declare_is_refused_naming_it() {
+    let s = Scratch::new("lease-no-image");
+    let f = s.file(&format!("{CONNECTED}{ROOT}{LEASE}"));
+    let (code, out, err) = with_device(&s, &f);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        err.contains("install.lease.proven-4-lease") && err.contains("[images.proven-4-lease]"),
+        "{err}"
+    );
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A boot lease, kept by the host while an install plan works (`[install.lease]`). A boot image that restarts the
+//! A boot lease, kept by the host while an install plan works (`[install.lease.IMAGE]`, the image whose init reads it). A boot image that restarts the
 //! device by itself (a deadman: its watchdog petter stops) may read a lease: one line in a file of the device, a
 //! deadline in whole seconds of the device's own uptime. While the deadline is ahead the boot is held; a host that
 //! goes quiet is followed by the device's own fall back. The host owns the lease and the device only reads it, so
@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 /// answered already, and a write that hangs must not outlast the lease it renews by much.
 const WRITE_S: u32 = 10;
 
-/// `[install.lease]`: the lease the host keeps while the plan's steps run.
+/// `[install.lease.IMAGE]` of a declaration, `[install.lease]` of a plan: the lease the host keeps while the plan's steps run.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "InstallLease")]
@@ -39,7 +39,7 @@ pub struct Lease {
     /// Seconds between two writes, on a fixed beat. `reach` is more than two of them and the 10 s one write may
     /// take, so one lost write does not let the lease lapse.
     pub period: u32,
-    /// The device's hard limit: the uptime, in seconds, past which no lease holds its boot. A plan whose declared
+    /// The image's hard limit: the uptime, in seconds, past which no lease holds its boot. A plan whose declared
     /// bounds sum past it is refused, as is a `reach` not short of it.
     pub hard_limit: u32,
 }
@@ -62,7 +62,7 @@ impl Lease {
         }
         if self.reach >= self.hard_limit {
             return Err(format!(
-                "reach {} s is not short of hard_limit {} s: no lease holds the boot past the device's hard limit",
+                "reach {} s is not short of hard_limit {} s: no lease holds the boot past the image's hard limit",
                 self.reach, self.hard_limit
             ));
         }

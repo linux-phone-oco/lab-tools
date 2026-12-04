@@ -203,7 +203,7 @@
       ]
     },
     "InstallLease": {
-      "description": "`[install.lease]`: the lease the host keeps while the plan's steps run.",
+      "description": "`[install.lease.IMAGE]` of a declaration, `[install.lease]` of a plan: the lease the host keeps while the plan's steps run.",
       "type": "object",
       "properties": {
         "path": {
@@ -223,7 +223,7 @@
           "minimum": 0
         },
         "hard_limit": {
-          "description": "The device's hard limit: the uptime, in seconds, past which no lease holds its boot. A plan whose declared\nbounds sum past it is refused, as is a `reach` not short of it.",
+          "description": "The image's hard limit: the uptime, in seconds, past which no lease holds its boot. A plan whose declared\nbounds sum past it is refused, as is a `reach` not short of it.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
