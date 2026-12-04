@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.43](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.59.42...lpoco-layer-v0.59.43) - 2026-12-04
+
+### Fixed
+
+- *(osfact)* the emulator pin moves to qemu-aarch64 11.0.5-r0 (Alpine's mirror dropped 11.0.3-r0) ([#774](https://github.com/linux-phone-oco/lab-tools/pull/774))
+
 ## [0.59.42](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.59.41...lpoco-layer-v0.59.42) - 2026-12-04
 
 ### Added
