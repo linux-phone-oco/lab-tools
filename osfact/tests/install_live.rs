@@ -558,3 +558,62 @@ fn a_check_that_holds_on_its_third_try_passes_within_its_wait_and_the_default_is
         .join("\n")
         .contains("tried every second for 10 s"));
 }
+
+/// Which connection, counted from 0, was sent which line.
+type Told = Arc<Mutex<Vec<(usize, String)>>>;
+
+/// A shell that takes every connection, each served by a thread of its own, and keeps which connection was sent
+/// which line (the device's telnetd takes more than one session: an install with a lease opens two).
+fn shells() -> (u16, Told) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let told: Told = Arc::default();
+    let keep = told.clone();
+    std::thread::spawn(move || {
+        for (n, c) in l.incoming().enumerate() {
+            let (mut c, keep) = (c.unwrap(), keep.clone());
+            std::thread::spawn(move || {
+                let mut lines = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                while {
+                    line.clear();
+                    lines.read_line(&mut line).unwrap_or(0) > 0
+                } {
+                    let cmd = line.trim_end().to_string();
+                    let mut say = format!("{cmd}\r\n");
+                    if cmd.starts_with("printf '\\n__OS''FACT") {
+                        say.push_str("\r\n/ # __OSFACT 0\r\n");
+                    } else {
+                        keep.lock().unwrap().push((n, cmd));
+                    }
+                    c.write_all(say.as_bytes()).unwrap();
+                }
+            });
+        }
+    });
+    (port, told)
+}
+
+/// Item osfact-install-plan-renews-a-lease: the lease is written beside the steps, so the live device opens a second
+/// shell session of its own; what is asked of one never goes down the other.
+#[test]
+fn the_live_devices_second_connection_is_a_shell_session_of_its_own() {
+    let (port, told) = shells();
+    let mut d = live(port);
+    d.connect(5).unwrap();
+    let mut own = d.second().unwrap();
+    own.connect(5).unwrap();
+    assert_eq!(own.shell("echo lease", 5).unwrap().status, 0);
+    assert_eq!(d.shell("echo step", 5).unwrap().status, 0);
+    assert_eq!(own.shell("echo lease again", 5).unwrap().status, 0);
+    let mut told = told.lock().unwrap().clone();
+    told.sort();
+    assert_eq!(
+        told,
+        [
+            (0, "echo step".to_string()),
+            (1, "echo lease".to_string()),
+            (1, "echo lease again".to_string())
+        ]
+    );
+}

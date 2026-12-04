@@ -665,6 +665,17 @@
             }
           ]
         },
+        "lease": {
+          "description": "The boot lease the host keeps while an install's steps run, where the booted image restarts the device by\nitself unless one is ahead: its file on the device, how far ahead each write reaches, how often it is\nwritten, and the device's hard limit.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallLease"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "root": {
           "anyOf": [
             {
@@ -804,6 +815,41 @@
         "reboot",
         "fastboot",
         "wait"
+      ]
+    },
+    "InstallLease": {
+      "description": "`[install.lease]`: the lease the host keeps while the plan's steps run.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The file of the device the deadline is written to, absolute: the same path in the booted image and in the\nroot once it has taken over (its folder is made by the write).",
+          "type": "string"
+        },
+        "reach": {
+          "description": "Seconds ahead of the device's uptime each write sets the deadline: a quiet host is followed by the device's\nfall back within this. Short of what the device's reader takes (a deadline further ahead is refused there).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "period": {
+          "description": "Seconds between two writes, on a fixed beat. `reach` is more than two of them and the 10 s one write may\ntake, so one lost write does not let the lease lapse.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hard_limit": {
+          "description": "The device's hard limit: the uptime, in seconds, past which no lease holds its boot. A plan whose declared\nbounds sum past it is refused, as is a `reach` not short of it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "reach",
+        "period",
+        "hard_limit"
       ]
     },
     "Root": {

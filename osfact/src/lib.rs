@@ -22,6 +22,7 @@ pub mod init;
 pub mod initsys;
 pub mod install;
 pub mod layer;
+pub mod lease;
 pub mod log;
 pub mod mechanism;
 pub mod namespace;
