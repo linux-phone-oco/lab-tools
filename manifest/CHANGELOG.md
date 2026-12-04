@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.64.0...lpoco-manifest-v0.64.1) - 2026-12-04
+
+### Added
+
+- *(osfact)* an install plan renews a device's boot lease while it works, and lets it lapse ([#767](https://github.com/linux-phone-oco/lab-tools/pull/767))
+
 ## [0.64.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.63.8...lpoco-manifest-v0.64.0) - 2026-12-03
 
 ### Added

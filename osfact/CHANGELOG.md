@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.37.2...osfact-v0.38.0) - 2026-12-04
+
+### Added
+
+- *(osfact)* an install plan renews a device's boot lease while it works, and lets it lapse ([#767](https://github.com/linux-phone-oco/lab-tools/pull/767))
+
 ## [0.37.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.37.1...osfact-v0.37.2) - 2026-12-03
 
 ### Fixed
