@@ -448,7 +448,7 @@ writes `NAME-VERSION.tar.gz` (the same bytes every time: sorted names, root owne
 ## lpoco host: the lab host prepared from declarations
 
 `lpoco-host` (run as `lpoco host ...`) prepares the machine the lab runs on from two declarations: the lab's own
-`lab.toml` (`--lab FILE` / `LPOCO_LAB`; default `~/Projects/lab-machine/lab.toml`: `devices` a glob or a list of globs, default
+`lab.toml` (`--lab FILE` / `LPOCO_LAB`; default `~/Projects/grenudi/lab-machine/lab.toml`: `devices` a glob or a list of globs, default
 `~/Projects/linux-phone-oco/*/device.toml`; `root` a prefix; `[tools]` each host tool at its pin) and each device's
 `device.toml` `[host]` (`modules`, and a `[[host.gadget]]` per `serial` with `access = ["block", "tty"]`).
 A top-level `gadget_group = "users"` in `lab.toml` (a group the lab user already holds, so no re-login) adds `GROUP` and `MODE="0660"` to

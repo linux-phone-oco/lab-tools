@@ -74,7 +74,7 @@ contract! {
         ty: Type::String,
         arg: Some(Arg { value_name: "FILE", ..Arg::long("lab") }),
         env: Some(Env::new("LPOCO_LAB")),
-        summary: "The lab's own declaration, lab.toml (~/Projects/lab-machine/lab.toml when none is given).",
+        summary: "The lab's own declaration, lab.toml (~/Projects/grenudi/lab-machine/lab.toml when none is given).",
         ..Input::EMPTY
     };
 

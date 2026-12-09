@@ -45,7 +45,7 @@ impl Lab {
             )
             .env(
                 "LPOCO_LAB",
-                self.dir.join("home/Projects/lab-machine/lab.toml"),
+                self.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
             )
             .env("LPOCO_FS_ROOT", self.dir.join("fs"))
             .output()
@@ -129,7 +129,7 @@ fn lab(name: &str, releases_toml: &str) -> Lab {
         git(&r, &["push", "-q", "origin", "HEAD:main"]);
     }
     fs::write(l.repo("dirty").join("first"), "edited").unwrap();
-    let lab_dir = dir.join("home/Projects/lab-machine");
+    let lab_dir = dir.join("home/Projects/grenudi/lab-machine");
     fs::create_dir_all(&lab_dir).unwrap();
     fs::write(
         lab_dir.join("lab.toml"),
