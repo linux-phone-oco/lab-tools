@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.39.1...osfact-v0.39.2) - 2026-12-09
+
+### Fixed
+
+- *(osfact)* apk-tools-static 3.0.9-r0 falls back to our kept copy when the mirror drops it ([#786](https://github.com/linux-phone-oco/lab-tools/pull/786))
+
+### Other
+
+- *(osfact)* the never-listening receiver port is held bound, so no test beside it gets it ([#784](https://github.com/linux-phone-oco/lab-tools/pull/784))
+- lab-tools' checks declared once, in the Makefile's land-check; ci.yml runs only make ([#783](https://github.com/linux-phone-oco/lab-tools/pull/783))
+
 ## [0.39.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.39.0...osfact-v0.39.1) - 2026-12-04
 
 ### Added
