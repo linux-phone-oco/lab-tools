@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The package-format interface: what a format must say for osfact to make a root tree from a profile without
 //! root. A format is a name in a profile (`format = "apk"`); its adapter lives in its own module (`apk`), so a
 //! second format (deb) is one more adapter and one more line in `for_format`, and nothing else changes.

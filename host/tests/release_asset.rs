@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The family's x86_64 programs come from the release's assets (decision 2026-11-19-host-follows-releases (a)):
 //! prepare fetches NAME-x86_64-unknown-linux-gnu and its .sha256 from the tag's release, installs the file only
 //! when the hash matches, refuses a wrong one, and builds with cargo when the release has no asset. The release

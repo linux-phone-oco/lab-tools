@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Image ensure: an image of `[images.NAME]` by its declared sha256, from Nix's store, else from the file://
 //! cache, else from a seed folder (a file that is the image), else built from its recipe in Nix's sandbox as a
 //! fixed-output derivation, so Nix itself refuses a result that is not the declared sha256 (decision

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco host releases` (decision 2026-11-28-bump-prs-land-without-a-session): a user timer lands a repository's
 //! waiting release PR with `land --release`, so no session spends a turn on it. The clones are real git
 //! repositories; `gh` prints a captured `gh pr list --json number,headRefName` (tests/fixtures/gh-pr-list-open.json,

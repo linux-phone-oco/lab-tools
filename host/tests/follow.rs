@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco host follow` (decision 2026-11-19-host-follows-releases (b)): a user timer sees a newer family release,
 //! waits for a window where every phone's keeper lease is free, installs it, runs the new host's check, steps back
 //! on a failing check or a release that needs root, and lands the lab.toml pin bump. The lab is a real git

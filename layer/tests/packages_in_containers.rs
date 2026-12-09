@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The packages `lpoco-layer pack` writes, installed by each base's own package manager in a container
 //! (proof: lpoco-layer-pack, bootimg-trigger-per-base): the real nfpm builds an apk, a deb, an rpm and an
 //! archlinux package of one fixture layer; apk, apt, dnf and pacman install them; the files stand where the layer

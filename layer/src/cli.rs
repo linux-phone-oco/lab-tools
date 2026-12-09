@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! lpoco-layer's invocation surface, declared once with argenv: its command, its arguments and the environment
 //! variables it reads. Run as `lpoco layer ...`.
 //!

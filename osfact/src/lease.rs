@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A boot lease, kept by the host while an install plan works (`[install.lease.IMAGE]`, the image whose init reads it). A boot image that restarts the
 //! device by itself (a deadman: its watchdog petter stops) may read a lease: one line in a file of the device, a
 //! deadline in whole seconds of the device's own uptime. While the deadline is ahead the boot is held; a host that

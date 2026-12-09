@@ -1,5 +1,4 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # OpenRC script of the lpoco-console-scale package (linux-phone-oco/lab-tools): once at boot, console-scale reads the
 # panel's physical size from the framebuffer and sets the console font on each VT (docs decision
 # 2026-12-01-console-scale-from-the-panels-own-size-at-boot). A panel that reports no size leaves the font as it is.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! image-avb-footer-in-rust, review findings: a footer that lies about its sizes is an error, never a panic.
 //! The images are made here: a footer at the end pointing at a vbmeta blob whose header fields are set to
 //! the values named (the layout is avbtool 1.4.0's: footer @12 original, @20 offset, @28 size; vbmeta @12

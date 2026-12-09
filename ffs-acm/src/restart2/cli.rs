@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! restart2's invocation surface, declared once with argenv.
 //!   restart2 --command STRING [--dry-run]
 

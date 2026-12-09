@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The kernel of a phone from its named list of topics (decisions 2026-11-23-structure-kernel-topics-and-integration
 //! and 2026-11-23-structure-git-flows-run-on-rhizoid): the record checks lab-tools owns run first, then
 //! `rhizoid assemble` merges the list into an int/ tag; once an image names that tag it is pushed and rhizoid's

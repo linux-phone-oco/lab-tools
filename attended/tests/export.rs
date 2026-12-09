@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-attended export NAME`: a procedure's checks as a LAVA test definition others' labs can run (decision
 //! 2026-11-19-procedures-reflect-and-lift, part 4; backlog item attended-export). The procedure is the real
 //! example (examples/attended.rs) run by rust-script; the phone is never reached, so a stand-in devlab that

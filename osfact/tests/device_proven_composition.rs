@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-device-proven-composition: a device's declaration lists the parts an image of one
 //! distribution takes, each with the run that proved it on that device, commons parts included; composing the image
 //! gives each part its run. The test starts from a device.toml, not from a hand-written plan.

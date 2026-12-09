@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item alpine-neard-packaged (its first part: neard in a repository of ours): the package's declaration
 //! and recipe agree with each other and with lpoco-health's, so the conveyor delivers neard into the one signed
 //! repository, and its OpenRC script is the init script the test root will enable.

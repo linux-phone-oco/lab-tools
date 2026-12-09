@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The boot trigger of an `android-bootimg` layer (proof: bootimg-trigger-per-base): one script rewrites the phone's
 //! boot.img when a kernel is installed, and each base gets the trigger it has - a kernel-install plugin (deb, rpm),
 //! a libalpm hook (archlinux), a kernel-hooks.d script on Alpine (plain Alpine: no boot-deploy).

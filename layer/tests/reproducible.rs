@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-layer pack` makes the same bytes from the same layer (proof: layer-pack-reproducible): nfpm stamps the
 //! time into its packages, so pack gives it SOURCE_DATE_EPOCH - the one given, else the layer's commit time.
 //! Source for the variable: https://reproducible-builds.org/specs/source-date-epoch/ (nfpm reads it; two packs of

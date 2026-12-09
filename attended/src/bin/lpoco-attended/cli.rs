@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! lpoco-attended's invocation surface, declared once with argenv. Run as `lpoco attended ...`.
 //!
 //!   lpoco-attended new NAME [--device FILE]          write procedures/NAME.rs for the repo's device, ready to run

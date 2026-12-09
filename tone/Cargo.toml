@@ -4,7 +4,7 @@ name = "lpoco-tone"
 version = "0.60.3"
 edition = "2021"
 description = "Make a test tone, and find it in a recording - so a device's speaker can test its microphone"
-license = "MIT OR Apache-2.0"
+license = "0BSD"
 
 [features]
 default = ["cli"]

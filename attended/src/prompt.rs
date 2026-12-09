@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Where the author's answer can come from: the terminal, or a file another session writes. A pending prompt is
 //! written to DIR/prompt (mode 0600: what to do, what to check, until when it waits) and DIR/answer is polled;
 //! whichever answers first is taken and says who answered. DIR is ~/.cache/lpoco-attended/DEVICE.

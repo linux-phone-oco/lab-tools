@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What the lab machine's own kernel log says about the phone's USB device while a try waits for it
 //! (backlog kernel-try-usb-timeline): a phone that froze after its reboot stays connected on the host
 //! with no new enumeration, a phone that is coming up enumerates twice (initramfs, then systemd), a phone

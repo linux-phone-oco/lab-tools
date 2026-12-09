@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The user namespace a root is built in (decision 2026-11-30-osfact-runs-package-scripts-under-qemu-user-in-a-user-
 //! namespace): the user's subordinate ids mapped, a mount namespace of its own, the package tool run as that
 //! namespace's root so the packages' install scripts run and the owners they set are real; and, when the root's

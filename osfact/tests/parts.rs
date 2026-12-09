@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-part-unit: an image is one distribution built for one device from parts. The device's parts
 //! and the commons' compose with one shared distribution into the profile walleye builds its root from today, and the
 //! composing rules refuse what they must, naming both sides.

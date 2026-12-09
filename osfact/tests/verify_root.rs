@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-verify-root (docs decision 2026-12-02-system-relations-are-osfact-s-typed-model, point 2):
 //! `osfact verify --root DIR|TARBALL` checks a built root against its composition - each package in the format's own
 //! database, each service switched on in the init's own shape, each file, the os-release - and prints one

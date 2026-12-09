@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `[[host.gadget]] usb_id`: the vendor:product the phone shows on the host's USB bus, so a procedure reads it
 //! from the device instead of carrying it.
 

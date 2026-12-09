@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item lpoco-health-service-reads-crashed-in-rc-status: on a real OpenRC (an Alpine container), the
 //! packaged script health/suite/lpoco-health.initd starts `lpoco-health after-boot`, the report is written, and the
 //! service then reads `started` - never `crashed` - in `rc-service status` and `rc-status`; `stop` ends a wait still

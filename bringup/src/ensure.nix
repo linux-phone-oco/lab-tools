@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # One image of a recipe as a fixed-output derivation: the control image with parts swapped in by
 # `lpoco-bringup image swap`, and Nix refuses a result whose sha256 is not the declared one (outputHash).
 # With `rebuild` set it is a plain derivation, held to nothing: `image ensure --rebuild` compares the result itself.

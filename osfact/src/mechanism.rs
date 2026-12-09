@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The mechanisms a distribution's `[package]` table names (decision 2026-12-01-osfact-package-behaviour-names-a-mechanism):
 //! each is implemented once here, named by the tool and never by the distribution, so a new distribution that uses
 //! one is a file, not code. The set is closed (the types of `distro`); a name outside it is refused when the file is

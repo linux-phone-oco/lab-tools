@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco host clones` (backlog host-clones-fresh): a user timer fast-forwards every shared clone under the declared
 //! folders that is clean and on main, and leaves a dirty, detached, off-main or diverged one alone, naming it. The
 //! clones are real git repositories against a real bare origin; systemctl is a stub that records its calls.

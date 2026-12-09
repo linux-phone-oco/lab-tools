@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Item manifest-breaking-change-keeps-followers-landing: a form of device.toml that a breaking release replaced is
 //! read one breaking release more, with a warning that names it, the form that replaced it and the release that
 //! refuses it - and from that release on it is refused by itself.

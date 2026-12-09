@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The install command's dry run (item osfact-walleye-alpine-skeleton): from an install.toml it lists the
 //! commands - fastboot boot of the image from RAM, then the way back - and it refuses a plan that flashes.
 //! Fixtures: tests/fixtures/plans, taken from google-walleye-lab's device.toml ([fastboot], [boot] back_wait).

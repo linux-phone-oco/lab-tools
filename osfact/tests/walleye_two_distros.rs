@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The failing test of osfact (item image-factory-any-distro-any-phone, decision 2026-11-27-osfact-own-rust-in-lab-tools):
 //! the same google-walleye declaration packs an installable walleye image for Alpine and for Debian, each with its
 //! install command. It fails until osfact packs (item osfact-walleye-two-distros), and it needs what a build needs:

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A phone that boots more than one system declares a connection for each (decision
 //! 2026-11-26-a-phone-that-boots-more-than-one-system-declares): [connection] is the default, [connections.NAME]
 //! the others, of the same shape; what cannot work is refused naming the connection.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Item osfact-install-plan-renews-a-lease: a device whose boot image restarts the phone by itself unless a host
 //! keeps a lease ahead declares the lease in `[install.lease.IMAGE]` of device.toml, by the image that reads it; `pack` carries it into that image's plan, and
 //! `install now` writes it every `period` seconds while its steps run - over the ramdisk's shell, then over the

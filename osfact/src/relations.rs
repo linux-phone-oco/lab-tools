@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What each file refers to exists. The types refuse a misspelled key and a value of the wrong kind; this module
 //! checks the relations between files and tables - a profile's package format has an adapter, a declaration's boot
 //! format has one and its device tree is among the parts, a plan's images are the files whose sha256 it names.

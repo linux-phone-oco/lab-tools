@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The invocation surface every attended procedure has, declared once with argenv: its arguments and the
 //! environment variables the library reads. A lane's entry file declares none of it.
 //!

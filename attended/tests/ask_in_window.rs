@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A person's answer never races the booted image's own reboot (item attended-ask-outlasts-boot-fallback; walleye's
 //! run 30, research walleye-touch-guided-run-30-no-answer-glass-not-drawn in google-walleye-lab's base: the ok came
 //! 166 s after the ask, the image restarts itself at 180 s, the test never drew). An ask of a person inside an

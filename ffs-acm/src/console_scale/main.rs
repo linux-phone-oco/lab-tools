@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! console-scale: at boot, set the console's font from the panel's own physical size (docs decision
 //! 2026-12-01-console-scale-from-the-panels-own-size-at-boot). Reads the panel, chooses by phoc's rule, sets each VT's font.
 

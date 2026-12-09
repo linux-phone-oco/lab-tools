@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! osfact's first release, osfact-v0.1.0 (decision 2026-11-28-osfact-is-first-released-with-the-walking-skeleton-s):
 //! release-plz releases it on its own tag, and the assets workflow attaches its x86_64 binary and the sha256,
 //! as it does for the lpoco family, so a keeper installs a pinned release (item osfact-first-release).

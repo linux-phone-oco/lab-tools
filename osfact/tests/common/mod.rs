@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The paths every osfact test starts from, spelled once: the crate's directory and the shared Alpine distribution.
 //! Compile-time `env!` is right here: argenv declares a program's invocation, and a test is not one.
 #![allow(dead_code)] // each test crate uses its own few of these

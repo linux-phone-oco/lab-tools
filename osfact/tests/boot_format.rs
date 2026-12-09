@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The boot-format interface (item osfact-boot-adapter): the declaration's [boot] table is read, the format it
 //! names (android-bootimg) packs a kernel and ramdisk into an image, and the same format counts that image back
 //! against the declaration. Inputs: tests/fixtures/google-walleye/device.toml (the declaration, copied from the

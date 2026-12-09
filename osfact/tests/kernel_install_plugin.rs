@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-layer-packing-seam, "pin the kernel-install script body": the plugin osfact's
 //! `kernel-install` boot trigger writes is run by sh, against a stub of the image script, and what it passes on is
 //! checked. Where each expected value comes from (a check names its source):

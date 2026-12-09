@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The ramdisk of an image, generated from its parts (item osfact-ramdisk-from-parts): each part lists what it needs
 //! in the ramdisk - the modules the kernel loads early, the files and links - and composing joins the lists; this
 //! module turns the union into the cpio spec (gen_init_cpio's lines, read by lpoco-bringup's initramfs build) and the

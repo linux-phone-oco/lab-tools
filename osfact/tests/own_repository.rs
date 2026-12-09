@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-own-apk-repository: a profile names one more apk repository of ours with its public key;
 //! the build gives apk the repository (`-X`) and the key (in the keys dir it trusts), and the test root installs neard
 //! from it and enables it in `default`.

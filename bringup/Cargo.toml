@@ -4,7 +4,7 @@ name = "lpoco-bringup"
 version = "0.60.3"
 edition = "2021"
 description = "lpoco bringup: the host side of bringing a phone up - boot images made, read and checked against the device's manifest"
-license = "MIT OR Apache-2.0"
+license = "0BSD"
 
 [lib]
 name = "lpoco_bringup"

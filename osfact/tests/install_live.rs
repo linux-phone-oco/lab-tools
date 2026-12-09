@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The real device of an install run (`device::Live`) against a stand-in on the loopback: a shell that sends
 //! telnet negotiation bytes, echoes the lines it is sent as a pty does, ends each command with its marker and
 //! answers the few commands the run asks; and a receiver that keeps what is pushed to it. It proves the shell's

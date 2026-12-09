@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a check's source may be, and whether it holds: a research row (`research:ID`), a doc (`.md`) or a file of
 //! text a phone printed (under a `research` folder), read from the folder of the device's `device.toml`.
 

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What every test that runs an attended procedure shares: the run is never allowed to fall back to the author's
 //! real notify file (~/.config/lpoco-attended/notify), which would publish a fixture's prompts to his phone
 //! (the flood of 2026-11-28). A test that wants a notify file names it itself, after `quiet`.

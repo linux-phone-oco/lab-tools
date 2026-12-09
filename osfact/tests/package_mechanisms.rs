@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-layer-packing-seam, stage 2b (decision 2026-12-01-osfact-package-behaviour-names-a-mechanism):
 //! what a package format does differently is a typed `[package]` key whose value names a mechanism from a closed set;
 //! an unknown one is refused at read, and each mechanism is implemented once in osfact.

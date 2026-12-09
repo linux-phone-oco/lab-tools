@@ -4,7 +4,7 @@ name = "lpoco-host"
 version = "0.60.3"
 edition = "2021"
 description = "lpoco host: the lab host prepared from the lab's and each device's declarations - udev access for gadget serials, modules, the host's tools at their pins"
-license = "MIT OR Apache-2.0"
+license = "0BSD"
 
 [lib]
 name = "lpoco_host"

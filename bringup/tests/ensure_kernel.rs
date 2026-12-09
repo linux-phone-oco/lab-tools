@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! image-recipe-kernel-from-int-tag: `lpoco-bringup image ensure NAME` for a `[kernel_builds.NAME]` builds the kernel
 //! file from its tag's commit in Nix's sandbox as a fixed-output derivation (decision
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths). The tree here is a stand-in with the kernel's interface

@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # The hardware-test layer is quiet: a phone that booted it (the image at multi-user.target, no phone shell -
 # decision 2026-11-19-hardware-test-layer) runs no shell process, so no shell's own sleep, sound or session
 # can disturb a hardware test. The runner says which layer the phone booted (LPOCO_BOOTED: test, shell or

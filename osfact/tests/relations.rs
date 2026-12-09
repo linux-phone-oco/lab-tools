@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `osfact check`: what each file refers to exists - a profile's package format, a declaration's boot format and
 //! device tree, a plan's images and their sha256 - failing with the file and field named. The inputs are osfact's
 //! own fixtures (alpine's profile and walleye's declaration are the ones the packs read); fedora's distribution names

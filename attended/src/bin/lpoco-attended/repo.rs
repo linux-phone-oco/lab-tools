@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The device repo the procedures belong to: the folder of its device.toml, its codename, its procedures/.
 
 use lpoco_manifest::Manifest;

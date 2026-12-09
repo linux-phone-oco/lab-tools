@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item lpoco-health-and-ours-as-deb: lpoco-health, lpoco-console-scale and neard are packed as .deb by
 //! nfpm, beside their apks, each with its systemd unit, and osfact composes the parts that name them for Debian.
 //!

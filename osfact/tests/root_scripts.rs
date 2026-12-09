@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The failing test of item osfact-scripts-in-user-namespace (decision
 //! 2026-11-30-osfact-runs-package-scripts-under-qemu-user-in-a-user-namespace): a root built for another machine kind
 //! gets what its packages' install scripts make - users, groups, owners, links - because the scripts run, under

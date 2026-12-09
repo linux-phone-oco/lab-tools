@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-services-and-names-neutral: one modem part, named once, enables its services in an Alpine
 //! root as runlevel links and in a Debian root as a systemd preset, and its packages are resolved per distribution.
 //!

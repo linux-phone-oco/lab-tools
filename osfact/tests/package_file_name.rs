@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Stage 2b of item osfact-layer-packing-seam (decision 2026-12-01-osfact-package-behaviour-names-a-mechanism, (a)):
 //! the file a package is written to is a template of the distribution's `[package]` table, not a branch on the format.
 //!

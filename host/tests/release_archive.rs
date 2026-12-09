@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A tool whose release ships a tar.gz and a checksums file, not a bare binary (backlog nfpm-on-the-lab-host):
 //! `[tools.nfpm]` adds `checksums` (the release's file of `HASH  NAME` lines) and `member` (the file in the archive);
 //! prepare fetches both, finds the archive's line, installs the member only when the archive's hash matches, stamps

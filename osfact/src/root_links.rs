@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a root made without running the packages' install scripts still needs: the links such a script would make
 //! (the root is built on one machine kind for another, so no script of it can run). The profile names each list a
 //! package ships (`[[link_list]]`: the list's path in the root and the target every listed path links to) and the

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item lpoco-awake-openrc (the package and part half): the lpoco-health package ships the keep-awake
 //! service's OpenRC script in its `-openrc` subpackage at /etc/init.d/lpoco-awake, and a root composed for Alpine with the
 //! commons part health/awake lists it in the default runlevel. (The check that asks rc-service is

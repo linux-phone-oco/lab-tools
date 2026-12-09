@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The firmware service and the init's preset answer, in osfact (item osfact-layer-packing-seam, stage 2c).
 //!
 //! Where each expected value comes from (a check names its source): the package's name, files, modes and dependency are

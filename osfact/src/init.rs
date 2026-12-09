@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `osfact init`: writes the known tree of a new device or distribution (design.md section 6), each file with its
 //! `#:schema` line and a `for` to fill. It writes what is not there and refuses a file that is: nothing is replaced.
 

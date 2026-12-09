@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-file-paths-checked: a `[[file]]` path that is absolute, escapes with `..`, is empty or
 //! repeats is refused when the profile (or a part) is read, naming the path.
 //!

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a root keeps of the packages' install scripts and what it must not: the same bytes twice, and nothing that
 //! names one machine. After the scripts ran, osfact removes the tools' backup files, empties the files the profile
 //! calls per machine (emptied or removed, as the distribution says) and sets the last-change day of the shadow file to the build's fixed day. Unix file formats

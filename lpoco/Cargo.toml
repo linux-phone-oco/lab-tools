@@ -4,7 +4,7 @@ name = "lpoco"
 version = "0.60.3"
 edition = "2021"
 description = "lpoco: one front door for the linux-phone-oco tools - `lpoco NAME args` runs `lpoco-NAME`"
-license = "MIT OR Apache-2.0"
+license = "0BSD"
 
 [dependencies]
 argenv-resolve = "0.4"

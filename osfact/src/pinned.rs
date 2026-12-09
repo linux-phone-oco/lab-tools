@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The versions a root holds, and a later root pinned to them. The root build writes the version of every installed
 //! package into the root (`usr/share/osfact/packages`, one line `package NAME VERSION`, by name), read from the
 //! format's own database once the install ran; the pack keeps a copy as OUT/packages. Given back to a later pack

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-part-console-readable: the commons part console/readable carries the console-scale step for any
 //! distribution - the packages the step and its check need, and the step's own boot service - and walleye's device parts
 //! compose with it. (The step's rule is tested in ffs-acm/tests/console_scale.rs; the check on a booted root is

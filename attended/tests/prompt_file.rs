@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The person backend's second way to be answered: a pending prompt is written to DIR/prompt (mode 0600) and
 //! DIR/answer is polled, the terminal answering too, whichever comes first. The procedure is the example, run by
 //! rust-script against this checkout, with a stand-in phone.

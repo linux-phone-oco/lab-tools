@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of bootimg-trigger-per-base, in a container per base: the files the packager is told to install are
 //! put in place, the base's own trigger runs on a new kernel (kernel-install on Fedora and Debian, pacman's libalpm
 //! on Arch) and the boot.img it leaves is counted by `lpoco-bringup image check` against the manifest, the dtb

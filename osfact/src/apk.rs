@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The apk adapter of the package-format interface: apk-tools-static installs into a directory as the root of a user
 //! namespace of the build, scripts and triggers included, checked against the distro's keys.
 //! The source of every argument is named in tests/rootfs_apk.rs (its header).

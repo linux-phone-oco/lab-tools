@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A run ended by a signal (SIGINT, SIGTERM, SIGHUP) is a run that failed: the handlers only note which signal came,
 //! and the run reads it between its calls (a call waited on, a prompt waited on, the start of a step), so the way
 //! backs owed run on the run's own thread as they do for a step that returned an error. Once the way backs have

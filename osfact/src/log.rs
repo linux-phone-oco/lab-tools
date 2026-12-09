@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The run's log: every operation an install run asks of the device - each shell line sent and the device's answer
 //! with its status, the push, the boot, the way back - written to one file as it happens, each with the seconds
 //! since the run began. A run that stops says which file to read (osfact's second phone run could not tell why its

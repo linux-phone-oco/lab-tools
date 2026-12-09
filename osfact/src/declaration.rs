@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What osfact reads from a device's declaration (device.toml) beyond [boot]: the machine kind of the device's
 //! packages (`[device] arch`) and the tables that say how the root image reaches the booted image's RAM
 //! (`[install.connection]`, `[install.root]`, `[install.way_back]`, `[install.lease.IMAGE]`). These types are the one definition: `pack` reads

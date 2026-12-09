@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `keeper release NAME` finds the lease by its name from any folder: a keeper whose worktree is gone (so no
 //! device.toml above it) still gives its lease back, and an unknown name exits non-zero naming the leases held.
 

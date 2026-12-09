@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-attended lift`: every device repo's procedures/steps beside the library, near-duplicates flagged by
 //! body (decision 2026-11-19-procedures-reflect-and-lift). The program under test is the real binary.
 

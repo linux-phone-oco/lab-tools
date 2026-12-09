@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-parts-root-measured-equal: the root tree built from walleye's composed parts is equal,
 //! file for file, to the root tree built from the profile walleye builds from today.
 //!

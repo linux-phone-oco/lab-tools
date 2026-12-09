@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! restart2, the phone-side helper that takes a phone from its Linux to its bootloader (backlog item
 //! linux-to-bootloader-by-restart2): busybox's `reboot bootloader` drops its argument, so the helper hands
 //! `bootloader` to reboot(2) RESTART2 itself. Only its dry run is run here: a real run would restart this machine.

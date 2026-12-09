@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The AVB hash footer, read and written here (libavb's format as avbtool 1.4.0 writes it, algorithm NONE: a
 //! vbmeta header, one hash descriptor and properties, no key and no signature). A footer sits in the last
 //! block of the partition and points back at the vbmeta blob that follows the image; swap and bisect carry the

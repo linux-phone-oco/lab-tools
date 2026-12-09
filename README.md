@@ -499,10 +499,7 @@ prepare never edits or removes it. An old `devlab`/`tone` first on PATH that is 
 
 ## Licence
 
-Our tools are MIT OR Apache-2.0, at your option: [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE). Source files say so in
-an `SPDX-License-Identifier` header; the rest is annotated by path in [`REUSE.toml`](REUSE.toml), and `.github/licence-check` (run by CI)
-keeps new files covered.
-The device-tree fixture is GPL-2.0-only OR BSD-2-Clause, the kernel's dual licence for device trees. Texts of the other licences: `LICENSES/`.
+[0BSD](LICENSE).
 
 ## Attended procedures: lpoco-attended
 

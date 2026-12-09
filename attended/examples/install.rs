@@ -7,7 +7,6 @@
 //! [dependencies]
 //! lpoco-attended = { git = "https://github.com/linux-phone-oco/lab-tools", tag = "lpoco-attended-v0.45.7" }
 //! ```
-// SPDX-License-Identifier: MIT OR Apache-2.0
 
 use lpoco_attended::prelude::*;
 use lpoco_attended::steps::{adb_write_partition, mount_is_readonly, read_slot};

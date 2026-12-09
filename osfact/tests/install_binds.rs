@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Item osfact-enter-binds: the kernel's filesystems a declared root needs (`binds`) are mounted into it before the
 //! chroot, in the declared order, logged, and a mount that fails stops the step naming it. The device is a stand-in
 //! shell that records what it is sent (it answers sha256sum as install_run.rs's does); the phone's run is its keeper's.

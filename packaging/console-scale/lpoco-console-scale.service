@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # systemd unit of the lpoco-console-scale package (linux-phone-oco/lab-tools), the form of lpoco-console-scale.initd for
 # a systemd root (Debian): once at boot, console-scale reads the panel's physical size from the framebuffer and sets the
 # console font on each VT (docs decision 2026-12-01-console-scale-from-the-panels-own-size-at-boot). A panel that

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! image-recipe-ensure-z21: `lpoco-bringup image ensure NAME` gives an image by its declared sha256 - from Nix's
 //! store, else from the file:// cache, else built from its recipe in Nix's sandbox as a fixed-output derivation
 //! (decision 2026-11-23-image-recipes-on-nix-fixed-output-paths). The recipe here is the shape of z21's: a control

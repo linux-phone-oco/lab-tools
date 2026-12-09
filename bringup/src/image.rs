@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Boot images, header v0: the format is osfact's (the boot formats' interface, looked up by the manifest's name); this
 //! module hands it the header facts of a device's manifest ([boot], read by lpoco-manifest) and keeps the names
 //! bring-up's callers use.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The device-neutral tables of a declaration - [layer], [boot] and [[install.step]] - are typed in osfact
 //! (item osfact-device-declaration, decision 2026-11-27-osfact-own-rust-in-lab-tools step 1). The text is osfact's
 //! own fixture: google-walleye's tables as google-walleye-lab's device.toml carries them (its source is named in

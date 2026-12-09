@@ -1,5 +1,4 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # Build lpoco-health, the runner that goes onto phones: static, for the phone's architecture.
 #   health/build.sh                                  every target the device declarations name (`lpoco host targets`)
 #   health/build.sh aarch64-unknown-linux-musl       just that one

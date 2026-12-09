@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # The image lpoco-bringup dt-check runs: the kernel's devicetree checks with their tools baked in, so nothing
 # is installed at run time and a result cannot drift with the package index. Build, push, then name the pushed
 # image by its repo digest: lpoco-bringup dt-check ... --image REGISTRY/NAME@sha256:DIGEST

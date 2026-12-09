@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! lpoco-layer: the device layer packed (run as `lpoco layer ...`). See cli.rs for the invocation surface.
 
 mod cli;

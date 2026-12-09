@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A built root checked against its composition (docs decision 2026-12-02-system-relations-are-osfact-s-typed-model,
 //! point 2): what `osfact verify --root DIR|TARBALL` prints. Each thing the composition says the root holds is asked
 //! of the root in the shape its owner keeps it - a package of the format's own database (`pkgformat`), a service of

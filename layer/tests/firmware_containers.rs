@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of layer-firmware-rule-plain-alpine, in an alpine:3.24 container: the real apk is installed, a fake
 //! vendor partition (an ext4 image on a loop device, linked as /dev/disk/by-partlabel/vendor) is mounted read-only
 //! by the real OpenRC service, and the package's links make the declared files reachable under /lib/firmware while an undeclared

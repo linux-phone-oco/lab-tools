@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-pack-alpine-walleye: `osfact pack now` joins the three stages (the root file system,
 //! the boot image, install.toml) for one device declaration and one distro profile, prints the sha256 of each image
 //! and the one install command.

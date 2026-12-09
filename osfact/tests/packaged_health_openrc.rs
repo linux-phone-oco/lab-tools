@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item health-openrc-after-boot (the package half): the lpoco-health package ships its OpenRC script as
 //! the `-openrc` subpackage at /etc/init.d/lpoco-health, and a root composed for Alpine with the service enabled lists it
 //! in the default runlevel and asks for that subpackage. (The wait and run are tested in health/tests/after_boot.rs, the

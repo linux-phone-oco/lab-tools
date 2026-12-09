@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An image declares the window its init reboots the phone itself after (`[images.NAME] self_reboot_window`), and
 //! a run whose step bounds pass it is refused, naming the steps, before the phone is touched (decision
 //! 2026-11-28-test-image-boots-its-root-by-a-real-init; item osfact-image-self-reboot-window).

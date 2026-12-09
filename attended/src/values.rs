@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The values a procedure reads from its device's `device.toml` (decision 2026-11-19-procedure-values-from-the-named-device,
 //! 2026-11-19-attended-keys-in-the-manifest): `dev("health.battery_floor_mv")` is a key of the table that owns the
 //! fact, `proc("window")` a key of this procedure's own `[procedures.NAME]` (NAME is the procedure's name in lowercase

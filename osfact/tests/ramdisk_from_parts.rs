@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-ramdisk-from-parts: the ramdisk of an image is generated from the listed parts' early
 //! modules and files, not made by hand per combination of parts. The display part and the NFC part (with the core
 //! part's base) give the cpio spec and the module list the hand-made display-and-NFC ramdisk had.

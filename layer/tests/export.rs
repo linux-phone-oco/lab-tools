@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco layer export` (backlog layer-export-makefile): a source tarball with the layer's tree and an Asahi-style
 //! Makefile of install targets, for a distribution's own packager that builds from source (asahi-alarm's
 //! `make install-arch`, Fedora's `%make_install install-fedora`: research base-distro 2026-11-19-agnostic-layer).

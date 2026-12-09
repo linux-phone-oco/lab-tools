@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-composition-as-data (docs decision 2026-12-02-system-relations-are-osfact-s-typed-model,
 //! point 2): `osfact compose --format json` prints the resolved composition of a device, a distribution and parts as
 //! data, so a test asks osfact what an image holds instead of reading the parts' TOML.

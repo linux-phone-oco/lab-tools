@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The package half of item osfact-check-sees-a-distribution-gap (docs; point 1c of decision
 //! 2026-12-02-system-relations-are-osfact-s-typed-model): `osfact check --index FILES` refuses a package the
 //! composition installs that no given index holds, before any build. An index is given, never fetched (decision

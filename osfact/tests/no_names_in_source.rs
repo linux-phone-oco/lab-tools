@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The seam check (decision 2026-11-27-osfact-own-rust-in-lab-tools; the author's word: generality designed in):
 //! osfact's Rust source names a package format and a transport, never a distro or a device - those are data
 //! (a distro profile, a device declaration). Fails if a name below appears anywhere in src/, comments included.

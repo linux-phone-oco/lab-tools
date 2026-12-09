@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! lpoco-attended (run as `lpoco attended ...`): a device repo's procedures/NAME.rs, scaffolded, run and
 //! dry-run by name (decision 2026-11-19-procedures-one-shape). See cli.rs for the invocation surface.
 

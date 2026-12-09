@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The awake check on a phone without systemd (backlog lpoco-awake-openrc): 93-awake.sh asks `rc-service` when
 //! `systemctl` is absent, and says the init system it asked.
 //!

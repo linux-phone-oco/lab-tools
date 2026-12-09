@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! layer-firmware-rule-plain-alpine (decision 2026-11-24-plain-alpine-not-nura): the apk carries its own firmware rule,
 //! an OpenRC service that mounts the declared vendor partitions read-only and links the declared files under the
 //! kernel's firmware path - no msm-firmware-loader, and no vendor file in any package. The service's script is run

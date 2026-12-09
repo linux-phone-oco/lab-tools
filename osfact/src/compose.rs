@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Composing: a pure function of one distribution and the parts read to one resolved image, or every refusal found
 //! (design.md section 7). Lists add up, each item once; a value is set in one place, and anything set twice is refused
 //! naming both; `needs` pulls a part in once; the order of everything ordered is derived (needs first, then name).

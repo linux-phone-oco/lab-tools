@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The install steps lifted from walleye's proven write (google-walleye-lab tools/walleye-tries/src/install.rs): which
 //! slot the phone runs from, whether a mount is read-only, and one `dd` of a staged image to a partition of the slot the
 //! phone is NOT on, read back by sha256. They run as root on the phone through devlab (adb), take their values as

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! How the phone is reached is declared (decision 2026-11-19-phone-reached-by-its-declared-transport):
 //! transport ssh | telnet | adb, login password | none, and what cannot be reached is refused.
 
