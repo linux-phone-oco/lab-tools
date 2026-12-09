@@ -8,8 +8,9 @@
 use osfact::device::{clean, fastboot_args, Live};
 use osfact::install::{self, Device, Shell};
 use sha2::{Digest, Sha256};
+use socket2::{Domain, Socket, Type};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -135,11 +136,25 @@ fn the_push_sends_every_byte_and_ends_the_stream() {
     assert_eq!(*held.lock().unwrap(), bytes);
 }
 
+/// A loopback port nobody listens on and nobody can be given while the socket is held: bound, never listening,
+/// and without SO_REUSEADDR (std's `TcpListener` sets it, and two such sockets may share a port neither listens
+/// on). A listener bound and dropped instead frees its port for a test running beside this one, which then
+/// listens where this test expects nobody (seen once in a full workspace run, 2026-12-04).
+fn port_bound_never_listening() -> (u16, Socket) {
+    let s = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
+    s.bind(&SocketAddr::from(([127, 0, 0, 1], 0)).into())
+        .unwrap();
+    let port = s.local_addr().unwrap().as_socket().unwrap().port();
+    (port, s)
+}
+
 #[test]
 fn a_receiver_that_never_listens_is_named_after_the_wait() {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
-    drop(l);
+    let (port, _held) = port_bound_never_listening();
+    let beside = TcpListener::bind(("127.0.0.1", port))
+        .map(drop)
+        .map_err(|e| e.kind());
+    assert_eq!(beside, Err(std::io::ErrorKind::AddrInUse));
     let mut d = live(0);
     let e = d.send(port, "/nonexistent", 1).unwrap_err();
     assert!(e.contains("did not answer within"), "{e}");
