@@ -65,6 +65,8 @@ default = ["udev-postmount", "dbus", "sshd"]
 name = "apk-tools-static"
 version = "3.0.9-r0"
 sha256 = "0a1a0682375f66a83b7b903f6e4638ccfe312547d50d336b5f2be9fc391281be"
+# the mirror keeps only the current revision (3.0.9-r0 gave 404 on 2026-12-09): our copy, with its source named in the release's notes
+kept = "https://github.com/linux-phone-oco/lab-tools/releases/download/kept-apk-tools-static-3.0.9-r0/apk-tools-static-3.0.9-r0.apk"
 
 [[pin]]
 name = "alpine-keys"
