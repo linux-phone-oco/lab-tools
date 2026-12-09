@@ -117,14 +117,14 @@ pub fn plan_root_commands(plan_out: &str) -> Option<Vec<String>> {
     )
 }
 
-/// `every reaches a unit file: a number and a unit (`15min`, `1h`).
+/// `every reaches a unit file: a number and a unit (`15min`, `1h`), more than nothing (a zero would fire again at once).
 pub fn valid_every(table: &str, s: &str) -> Result<(), String> {
     let digits = s.chars().take_while(|c| c.is_ascii_digit()).count();
     let unit = &s[digits..];
     if digits > 0
         && !unit.is_empty()
         && unit.chars().all(|c| c.is_ascii_lowercase())
-        && every_seconds(s).is_some()
+        && every_seconds(s).is_some_and(|n| n > 0)
     {
         Ok(())
     } else {

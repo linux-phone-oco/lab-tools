@@ -8,6 +8,7 @@ pub mod follow;
 pub mod lock;
 pub mod releases;
 pub mod share;
+pub mod timers;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -104,6 +105,37 @@ pub struct Lab {
     pub clones: Option<Clones>,
     /// `[releases]`: a waiting release PR of these repositories landed by a user timer (`lpoco host releases`).
     pub releases: Option<Releases>,
+    /// `[[timers]]`: what a GitHub cron job ran, as user timers of this host (`timers.rs`).
+    #[serde(default)]
+    pub timers: Vec<DeclaredTimer>,
+    /// `[pause]`: the timers stopped on purpose; prepare installs their units and never enables them.
+    pub pause: Option<Pause>,
+}
+
+/// `[[timers]]`: a command a user timer runs in one of the lab's clones. The timer's name is its unit's
+/// (`NAME.timer`, `NAME.service`), and what `[pause] timers` names it by.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredTimer {
+    pub name: String,
+    /// The clone under the lab user's home the command runs in (`~/Projects/linux-phone-oco/docs`).
+    pub repo: String,
+    /// The program and its arguments, one word each: a program on the PATH or one of the repository's (`bin/face-data`).
+    pub command: Vec<String>,
+    /// How often, as systemd says it (`3h`): a run each time after the last began. One of `every`, `calendar`.
+    pub every: Option<String>,
+    /// When, as systemd says it (`*-*-* 04:17:00`): a run missed while the host was off is made up. One of `every`, `calendar`.
+    pub calendar: Option<String>,
+}
+
+/// `[pause]`: timers stopped on purpose (the lanes' pause of 2026-12-06). A timer is named by its unit's name without
+/// `.timer`; one this lab.toml does not declare is refused. Lifting the pause is removing the name.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Pause {
+    pub timers: Vec<String>,
+    /// Why, in one line: said beside the timer by plan and prepare.
+    pub why: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -1453,6 +1485,10 @@ fn validate_lab(lab: &Lab) -> Result<(), String> {
                 }
             }
         }
+    }
+    timers::valid(lab)?;
+    if let Some(p) = &lab.pause {
+        timers::valid_pause(lab, p)?;
     }
     Ok(())
 }

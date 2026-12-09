@@ -554,3 +554,41 @@ repository that is not clean on main is named and left; the unit fails (exit 1) 
 refuses (a failing check), the other repositories still run. Without `now` it only says which PR it would land. The
 release's bump PRs in the labs are landed by rhizoid's timer (`rhizoid bump now --land`, newer bump closing the older), so
 with this timer a change reaches a lab's pin with no session turn (decision 2026-11-28-bump-prs-land-without-a-session).
+
+### What GitHub's cron ran, as declared host timers, and the pause that stops them: `[[timers]]`, `[pause]`
+
+GitHub's cron ran hours late (the daily gather a median 524 minutes). A job it ran becomes a user timer of this host,
+declared in `lab.toml` beside `[follow]`, `[clones]` and `[releases]`:
+
+```toml
+[[timers]]
+name = "docs-feeds"                        # the timer's and its unit's name: docs-feeds.timer, docs-feeds.service
+repo = "~/Projects/linux-phone-oco/docs"   # the clone it runs in (WorkingDirectory); under the home
+command = ["bin/scheduled-feeds"]          # one word each, never a shell line; a program on the PATH or the repository's
+calendar = "*-*-* 04:17:00"                # or every = "3h": exactly one; a calendar run missed while off is made up
+```
+
+`plan` lists each timer's two unit files (`new`, `as declared`, `changes`) and the commands; `prepare now` writes them as
+user units (no root) and enables the timer. The service is `Type=oneshot`, runs `/usr/bin/env COMMAND` with a PATH of
+`~/.local/bin:~/.cargo/bin:/usr/local/bin:/usr/bin:/bin`, `AGENT_NAME=lpoco-host-NAME` and a one hour limit. What the
+command does (a commit, a push through `land`) is the repository's own script, not this table's.
+
+`[pause]` names the timers stopped on purpose, by unit name without `.timer`; a timer this lab.toml makes can be named
+(`lpoco-host-follow`, `-clones`, `-releases` when their table is declared, a tool's `timers`, a `[[timers]]` name); a name
+it does not make is refused:
+
+```toml
+[pause]
+timers = ["rhizoid-bump", "docs-feeds"]
+why = "the lanes' pause, turn 2026-12-06-000000"   # optional, one line: said beside each timer
+```
+
+`plan` says `NAME.timer: paused, left disabled (why)`; `prepare now` installs the units of a paused timer, never
+enables it, and says so; a paused timer that is enabled now is named by `plan` (`paused, but enabled: prepare disables
+it`) and disabled by `prepare`. Lifting the pause is removing the name: the next `prepare now` enables the timer.
+The pause is a declared act, so a timer never enabled yet stays stopped and one enabled by hand is stopped too (decision
+2026-12-09-host-timers-and-a-declared-pause).
+What `prepare` does is settle the timer's enabled link: it does not stop a timer that was only started
+(`systemctl --user start`), it does not remove the units of a `[[timers]]` entry that was deleted, and `plan` does not
+judge a `calendar` (systemd does, when the timer is loaded) - only `plan`'s "repo ... not found" line is said for a clone
+that is not there. `lpoco host check` does not call a paused `follow` stale.
