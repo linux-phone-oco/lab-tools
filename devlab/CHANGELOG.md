@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.60.2...lpoco-lab-v0.60.3) - 2026-12-09
+
+### Fixed
+
+- *(host)* default lab.toml is ~/Projects/grenudi/lab-machine/lab.toml ([#789](https://github.com/linux-phone-oco/lab-tools/pull/789))
+
 ## [0.60.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.60.1...lpoco-lab-v0.60.2) - 2026-12-09
 
 ### Fixed
