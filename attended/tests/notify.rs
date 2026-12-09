@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The author is reached directly: a filed prompt is also published to his ntfy topic, and a reply on the reply
 //! topic that names the prompt's id becomes the answer. The server here is a stand-in that speaks ntfy's two
 //! calls (publish: POST /TOPIC; poll: GET /TOPIC/json?poll=1, one JSON message per line - docs.ntfy.sh/subscribe/api

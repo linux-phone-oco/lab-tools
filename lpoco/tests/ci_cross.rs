@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The helpers that run on a phone are built for the phone's architecture in CI (backlog bringup-init-finish): a
 //! change that breaks lpoco-ffs-acm for aarch64 musl (the bring-up init runs it in the ramdisk, static) fails the
 //! pull request, not the next boot. Reads .github/workflows/ci.yml, as release_family.rs reads the release files.

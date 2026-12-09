@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A check names its source (examples/sources.rs, run by rust-script against this very checkout): the dry run
 //! refuses, with exit 1 naming the check, one that names none, a file that is not there, a file with nothing in it
 //! and a text file outside a research folder (a typed stand-in, not text a phone printed); one that names a research

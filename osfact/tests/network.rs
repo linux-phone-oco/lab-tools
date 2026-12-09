@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item alpine-test-root-usb0-network (its host part): the test root brings usb0 up by its own OpenRC
 //! networking - the address from /etc/network/interfaces, the lease for the lab host from dnsmasq - and a root made
 //! without running install scripts gets those files and links from the profile.

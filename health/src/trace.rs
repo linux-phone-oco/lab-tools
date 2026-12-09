@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The trace hook of `lpoco-health suspend cycle --trace`: the dynamic_debug sites and irq tracepoints the manifest
 //! names ([health] suspend_trace_dyndbg, suspend_trace_irq) are switched on before the suspend and off after the
 //! wake, and what they said is collected into the cycle's report. Replaces surya-lab's sleep/bt-trace.sh.

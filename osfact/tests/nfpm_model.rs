@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-layer-packing-seam, second stage (decision
 //! 2026-12-01-osfact-package-format-differences-are-data): the package model and its nfpm config are osfact's, and
 //! what differs per format is each distribution file's `[package]` table.

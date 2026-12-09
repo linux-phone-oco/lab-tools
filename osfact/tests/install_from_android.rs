@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Item osfact-install-from-android: an install run started with the phone in Android brings it to fastboot first
 //! (`adb reboot bootloader`) instead of stopping at step 1, and a phone that never reaches fastboot stops the run
 //! naming the bound. The declaration says how: `[install.from_android]` of device.toml, carried by `pack` into the

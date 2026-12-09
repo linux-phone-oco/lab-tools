@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-layer-packing-seam, first stage (decision
 //! 2026-12-01-osfact-package-format-differences-are-data): what differs per package format is a `[package]` table
 //! of the distribution file, which osfact reads and passes on; osfact's code names no format's distro.

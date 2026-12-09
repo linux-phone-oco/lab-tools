@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item alpine-test-root-runs-its-services (its part for the packages Alpine has): a root made without
 //! running the packages' install scripts gets each service the profile enables in its runlevel, as the link
 //! `rc-update add` would make, and the profile enables only services whose init script a package ships.

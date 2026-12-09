@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-attended new|run|check`: scaffold, run and dry-run a device repo's procedures/NAME.rs.
 //! The program under test is the real binary; rust-script is the real one for the end-to-end case and an sh
 //! stand-in (it runs the procedure file with sh and records what it was given) for the rest.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-layer pack` run end to end against a stand-in nfpm (proof: lpoco-layer-pack): each package is
 //! packed with the packager and target the format names, and a failing nfpm stops the run with the config kept.
 

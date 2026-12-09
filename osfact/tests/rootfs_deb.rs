@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof (first half) of item osfact-root-deb: a distro profile whose package format is deb becomes a rootless root
 //! tree by mmdebstrap, run as the root of the build's user namespace, and the same rootfs steps follow (tidy, tar, ext4,
 //! built twice and compared). The second half - a real build and its sha256 twice - needs mmdebstrap, apt, dpkg and

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-layer-packing-seam, its last left part (a test of moved code lives with the code): osfact's own
 //! tests of `materialize`, `kernel_package` (and its module-tree link check) and `bootimg_script`, which until now were
 //! tested only through lpoco-layer. They start from a device declaration's text (osfact's fixture), not from an lpoco type.

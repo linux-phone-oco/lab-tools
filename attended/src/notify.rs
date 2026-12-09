@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The author reached directly: a pending prompt is also published to his ntfy topic (step, what to do, what to
 //! check, until when), with a button that posts `ID ok` to the reply topic; a reply on that topic whose first word
 //! is the prompt's id is the answer, the rest of it the words (`ID a blank screen`). The server, the two topics and

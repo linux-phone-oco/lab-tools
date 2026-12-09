@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Item install-lease-and-hard-limit-per-image: a boot lease is one image's (`[install.lease.IMAGE]`, osfact's
 //! table, read by osfact alone), and the image it names is one this manifest declares. The two tables meet here:
 //! osfact gives its leases by image (`osfact::declaration::check`), and the manifest says whether each names one of

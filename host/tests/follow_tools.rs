@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco host follow` installs a declared tool whose lab.toml pin moved (backlog host-installs-moved-tool-pins):
 //! the family is current, `[tools.rhizoid]` names a newer tag than the installed binary's stamp, and follow -
 //! with no phone's lease taken or waited for (it never drives one), judged by the host's own check - installs the asset at

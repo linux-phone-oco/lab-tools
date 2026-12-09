@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! install.toml: how one packed image reaches a device, read, listed (`commands`) and run (`run`).
 //! The skeleton knows one way and nothing is written to the device: boot an image from RAM over fastboot (step
 //! `boot-from-ram`), push the root image - compressed, its sha256 checked on the device - into RAM over the

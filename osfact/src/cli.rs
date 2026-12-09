@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! osfact's invocation surface, declared once with argenv.
 //!
 //!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure); --dry-run lists its commands and changes nothing

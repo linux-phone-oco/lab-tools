@@ -4,7 +4,7 @@ name = "osfact"
 version = "0.39.2"
 edition = "2021"
 description = "osfact (os-factory): a device's installable image and its install command, from the device's declaration, a distro profile and the proven parts - any distro, any device"
-license = "MIT OR Apache-2.0"
+license = "0BSD"
 
 [lib]
 name = "osfact"

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! restart2: restart the phone with a command string (`--command bootloader`), which busybox's reboot cannot pass.
 
 mod cli;

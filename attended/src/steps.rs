@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The library's steps: small, device-agnostic functions that return a [`Step`]; a lane's procedure only chains
 //! them with its own values. Here: ask, dmesg_clean, check_probe, wait_for_phone, read_dmesg, wait_for_usb, boot_once,
 //! back_to_known_good, and the install steps read_slot, mount_is_readonly, adb_write_partition. More come as a second device needs one, each keyed to its bring-up step id and taking its device values from

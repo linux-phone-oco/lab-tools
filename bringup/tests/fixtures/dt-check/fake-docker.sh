@@ -1,5 +1,4 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # a stand-in for docker: records its arguments, then plays what the container would say.
 # FAKE_DOCKER_LOG: where the arguments go (one per line).
 # A source tree holding BOGUS makes it fail like dtschema (violation, exit 2); holding WARN it reports the

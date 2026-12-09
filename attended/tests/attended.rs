@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! lpoco-attended: a lane's attended procedure is a short entry file of named steps (examples/attended.rs, run by
 //! rust-script against this very checkout). Each step stops the run when it fails and names it; --dry-run walks
 //! every step and touches nothing; a prompt-and-wait point records what the author answered; the log is a file

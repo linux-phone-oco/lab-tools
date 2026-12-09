@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The phone is reached by the transport its device.toml declares (decision
 //! 2026-11-19-phone-reached-by-its-declared-transport): telnet to its shell with no password, adb by its serial,
 //! ssh as before; the suite says "not applicable" where there is no login, and asks for no password.

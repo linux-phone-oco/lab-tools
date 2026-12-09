@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-lab manifest check --device FILE` (backlog device-toml-checked-against-host): a device repo's CI asks
 //! the host's own reader whether it can read device.toml - what every command reads, parsed and validated only,
 //! so no state directory, no phone and no lease is touched.

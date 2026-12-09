@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-image-says-its-composition: an image composed from parts with and without proving runs
 //! says what it composes in the root, in the file walleye's composed-base check reads.
 //!

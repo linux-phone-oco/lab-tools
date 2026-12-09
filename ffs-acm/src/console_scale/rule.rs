@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The rule: phoc's phoc_utils_compute_scale (phoc main 5180895, src/utils.c, research source `phoc-compute-scale`), taken
 //! to a console font. The scale is ceil(dpi/180), at least 1, capped so the screen keeps 360x540 logical pixels; a panel
 //! that reports a hard-coded aspect ratio for its size has none. The font is Terminus of height 16 x scale (kbd's setfont

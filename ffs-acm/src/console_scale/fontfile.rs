@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Which file holds a Terminus font of the chosen height on this distribution. The rule chooses `ter-v24n`, Alpine's
 //! font-terminus name (kbd's own, which setfont looks up in its font path). Debian's console-setup-linux ships the same
 //! fonts as `Uni3-Terminus24x12.psf.gz` (the width follows the height, except 16: `Uni3-Terminus16`), so the font is found

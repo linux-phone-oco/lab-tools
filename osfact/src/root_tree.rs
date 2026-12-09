@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A built root on the host, read without leaving it: a folder, or a tar of one unpacked for the time it is read.
 //! A root's links are followed inside the root - an absolute target (`/etc/init.d/sshd`) is the root's own file, never
 //! the host's - so what a reader finds is what the booted system would. Nothing in the root is changed; an unpacked

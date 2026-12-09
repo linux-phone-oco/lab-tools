@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A tool that ships user timers gets them from lab.toml (backlog host-declares-tool-timers): `[tools.rhizoid]
 //! timers = ["rhizoid-bump"]` writes the release tag's `packaging/systemd/NAME.service|.timer` as user units, its
 //! `env_file` (mode 600) from `env`, and enables the timer; plan names what differs, a hand-changed unit included.

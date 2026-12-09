@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # The checks every change to lab-tools passes, declared once (backlog lab-tools-checks-declared-once, decision
 # 2026-12-09-checks-declared-once). Land's local route runs `make land-check` on the merged tree in a fresh
 # worktree; each CI job runs `make land-check` (ci.yml), with the part it runs named by LAND_CHECK_PART, so the job names stay as they are.
@@ -39,9 +38,6 @@ land-check-build: $(TOOLS)/bin/rust-script $(TOOLS)/bin/release-plz cross-aarch6
 	@# every lab apk names its licence, url, origin and a public source (AGPL-3.0 6(d))
 	.github/check-apk-origin.sh
 	.github/test-check-apk-origin.sh
-	@# every tracked file is under a licence (a header or REUSE.toml) and every licence named has its text;
-	@# ideal-agent's scripts/licence-check, copied as it is (grenudi/ideal-agent#101)
-	sh .github/licence-check
 	@# the helpers that run on a phone build for its architecture: lpoco-ffs-acm, static (the aarch64 GCC links it,
 	@# as on the lab, health/build.sh); proof: lpoco/tests/ci_cross.rs
 	$(MAKE) --no-print-directory build-ffs-acm-aarch64

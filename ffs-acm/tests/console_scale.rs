@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! console-scale, the phone-side step that sets the console's font from the panel's own physical size (backlog item
 //! console-scale-step; docs decision 2026-12-01-console-scale-from-the-panels-own-size-at-boot). The rule is phoc's
 //! phoc_utils_compute_scale (phoc main 5180895, src/utils.c, source `phoc-compute-scale`): ceil(dpi/180), at least 1,

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A distro profile: the data that says which package format a base uses, where its packages are and which ones
 //! the image holds. osfact's code names a format (`apk`), never a distro: the distro is this file.
 

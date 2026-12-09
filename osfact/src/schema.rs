@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The JSON Schema of each kind of file osfact reads, and of the composition it prints, projected from the Rust
 //! types that read or print it - the one source, never written by hand. It is committed in `schema/` (a test holds it
 //! byte-equal to this projection), printed by `osfact schema`, and pinned by each file's `#:schema` header so an editor completes a key and marks an unknown one.

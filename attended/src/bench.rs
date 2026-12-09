@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The bench: who does a physical act. A step names the act (press the power button, unplug the cable, look for a
 //! logo); a [`Bench`] does it. The person is the bench that is always there; a lane that has a relay, a servo, a
 //! camera or a microphone puts it on the bench with [`bench`] and it does the acts it claims, a person the rest.

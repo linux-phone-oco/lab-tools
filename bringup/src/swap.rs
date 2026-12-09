@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Image swap: a control image with one input replaced - ramdisk, kernel, device tree or command line - the
 //! header's other facts kept and the AVB hash footer rebuilt over the new image (written by [`avb`]: algorithm NONE, the control's partition size, name, salt and properties). The result says which regions differ from the control.
 

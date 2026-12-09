@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! image-rebuild-changed-since (decision 2026-11-24-image-rebuild-runs-at-land): `image ensure --rebuild
 //! --changed-since REV` rebuilds only the images whose sha256 or recipe differ from the device.toml at git REV, and
 //! passes when none do. The manifests are typed here (a recipe's parts are named by sha256, and what is compared is

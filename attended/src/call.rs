@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! One call to a program, with an optional time limit: a call that hangs (a phone that froze under a reboot) is
 //! cut, with every process it started that is still attached to it, and fails its step naming the limit. With
 //! no limit the call is waited for as it always was. The call stays in this run's own process group, so Ctrl-C

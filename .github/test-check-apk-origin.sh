@@ -1,5 +1,4 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # test-check-apk-origin.sh - check-apk-origin.sh passes a complete APKBUILD and fails each one that
 # lacks a part, a branch tarball, or a tag URL only in a comment.
 set -eu

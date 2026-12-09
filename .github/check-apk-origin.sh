@@ -1,5 +1,4 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # check-apk-origin.sh - every lab apk (packaging/*/APKBUILD) names what AGPL-3.0 6(d) and a reader ask
 # beside the object code: a license=, an https url=, a source at a public tag (a .../archive/refs/tags/
 # or .../releases/download/ URL inside source="...") and an "# Origin:" line saying where the package

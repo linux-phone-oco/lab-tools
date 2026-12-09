@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-deb-pins-keyring-repository, the three things osfact's deb roots lacked:
 //! a pinned .deb the pool no longer holds comes from our kept copy (or the failure names the URLs it tried), the
 //! keyring is the one its package ships, and a profile names one more deb repository of ours with its key, so a part

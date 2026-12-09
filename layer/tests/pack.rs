@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco layer pack` (proof: lpoco-layer-pack): a device's [layer], from a fixture, becomes one nfpm config
 //! per package and format - the declared files and kernel-install's devicetree the same in every format, the
 //! format's own glue (systemd preset, initramfs module list) in a boot package that apk does not get.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! health/build.sh builds lpoco-health for the targets the declarations name (`lpoco host targets`) when it is given
 //! none, and for the one it is given when it is (proof: lpoco-host-rest, cross targets). cargo, rustc and lpoco are
 //! stand-ins on PATH that write down what they were asked.

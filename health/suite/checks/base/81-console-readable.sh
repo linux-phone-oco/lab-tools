@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # The text console is readable: one row of tty1 is at least 2.2 mm tall on the glass, computed from the device's own
 # data - the panel's physical size as its DRM connector reports it (modetest -c, libdrm-tests; the panel driver's
 # width_mm/height_mm) and the rows tty1 has (stty size). A row is the console font's cell, so this is the glyph

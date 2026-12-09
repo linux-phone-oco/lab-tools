@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The known tree: parts are found by where they are (design.md section 6). A part's name is its path under a `parts/`
 //! folder; the device's folder is looked in first, then the distribution's, then the commons'. A name found in two of
 //! them is refused naming both files, so a device never shadows the commons silently.

@@ -4,7 +4,7 @@ name = "lpoco-layer"
 version = "0.60.3"
 edition = "2021"
 description = "lpoco layer: a phone's device layer, declared once in device.toml [layer], packed into apk, deb, rpm and archlinux packages through nfpm"
-license = "MIT OR Apache-2.0"
+license = "0BSD"
 
 [lib]
 name = "lpoco_layer"

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Named step groups (examples/groups.rs, run by rust-script against this very checkout): a group is one line in
 //! the entry file, its steps are logged under its name, --dry-run lists them nested, --from can name one, and a
 //! group's way back runs once, innermost first, when a step after the group's start fails. The phone is a stand-in

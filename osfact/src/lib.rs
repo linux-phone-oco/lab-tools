@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! osfact (os-factory): one installable image of a device and the one command that installs it, made from three
 //! inputs - the device's declaration (for a phone its device.toml: kernel, firmware, boot format, install steps),
 //! a distro profile (its base, package format and package set) and the proven parts - for any distro and any

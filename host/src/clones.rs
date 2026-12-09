@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco host clones` (backlog host-clones-fresh): the shared clones under the declared folders kept at origin/main.
 //! Only a commons place (an AGENTS.md at its top) is touched: any other repository is named and left. A clone that is
 //! clean, on main and behind is fast-forwarded; any other is left exactly as it is and named with why.

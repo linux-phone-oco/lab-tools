@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The install steps lifted from walleye (read_slot, mount_is_readonly, adb_write_partition), each run by the example
 //! against a stand-in phone: a devlab made of sh that runs the script it is given, with `getprop` and `cat /proc/mounts`
 //! answering the text a phone printed (tests/fixtures/SOURCES.md) and real `dd`, `wc` and `sha256sum` on files that

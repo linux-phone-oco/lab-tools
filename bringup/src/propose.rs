@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `kernel propose` (decision 2026-11-29-walleye-kernel-work-in-topics-one-proven-list, point 2): a topic change
 //! enters a device's proven list only when the list with it assembles, builds and every health result of the
 //! keeper's boot passes. Each gate refuses before the next runs, and a refusal leaves the list at N: the tag

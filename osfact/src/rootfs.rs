@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The root file system of an image, made without root: a root tree installed by the profile's package format as the
 //! root of a user namespace of the build, its packages' install scripts run (under the profile's user-mode emulator
 //! when the root is of another machine kind), an ext4 image of its tar (mke2fs -d), built twice and compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.

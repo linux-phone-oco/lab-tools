@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `[kernel_builds.NAME]`: a kernel file made from an `int/` tag in Nix's sandbox, so the same declaration gives the
 //! same bytes on any machine (item image-recipe-kernel-from-int-tag; decision
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths). Everything the build reads is declared: the tag and the

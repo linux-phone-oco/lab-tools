@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `[images.NAME] unproven_part`: the one root part an image brings up is a declared key of the image (docs item
 //! device-manifest-takes-an-image-s-brought-up-part; docs decision 2026-12-01-bringup-on-the-composed-base, point 1).
 

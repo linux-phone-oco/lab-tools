@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! osfact-boot-and-pack: bringup's `image::pack` and `image::check` go through osfact's `BootFormat` trait, by the
 //! format a manifest's `[boot]` names (osfact::boot::format), not by a direct call of the android-bootimg adapter.
 //! The refusal of an unknown format is a seam of the library (the CLI's `boot::read` refuses it first).

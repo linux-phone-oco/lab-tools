@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-pack-pins-package-versions: a root says the version of every package it holds
 //! (`usr/share/osfact/packages`, kept by the pack as OUT/packages), and a later pack given that file (`--pins`)
 //! installs those versions and no other, so the same inputs give the same root whatever the index gained since.

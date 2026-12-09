@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item lpoco-health-apk-in-our-repository (the part half): the commons part health/suite carries the health
 //! suite for any distribution - the lpoco-health package, its OpenRC script's subpackage, and the service that runs the
 //! checks once after boot - and walleye's device parts compose with it. (The package's own shape is

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-composition-unknown-distribution-refused: `osfact check --device` refuses a
 //! `[[composition]]` whose distribution is none osfact knows, naming it and the known ones. Before, a misspelled
 //! distribution dropped its table without a word (pack keeps only the table of the image's distribution), and the

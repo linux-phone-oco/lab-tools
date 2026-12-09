@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The panel as the kernel's framebuffer holds it. drm_fb_helper sets fb_var_screeninfo.width/height (mm) from the connector's
 //! width_mm/height_mm and xres/yres from its mode (research source `drm-fb-helper-physical-size`), so no libdrm is needed.
 

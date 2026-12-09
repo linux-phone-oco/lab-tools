@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! recipe-static-binary-part: `lpoco-bringup image ensure NAME` for a `[static_builds.NAME]` builds a static aarch64
 //! binary from a crate at a git commit in Nix's sandbox as a fixed-output derivation (decisions
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths and 2026-11-24-a-recipe-sha-is-proved-by-a-rebuild).

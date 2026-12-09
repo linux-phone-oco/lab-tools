@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The init adapter: what a distribution's init needs to start a service named neutrally (design.md section 4). A
 //! part says `services = ["rmtfs"]`; the init a distribution names (`init = "openrc"`) turns it into the link or the
 //! preset its own tool would make, and the package the init needs for it. A second init is one more type here and

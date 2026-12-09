@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The one step (lifted from google-walleye-lab tools/walleye-reboot): sync, then reboot(2) RESTART2 with the string given. The syscalls sit behind [`Kernel`] so a test
 //! can stand in for them and see exactly what was passed.
 

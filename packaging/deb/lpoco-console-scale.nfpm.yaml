@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # lpoco-console-scale as a .deb for a systemd root (Debian trixie), beside its apk (packaging/console-scale/APKBUILD).
 # `ARCH=arm64 VERSION=X nfpm package --packager deb --config packaging/deb/lpoco-console-scale.nfpm.yaml`,
 # target/deb-bin holding the console-scale binary of lpoco-ffs-acm built for ARCH. kbd holds setfont; the console fonts and
@@ -12,7 +11,7 @@ priority: optional
 maintainer: linux-phone-oco
 description: "Sets the console font from the panel's own physical size (linux-phone-oco)"
 homepage: https://github.com/linux-phone-oco/lab-tools
-license: MIT OR Apache-2.0
+license: 0BSD
 depends: [kbd]
 contents:
   - src: target/deb-bin/console-scale

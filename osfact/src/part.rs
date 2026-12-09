@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A part: one declared unit of an image - what one piece of the system needs, listed once (design.md section 1).
 //! Its name is its place in a `parts/` folder (`qcom/modem-userland` is parts/qcom/modem-userland.toml), never written
 //! inside it. A part holds no distribution value: packages and services are neutral names the distribution maps.

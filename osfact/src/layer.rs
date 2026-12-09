@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `[layer]` table of a device's declaration (device.toml): the phone's device layer - kernel, dtbs, firmware,
 //! UCM, config and boot glue - declared once, so each package format is generated from it, not rewritten by hand
 //! (decision 2026-11-19-device-layer-declared-once). lpoco-manifest re-exports these types.

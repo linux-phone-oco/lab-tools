@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The real device of an install run (`install::Device`): `fastboot boot` of the image, a root shell over TCP
 //! (a telnetd with no login: one command at a time, its end marked), and a file pushed as a stream to a port.
 //! Nothing here is written to the device beyond what the plan's own commands do in its RAM.

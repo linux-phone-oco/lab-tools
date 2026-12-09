@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-layer --help` and `-h` print the usage and exit 0.
 
 use std::process::Command;

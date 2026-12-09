@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The JSON Schema of each file osfact reads is generated from the types that read it (one source), committed in
 //! schema/ and checked byte-equal here; each fixture pins its schema in the `#:schema` header, so an editor
 //! (taplo, even-better-toml) completes the keys and marks a misspelled one. Source of the header: the one

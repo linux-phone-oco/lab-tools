@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-health after-boot` (backlog health-openrc-after-boot): under OpenRC there is no timer, so the init script
 //! starts this: wait the settle time (LPOCO_HEALTH_SETTLE seconds, 120 as lpoco-health.timer's OnBootSec) and run the
 //! runner once. Tested on the host with the runner pointed (LPOCO_HEALTH_RUNNER) at a script that notes each call.

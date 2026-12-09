@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # A lab phone does not idle-suspend: sxmo's autosuspend loop (sxmo_autosuspend.sh -> rtcwake -m mem) drops
 # USB and Wi-Fi and the phone looks hung. It cannot suspend while the kernel wake lock `lpoco-awake` is held,
 # and the service holding it (lpoco-awake, from this package: lpoco-health awake - a systemd unit or an OpenRC

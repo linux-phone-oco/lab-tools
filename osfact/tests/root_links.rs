@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-root-applies-package-scripts: a root made without running the packages' install scripts
 //! gets the links such a script would make, from the list the package ships, and a root lacking a required path is
 //! refused naming it.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-bringup kernel propose` (proof: backlog item kernel-proven-list-gate, decision
 //! 2026-11-29-walleye-kernel-work-in-topics-one-proven-list, point 2): a topic change enters a device's proven
 //! list only when the list assembles, builds and the keeper's health results pass; else the list stays at N and

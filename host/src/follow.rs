@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco host follow` (decision 2026-11-19-host-follows-releases (b)): the decisions it makes, kept apart from
 //! what it does so each can be tested alone - which release is newest, whether a phone's keeper holds the lab, the
 //! pin line a landing changes, whether a plan needs root, and the user units that run it.

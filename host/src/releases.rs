@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco host releases` (decision 2026-11-28-bump-prs-land-without-a-session): a release PR a repository's release-plz
 //! (or release-please) opened is landed by a user timer with ideal-agent's `land --release`, so no session spends a
 //! turn on it. The release's bump PRs in the labs are landed by rhizoid's own timer (`bump now --land`); this is the

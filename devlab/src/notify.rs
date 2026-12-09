@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The author reached about the phone's health: one message to his ntfy topic when it changes (decision
 //! 2026-11-28-ask-author-through-ntfy-by-curl). The server, topic and optional access token are in the one
 //! mode-600 file lpoco-attended also reads (`key: value` lines: server, topic, token; reply_topic is its own),

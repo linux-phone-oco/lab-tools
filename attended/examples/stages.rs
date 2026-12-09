@@ -6,7 +6,6 @@
 //! [dependencies]
 //! lpoco-attended = { git = "https://github.com/linux-phone-oco/lab-tools", tag = "lpoco-attended-v0.29.0" }
 //! ```
-// SPDX-License-Identifier: MIT OR Apache-2.0
 
 use lpoco_attended::prelude::*;
 

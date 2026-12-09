@@ -1,5 +1,4 @@
 #!/sbin/openrc-run
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # OpenRC form of lpoco-health.timer (lab-tools, health package): the health suite once after boot, when the services have
 # started and the signal processors loaded. `lpoco-health after-boot` waits LPOCO_HEALTH_SETTLE seconds (120) and runs
 # the runner once, writing the report the watch reads.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! console-scale's invocation surface, declared once with argenv.
 //!   console-scale [--fb PATH | --panel-mm WxH --mode WxH] [--vts N] [--setfont PATH] [--fonts-dir DIR] [--dry-run]
 

@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # neard 0.20 as a .deb for a systemd root (Debian trixie), which does not carry it (checked against trixie's index,
 # packages.debian.org, 2026-12-02), beside its apk (packaging/neard/APKBUILD). target/deb-neard is the tree of `make DESTDIR=...
 # install` of the same source with the same configure arguments as the APKBUILD, built for ARCH in trixie (the

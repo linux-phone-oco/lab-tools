@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The device a procedure is for: its `device.toml`, found and checked once, before any step or the log. The
 //! values a step needs are read from the manifest's own tables (decision
 //! 2026-11-19-procedure-values-from-the-named-device).

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The previous forms of a declaration (device.toml): a form a breaking release replaced is read one breaking
 //! release more, with a warning that names it, the form that replaced it and the release that refuses it (docs
 //! decision 2026-12-04-a-breaking-device-toml-change-is-read-one-release-more-with-a-warning).

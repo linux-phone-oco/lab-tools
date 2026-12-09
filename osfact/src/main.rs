@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! osfact: the command. See cli.rs for the invocation surface.
 
 mod cli;

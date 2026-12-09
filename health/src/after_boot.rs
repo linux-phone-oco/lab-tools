@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-health after-boot`: what lpoco-health.timer (OnBootSec=120s) is under systemd, for an init that has no timers
 //! (OpenRC): wait the settle time, then run the runner once. The init script starts it in the background.
 

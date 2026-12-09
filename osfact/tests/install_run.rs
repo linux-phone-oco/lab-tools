@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The install run (item osfact-root-to-ram): from an install.toml osfact boots the image from RAM, waits for the
 //! declared connection, pushes the root image compressed into RAM, checks its sha256 on the device, and enters it -
 //! in that order, nothing written to the device; a failed step runs the declared way back and names itself.

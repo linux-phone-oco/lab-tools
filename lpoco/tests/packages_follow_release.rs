@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Item lab-tools-apks-follow-releases: after a Release run whose commit carries a family tag, the Packages
 //! workflow takes that commit's lpoco-ffs-acm-v tag too, so lpoco-console-scale's apk follows the release with no
 //! hand run. The conveyor fills pkgver and the checksums from the tag (its alpine.yml sets pkgver and runs

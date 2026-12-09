@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Every shell script `lpoco-bringup` writes for a phone's initramfs passes shellcheck (backlog bringup-init-finish):
 //! the init for each console, with and without RNDIS and the log window, and the files it reads beside itself
 //! (udhcpc.script, selftest.sh). The levels are warning and error: notes (SC2012, SC2015 and the like) are the

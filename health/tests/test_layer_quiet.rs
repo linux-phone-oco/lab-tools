@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The suite check test-layer-quiet (backlog health-test-layer-quiet, decision 2026-11-19-hardware-test-layer):
 //! a phone that booted the hardware-test layer (no phone shell) runs no shell process. Run here against a
 //! made-up phone under LPOCO_HEALTH_ROOT; the runner tells the check which layer the phone booted

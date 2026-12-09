@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-profile-is-only-the-distro: a distribution holds the distro and nothing of a device or of
 //! a lab, so one Alpine serves every device. A distribution that carries a file (the lab's usb0 address), a service
 //! link, or a package a part wants is refused naming it; walleye packs with the one shared Alpine.

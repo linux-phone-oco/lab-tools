@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! lpoco-attended: a lane's attended procedure as a plain list of named steps. The entry file reads like a
 //! shell script; the plumbing lives here: the arguments (`--dry-run`, `--log`, `--device`, `--until FIRST_PROMPT`, `--stage`, `--help`), running each step,
 //! stopping the run at the first that fails and naming it, the prompt-and-wait point, the log a lane files.

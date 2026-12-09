@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Writes the list of the distribution files osfact carries - every `distributions/NAME/distribution.toml` - for
 //! `distro::carried` to compile in. The list is derived from the folder, so a distribution added there is carried,
 //! and osfact's source names none (tests/no_names_in_source.rs).

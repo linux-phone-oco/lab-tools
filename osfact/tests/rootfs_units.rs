@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The profile reader and the apk adapter, on the fixture profiles (names live here, never in src/: tests/no_names_in_source.rs).
 //! Sources: tests/fixtures/distros/{alpine,debian}.toml; the arguments are those of google-walleye-lab
 //! tools/walleye-rootfs/src/main.rs install_packages (origin/main 2026-11-28).

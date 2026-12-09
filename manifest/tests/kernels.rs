@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `[kernels]`: the test kernels `lpoco lab kernel` keeps on the phone beside stock and the one kept as the
 //! default, so a procedure reads their names from the device instead of carrying them.
 

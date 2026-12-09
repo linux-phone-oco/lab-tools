@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The keys attended procedures read have homes (decision 2026-11-19-attended-keys-in-the-manifest): each fact in
 //! the table that owns it, named images in [images], a procedure's own values in [procedures.NAME].
 

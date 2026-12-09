@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-bringup kernel assemble` and `kernel publish` (proof: lab-tools bringup tests, backlog item
 //! kernel-assemble-from-topics): a throwaway kernel repository, a topics.toml, a `tad` that prints the base's
 //! carried items and a `rhizoid` that writes down how it was called. A topic with no upstream-item row or a

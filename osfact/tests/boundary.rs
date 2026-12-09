@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The boundary of osfact (decision 2026-11-27-osfact-own-rust-in-lab-tools): it depends on no lpoco crate, in
 //! any section - normal, build or dev - so it builds and its tests run with no lpoco crate in its tree, and it can
 //! leave for its own repository by moving its folder. lab-tools depends on osfact, never the reverse.

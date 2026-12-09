@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The host's one lock: `prepare now` and `follow now` change the same programs and files, so a second run waits
 //! (follow) or is refused (prepare) while the first is at work. The lock is an advisory `flock` on a file: the kernel
 //! gives it back when the run ends however it ends (a kill, a power cut), so no stale lock is ever left to judge. The

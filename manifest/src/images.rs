@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `[images]` and `[procedures.NAME]`: the images a procedure puts on the phone, by name, and the values only one
 //! procedure uses (decision 2026-11-19-attended-keys-in-the-manifest).
 

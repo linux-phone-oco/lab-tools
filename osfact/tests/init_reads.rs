@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The first relation between systems osfact is to hold as typed data instead of a host script's regex: which paths an
 //! init reads. OpenRC reads `/etc/conf.d/NAME` beside `/etc/init.d/NAME` (openrc-run(8), "conf.d"); systemd reads
 //! none of them (systemd.unit(5) lists its unit search path, and a service's settings are its unit and drop-ins). A part

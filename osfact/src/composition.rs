@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The composition as data: what one device, one distribution and the parts named resolve to, as a value a test or
 //! another tool asks osfact for instead of reading the parts' TOML (docs decision
 //! 2026-12-02-system-relations-are-osfact-s-typed-model, point 2). `of` composes as `pack` does - the same

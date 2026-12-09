@@ -4,7 +4,7 @@ name = "lpoco-attended"
 version = "0.47.34"
 edition = "2021"
 description = "lpoco attended: a lane's attended procedure as a plain list of named steps that each stop the run, with --dry-run and a log"
-license = "MIT OR Apache-2.0"
+license = "0BSD"
 
 [lib]
 name = "lpoco_attended"

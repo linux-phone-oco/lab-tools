@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The proof of item osfact-root-tree-apk: a distro profile whose package format is apk becomes a rootless root
 //! tree (apk --root --initdb, as the root of a user namespace, scripts run) and an ext4 image of its tar (mke2fs -d), built twice and compared.
 //!

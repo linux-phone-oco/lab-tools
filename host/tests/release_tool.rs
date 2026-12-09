@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A tool of another project is installed from its release at its pin (backlog host-installs-cargo-tool-at-pin):
 //! `[tools.rhizoid]` names a GitHub repository, a tag and an asset; prepare fetches the asset and its `.sha256`,
 //! installs it only when the hash matches, stamps the tag, and never builds with cargo. The release is a folder

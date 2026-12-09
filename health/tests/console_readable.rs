@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The suite check console-readable (docs backlog console-readable-on-any-device): one row of tty1 is at least
 //! 2.2 mm tall on the glass, from the panel's own physical size and tty1's rows. Run here with a made-up phone:
 //! `modetest` and `stty` are stand-ins on PATH printing what the phone would.

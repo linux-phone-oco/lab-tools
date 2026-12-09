@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `lpoco-attended export NAME`: a procedure's checks as a LAVA test definition ("Lava-Test Test Definition 1.0",
 //! <https://docs.lavasoftware.org/lava/technical-references/job-definition/actions/test.html>), for others' labs
 //! to run. The procedure walks itself with `--export` (a dry run that also runs each check, its phone scripts

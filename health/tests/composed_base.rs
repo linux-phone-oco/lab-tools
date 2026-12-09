@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The suite check composed-base (backlog health-lift-composed-base-check): the running image is the composed base -
 //! its kernel is the proven list's one kernel and its root says what it composes, at most one part unproven.
 //! Run here against a made-up root under LPOCO_HEALTH_ROOT.

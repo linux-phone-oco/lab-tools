@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The file `lpoco attended new` writes: attended/examples/attended.rs for this device, its dependency on this
 //! release (or a checkout) and on the repo's own steps crate when procedures/steps is one.
 

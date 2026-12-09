@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! image-avb-footer-in-rust: `lpoco-bringup image swap` writes the AVB hash footer itself. With no avbtool on
 //! PATH the swap succeeds and its bytes equal what the same swap gives with avbtool doing the footer (the
 //! reference: avbtool 1.4.0 add_hash_footer, algorithm NONE). The control is made here by avbtool; where avbtool

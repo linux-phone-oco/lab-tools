@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
 # One kernel file of `[kernel_builds.NAME]` as a fixed-output derivation: the int/ tag's commit built by the pinned
 # nixpkgs' clang, with the clock, user, host and build counter fixed, so the same declaration gives the same bytes on
 # any machine and Nix refuses a result whose sha256 is not the declared one (outputHash). Everything it reads is a

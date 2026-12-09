@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `[boot]` table of a device's manifest: declared once in osfact, read by lpoco-manifest, checked here.
 
 pub use lpoco_manifest::boot::{Boot, BootGadget, Console, ShellWord, ToBootloader};

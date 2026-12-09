@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The boot format: how a device's kernel and ramdisk become the image its bootloader takes, and how that image
 //! is counted back. The device says it in its declaration's `[boot]` table (the header facts, in the words of
 //! a device-info file, and the keys of the lab that boots it) and names the format in `format`; a format is one

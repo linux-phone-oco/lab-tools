@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The package model a device layer is packed with: the packages (`PackageSpec`), their files (`Item`, `Entry`) and
 //! the nfpm config written for each. Format-neutral: what differs per package format - nfpm's packager key, how a
 //! dependency with a bound is written, the boot-image tools - is the distribution's `[package]` table
@@ -132,7 +131,7 @@ pub fn nfpm_yaml(
     script: Option<&Path>,
 ) -> Result<String, String> {
     let mut y = format!(
-        "name: {}\narch: {}\nplatform: linux\nversion: {}\nsection: misc\nmaintainer: linux-phone-oco\ndescription: {}\nlicense: MIT OR Apache-2.0\n",
+        "name: {}\narch: {}\nplatform: linux\nversion: {}\nsection: misc\nmaintainer: linux-phone-oco\ndescription: {}\nlicense: 0BSD\n",
         pkg.name,
         pkg.arch.unwrap_or("all"),
         quote(version),

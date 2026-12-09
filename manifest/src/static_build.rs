@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `[static_builds.NAME]`: a static aarch64 binary made from a crate at a git commit in Nix's sandbox, so the same
 //! declaration gives the same bytes on any machine (item recipe-static-binary-part; decision
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths). Everything the build reads is declared: the repository and
