@@ -638,44 +638,33 @@ fn plan(st: &State) {
     }
     if let Some((files, cmds)) = follow_units(st) {
         println!("\nfollow (user timer, no root; `lpoco host follow now` installs a newer release when no keeper holds a phone):");
-        for f in &files {
-            println!("    {} ({})", f.dst, f.state());
-            for l in f.diff() {
-                println!("        {l}");
-            }
-        }
-        for c in &cmds {
-            println!("    {}", c.join(" "));
-        }
+        print_user_units(st, follow::FOLLOW_TIMER, &files, &cmds);
     }
     if let Some((files, cmds)) = clones_units(st) {
         println!("\nclones (user timer, no root; `lpoco host clones now` fast-forwards each clean main checkout under the declared folders and names the others):");
-        for f in &files {
-            println!("    {} ({})", f.dst, f.state());
-            for l in f.diff() {
-                println!("        {l}");
-            }
-        }
-        for c in &cmds {
-            println!("    {}", c.join(" "));
-        }
+        print_user_units(st, clones::TIMER, &files, &cmds);
     }
     if let Some((files, cmds)) = releases_units(st) {
         println!("\nreleases (user timer, no root; `lpoco host releases now` lands the release PR waiting in each declared repository with land --release):");
-        for f in &files {
-            println!("    {} ({})", f.dst, f.state());
-            for l in f.diff() {
-                println!("        {l}");
-            }
+        print_user_units(st, releases::TIMER, &files, &cmds);
+    }
+    for (t, (name, (files, cmds))) in st.lab.timers.iter().zip(declared_units(st)) {
+        println!("\ntimer {name} (declared in lab.toml [[timers]]; user units, no root; its command runs in its repository):");
+        let repo = expand_home(&t.repo, &st.home);
+        if !Path::new(&repo).is_dir() {
+            println!("    repo {repo}: not found; the timer's runs fail until it is cloned");
         }
-        for c in &cmds {
-            println!("    {}", c.join(" "));
-        }
+        print_user_units(st, &format!("{name}.timer"), &files, &cmds);
     }
     match tool_timer_units(st) {
         Ok(all) => {
             for t in &all {
                 println!("\ntool timers (user units from the pinned tag, no root; prepare writes them; one that differs is hand-changed or from an older tag):");
+                for timer in &t.timers {
+                    if let Some(line) = pause_line(st, &format!("{timer}.timer")) {
+                        println!("    {line}");
+                    }
+                }
                 for (f, mode) in &t.files {
                     let state = match f.state() {
                         "changes" => "differs: hand-changed or from an older tag",
@@ -796,9 +785,20 @@ fn prepare(st: &State) -> Result<i32, String> {
         replace_file(&unit.dst, unit.content.as_bytes(), 0o644)
             .map_err(|e| format!("cannot write {}: {e}", unit.dst))?;
     }
+    for line in st
+        .lab
+        .pause
+        .iter()
+        .flat_map(|p| &p.timers)
+        .filter_map(|t| pause_line(st, &format!("{t}.timer")))
+    {
+        println!("{line}");
+    }
+    let declared = declared_units(st).into_iter().map(|(_, units)| units);
     for (files, cmds) in [follow_units(st), clones_units(st), releases_units(st)]
         .into_iter()
         .flatten()
+        .chain(declared)
     {
         for f in files.iter().filter(|f| f.changed()) {
             if let Some(d) = Path::new(&f.dst).parent() {
@@ -2104,6 +2104,11 @@ fn print_follow_age(st: &State) -> bool {
     let Some(f) = &st.lab.follow else {
         return false;
     };
+    // a pause stopped the timer on purpose: the age of its last success is no failure
+    if let Some(line) = pause_line(st, follow::FOLLOW_TIMER) {
+        println!("{line}; its last success is not judged");
+        return false;
+    }
     let at = fs::read_to_string(ok_file(&st.home))
         .ok()
         .and_then(|t| t.trim().parse::<u64>().ok());
@@ -2669,6 +2674,9 @@ fn releases_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<String>>)> {
     ))
 }
 
+/// A user timer's unit files and the user commands (no root) that make them known.
+type Units = (Vec<FileChange>, Vec<Vec<String>>);
+
 /// A user timer and the service it starts, as files to write and the user commands (no root) that make them known.
 fn timer_units(
     st: &State,
@@ -2676,7 +2684,7 @@ fn timer_units(
     service: &str,
     timer_text: String,
     service_text: String,
-) -> (Vec<FileChange>, Vec<Vec<String>>) {
+) -> Units {
     let dir = format!("{}/.config/systemd/user", st.home);
     let unit = |name: &str, content: String| {
         let dst = format!("{dir}/{name}");
@@ -2688,16 +2696,100 @@ fn timer_units(
         }
     };
     let files = vec![unit(timer, timer_text), unit(service, service_text)];
-    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let changed = files.iter().any(FileChange::changed);
+    // a timer already running keeps its old schedule until it is restarted
+    let rescheduled = files[0].changed() && !matches!(files[0].seen, Seen::Absent);
     let mut cmds = Vec::new();
-    if files.iter().any(FileChange::changed) {
-        cmds.push(s(&["systemctl", "--user", "daemon-reload"]));
+    if changed {
+        cmds.push(user_cmd(&["systemctl", "--user", "daemon-reload"]));
     }
-    let wanted = format!("{dir}/timers.target.wants/{timer}");
-    if files.iter().any(FileChange::changed) || !Path::new(&wanted).exists() {
-        cmds.push(s(&["systemctl", "--user", "enable", "--now", timer]));
-    }
+    cmds.extend(enable_cmds(st, timer, changed, rescheduled));
     (files, cmds)
+}
+
+fn user_cmd(v: &[&str]) -> Vec<String> {
+    v.iter().map(|x| x.to_string()).collect()
+}
+
+/// Is the user timer enabled now: its link is in the user's `timers.target.wants`.
+fn is_enabled(st: &State, timer: &str) -> bool {
+    Path::new(&format!(
+        "{}/.config/systemd/user/timers.target.wants/{timer}",
+        st.home
+    ))
+    .exists()
+}
+
+/// What `[pause]` says of one timer unit (`NAME.timer`).
+fn paused_of<'a>(st: &'a State, timer: &str) -> timers::Paused<'a> {
+    let name = timer.strip_suffix(".timer").unwrap_or(timer);
+    timers::paused(st.lab.pause.as_ref(), name, is_enabled(st, timer))
+}
+
+/// The line plan and prepare say of a paused timer, None when the timer is not paused.
+fn pause_line(st: &State, timer: &str) -> Option<String> {
+    paused_of(st, timer).line(timer)
+}
+
+/// The user commands that bring one timer to what lab.toml declares: enabled and started when its units changed or
+/// it was never enabled (and restarted when `restart` says a running timer must take a new schedule); a paused one
+/// is never enabled, and disabled when it is enabled now.
+fn enable_cmds(st: &State, timer: &str, units_changed: bool, restart: bool) -> Vec<Vec<String>> {
+    match paused_of(st, timer) {
+        timers::Paused::LeftDisabled { .. } => return vec![],
+        timers::Paused::StillEnabled { .. } => {
+            return vec![user_cmd(&[
+                "systemctl",
+                "--user",
+                "disable",
+                "--now",
+                timer,
+            ])]
+        }
+        timers::Paused::No => {}
+    }
+    if !(units_changed || !is_enabled(st, timer)) {
+        return vec![];
+    }
+    let mut cmds = vec![user_cmd(&["systemctl", "--user", "enable", "--now", timer])];
+    if restart {
+        cmds.push(user_cmd(&["systemctl", "--user", "restart", timer]));
+    }
+    cmds
+}
+
+/// The user units of each timer lab.toml `[[timers]]` declares, by its name.
+fn declared_units(st: &State) -> Vec<(String, Units)> {
+    st.lab
+        .timers
+        .iter()
+        .map(|t| {
+            let units = timer_units(
+                st,
+                &format!("{}.timer", t.name),
+                &format!("{}.service", t.name),
+                timers::timer_text(t),
+                timers::service_text(t),
+            );
+            (t.name.clone(), units)
+        })
+        .collect()
+}
+
+/// A timer's unit files as plan shows them, with what a pause says of the timer, and the commands that follow.
+fn print_user_units(st: &State, timer: &str, files: &[FileChange], cmds: &[Vec<String>]) {
+    if let Some(line) = pause_line(st, timer) {
+        println!("    {line}");
+    }
+    for f in files {
+        println!("    {} ({})", f.dst, f.state());
+        for l in f.diff() {
+            println!("        {l}");
+        }
+    }
+    for c in cmds {
+        println!("    {}", c.join(" "));
+    }
 }
 
 /// `clones [now]`: each shared clone under `[clones] folders` that is clean and on main is fast-forwarded to
@@ -2798,6 +2890,8 @@ fn clock_now(st: &State) -> Result<String, String> {
 
 /// One declared tool timer's files: each with the mode it is written in, and the user commands (no root) that make them known.
 struct ToolTimers {
+    /// The timers the tool declares, by unit name without `.timer`.
+    timers: Vec<String>,
     files: Vec<(FileChange, u32)>,
     cmds: Vec<Vec<String>>,
 }
@@ -2872,35 +2966,28 @@ fn tool_timer_units(st: &State) -> Result<Vec<ToolTimers>, String> {
                 0o600,
             ));
         }
-        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        if files.iter().any(|(f, _)| f.changed()) {
-            cmds.push(s(&["systemctl", "--user", "daemon-reload"]));
+        let changed = files.iter().any(|(f, _)| f.changed());
+        if changed {
+            cmds.push(user_cmd(&["systemctl", "--user", "daemon-reload"]));
         }
         for timer in timers {
-            let wanted = format!("{dir}/timers.target.wants/{timer}.timer");
-            if files.iter().any(|(f, _)| f.changed()) || !Path::new(&wanted).exists() {
-                cmds.push(s(&[
-                    "systemctl",
-                    "--user",
-                    "enable",
-                    "--now",
-                    &format!("{timer}.timer"),
-                ]));
-                // a timer already running keeps its old schedule until it is restarted
-                let timer_file = format!("{dir}/{timer}.timer");
-                if files.iter().any(|(f, _)| {
-                    f.dst == timer_file && f.changed() && !matches!(f.seen, Seen::Absent)
-                }) {
-                    cmds.push(s(&[
-                        "systemctl",
-                        "--user",
-                        "restart",
-                        &format!("{timer}.timer"),
-                    ]));
-                }
-            }
+            // a timer already running keeps its old schedule until it is restarted
+            let timer_file = format!("{dir}/{timer}.timer");
+            let rescheduled = files.iter().any(|(f, _)| {
+                f.dst == timer_file && f.changed() && !matches!(f.seen, Seen::Absent)
+            });
+            cmds.extend(enable_cmds(
+                st,
+                &format!("{timer}.timer"),
+                changed,
+                rescheduled,
+            ));
         }
-        out.push(ToolTimers { files, cmds });
+        out.push(ToolTimers {
+            timers: timers.clone(),
+            files,
+            cmds,
+        });
     }
     Ok(out)
 }
