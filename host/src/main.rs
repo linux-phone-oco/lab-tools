@@ -68,7 +68,7 @@ struct State {
 
 /// Where lab.toml is when none is given.
 fn default_lab(home: &str) -> String {
-    expand_home("~/Projects/lab-machine/lab.toml", home)
+    expand_home("~/Projects/grenudi/lab-machine/lab.toml", home)
 }
 
 /// A path as the current folder reaches it: the units run elsewhere, so they are given it whole.
@@ -2908,4 +2908,18 @@ fn tool_timer_units(st: &State) -> Result<Vec<ToolTimers>, String> {
 /// A file that is there with another mode than it is declared in.
 fn wrong_mode(dst: &str, mode: u32) -> bool {
     fs::metadata(dst).is_ok_and(|m| m.permissions().mode() & 0o777 != mode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_lab;
+
+    /// The lab-machine clone lives under grenudi (grenudi/lab-machine #259): the default lab.toml is there.
+    #[test]
+    fn default_lab_is_the_grenudi_lab_machine_clone() {
+        assert_eq!(
+            default_lab("/home/x"),
+            "/home/x/Projects/grenudi/lab-machine/lab.toml"
+        );
+    }
 }

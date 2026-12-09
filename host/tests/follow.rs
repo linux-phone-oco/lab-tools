@@ -90,7 +90,7 @@ fn lab(name: &str, follow_toml: &str) -> Lab {
         .map(|s| s)[..],
     )
     .to_string();
-    let clone = home.join("Projects/lab-machine");
+    let clone = home.join("Projects/grenudi/lab-machine");
     fs::create_dir_all(&clone).unwrap();
     git(&clone, &["init", "-q", "-b", "main"]);
     git(
@@ -216,7 +216,7 @@ fn follow(l: &Lab, args: &[&str]) -> Output {
         )
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("LPOCO_ROOT", l.dir.join("stubs/root"))
         .env("LPOCO_FS_ROOT", l.dir.join("fs"))
@@ -516,7 +516,7 @@ fn a_declared_follow_is_planned_as_a_user_timer_and_prepare_writes_and_enables_i
         .env("PATH", l.dir.join("stubs"))
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("LPOCO_FS_ROOT", l.dir.join("fs"))
         .output()
@@ -537,7 +537,7 @@ fn a_declared_follow_is_planned_as_a_user_timer_and_prepare_writes_and_enables_i
         .env("PATH", l.dir.join("stubs"))
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("LPOCO_ROOT", l.dir.join("stubs/root"))
         .env("LPOCO_FS_ROOT", l.dir.join("fs"))
@@ -743,7 +743,7 @@ fn prepare(l: &Lab) -> Output {
         .env("PATH", l.dir.join("stubs"))
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("LPOCO_ROOT", l.dir.join("stubs/root"))
         .env("LPOCO_FS_ROOT", l.dir.join("fs"))
@@ -786,7 +786,11 @@ fn the_service_reads_the_lab_it_was_prepared_from_when_that_is_not_the_default_o
     let l = lab("servicelab", "[follow]\nevery = \"15min\"\n\n");
     let other = l.dir.join("other lab%1/lab.toml");
     fs::create_dir_all(other.parent().unwrap()).unwrap();
-    fs::copy(l.dir.join("home/Projects/lab-machine/lab.toml"), &other).unwrap();
+    fs::copy(
+        l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
+        &other,
+    )
+    .unwrap();
     let plan_with = |lab: &Path| {
         let o = Command::new(env!("CARGO_BIN_EXE_lpoco-host"))
             .arg("plan")
@@ -805,7 +809,7 @@ fn the_service_reads_the_lab_it_was_prepared_from_when_that_is_not_the_default_o
         other.display().to_string().replace('%', "%%")
     );
     assert!(s.contains(&want), "{want}\n{s}");
-    let d = plan_with(&l.dir.join("home/Projects/lab-machine/lab.toml"));
+    let d = plan_with(&l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"));
     assert!(
         d.contains("ExecStart=%h/.local/bin/lpoco-host follow now\n") && !d.contains("--lab"),
         "{d}"
@@ -823,7 +827,7 @@ fn a_relative_lab_path_reaches_the_units_absolute_and_escaped_for_both_services(
     let dir = l.dir.join("here/a$b\"c");
     fs::create_dir_all(&dir).unwrap();
     fs::copy(
-        l.dir.join("home/Projects/lab-machine/lab.toml"),
+        l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         dir.join("lab.toml"),
     )
     .unwrap();
@@ -1051,7 +1055,7 @@ fn follow_at(l: &Lab, clock: &str) -> Output {
         )
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("LPOCO_ROOT", l.dir.join("stubs/root"))
         .env("LPOCO_FS_ROOT", l.dir.join("fs"))
@@ -1452,7 +1456,7 @@ fn the_releases_request_carries_the_token_to_github_and_to_nobody_else() {
             )
             .env(
                 "LPOCO_LAB",
-                l.dir.join("home/Projects/lab-machine/lab.toml"),
+                l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
             )
             .env("LPOCO_RELEASES", url)
             .env("GITHUB_TOKEN", "ghp_SECRET")
@@ -1489,7 +1493,7 @@ fn a_token_that_is_not_a_github_token_is_refused_without_being_repeated() {
         .env("HOME", l.dir.join("home"))
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("GITHUB_TOKEN", "ab\"cd")
         .output()
@@ -1591,7 +1595,7 @@ fn with_no_token_given_follow_asks_gh_for_the_one_it_is_logged_in_with() {
         )
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env(
             "LPOCO_RELEASES",
@@ -1648,7 +1652,7 @@ fn follow_args(l: &Lab, args: &[&str], url: &str, token: Option<&str>) -> String
         )
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("LPOCO_RELEASES", url);
     if let Some(t) = token {
@@ -2111,7 +2115,7 @@ fn follow_by_tags(l: &Lab, tags: &str, releases: Option<&str>) -> Output {
         )
         .env(
             "LPOCO_LAB",
-            l.dir.join("home/Projects/lab-machine/lab.toml"),
+            l.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
         )
         .env("LPOCO_ROOT", l.dir.join("stubs/root"))
         .env("LPOCO_FS_ROOT", l.dir.join("fs"))

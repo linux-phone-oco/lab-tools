@@ -71,7 +71,7 @@ impl Lab {
             )
             .env(
                 "LPOCO_LAB",
-                self.dir.join("home/Projects/lab-machine/lab.toml"),
+                self.dir.join("home/Projects/grenudi/lab-machine/lab.toml"),
             )
             .env("LPOCO_FS_ROOT", self.dir.join("fs"))
             .output()
@@ -168,7 +168,7 @@ fn lab(name: &str, clones_toml: &str) -> Lab {
     );
     fs::create_dir_all(l.shared().join("notes")).unwrap();
     // the lab's own declaration
-    let lab_dir = dir.join("home/Projects/lab-machine");
+    let lab_dir = dir.join("home/Projects/grenudi/lab-machine");
     fs::create_dir_all(&lab_dir).unwrap();
     fs::write(
         lab_dir.join("lab.toml"),
