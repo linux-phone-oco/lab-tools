@@ -334,11 +334,29 @@ fn ci_packs_and_installs_the_arm64_debs_under_qemu() {
     for needed in [
         "docker/setup-qemu-action",
         "platforms: arm64",
-        "aarch64-unknown-linux-musl",
-        "2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7",
-        "--test packaged_deb",
-        "each_deb_installs_in_an_arm64_trixie_under_qemu",
+        "LAND_CHECK_PART: osfact-deb-arm64",
+        "make land-check",
     ] {
         assert!(job.contains(needed), "the arm64 job has {needed}");
     }
+    // what the job runs is declared once, in the Makefile
+    let make_path = lab_tools().join("Makefile");
+    let make =
+        fs::read_to_string(&make_path).unwrap_or_else(|e| panic!("{}: {e}", make_path.display()));
+    let target = make
+        .split("\nland-check-osfact-deb-arm64:")
+        .nth(1)
+        .expect("a Makefile target land-check-osfact-deb-arm64");
+    let target = target.split("\n\n").next().unwrap();
+    for needed in [
+        "cross-aarch64",
+        "--test packaged_deb",
+        "each_deb_installs_in_an_arm64_trixie_under_qemu",
+    ] {
+        assert!(target.contains(needed), "the arm64 target has {needed}");
+    }
+    assert!(
+        make.contains("2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7"),
+        "nfpm's pinned sha256"
+    );
 }

@@ -1,4 +1,9 @@
 name: ci
+
+# The checks are declared once, in the Makefile (decision 2026-12-09-checks-declared-once): land's local route runs
+# `make land-check` on the merged tree, and each job below runs only that command. The first runs the default
+# parts; the jobs after it need what only a hosted runner gives (sudo, Docker with qemu-user), so each names its
+# part in LAND_CHECK_PART. The Makefile says what each one measured.
 on:
   pull_request:
   push:
@@ -10,137 +15,58 @@ jobs:
     name: build, test, lint
     runs-on: ubuntu-latest
     steps:
+      # the full history: the changelog rule diffs the last commit against its parent
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # bringup's rust-script example test (tests/rust_script_step.rs) runs the script
+      # the Makefile takes these as they are, and builds them under the cache when they are not there
       - uses: taiki-e/install-action@v2
         with:
-          tool: rust-script
-      # the release test runs release-plz on a fixture workspace (lpoco/tests/release_family.rs)
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: release-plz@0.4.3
-      # every lab apk names its licence, url, origin and a public source (AGPL-3.0 6(d))
-      - run: .github/check-apk-origin.sh
-      - run: .github/test-check-apk-origin.sh
-      # every tracked file is under a licence (a header or REUSE.toml) and every licence named has its text;
-      # ideal-agent's scripts/licence-check, copied as it is (grenudi/ideal-agent#101)
-      - run: sh .github/licence-check
-      # the helpers that run on a phone build for its architecture: lpoco-ffs-acm, static (the aarch64 GCC links it,
-      # as on the lab, health/build.sh); proof: lpoco/tests/ci_cross.rs
-      - run: |
-          rustup target add aarch64-unknown-linux-musl
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc cargo build --release --locked -p lpoco-ffs-acm --target aarch64-unknown-linux-musl
-      - run: cargo test --workspace
-  # osfact's script-running build on a hosted runner (backlog osfact-scripts-on-ci-and-older-hosts; proof: osfact/tests/root_scripts.rs).
-  # Measured 2026-11-30 (runs 46480338350, 46481360444, 46483303205): the runner needs three things, set below. First what the runner says (kernel, the apparmor userns sysctl, subordinate ids, unshare), then the
-  # ignored real build, which passes (34 s).
+          tool: rust-script,release-plz@0.4.3
+      - run: make land-check
   osfact-scripts:
     name: osfact builds a foreign root (scripts in a user namespace)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      LAND_CHECK_PART: osfact-scripts
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: what the runner says
-        run: |
-          uname -r
-          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
-          id; grep "^$(id -un):" /etc/subuid /etc/subgid || echo "no subordinate ids for $(id -un)"
-          unshare --version; command -v newuidmap debugfs sha256sum
-          unshare --map-auto --map-root-user --mount id || echo "unshare refused"
-      # measured on run 46480338350 (kernel 7.0.0-1020-azure): the sysctl is 1 and unshare is refused ("cannot change root
-      # filesystem propagation"); subordinate ids, newuidmap and debugfs are there. The runner has passwordless sudo.
-      - name: allow unprivileged user namespaces (the runner's apparmor restriction)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: unshare --map-auto --map-root-user --mount id
-      # measured on run 46481360444: with the namespace open the scripts run and the build reaches the image, where the
-      # runner's mke2fs (1.47.0) refuses a tar for -d ("Not a directory"); the lab host's 1.47.4 takes it. Built here,
-      # from the hash copied from kernel.org sha256sums.asc (signature not verified), put first on PATH.
-      - name: e2fsprogs 1.47.2 (mke2fs -d takes a tar)
-        run: |
-          curl --retry 3 -fsSLO https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz
-          echo "08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c  e2fsprogs-1.47.2.tar.xz" | sha256sum -c -
-          tar xf e2fsprogs-1.47.2.tar.xz
-          cd e2fsprogs-1.47.2 && ./configure --prefix="$HOME/e2fs" --without-udev-rules-dir --without-crond-dir --without-systemd-unit-dir --disable-fsck --disable-e2initrd-helper -q && make -j"$(nproc)" -s && make -s install
-          echo "$HOME/e2fs/sbin" >> "$GITHUB_PATH"; echo "$HOME/e2fs/bin" >> "$GITHUB_PATH"
-      - run: cargo test -p osfact --test root_scripts -- --ignored --nocapture
-  # osfact's deb root on a hosted runner (backlog osfact-root-deb; proof: osfact/tests/rootfs_deb.rs, the ignored real build).
-  # The lab host (CachyOS) has no mmdebstrap, apt or dpkg and stays clean; ubuntu-24.04 gives them by apt. The archive keys are not the runner's: osfact takes them from the pinned keyring package.
-  # The namespace and mke2fs steps are the ones osfact-scripts measured above.
+      - run: make land-check
   osfact-deb:
     name: osfact builds a Debian root (mmdebstrap in a user namespace)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      LAND_CHECK_PART: osfact-deb
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: mmdebstrap, apt and dpkg
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq mmdebstrap
-          mmdebstrap --version; dpkg --version | head -1
-      - name: allow unprivileged user namespaces (the runner's apparmor restriction)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: unshare --map-auto --map-root-user --mount id
-      - name: e2fsprogs 1.47.2 (mke2fs -d takes a tar)
-        run: |
-          curl --retry 3 -fsSLO https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz
-          echo "08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c  e2fsprogs-1.47.2.tar.xz" | sha256sum -c -
-          tar xf e2fsprogs-1.47.2.tar.xz
-          cd e2fsprogs-1.47.2 && ./configure --prefix="$HOME/e2fs" --without-udev-rules-dir --without-crond-dir --without-systemd-unit-dir --disable-fsck --disable-e2initrd-helper -q && make -j"$(nproc)" -s && make -s install
-          echo "$HOME/e2fs/sbin" >> "$GITHUB_PATH"; echo "$HOME/e2fs/bin" >> "$GITHUB_PATH"
-      - run: cargo test -p osfact --test rootfs_deb -- --ignored --nocapture
-      # the package half of osfact-check-sees-a-distribution-gap, on the archive itself: neard is in no trixie index (curl, xz)
-      - run: cargo test -p osfact --test index_holds -- --ignored --nocapture
-      # a failed comparison keeps both trees (files of the namespace's other ids): say which files differ
-      - name: which files the two builds differ in
-        if: failure()
-        run: |
-          for d in /tmp/osfact-rootfs-deb-real-*/work; do
-            unshare --map-auto --map-root-user --mount -- diff -rq "$d/tree-1" "$d/tree-2" | head -60
-          done
-  # lpoco-health, console-scale and neard as .deb for arm64 (backlog ours-as-deb-arm64; proof: osfact/tests/packaged_deb.rs,
-  # the ignored arm64 test). The binaries are cross-built static (as the step in the first job does), neard is built in an
-  # arm64 trixie container and every .deb is installed in one, both under qemu-user (docker/setup-qemu-action registers it).
-  # nfpm is the lab's version, 2.49.0, its tarball's sha256 from the release's checksums.txt.
+      - run: make land-check
   osfact-deb-arm64:
     name: our .deb packed and installed for arm64 (qemu-user)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      LAND_CHECK_PART: osfact-deb-arm64
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
-      - run: |
-          rustup target add aarch64-unknown-linux-musl
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu
-      - name: nfpm 2.49.0
-        run: |
-          curl --retry 3 -fsSLO https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
-          echo "2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7  nfpm_2.49.0_Linux_x86_64.tar.gz" | sha256sum -c -
-          mkdir -p "$HOME/nfpm" && tar xzf nfpm_2.49.0_Linux_x86_64.tar.gz -C "$HOME/nfpm" nfpm
-          echo "$HOME/nfpm" >> "$GITHUB_PATH"
-      - timeout-minutes: 45
-        run: cargo test -p osfact --test packaged_deb -- --ignored --nocapture each_deb_installs_in_an_arm64_trixie_under_qemu
-  # lpoco-health's OpenRC script on a real OpenRC (backlog lpoco-health-service-reads-crashed-in-rc-status; proof:
-  # health/tests/openrc_after_boot_state.rs, the ignored tests): an Alpine container with openrc from apk, the script as the
-  # package installs it and lpoco-health built static for the runner's machine (musl, as the phone's is).
+      - run: make land-check
   health-openrc:
     name: lpoco-health's after-boot service on OpenRC (Alpine container)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      LAND_CHECK_PART: health-openrc
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: rustup target add x86_64-unknown-linux-musl
-      - run: cargo build --locked -p lpoco-health --target x86_64-unknown-linux-musl
-      - run: LPOCO_HEALTH_STATIC="$PWD/target/x86_64-unknown-linux-musl/debug/lpoco-health" cargo test --locked -p lpoco-health --test openrc_after_boot_state -- --ignored --nocapture
+      - run: make land-check

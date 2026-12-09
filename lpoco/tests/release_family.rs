@@ -140,15 +140,21 @@ fn the_commit_kind_pattern_accepts_kinds_and_refuses_the_rest() {
 }
 
 #[test]
-fn the_workflow_reads_the_pattern_checks_commits_and_stops() {
-    let flow = read(".github/workflows/pr-title.yml");
-    assert!(flow.contains("pull_request"));
-    assert!(flow.contains(".github/commit-kind.regex"));
-    assert!(flow.contains("git log"), "commit titles are not checked");
-    assert!(flow.contains("exit 1"), "it prints and does not stop");
+fn land_check_runs_the_changelog_rule() {
+    // the title's kind is land's own check (decision 2026-12-09-checks-declared-once; the pattern above is the
+    // family's rule for it); the changelog rule is declared once, in the Makefile, and land-check includes it
+    let make = read("Makefile");
     assert!(
-        flow.contains(".github/check-changelog.sh"),
+        make.contains("sh .github/check-changelog.sh"),
         "the changelog rule is not run"
+    );
+    let land_check = make
+        .lines()
+        .find(|l| l.starts_with("land-check:"))
+        .expect("a land-check target");
+    assert!(
+        land_check.contains("build changelog"),
+        "land-check does not include the changelog rule: {land_check}"
     );
 }
 
