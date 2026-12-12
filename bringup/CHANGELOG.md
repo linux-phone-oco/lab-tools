@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.60.4...lpoco-bringup-v0.60.5) - 2026-12-12
+
+### Added
+
+- *(osfact)* start a device from the slot it wrote and enter the root on its partition ([#799](https://github.com/linux-phone-oco/lab-tools/pull/799))
+
 ## [0.60.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.60.3...lpoco-bringup-v0.60.4) - 2026-12-12
 
 ### Added

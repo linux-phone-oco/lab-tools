@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.3...lpoco-manifest-v0.65.4) - 2026-12-12
+
+### Added
+
+- *(osfact)* start a device from the slot it wrote and enter the root on its partition ([#799](https://github.com/linux-phone-oco/lab-tools/pull/799))
+
 ## [0.65.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.2...lpoco-manifest-v0.65.3) - 2026-12-12
 
 ### Added
