@@ -67,8 +67,26 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    A failing step - and a good run with `after = "way-back"` - sets the slot the device ran from active again once
    an activation was sent, reads that back, restarts the device and confirms `back_on`; where the slot cannot be set
    back nothing is restarted and the error says what to do by hand. Without `[install.android]` the steps are read
-   and no plan is made, and pack says so. Not carried out yet: a start from the slot written and the entry of a
-   root on a partition (docs item osfact-starts-from-the-slot-it-wrote) - a plan of slot steps has no other step.
+   and no plan is made, and pack says so.
+7. **the start from the slot written** (`src/slot_start.rs`): a last declared step `start = "{other}"` (after the
+   `activate`, `via = "fastboot"`) sends the device out of its bootloader once the bootloader names the slot
+   written; its image must answer on `[install.connection]`, and from that answer the plan keeps the lease of the
+   image packed (`[install.lease.IMAGE]`, `--image`). `[install.partition_root]` (`partition`, a place a step wrote;
+   `path`; `overlay_size_mib`; `command`; `check`; `check_wait`) then enters the root on that partition: found by
+   the name the kernel says (`PARTNAME=` in `/sys/class/block/*/uevent`: a ramdisk has no udev), mounted read-only
+   at `PATH.lower` under an overlay whose upper layer is a tmpfs at `PATH.overlay` - nothing is written to the
+   device beyond the declared writes - and handed over to by switch-root; the check answers over
+   `[install.root_connection]`. A restart alone would start the slot written again, so the way back first brings
+   the device to its bootloader: `[install.way_back.to_bootloader]` (`file`, `sha256`, `to`, `command`) is a tool
+   of the device's lab (the host's file is held to its sha256 before anything is written, and `command` runs the
+   file at `to`), sent over the root's ssh, checked there by sha256 and run, the lease kept until then; then the slot is set back, read
+   back, and the device restarted and confirmed by `back_on`. Where the root has not taken over, the tool cannot be
+   sent or the bootloader does not answer, nothing is restarted and the error says the hand step; `after =
+   "way-back"` is refused without the table. What these tables say belongs to a plan with a `start` and is refused
+   in one without. Not known yet, a phone's keeper run says them: that the started image answers as after a boot
+   from RAM, that its busybox mounts the overlay as written, and how long each wait is. Not carried out: a chroot
+   into the partition, a root written to the partition's overlay, and a proof from the image itself of which slot
+   it started from (its connection answering is the sign today).
 
 ## The boundary
 

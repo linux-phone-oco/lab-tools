@@ -38,6 +38,7 @@ fn the_install_steps_are_typed_and_read_in_order() {
             write: write.map(str::to_string),
             to: to.map(str::to_string),
             activate: activate.map(str::to_string),
+            start: None,
             via: via.to_string(),
         };
     assert_eq!(

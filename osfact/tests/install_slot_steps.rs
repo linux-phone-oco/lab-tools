@@ -4,18 +4,16 @@
 //! dry run lists each step with its read-back, and whose run writes only the slot the device is not on, reads every
 //! write back from the device, and sets the slot back when it takes the way back after an activation.
 //! The device here is a stand-in that keeps its partitions and its slot (it is not a phone; a phone's run is its
-//! keeper's). What it says of its slot is what a phone said: tests/fixtures/slot (SOURCES.md there).
+//! keeper's: tests/common/phone.rs). What it says of its slot is what a phone said: tests/fixtures/slot (SOURCES.md there).
 
-use osfact::install::{self, Device, Shell, WayBack};
-use osfact::pack::{steps_plan_text, Packed, StepsPlan};
-use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+mod common;
+
+use common::phone::{hex, At, Faults, Stand, Work};
+use osfact::install;
+use osfact::pack::{steps_plan_text, StepsPlan};
 use std::process::Command;
 
 const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");
-const BOOTLOADER_ON_B: &str = include_str!("fixtures/slot/fastboot-slots-on-b.txt");
-const ANDROID_ON_B: &str = include_str!("fixtures/slot/android-slot-suffix-on-b.txt");
 
 /// What walleye's declaration gains for its declared steps to be carried out: google-walleye-lab device.toml
 /// [install.from_android] (as it is there) and [procedures.install-rootfs-on-the-pixel-2] stage_dir and by_name.
@@ -42,44 +40,13 @@ fn declaration() -> String {
     format!("{head}[install]\nafter = \"way-back\"\n\n[[install.step]]{steps}{TABLES}")
 }
 
-fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+/// The plan pack makes of the declared steps.
+trait Plans {
+    fn plan_text(&self) -> String;
+    fn plan(&self) -> install::Plan;
 }
 
-/// A work folder with a root filesystem image and a boot image of known bytes, each whole 4096-byte blocks.
-struct Work {
-    dir: PathBuf,
-    rootfs: Vec<u8>,
-    boot: Vec<u8>,
-}
-
-impl Work {
-    fn new(tag: &str) -> Work {
-        let dir = std::env::temp_dir().join(format!("osfact-slot-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let rootfs: Vec<u8> = (0..3 * 4096u32).map(|i| (i % 251) as u8).collect();
-        let boot: Vec<u8> = (0..2 * 4096u32).map(|i| (i % 13) as u8).collect();
-        std::fs::write(dir.join("rootfs.img"), &rootfs).unwrap();
-        std::fs::write(dir.join("boot.img"), &boot).unwrap();
-        Work { dir, rootfs, boot }
-    }
-
-    fn file(&self, name: &str) -> String {
-        self.dir.join(name).display().to_string()
-    }
-
-    fn packed(&self) -> Packed {
-        Packed {
-            rootfs: (self.file("rootfs.img"), hex(&self.rootfs)),
-            boot: (self.file("boot.img"), hex(&self.boot)),
-            root: (self.file("root.tar.gz"), "1".repeat(64)),
-        }
-    }
-
-    /// The plan pack makes of the declared steps, as text.
+impl Plans for Work {
     fn plan_text(&self) -> String {
         match steps_plan_text(&declaration(), &self.packed()) {
             Ok(StepsPlan::Plan(text)) => text,
@@ -89,242 +56,6 @@ impl Work {
 
     fn plan(&self) -> install::Plan {
         install::read(&self.plan_text()).expect("the plan reads")
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum At {
-    Android,
-    Bootloader,
-}
-
-#[derive(Default)]
-struct Faults {
-    /// the flash ends well and the partition holds other bytes
-    flash_writes_other_bytes: bool,
-    /// Android says another slot than the bootloader
-    android_names_the_other_slot: bool,
-    /// `set_active` to the new slot ends well and the slot stays
-    activation_does_not_take: bool,
-    /// the first `set_active` loses its answer after the slot changed
-    activation_loses_its_answer: bool,
-    /// a production build: `adb root` ends with status 0 and says it cannot
-    adbd_will_not_be_root: bool,
-    /// every `set_active` after the first ends well and the slot stays: the way back cannot set the slot again
-    set_back_does_not_take: bool,
-    /// Android names the other slot from its second answer on: the phone is no longer where it was read
-    slot_changes_after_reading: bool,
-}
-
-/// A stand-in phone on slot b: it keeps where it is, its active slot, its partitions and what is staged on it, and
-/// answers the host commands osfact runs as adb and fastboot do for these.
-struct Stand {
-    ops: Vec<String>,
-    at: At,
-    active: char,
-    partitions: BTreeMap<String, Vec<u8>>,
-    staged: BTreeMap<String, Vec<u8>>,
-    faults: Faults,
-    set_actives: u32,
-    /// how often Android was asked its slot
-    slot_asked: u32,
-}
-
-impl Stand {
-    fn new(at: At, faults: Faults) -> Stand {
-        let partitions = ["system_a", "system_b", "boot_a", "boot_b"]
-            .into_iter()
-            .map(|p| (p.to_string(), format!("stock {p}").into_bytes()))
-            .collect();
-        Stand {
-            ops: Vec::new(),
-            at,
-            active: 'b',
-            partitions,
-            staged: BTreeMap::new(),
-            faults,
-            set_actives: 0,
-            slot_asked: 0,
-        }
-    }
-
-    fn said(&self) -> String {
-        self.ops.join("\n")
-    }
-
-    fn pos(&self, needle: &str) -> usize {
-        self.ops
-            .iter()
-            .position(|o| o.contains(needle))
-            .unwrap_or_else(|| panic!("no op `{needle}` in:\n{}", self.said()))
-    }
-
-    fn answer(&mut self, argv: &[String]) -> Result<Shell, String> {
-        let ok = |text: &str| {
-            Ok(Shell {
-                status: 0,
-                text: text.to_string(),
-            })
-        };
-        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
-        match (self.at, words.as_slice()) {
-            (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "current-slot"]) => {
-                ok(&BOOTLOADER_ON_B
-                    .replace("current-slot:b", &format!("current-slot:{}", self.active)))
-            }
-            (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "product"]) => {
-                ok("product: walleye")
-            }
-            (At::Bootloader, ["fastboot", "-s", "{serial}", "flash", partition, file]) => {
-                let mut bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-                if self.faults.flash_writes_other_bytes {
-                    bytes[0] ^= 1;
-                }
-                self.partitions.insert(partition.to_string(), bytes);
-                ok("Finished.")
-            }
-            (At::Bootloader, ["fastboot", "-s", "{serial}", "set_active", slot]) => {
-                self.set_actives += 1;
-                let first = self.set_actives == 1;
-                let stays = match first {
-                    true => self.faults.activation_does_not_take,
-                    false => self.faults.set_back_does_not_take,
-                };
-                if !stays {
-                    self.active = slot.chars().next().unwrap();
-                }
-                if first && self.faults.activation_loses_its_answer {
-                    return Err("fastboot did not end within 15 s".into());
-                }
-                ok("Setting current slot")
-            }
-            (At::Bootloader, ["fastboot", "-s", "{serial}", "reboot"]) => {
-                self.at = At::Android;
-                ok("Rebooting")
-            }
-            (At::Android, ["adb", "-s", "{serial}", "get-state"]) => ok("device"),
-            (At::Android, ["adb", "-s", "{serial}", "root"]) => {
-                match self.faults.adbd_will_not_be_root {
-                    true => ok("adbd cannot run as root in production builds"),
-                    false => ok("adbd is already running as root"),
-                }
-            }
-            (At::Android, ["adb", "-s", "{serial}", "wait-for-device"]) => ok(""),
-            (At::Android, ["adb", "-s", "{serial}", "shell", "id -u"]) => ok("0\n"),
-            (At::Android, ["adb", "-s", "{serial}", "reboot", "bootloader"]) => {
-                self.at = At::Bootloader;
-                ok("")
-            }
-            (At::Android, ["adb", "-s", "{serial}", "push", file, staged]) => {
-                let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-                self.staged.insert(staged.to_string(), bytes);
-                ok("1 file pushed")
-            }
-            (At::Android, ["adb", "-s", "{serial}", "shell", line]) => self.android_shell(line),
-            _ => Ok(Shell {
-                status: 1,
-                text: format!(
-                    "the phone is in {:?}: no answer to {}",
-                    self.at,
-                    words.join(" ")
-                ),
-            }),
-        }
-    }
-
-    /// The few lines osfact runs in Android's root shell, answered as the phone's toybox does for these.
-    fn android_shell(&mut self, line: &str) -> Result<Shell, String> {
-        let say = |text: String| Ok(Shell { status: 0, text });
-        if line == "getprop ro.boot.slot_suffix" {
-            self.slot_asked += 1;
-            let other = self.faults.android_names_the_other_slot
-                || (self.faults.slot_changes_after_reading && self.slot_asked > 1);
-            let slot = match (other, self.active) {
-                (false, slot) => slot,
-                (true, 'b') => 'a',
-                (true, _) => 'b',
-            };
-            return say(ANDROID_ON_B.replace("_b", &format!("_{slot}")));
-        }
-        if let Some(staged) = line.strip_prefix("rm -f ") {
-            self.staged.remove(staged);
-            return say(String::new());
-        }
-        let word_after = |key: &str| {
-            line.split_whitespace()
-                .find_map(|w| w.strip_prefix(key))
-                .map(|w| w.trim_end_matches(';').to_string())
-        };
-        let node = word_after("if=/dev/block/by-name/").or(word_after("of=/dev/block/by-name/"));
-        // the write: dd if=STAGED of=NODE, then the read-back
-        if let (Some(staged), Some(partition)) = (
-            word_after("if=/data/local/tmp/"),
-            word_after("of=/dev/block/by-name/"),
-        ) {
-            let bytes = self
-                .staged
-                .get(&format!("/data/local/tmp/{staged}"))
-                .ok_or("nothing is staged")?
-                .clone();
-            let read = hex(&bytes);
-            self.partitions.insert(partition, bytes);
-            return say(format!("{read}\n"));
-        }
-        // the read-back alone
-        if let Some(partition) = node {
-            let held = self.partitions.get(&partition).ok_or("no such partition")?;
-            return say(format!("{}\n", hex(held)));
-        }
-        Ok(Shell {
-            status: 127,
-            text: format!("not a line of this stand-in: {line}"),
-        })
-    }
-}
-
-impl Device for Stand {
-    fn boot(&mut self, _file: &str) -> Result<(), String> {
-        panic!("a plan of slot steps boots nothing from RAM")
-    }
-    fn connect(&mut self, _wait_s: u32) -> Result<(), String> {
-        panic!("a plan of slot steps opens no shell")
-    }
-    fn shell(&mut self, _command: &str, _wait_s: u32) -> Result<Shell, String> {
-        panic!("a plan of slot steps opens no shell")
-    }
-    fn send(&mut self, _port: u16, _file: &str, _wait_s: u32) -> Result<u64, String> {
-        panic!("a plan of slot steps pushes nothing")
-    }
-    fn way_back(&mut self, _back: &WayBack) -> Result<(), String> {
-        self.ops.push("way back: fastboot reboot".into());
-        match self.at {
-            At::Bootloader => {
-                self.at = At::Android;
-                Ok(())
-            }
-            At::Android => Err("no device in the bootloader".into()),
-        }
-    }
-    fn back_on(&mut self, argv: &[String], _wait_s: u32) -> Result<(), String> {
-        self.ops.push(format!("back on: {}", argv.join(" ")));
-        match self.at {
-            At::Android => Ok(()),
-            At::Bootloader => Err("adb does not answer".into()),
-        }
-    }
-    fn said(&mut self, argv: &[String], _limit_s: u32) -> Result<Shell, String> {
-        self.ops.push(argv.join(" "));
-        self.answer(argv)
-    }
-    fn once(&mut self, argv: &[String], _limit_s: u32) -> Result<(), String> {
-        self.host(argv, 0)
-    }
-    fn host(&mut self, argv: &[String], _wait_s: u32) -> Result<(), String> {
-        self.ops.push(argv.join(" "));
-        match self.answer(argv)? {
-            s if s.status == 0 => Ok(()),
-            s => Err(s.text),
-        }
     }
 }
 
@@ -430,7 +161,7 @@ fn a_plan_whose_activation_is_not_last_or_that_writes_a_place_twice_is_refused()
     let why = install::read(&after)
         .err()
         .expect("a write after the activation was read");
-    assert!(why.contains("an activation is the last slot step"), "{why}");
+    assert!(why.contains("only a start follows an activation"), "{why}");
 }
 
 #[test]
@@ -589,7 +320,7 @@ fn a_plan_whose_image_has_no_sha256_or_that_boots_an_image_too_is_refused() {
         .err()
         .expect("a plan of both kinds was read");
     assert!(
-        why.contains("a plan of slot steps has no other step"),
+        why.contains("a plan of slot steps has no step of a boot from RAM"),
         "{why}"
     );
 }

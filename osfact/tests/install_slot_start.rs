@@ -1,0 +1,506 @@
+//! A device started from the slot a plan wrote (item osfact-starts-from-the-slot-it-wrote): from walleye's
+//! declaration with a `start` step after its activation, pack makes a plan whose dry run lists the start, the
+//! lease, the entry of the root on the partition written and the way to the bootloader, and whose run starts the
+//! stand-in from the slot written, keeps the lease from its image's answer, mounts the partition (it unpacks
+//! nothing) and hands over to it - and on its way back brings the device to its bootloader first, sets the slot
+//! again and only then restarts it. Where the bootloader is not reached nothing is restarted.
+//! The device is the stand-in of tests/common/phone.rs (it is not a phone; a phone's run is its keeper's).
+
+mod common;
+
+use common::phone::{hex, At, Faults, Stand, Work};
+use osfact::install;
+use osfact::pack::{steps_plan_text, steps_plan_text_for_image, StepsPlan};
+use std::process::Command;
+
+const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");
+
+/// The image whose init reads the lease, as walleye's device.toml names it.
+const IMAGE: &str = "proven-4-lease";
+
+/// The tool that takes walleye's images to the bootloader; here a file of known bytes (the stand-in runs nothing).
+const TOOL: &[u8] = b"a tool that restarts into the bootloader";
+
+/// What walleye's declaration gains for its steps to start the phone from the slot written. As google-walleye-lab's
+/// device.toml says them (at 598e0eec): [install.from_android], [install.root_connection] (its key here a path
+/// nothing reads) and [install.lease.proven-4-lease]; [install.android] from its
+/// [procedures.install-rootfs-on-the-pixel-2]. The start step, [install.partition_root] and
+/// [install.way_back.to_bootloader] are that lab's answers (its research step-2-slot-start-answers: the root
+/// read-only under a tmpfs overlay at /mm, entered by switch-root; /tmp/walleye-reboot --command bootloader).
+fn tables(work: &Work) -> String {
+    format!(
+        r#"
+[[install.step]]
+start = "{{other}}"
+via = "fastboot"
+
+[install.from_android]
+probe = ["adb", "-s", "{{serial}}", "get-state"]
+reboot = ["adb", "-s", "{{serial}}", "reboot", "bootloader"]
+fastboot = ["fastboot", "-s", "{{serial}}", "getvar", "product"]
+wait = 60
+
+[install.android]
+stage = "/data/local/tmp"
+by_name = "/dev/block/by-name"
+wait = 120
+write_wait = 1800
+
+[install.partition_root]
+partition = "system_{{other}}"
+path = "/mm"
+overlay_size_mib = 256
+command = "/sbin/init"
+check = "test -e /sbin/init"
+check_wait = 2
+
+[install.root_connection]
+address = "172.16.43.1"
+port = 22
+user = "root"
+key = "/lab/walleye-test-image-ed25519"
+wait = 60
+
+[install.lease.{IMAGE}]
+path = "/run/walleye/lease"
+reach = 90
+period = 30
+hard_limit = 900
+
+[install.way_back.to_bootloader]
+file = "{tool}"
+sha256 = "{sha256}"
+to = "/tmp/walleye-reboot"
+command = "/tmp/walleye-reboot --command bootloader"
+"#,
+        tool = work.file("walleye-reboot"),
+        sha256 = hex(TOOL),
+    )
+}
+
+/// The fixture, a run that returns (`after = "way-back"`, as walleye's own device.toml says), and the tables above.
+fn declaration(work: &Work) -> String {
+    let (head, steps) = FIXTURE
+        .split_once("[[install.step]]")
+        .expect("the fixture declares steps");
+    format!(
+        "{head}[install]\nafter = \"way-back\"\n\n[[install.step]]{steps}{}",
+        tables(work)
+    )
+}
+
+fn work(tag: &str) -> Work {
+    let work = Work::new(&format!("start-{tag}"));
+    std::fs::write(work.dir.join("walleye-reboot"), TOOL).unwrap();
+    work
+}
+
+fn plan_text(work: &Work) -> String {
+    match steps_plan_text_for_image(&declaration(work), &work.packed(), Some(IMAGE)) {
+        Ok(StepsPlan::Plan(text)) => text,
+        other => panic!("pack made no plan of the declared steps: {other:?}"),
+    }
+}
+
+/// The plan's run on the stand-in: how it ended, and what it said as it went.
+fn run(work: &Work, phone: &mut Stand) -> (Result<(), String>, Vec<String>) {
+    run_text(&plan_text(work), phone)
+}
+
+fn run_text(text: &str, phone: &mut Stand) -> (Result<(), String>, Vec<String>) {
+    let plan = install::read(text).expect("the plan reads");
+    let mut said = Vec::new();
+    let r = install::run(&plan, phone, &mut |line| said.push(line.to_string()));
+    (r, said)
+}
+
+fn refused(text: &str) -> String {
+    install::read(text).err().expect("the plan was read")
+}
+
+/// The plan's text with `table` (a header and its keys, to the next blank line) taken out.
+fn without(text: &str, header: &str) -> String {
+    let (head, rest) = text
+        .split_once(&format!("\n{header}\n"))
+        .unwrap_or_else(|| panic!("the plan has no {header}:\n{text}"));
+    let tail = rest.split_once("\n\n").map_or("", |(_, tail)| tail);
+    format!("{head}\n\n{tail}")
+}
+
+#[test]
+fn the_dry_run_lists_the_start_the_lease_the_entry_and_the_way_to_the_bootloader() {
+    let work = work("dry");
+    let plan = work.dir.join("install-steps.toml");
+    std::fs::write(&plan, plan_text(&work)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["install", "now", "--dry-run", "--plan"])
+        .arg(&plan)
+        .output()
+        .expect("osfact runs");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the dry run failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<&str> = said.lines().collect();
+    let at = |needle: &str| {
+        lines
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no line with `{needle}` in:\n{said}"))
+    };
+    let order = [
+        at("activate {other} (fastboot)"),
+        at("start from {other} (fastboot)"),
+        at("wait for the connection 172.16.43.1:23 (60 s)"),
+        at("the lease /run/walleye/lease"),
+        at("enter the root on system_{other}"),
+        at("PARTNAME=system_{other}"),
+        at("mount -t tmpfs -o size=256m tmpfs /mm.overlay"),
+        at("mount -t overlay -o lowerdir=/mm.lower,upperdir=/mm.overlay/upper,workdir=/mm.overlay/work overlay /mm"),
+        at("setsid switch_root /mm /sbin/init"),
+        at("wait for the root's sshd at root@172.16.43.1:22 (60 s)"),
+        at("over ssh to root@172.16.43.1:22: sh -c 'test -e /sbin/init'"),
+        at("way back once the device was started from {other}"),
+        at("way back once an activation was sent"),
+        at("way back: fastboot"),
+    ];
+    assert!(
+        order.is_sorted(),
+        "the lines are not in their order:\n{said}"
+    );
+    // the partition is mounted read-only, and nothing is unpacked into the root
+    assert!(
+        lines[at("PARTNAME=system_{other}")].contains("mount -o ro"),
+        "{said}"
+    );
+    assert!(!said.contains("tar -x"), "{said}");
+    let back = lines[at("way back once the device was started")];
+    assert!(
+        back.contains("/tmp/walleye-reboot --command bootloader")
+            && back.contains(&hex(TOOL))
+            && back.contains("fastboot -s $WALLEYE_SERIAL getvar product"),
+        "{back}"
+    );
+}
+
+#[test]
+fn the_run_starts_the_slot_written_keeps_the_lease_enters_the_partition_and_comes_back() {
+    let work = work("run");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let (r, said) = run(&work, &mut phone);
+    r.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    // the slot written holds the images, and the phone was started from it only once it was the active one
+    assert_eq!(phone.partitions["system_a"], work.rootfs);
+    assert_eq!(phone.partitions["boot_a"], work.boot);
+    let connect = phone.pos("connect");
+    assert_eq!(phone.ops[connect - 1], "fastboot -s {serial} reboot");
+    let order = [
+        phone.pos("set_active a"),
+        connect,
+        phone.pos("shell: mkdir -p /mm.lower /mm.overlay /mm"),
+        phone.pos("PARTNAME=system_a"),
+        phone.pos("shell: mount -t overlay"),
+        phone.pos("shell: setsid switch_root /mm /sbin/init"),
+        phone.pos("connect to the root"),
+        phone.pos("ssh: sh -c 'test -e /sbin/init'"),
+        // the way back: the tool sent, checked and run, the slot set again, and only then the restart
+        phone.pos("ssh send:"),
+        phone.pos("ssh: sha256sum /tmp/walleye-reboot"),
+        phone.pos("ssh: /tmp/walleye-reboot --command bootloader"),
+        phone.pos("set_active b"),
+        phone.pos("way back: fastboot reboot"),
+        phone.pos("back on:"),
+    ];
+    assert!(order.is_sorted(), "{order:?}\n{}", phone.said());
+    assert!(
+        phone.ops[phone.pos("PARTNAME=system_a")].contains("mount -o ro"),
+        "{}",
+        phone.said()
+    );
+    assert_eq!(phone.sent["/tmp/walleye-reboot"], TOOL);
+    // the lease is written from the image's answer on, in its shell
+    assert_eq!(phone.lease.lock().unwrap().first(), Some(&"shell"));
+    assert!(
+        said.iter()
+            .any(|l| l.contains("the lease /run/walleye/lease was written")),
+        "{said:?}"
+    );
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn a_run_that_stays_leaves_the_phone_in_the_root_on_the_slot_written() {
+    let work = work("stay");
+    let text = plan_text(&work).replace("after = \"way-back\"\n", "");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let (r, said) = run_text(&text, &mut phone);
+    r.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!((phone.active, phone.at), ('a', At::Root));
+    assert_eq!(phone.count("ssh send:"), 0, "{}", phone.said());
+    assert!(
+        said.last()
+            .unwrap()
+            .contains("stays in the image of the slot written"),
+        "{said:?}"
+    );
+}
+
+/// Whatever stopped the run, the phone was started once and never restarted after: it waits where it is, on the
+/// slot written, and the error says the hand step.
+fn nothing_was_restarted(why: &str, phone: &Stand) {
+    assert!(
+        why.contains("the slot was NOT set back")
+            && why.contains("by hand, in the bootloader: fastboot set_active b"),
+        "{why}"
+    );
+    assert!(!why.contains("the device is back"), "{why}");
+    // the start is the last restart sent: its image's connection is tried right after it
+    let started = phone.pos("connect");
+    assert!(phone.ops[started - 1].ends_with("{serial} reboot"));
+    assert!(
+        !phone.ops[started..]
+            .iter()
+            .any(|o| o.ends_with(" reboot") || o.contains("reboot bootloader")),
+        "{}",
+        phone.said()
+    );
+    assert_eq!(phone.count("set_active b"), 0, "{}", phone.said());
+    assert_eq!(phone.active, 'a');
+}
+
+#[test]
+fn an_image_that_never_answers_is_not_restarted_and_the_hand_step_is_said() {
+    let work = work("silent");
+    let faults = Faults {
+        image_does_not_answer: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).0.expect_err("the run went on");
+    assert!(
+        why.contains("slot step 4 (start from {other}) failed")
+            && why.contains("the image of slot a did not answer at 172.16.43.1:23")
+            && why.contains("the device was not brought to its bootloader"),
+        "{why}"
+    );
+    nothing_was_restarted(&why, &phone);
+    assert!(
+        phone.lease.lock().unwrap().is_empty(),
+        "a lease was written"
+    );
+}
+
+#[test]
+fn a_partition_the_image_does_not_name_stops_the_entry_before_the_handover() {
+    let work = work("unnamed");
+    let faults = Faults {
+        partition_is_not_named: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).0.expect_err("the run went on");
+    assert!(
+        why.contains("the entry of the root on system_{other} failed")
+            && why.contains("PARTNAME=system_a names no one block device")
+            && why.contains("the root has not taken over"),
+        "{why}"
+    );
+    assert_eq!(phone.count("switch_root"), 0, "{}", phone.said());
+    assert_eq!(phone.count("mount -t overlay"), 0, "{}", phone.said());
+    nothing_was_restarted(&why, &phone);
+    assert_eq!(phone.at, At::Image);
+}
+
+#[test]
+fn a_root_whose_check_fails_is_left_by_the_tool_and_the_slot_is_set_back() {
+    let work = work("check");
+    let faults = Faults {
+        check_fails: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).0.expect_err("the run went on");
+    assert!(
+        why.contains("the check `sh -c 'test -e /sbin/init'` did not hold within 2 s")
+            && why.contains(
+                "the device reached its bootloader by `/tmp/walleye-reboot --command bootloader`"
+            )
+            && why.contains("slot b is the active one again")
+            && why.contains("the device is back"),
+        "{why}"
+    );
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn a_root_that_never_comes_up_or_a_tool_that_does_not_take_restarts_nothing() {
+    let work = work("stuck");
+    for faults in [
+        Faults {
+            root_does_not_come_up: true,
+            ..Faults::default()
+        },
+        Faults {
+            tool_does_not_reach_the_bootloader: true,
+            ..Faults::default()
+        },
+    ] {
+        let mut phone = Stand::new(At::Android, faults);
+        let why = run(&work, &mut phone)
+            .0
+            .expect_err("the run said the phone was taken back");
+        assert!(
+            why.contains("the device was not brought to its bootloader"),
+            "{why}"
+        );
+        nothing_was_restarted(&why, &phone);
+    }
+}
+
+#[test]
+fn a_tool_that_arrives_as_other_bytes_is_not_run() {
+    let work = work("tool");
+    let faults = Faults {
+        tool_arrives_changed: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone)
+        .0
+        .expect_err("the run said the phone was taken back");
+    assert!(why.contains("it is not run"), "{why}");
+    assert_eq!(phone.count("--command bootloader"), 0, "{}", phone.said());
+    nothing_was_restarted(&why, &phone);
+    assert_eq!(phone.at, At::Root);
+}
+
+#[test]
+fn a_start_is_read_only_after_its_activation_with_what_its_image_needs() {
+    let work = work("refused");
+    let text = plan_text(&work);
+    // no connection: nothing would say the slot started
+    let why = refused(&without(&text, "[install.connection]"));
+    assert!(why.contains("needs [install.connection]"), "{why}");
+    // a start with no activation before it
+    let unactivated = text.replace(
+        "[[install.slot_step]]\nactivate = \"{other}\"\nvia = \"fastboot\"\n",
+        "",
+    );
+    assert_ne!(unactivated, text);
+    let why = refused(&unactivated);
+    assert!(why.contains("a start follows the activation"), "{why}");
+    // a start of a named slot
+    let named = text.replace("start = \"{other}\"", "start = \"a\"");
+    let why = refused(&named);
+    assert!(why.contains("only {other}"), "{why}");
+    // a root on a partition the plan does not write
+    let unwritten = text.replace(
+        "partition = \"system_{other}\"",
+        "partition = \"vendor_{other}\"",
+    );
+    let why = refused(&unwritten);
+    assert!(
+        why.contains("vendor_{other}") && why.contains("no step of the plan writes it"),
+        "{why}"
+    );
+    // a root with no ssh of its own
+    let why = refused(&without(&text, "[install.root_connection]"));
+    assert!(why.contains("needs [install.root_connection]"), "{why}");
+    // a run that returns with no way to the bootloader: a restart alone would start the slot written again
+    let why = refused(&without(&text, "[install.way_back.to_bootloader]"));
+    assert!(
+        why.contains("needs [install.way_back.to_bootloader]"),
+        "{why}"
+    );
+    // waits past the image's hard limit
+    let slow = text.replace("check_wait = 2", "check_wait = 900");
+    let why = refused(&slow);
+    assert!(why.contains("past hard_limit 900 s"), "{why}");
+}
+
+#[test]
+fn what_belongs_to_a_start_is_not_read_in_a_plan_without_one() {
+    let work = work("no-start");
+    let text = plan_text(&work);
+    let no_start = text.replace(
+        "[[install.slot_step]]\nstart = \"{other}\"\nvia = \"fastboot\"\n",
+        "",
+    );
+    assert_ne!(no_start, text);
+    let why = refused(&no_start);
+    assert!(
+        why.contains("belongs to a plan that starts the device from the slot it wrote"),
+        "{why}"
+    );
+    // pack refuses a declaration that says a start's own tables and starts nothing, naming the table
+    let declared = declaration(&work).replace(
+        "[[install.step]]\nstart = \"{other}\"\nvia = \"fastboot\"\n",
+        "",
+    );
+    let why = steps_plan_text(&declared, &work.packed()).expect_err("a plan was made");
+    assert!(
+        why.contains("[install.partition_root] is declared and no [[install.step]] starts"),
+        "{why}"
+    );
+    let declared = without(&declared, "[install.partition_root]");
+    let why = steps_plan_text(&declared, &work.packed()).expect_err("a plan was made");
+    assert!(
+        why.contains("[install.way_back.to_bootloader] is declared"),
+        "{why}"
+    );
+    // and carries none of what the declaration says for its boots from RAM into a plan of steps that start nothing
+    let declared = without(&declared, "[install.way_back.to_bootloader]");
+    let Ok(StepsPlan::Plan(plain)) = steps_plan_text(&declared, &work.packed()) else {
+        panic!("pack made no plan of the declared steps")
+    };
+    for table in [
+        "[install.connection]",
+        "[install.root_connection]",
+        "[install.lease]",
+    ] {
+        assert!(!plain.contains(table), "{table} is in:\n{plain}");
+    }
+}
+
+#[test]
+fn a_tool_that_is_not_the_declared_one_stops_the_run_before_anything_is_written() {
+    let work = work("other-tool");
+    let text = plan_text(&work);
+    std::fs::write(work.dir.join("walleye-reboot"), b"another tool").unwrap();
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let why = run_text(&text, &mut phone).0.expect_err("the run went on");
+    assert!(
+        why.contains("before slot step 1") && why.contains("is not the declared tool"),
+        "{why}"
+    );
+    assert!(
+        phone.ops.is_empty(),
+        "the phone was asked: {}",
+        phone.said()
+    );
+}
+
+#[test]
+fn a_command_that_runs_another_file_than_the_tool_sent_is_refused() {
+    let work = work("other-command");
+    let text = plan_text(&work);
+    let other = text.replace(
+        "command = \"/tmp/walleye-reboot --command bootloader\"",
+        "command = \"/sbin/reboot bootloader\"",
+    );
+    assert_ne!(other, text);
+    let why = refused(&other);
+    assert!(why.contains("its first word is not to"), "{why}");
+    let slash = text.replace("path = \"/mm\"", "path = \"/mm/\"");
+    let why = refused(&slash);
+    assert!(why.contains("with no `/` at its end"), "{why}");
+}
+
+#[test]
+fn a_pack_that_names_no_image_is_refused_where_the_started_image_reads_a_lease() {
+    let work = work("no-image");
+    let why = steps_plan_text(&declaration(&work), &work.packed()).expect_err("a plan was made");
+    assert!(why.contains("--image"), "{why}");
+}

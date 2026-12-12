@@ -182,7 +182,9 @@ impl Keeper {
         }))
     }
 
-    /// The writes begin: one now, then one every period, until `end`.
+    /// The writes begin: one now - tried before this returns, so a step that follows at once (a handover, during
+    /// which nothing answers) does not race it - then one every period, until `end`. A first write that fails is
+    /// counted like any other and said at the end; it does not stop the run.
     pub fn start(&mut self, handed_over: &HandedOver) -> Result<(), String> {
         let State::Ready { lease, own } = std::mem::replace(&mut self.0, State::Ended) else {
             return Ok(());
@@ -192,27 +194,28 @@ impl Keeper {
         let tally: Arc<Mutex<Tally>> = Arc::default();
         let (stop, stopped) = channel::<()>();
         let (handed_over, counted) = (handed_over.clone(), tally.clone());
-        let writer = std::thread::spawn(move || {
-            let mut writer = Writer {
-                own,
-                line,
-                connected: false,
-            };
-            // a fixed beat: the time a write took is not added to the wait for the next
-            let mut next = Instant::now();
-            loop {
-                let wrote = writer.write(handed_over.get());
-                counted
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .note(wrote);
-                next += period;
-                let wait = next.saturating_duration_since(Instant::now());
-                // a word, or the run's end of the channel dropped: the writes stop
-                if stopped.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
-                    break;
-                }
+        let mut writer = Writer {
+            own,
+            line,
+            connected: false,
+        };
+        let note = move |wrote| {
+            counted
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .note(wrote)
+        };
+        // a fixed beat: the time a write took is not added to the wait for the next
+        let mut next = Instant::now();
+        note(writer.write(handed_over.get()));
+        let writer = std::thread::spawn(move || loop {
+            next += period;
+            let wait = next.saturating_duration_since(Instant::now());
+            // a word, or the run's end of the channel dropped: the writes stop
+            if stopped.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
+                break;
             }
+            note(writer.write(handed_over.get()));
         });
         self.0 = State::Writing {
             lease,

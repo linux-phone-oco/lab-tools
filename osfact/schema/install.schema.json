@@ -84,11 +84,22 @@
           }
         },
         "slot_step": {
-          "description": "The steps that write to the device, run first and in order: an image to a place of the slot the device is not\non, read back from the device, and that slot made the one it starts from (`crate::slot`).",
+          "description": "The steps that write to the device, run first and in order: an image to a place of the slot the device is not\non, read back from the device, that slot made the one it starts from, and the device started from it\n(`crate::slot`).",
           "type": "array",
           "items": {
             "$ref": "#/definitions/InstallSlotStep"
           }
+        },
+        "partition_root": {
+          "description": "The root on a partition the slot steps wrote, entered once the device is started from that slot\n(`crate::slot_start`).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallPartitionRoot"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "step": {
           "description": "The steps of a boot from RAM (nothing written): the boot, the push of the root image, its entry. A plan of\nslot steps has none.",
@@ -352,6 +363,13 @@
             "null"
           ]
         },
+        "start": {
+          "description": "The slot the device is started from, out of its bootloader: `{other}`, after its activation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "via": {
           "$ref": "#/definitions/Way"
         }
@@ -374,6 +392,51 @@
           "type": "string",
           "const": "fastboot"
         }
+      ]
+    },
+    "InstallPartitionRoot": {
+      "description": "`[install.partition_root]`: the root on a partition a step wrote, entered after the start from that slot.",
+      "type": "object",
+      "properties": {
+        "partition": {
+          "description": "The partition that holds the root: `NAME_{other}`, a place a step of the plan writes.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The folder the root is put together at in the booted image; the partition is mounted read-only at\n`PATH.lower` and the overlay's tmpfs at `PATH.overlay`.",
+          "type": "string"
+        },
+        "overlay_size_mib": {
+          "description": "The size of the tmpfs that takes what the root writes: nothing of it reaches the partition.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "command": {
+          "description": "The init the switch_root hands over to.",
+          "type": "string"
+        },
+        "check": {
+          "description": "One shell line, run by `sh -c` over ssh to the root: it must end with status 0 once the root has taken over\n(the only proof it did).",
+          "type": "string"
+        },
+        "check_wait": {
+          "description": "Seconds the check may take to hold, tried every second (10 when not declared).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "partition",
+        "path",
+        "overlay_size_mib",
+        "command",
+        "check"
       ]
     },
     "Step": {
@@ -592,6 +655,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "to_bootloader": {
+          "description": "A plan that starts the device from the slot it wrote: how the image it runs is told to reach its bootloader,\nwhere the slot is set back before the restart (`crate::slot_start`).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallToBootloader"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -605,6 +679,35 @@
       "type": "string",
       "enum": [
         "reboot"
+      ]
+    },
+    "InstallToBootloader": {
+      "description": "`[install.way_back.to_bootloader]`: how the image the device was started into is told to reach its bootloader.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The tool's absolute path on the host.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The tool's sha256: the host's file and the copy on the device are both checked against it.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Where the tool is put on the device: a path in the root's RAM (nothing of it is written to the device).",
+          "type": "string"
+        },
+        "command": {
+          "description": "The command that sends the device to its bootloader, its words as a command line.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256",
+        "to",
+        "command"
       ]
     }
   }

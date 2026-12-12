@@ -1,0 +1,464 @@
+//! What follows a plan's activation where the device is started from the slot it wrote (a `start` slot step): the
+//! root on the partition written is entered, and the way back first brings the device to its bootloader from the
+//! image it runs, because a plain restart would start the slot written again.
+//!
+//! The root (`[install.partition_root]`) is the partition a step wrote, found by its name in the kernel's own
+//! `/sys/class/block/*/uevent` (`PARTNAME=`, block/partitions/core.c `part_uevent`; a ramdisk has no udev and so no
+//! /dev/disk/by-partlabel), mounted read-only under an overlay whose upper layer is a tmpfs - the run writes
+//! nothing to the device beyond the declared writes - and handed over to by switch-root; its check answers over
+//! the root's ssh. The way to the bootloader (`[install.way_back.to_bootloader]`) is a tool of the device's lab, sent
+//! over that ssh into the root's RAM, checked there by sha256 and run; where it cannot be sent or the bootloader
+//! does not answer, nothing is restarted and the error says what a person does by hand.
+//! Both are a device lab's answers to this module's questions (docs/README.md, "the start from the slot written";
+//! tests/install_slot_start.rs names the research).
+
+use crate::install::{self, Device, Install, Started};
+use crate::lease::HandedOver;
+use crate::slot::{self, Place, Slot};
+use serde::{Deserialize, Serialize};
+
+/// Seconds one line of the entry (a mount, the tool's sha256) may take.
+const LINE_S: u32 = 60;
+/// Seconds the tool may take to reach the device.
+const SEND_S: u32 = 60;
+/// Seconds the line that sends the device to its bootloader may take to be sent (its answer is lost with the link).
+const TELL_S: u32 = 10;
+
+/// `[install.partition_root]`: the root on a partition a step wrote, entered after the start from that slot.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "InstallPartitionRoot")]
+pub struct PartitionRoot {
+    /// The partition that holds the root: `NAME_{other}`, a place a step of the plan writes.
+    #[schemars(with = "String")]
+    pub partition: Place,
+    /// The folder the root is put together at in the booted image; the partition is mounted read-only at
+    /// `PATH.lower` and the overlay's tmpfs at `PATH.overlay`.
+    pub path: String,
+    /// The size of the tmpfs that takes what the root writes: nothing of it reaches the partition.
+    pub overlay_size_mib: u64,
+    /// The init the switch_root hands over to.
+    pub command: String,
+    /// One shell line, run by `sh -c` over ssh to the root: it must end with status 0 once the root has taken over
+    /// (the only proof it did).
+    pub check: String,
+    /// Seconds the check may take to hold, tried every second (10 when not declared).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_wait: Option<u32>,
+}
+
+/// `[install.way_back.to_bootloader]`: how the image the device was started into is told to reach its bootloader.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "InstallToBootloader")]
+pub struct ToBootloader {
+    /// The tool's absolute path on the host.
+    pub file: String,
+    /// The tool's sha256: the host's file and the copy on the device are both checked against it.
+    pub sha256: String,
+    /// Where the tool is put on the device: a path in the root's RAM (nothing of it is written to the device).
+    pub to: String,
+    /// The command that sends the device to its bootloader, its words as a command line.
+    pub command: String,
+}
+
+impl PartitionRoot {
+    fn lower(&self) -> String {
+        format!("{}.lower", self.path)
+    }
+
+    fn overlay(&self) -> String {
+        format!("{}.overlay", self.path)
+    }
+
+    fn check_wait(&self) -> u32 {
+        self.check_wait.unwrap_or(install::DEFAULT_CHECK_WAIT)
+    }
+}
+
+/// Whether what a plan says beyond its slot steps can be carried out: a start needs the connection its image
+/// answers on, a root is a partition the plan wrote and has its ssh, and a run that returns has its way to the
+/// bootloader. Without a start none of it belongs to the plan.
+pub fn check(i: &Install) -> Result<(), String> {
+    let (root, tool) = (&i.partition_root, &i.way_back.to_bootloader);
+    if !i.slot_step.contains(&slot::SlotStep::Start) {
+        let declared = [
+            ("[install.connection]", i.connection.is_some()),
+            ("[install.root_connection]", i.root_connection.is_some()),
+            ("[install.lease]", i.lease.is_some()),
+            ("[install.partition_root]", root.is_some()),
+            ("[install.way_back.to_bootloader]", tool.is_some()),
+        ];
+        return match declared.iter().find(|(_, is)| *is) {
+            Some((key, _)) => Err(format!(
+                "{key} belongs to a plan that starts the device from the slot it wrote (a `start` slot step): a plan of writes and an activation boots no image"
+            )),
+            None => Ok(()),
+        };
+    }
+    if i.connection.is_none() {
+        return Err("a start from the slot written needs [install.connection]: the image answering there is the only sign the slot started".into());
+    }
+    if i.way_back.via != install::Transport::Fastboot {
+        return Err("a start from the slot written has its way back via fastboot: the device is brought to its bootloader first, and restarted from there".into());
+    }
+    match root {
+        None if i.root_connection.is_some() => {
+            return Err("[install.root_connection] belongs to a plan with [install.partition_root] (the root's ssh)".into());
+        }
+        None => {}
+        Some(root) => check_root(i, root)?,
+    }
+    if let Some(tool) = tool {
+        if root.is_none() {
+            return Err("[install.way_back.to_bootloader] needs [install.partition_root]: the tool is sent over the root's ssh".into());
+        }
+        check_tool(tool)?;
+    }
+    if i.after == install::After::WayBack && tool.is_none() {
+        return Err("after = \"way-back\" with a start from the slot written needs [install.way_back.to_bootloader]: a restart alone starts the slot written again".into());
+    }
+    Ok(())
+}
+
+fn check_root(i: &Install, root: &PartitionRoot) -> Result<(), String> {
+    let at = "[install.partition_root]";
+    if i.root_connection.is_none() {
+        return Err(format!(
+            "{at} needs [install.root_connection] (the root's ssh: its check answers there once its init runs)"
+        ));
+    }
+    let written = i
+        .slot_step
+        .iter()
+        .any(|s| matches!(s, slot::SlotStep::Write { to, .. } if *to == root.partition));
+    if !written {
+        return Err(format!(
+            "{at} partition = {:?}: no step of the plan writes it (the root entered is the one this plan wrote and read back)",
+            root.partition.said()
+        ));
+    }
+    slot::plain_path(&root.path).map_err(|why| format!("{at} path = {:?}: {why}", root.path))?;
+    if root.path.ends_with('/') {
+        return Err(format!(
+            "{at} path = {:?}: it names a folder below / with no `/` at its end (PATH.lower and PATH.overlay lie beside it)",
+            root.path
+        ));
+    }
+    if root.overlay_size_mib == 0 {
+        return Err(format!("{at} overlay_size_mib is at least 1"));
+    }
+    install::command_line(&root.command)
+        .map_err(|why| format!("{at} command = {:?}: {why}", root.command))?;
+    install::shell_line(&root.check)
+        .map_err(|why| format!("{at} check = {:?}: {why}", root.check))?;
+    if root.check_wait == Some(0) {
+        return Err(format!("{at} check_wait is at least 1 second"));
+    }
+    Ok(())
+}
+
+fn check_tool(tool: &ToBootloader) -> Result<(), String> {
+    let at = "[install.way_back.to_bootloader]";
+    if !tool.file.starts_with('/') || tool.file.chars().any(char::is_control) {
+        return Err(format!(
+            "{at} file = {:?}: it is the tool's absolute path on the host",
+            tool.file
+        ));
+    }
+    slot::sha256_word(&tool.sha256)
+        .map_err(|why| format!("{at} sha256 = {:?}: {why}", tool.sha256))?;
+    install::path(&tool.to).map_err(|why| format!("{at} to = {:?}: {why}", tool.to))?;
+    install::command_line(&tool.command)
+        .map_err(|why| format!("{at} command = {:?}: {why}", tool.command))?;
+    // the command runs the tool that was sent and checked, not another file of the device
+    let runs = shlex::split(&tool.command).and_then(|words| words.into_iter().next());
+    if runs.as_deref() != Some(tool.to.as_str()) {
+        return Err(format!(
+            "{at} command = {:?}: its first word is not to = {:?}, the tool sent and checked",
+            tool.command, tool.to
+        ));
+    }
+    Ok(())
+}
+
+/// The seconds a plan declares for what it waits on once the root is handed over to: the root's sshd, its check.
+pub(crate) fn bounds(i: &Install) -> Vec<(String, u32)> {
+    let Some(root) = &i.partition_root else {
+        return Vec::new();
+    };
+    let sshd = i
+        .root_connection
+        .as_ref()
+        .map(|rc| ("the root's sshd".to_string(), rc.wait));
+    let check = (
+        format!("the check of the root on {}", root.partition.said()),
+        root.check_wait(),
+    );
+    sshd.into_iter().chain([check]).collect()
+}
+
+/// The shell line that prints the device node of every partition the kernel names `partition`, one a line: read
+/// from `sys_block` (`/sys/class/block`), where each block device's `uevent` holds `PARTNAME=` for a named one.
+fn nodes_line(sys_block: &str, partition: &str) -> String {
+    format!(
+        "for u in {sys_block}/*/uevent; do if grep -qxF PARTNAME={partition} \"$u\"; then d=${{u%/uevent}}; echo /dev/${{d##*/}}; fi; done"
+    )
+}
+
+/// The shell line that mounts the one partition named `partition` read-only at `lower`, and refuses - mounting
+/// nothing, saying what it found - where the kernel names none or more than one. It runs in a subshell: its
+/// refusal does not end the shell it is sent to.
+fn mount_partition_line(sys_block: &str, partition: &str, lower: &str) -> String {
+    format!(
+        "( node=$({}); [ -b \"$node\" ] || {{ echo \"PARTNAME={partition} names no one block device: $node\"; exit 1; }}; mount -o ro \"$node\" {lower} )",
+        nodes_line(sys_block, partition)
+    )
+}
+
+/// What the entry runs in the booted image's shell, in order: one place, read by the dry run and by the run. The
+/// partition's name is `NAME_{other}` in a dry run and the read slot's in a run.
+struct RootLines {
+    mkdir: String,
+    is_mounted: String,
+    /// The partition found by its name and mounted read-only; in a subshell, so its refusal does not end the shell.
+    mount_partition: String,
+    mount_tmpfs: String,
+    mkdir_layers: String,
+    mount_overlay: String,
+    started: Started,
+}
+
+impl RootLines {
+    fn of(i: &Install, root: &PartitionRoot, partition: &str) -> Result<RootLines, String> {
+        let (path, lower, over) = (&root.path, root.lower(), root.overlay());
+        let rc = i.root_connection.as_ref().expect("check holds");
+        let command = install::command_line(&root.command)?;
+        Ok(RootLines {
+            mkdir: format!("mkdir -p {lower} {over} {path}"),
+            is_mounted: format!("mountpoint -q {path}"),
+            mount_partition: mount_partition_line("/sys/class/block", partition, &lower),
+            mount_tmpfs: format!(
+                "mount -t tmpfs -o size={}m tmpfs {over}",
+                root.overlay_size_mib
+            ),
+            mkdir_layers: format!("mkdir -p {over}/upper {over}/work"),
+            mount_overlay: format!(
+                "mount -t overlay -o lowerdir={lower},upperdir={over}/upper,workdir={over}/work overlay {path}"
+            ),
+            started: Started {
+                start: format!("setsid switch_root {path} {command} > /dev/null 2>&1 &"),
+                over_ssh: Some((rc.destination(), rc.wait)),
+                check: Some(install::shell_line(&root.check)?),
+                check_wait: root.check_wait(),
+            },
+        })
+    }
+
+    fn prepared(&self) -> [&String; 5] {
+        [
+            &self.mkdir,
+            &self.mount_partition,
+            &self.mount_tmpfs,
+            &self.mkdir_layers,
+            &self.mount_overlay,
+        ]
+    }
+}
+
+/// The entry of the root as the dry run says it; nothing where the plan declares none.
+pub(crate) fn root_said(i: &Install) -> Result<Vec<String>, String> {
+    let Some(root) = &i.partition_root else {
+        return Ok(Vec::new());
+    };
+    let partition = root.partition.said();
+    let lines = RootLines::of(i, root, &partition)?;
+    let mut out = vec![format!(
+        "enter the root on {partition}: switch-root {} {} (the partition read-only under a {} MiB tmpfs overlay: nothing is written to it)",
+        root.path, root.command, root.overlay_size_mib
+    )];
+    out.extend(
+        lines
+            .prepared()
+            .iter()
+            .map(|l| format!("on the device: {l}")),
+    );
+    out.extend(lines.started.said());
+    Ok(out)
+}
+
+/// The root on the partition written to slot `other` is put together - the partition read-only, a tmpfs over it -
+/// and handed over to; its check is run over ssh until it holds or its wait is over.
+pub(crate) fn enter(
+    i: &Install,
+    root: &PartitionRoot,
+    other: Slot,
+    d: &mut dyn Device,
+    handed_over: &HandedOver,
+) -> Result<(), String> {
+    let lines = RootLines::of(i, root, &root.partition.on(other))?;
+    install::held(d, &lines.mkdir, false)?;
+    if d.shell(&lines.is_mounted, 10)?.status == 0 {
+        return Err(format!(
+            "{} is already mounted: a root is entered once",
+            root.path
+        ));
+    }
+    for line in &lines.prepared()[1..] {
+        install::held(d, line, false)?;
+    }
+    lines.started.run(d, handed_over)
+}
+
+/// The way to the bootloader as the dry run says it.
+pub(crate) fn way_back_said(i: &Install, fastboot: &[String]) -> String {
+    let wait = i.way_back.wait;
+    let then = format!(
+        "then wait for `{}` (until status 0, {wait} s)",
+        fastboot.join(" ")
+    );
+    match (&i.way_back.to_bootloader, &i.root_connection) {
+        (Some(tool), Some(rc)) => format!(
+            "way back once the device was started from {{other}}: over ssh to {}, {} sent to {} and its sha256 {} checked there, `{}` run; {then}; where the root has not taken over or the bootloader does not answer nothing is restarted, and the error says the hand step",
+            rc.destination(),
+            tool.file,
+            tool.to,
+            tool.sha256,
+            tool.command,
+        ),
+        _ => "way back once the device was started from {other}: no [install.way_back.to_bootloader] is declared, so the device is brought to its bootloader by hand; nothing is restarted before the slot is set back".to_string(),
+    }
+}
+
+/// Whether the tool on this host is the one the plan declares, by its sha256; a plan that declares none holds.
+/// Asked before anything is written, and again before the tool is sent.
+pub(crate) fn tool_is_the_declared_one(i: &Install) -> Result<(), String> {
+    let Some(tool) = &i.way_back.to_bootloader else {
+        return Ok(());
+    };
+    let here = crate::rootfs::sha256(std::path::Path::new(&tool.file))?;
+    if here == tool.sha256 {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} is not the declared tool: its sha256 is {here}, the plan says {}",
+            tool.file, tool.sha256
+        ))
+    }
+}
+
+/// The device, started from the slot written, is brought to its bootloader: the declared tool sent over the root's
+/// ssh, checked and run, then the bootloader waited for. Ok with what the report says; Err with why it is not there.
+pub(crate) fn reach_bootloader(
+    i: &Install,
+    d: &mut dyn Device,
+    handed_over: bool,
+    fastboot: &[String],
+) -> Result<String, String> {
+    let tool = i
+        .way_back
+        .to_bootloader
+        .as_ref()
+        .ok_or("the plan declares no [install.way_back.to_bootloader]")?;
+    if !handed_over {
+        return Err(
+            "the root has not taken over, and the tool that reaches the bootloader is sent over its ssh".into(),
+        );
+    }
+    tool_is_the_declared_one(i)?;
+    let to = install::path(&tool.to)?;
+    d.root_send(&tool.file, &tool.to, SEND_S)?;
+    let said = d.root_shell(&format!("sha256sum {to}"), LINE_S)?;
+    let there = install::digest_in(&said.text).unwrap_or_default();
+    if there != tool.sha256 {
+        return Err(format!(
+            "the tool on the device read back as {there:?}, not {}: it is not run",
+            tool.sha256
+        ));
+    }
+    install::held(d, &format!("chmod +x {to}"), true)?;
+    // the link is cut by the restart it asks for, so an answer lost or a status of ssh's own says nothing; a shell
+    // that could not run the tool (126, 127) says so, and the bootloader is not waited for
+    if let Ok(said) = d.root_shell(&install::command_line(&tool.command)?, TELL_S) {
+        if [126, 127].contains(&said.status) {
+            return Err(format!(
+                "`{}` could not be run (status {}): {}",
+                tool.command,
+                said.status,
+                said.text.trim()
+            ));
+        }
+    }
+    d.host(fastboot, i.way_back.wait).map_err(|why| {
+        format!(
+            "`{}` was run and the bootloader did not answer within {} s: {why}",
+            tool.command, i.way_back.wait
+        )
+    })?;
+    Ok(format!(
+        "the device reached its bootloader by `{}`",
+        tool.command
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // what a kernel said of two partitions, one named and one not: tests/fixtures/slot/SOURCES.md
+    const NAMED: &str = include_str!("../tests/fixtures/slot/uevent-partition-named-root.txt");
+    const UNNAMED: &str = include_str!("../tests/fixtures/slot/uevent-partition-unnamed.txt");
+
+    /// A folder as /sys/class/block holds them, of the two captured partitions, and what `nodes_line` prints for
+    /// `partition` there, run by this host's `sh`.
+    fn nodes(tag: &str, partition: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("osfact-uevent-{tag}-{}", std::process::id()));
+        for (name, uevent) in [("nvme0n1p1", UNNAMED), ("nvme0n1p2", NAMED)] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name).join("uevent"), uevent).unwrap();
+        }
+        let out = std::process::Command::new("sh")
+            .args(["-c", &nodes_line(&dir.display().to_string(), partition)])
+            .output()
+            .expect("sh runs");
+        assert!(out.status.success());
+        let _ = std::fs::remove_dir_all(dir);
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    #[test]
+    fn a_name_of_no_partition_or_of_two_mounts_nothing_and_leaves_the_shell_alive() {
+        let dir = std::env::temp_dir().join(format!("osfact-uevent-two-{}", std::process::id()));
+        for name in ["sda1", "sdb1"] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name).join("uevent"), NAMED).unwrap();
+        }
+        let sys = dir.display().to_string();
+        for (partition, found) in [("root", "/dev/sda1 /dev/sdb1"), ("system_b", "")] {
+            // a `mount` that says it ran: reached, it would be the line's last word
+            let line = mount_partition_line(&sys, partition, "/lower");
+            let script = format!("mount() {{ echo MOUNTED \"$@\"; }}; {line}; echo \"alive $?\"");
+            let out = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output()
+                .expect("sh runs");
+            let said = String::from_utf8_lossy(&out.stdout).replace('\n', " ");
+            assert!(!said.contains("MOUNTED"), "{said}");
+            assert!(
+                said.contains(&format!("names no one block device: {found}")),
+                "{said}"
+            );
+            assert!(said.trim_end().ends_with("alive 1"), "{said}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_partition_is_found_by_the_name_the_kernel_says_and_by_nothing_else() {
+        assert_eq!(nodes("named", "root"), "/dev/nvme0n1p2\n");
+        // a name no partition has, a name that is only the start of one, and a value of another key
+        for other in ["system_b", "roo", "nvme0n1p1"] {
+            assert_eq!(nodes("other", other), "", "{other}");
+        }
+    }
+}
