@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.2...lpoco-manifest-v0.65.3) - 2026-12-12
+
+### Added
+
+- *(osfact)* carry out a device's declared install steps ([#796](https://github.com/linux-phone-oco/lab-tools/pull/796))
+
+### Other
+
+- LICENSE ([#794](https://github.com/linux-phone-oco/lab-tools/pull/794))
+
 ## [0.65.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.1...lpoco-manifest-v0.65.2) - 2026-12-09
 
 ### Other

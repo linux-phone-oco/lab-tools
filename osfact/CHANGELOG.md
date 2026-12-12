@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.39.2...osfact-v0.40.0) - 2026-12-12
+
+### Added
+
+- *(osfact)* carry out a device's declared install steps ([#796](https://github.com/linux-phone-oco/lab-tools/pull/796))
+
+### Other
+
+- LICENSE ([#794](https://github.com/linux-phone-oco/lab-tools/pull/794))
+
 ## [0.39.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.39.1...osfact-v0.39.2) - 2026-12-09
 
 ### Fixed
