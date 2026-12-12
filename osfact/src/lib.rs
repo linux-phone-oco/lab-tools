@@ -37,5 +37,6 @@ pub mod root_links;
 pub mod root_tree;
 pub mod rootfs;
 pub mod schema;
+pub mod slot;
 pub mod tree;
 pub mod verify;
