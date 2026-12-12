@@ -6,6 +6,8 @@
 //! (`lease`) and the run keeps it beside its steps, to its end (`crate::lease`).
 //! A second kind of plan writes to the device (`slot_step`, `crate::slot`): an image to a place of the slot the
 //! device is not on, read back from the device, and that slot made the one it starts from; it has no RAM step.
+//! It may go on to start the device from that slot, keep the lease from its image's answer and enter the root on
+//! the partition it wrote (`crate::slot_start`).
 //! What a plan does not allow (a write to the slot the device runs from or to a place of no slot, an unknown
 //! transport, an entry it does not run) does not parse: a refused plan fails at `read`, naming the value.
 //!
@@ -15,6 +17,7 @@
 use crate::lease::{HandedOver, Keeper, Lease};
 use crate::rootfs;
 use crate::slot::{self, Android, SlotStep};
+use crate::slot_start::{self, PartitionRoot, ToBootloader};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -52,10 +55,15 @@ pub struct Install {
     pub android: Option<Android>,
     pub image: Vec<Image>,
     /// The steps that write to the device, run first and in order: an image to a place of the slot the device is not
-    /// on, read back from the device, and that slot made the one it starts from (`crate::slot`).
+    /// on, read back from the device, that slot made the one it starts from, and the device started from it
+    /// (`crate::slot`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<crate::slot::SlotStepText>")]
     pub slot_step: Vec<SlotStep>,
+    /// The root on a partition the slot steps wrote, entered once the device is started from that slot
+    /// (`crate::slot_start`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition_root: Option<PartitionRoot>,
     /// The steps of a boot from RAM (nothing written): the boot, the push of the root image, its entry. A plan of
     /// slot steps has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -336,6 +344,10 @@ pub struct WayBack {
     /// restart the device says nothing of whether it did).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back_on: Option<Vec<String>>,
+    /// A plan that starts the device from the slot it wrote: how the image it runs is told to reach its bootloader,
+    /// where the slot is set back before the restart (`crate::slot_start`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_bootloader: Option<ToBootloader>,
 }
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
@@ -359,7 +371,7 @@ pub fn read(text: &str) -> Result<Plan, String> {
         }
         (false, Some(_)) => {
             return refuse(
-                "a plan of slot steps has no other step: the start from the slot written and the entry of a root on a partition are not carried out yet (item osfact-starts-from-the-slot-it-wrote)".into(),
+                "a plan of slot steps has no step of a boot from RAM (`step`): it starts the device from the slot it wrote by a `start` slot step, and enters the root by [install.partition_root]".into(),
             )
         }
     }
@@ -449,11 +461,12 @@ pub fn read(text: &str) -> Result<Plan, String> {
             }
         }
     }
+    // slot::check has held a plan of slot steps' own root connection
     let switches = i
         .step
         .iter()
         .any(|s| s.action == StepAction::Enter && s.how == Some(Enter::SwitchRoot));
-    if !switches && i.root_connection.is_some() {
+    if !switches && i.slot_step.is_empty() && i.root_connection.is_some() {
         return refuse(
             "[install.root_connection] belongs to a plan with a switch-root enter".into(),
         );
@@ -557,7 +570,8 @@ pub fn read(text: &str) -> Result<Plan, String> {
     if let Some(first) = quoted.first() {
         return refuse(first.clone());
     }
-    if i.connection.is_some() && i.way_back.via != Transport::Shell {
+    // a plan of slot steps brings the device to its bootloader first: its restart is fastboot's, with a connection too
+    if i.slot_step.is_empty() && i.connection.is_some() && i.way_back.via != Transport::Shell {
         return refuse(
             "with a connection the way back is via shell: after the boot the device is not in fastboot".into(),
         );
@@ -598,6 +612,7 @@ fn bounds(i: &Install) -> Vec<(String, u32)> {
             }
         }
     }
+    v.extend(slot_start::bounds(i));
     v
 }
 
@@ -623,7 +638,7 @@ fn word(v: &str) -> Result<String, String> {
 /// A command of the plan (the receiver, the entered root's command, a check) as a device shell line: split into
 /// words by the shell's own quoting rules (the author quotes a word that holds a space) and every word quoted again,
 /// so a `;`, a `$(...)` or a redirection in it is an argument, never shell syntax.
-fn command_line(v: &str) -> Result<String, String> {
+pub(crate) fn command_line(v: &str) -> Result<String, String> {
     let words = shlex::split(v).ok_or("its quotes do not close")?;
     if words.is_empty() {
         return Err("it is empty".into());
@@ -646,7 +661,7 @@ enum Form {
 /// A check as the device is told it: one shell line, run as written by `sh -c`, so `&&`, `||`, a pipe or `;` join
 /// commands (as the way back's own command already does; Docker's shell form says the same). Refused when it is not
 /// one line of one piece: empty, a line break or other control character, a quote that does not close.
-fn shell_line(v: &str) -> Result<String, String> {
+pub(crate) fn shell_line(v: &str) -> Result<String, String> {
     if v.trim().is_empty() {
         return Err("it is empty (the check is one shell line, run by sh -c)".into());
     }
@@ -683,7 +698,7 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             f.wait
         ));
     }
-    out.extend(slot::said(i));
+    out.extend(slot::said(i)?);
     for s in &i.step {
         let m = image(i, &s.write);
         match s.action {
@@ -732,6 +747,13 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
         }
     }
     out.push(match i.after {
+        After::Stay if i.slot_step.contains(&SlotStep::Start) => {
+            match &i.lease {
+                None => "after the last step: the device stays in the image of the slot written (after = \"stay\")",
+                Some(_) => "after the last step: the device stays in the image of the slot written until its lease lapses, then restarts by itself - into the slot written, which is the active one (after = \"stay\")",
+            }
+            .to_string()
+        }
         After::Stay if !i.slot_step.is_empty() => {
             "after the last step: the device stays where the last step left it, an activated slot the one it starts from next (after = \"stay\")".to_string()
         }
@@ -816,6 +838,10 @@ pub trait Device {
     }
     /// One command over ssh in the root that took over, ended within `wait_s` seconds.
     fn root_shell(&mut self, _command: &str, _wait_s: u32) -> Result<Shell, String> {
+        Err("this device has no root connection".into())
+    }
+    /// The host's `file` written as `to` in the root that took over, over its ssh, within `wait_s` seconds.
+    fn root_send(&mut self, _file: &str, _to: &str, _wait_s: u32) -> Result<(), String> {
         Err("this device has no root connection".into())
     }
     /// A second connection to the same device, of its own: what is asked of it never waits on this one (the lease
@@ -925,8 +951,8 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
     let mut lease = Keeper::of(i.lease.as_ref(), device)
         .map_err(|why| format!("before step 1 (the lease's own connection) failed: {why}"))?;
     if !i.slot_step.is_empty() {
-        // read() holds that a plan of slot steps has no other step
-        return run_slot_steps(i, device, say);
+        // read() holds that a plan of slot steps has no step of a boot from RAM
+        return run_slot_steps(i, device, &mut lease, say);
     }
     if let Some(f) = &i.from_android {
         say("bring the phone to fastboot");
@@ -969,29 +995,42 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
     }
 }
 
-/// A plan's slot steps: the slot read, each step carried out and read back in order; a failing one takes the way
-/// back and the error names the step and why. A run that went through leaves the device as `after` says.
+/// A plan's slot steps: the slot read, each step carried out and read back in order, and - where the plan starts
+/// the device from the slot it wrote - the lease kept from its image's answer and the root on the partition
+/// entered; a failing one takes the way back and the error names the step and why. A run that went through leaves
+/// the device as `after` says.
 fn run_slot_steps(
     i: &Install,
     device: &mut dyn Device,
+    lease: &mut Keeper,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
+    // what the way back needs is held before anything is written: nothing was done yet, so nothing is undone
+    slot_start::tool_is_the_declared_one(i)
+        .map_err(|why| format!("before slot step 1 (the way to the bootloader) failed: {why}"))?;
     let mut stand = slot::Stand::new();
-    if let Err(why) = slot_steps(i, device, &mut stand, say) {
-        let (Ok(back) | Err(back)) = slot_way_back(i, device, &mut stand);
+    let handed_over = HandedOver::default();
+    let done = slot_steps(i, device, &mut stand, lease, &handed_over, say)
+        .and_then(|()| enter_partition_root(i, device, &stand, &handed_over, say));
+    if let Err(why) = done {
+        let (Ok(back) | Err(back)) = slot_way_back(i, device, &mut stand, &handed_over, lease);
         return Err(format!("{why}; {back}"));
     }
     match i.after {
         After::Stay => {
-            say(match stand.activated() {
-                true => "the run is done: the way back is not run (after = \"stay\"); the device is in its bootloader and starts from the slot written next",
-                false => "the run is done: the way back is not run (after = \"stay\"); the device stays where the last step left it",
+            if let Some(said) = lease.end() {
+                say(&said);
+            }
+            say(match (stand.started(), stand.activated()) {
+                (true, _) => "the run is done: the way back is not run (after = \"stay\"); the device stays in the image of the slot written",
+                (false, true) => "the run is done: the way back is not run (after = \"stay\"); the device is in its bootloader and starts from the slot written next",
+                (false, false) => "the run is done: the way back is not run (after = \"stay\"); the device stays where the last step left it",
             });
             Ok(())
         }
         After::WayBack => {
             say("the run is done: taking the device back (after = \"way-back\")");
-            let said = slot_way_back(i, device, &mut stand)?;
+            let said = slot_way_back(i, device, &mut stand, &handed_over, lease)?;
             say(&said);
             Ok(())
         }
@@ -1002,6 +1041,8 @@ fn slot_steps(
     i: &Install,
     device: &mut dyn Device,
     stand: &mut slot::Stand,
+    lease: &mut Keeper,
+    handed_over: &HandedOver,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let mut run = slot::Run::of(i, device, stand);
@@ -1012,20 +1053,91 @@ fn slot_steps(
     for (n, s) in i.slot_step.iter().enumerate() {
         let at = format!("slot step {} ({})", n + 1, s.name());
         say(&at);
-        run.step(s).map_err(|why| format!("{at} failed: {why}"))?;
+        // the started image's shell answers once a start is done: the lease is written from then on
+        run.step(s)
+            .and_then(|()| match s {
+                SlotStep::Start => lease.start(handed_over),
+                _ => Ok(()),
+            })
+            .map_err(|why| format!("{at} failed: {why}"))?;
     }
     Ok(())
 }
 
-/// The way back of a plan of slot steps: an activation that was sent is undone first (the slot the device ran from
-/// made active again, read back) - and where that fails nothing is restarted, a restart would start the slot
+/// The root on the partition the plan wrote, entered where the plan declares one.
+fn enter_partition_root(
+    i: &Install,
+    device: &mut dyn Device,
+    stand: &slot::Stand,
+    handed_over: &HandedOver,
+    say: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    let Some(root) = &i.partition_root else {
+        return Ok(());
+    };
+    let at = format!("the entry of the root on {}", root.partition.said());
+    say(&at);
+    let written = stand
+        .written()
+        .ok_or_else(|| format!("{at} failed: the slot the device ran from was not read"))?;
+    slot_start::enter(i, root, written, device, handed_over)
+        .map_err(|why| format!("{at} failed: {why}"))
+}
+
+/// The way back of a plan of slot steps. A device that was started from the slot written is first brought to its
+/// bootloader from the image it runs. Then an activation that was sent is undone (the slot the device ran from
+/// made active again, read back) - and where either fails nothing is restarted, a restart would start the slot
 /// written; then the device is restarted out of its bootloader and confirmed by `back_on`.
 fn slot_way_back(
     i: &Install,
     device: &mut dyn Device,
     stand: &mut slot::Stand,
+    handed_over: &HandedOver,
+    lease: &mut Keeper,
 ) -> Result<String, String> {
-    let slot = slot::Run::of(i, device, stand).slot_back()?;
+    let reached = stand.started().then(|| {
+        let fastboot = &i.from_android.as_ref().expect("read checked").fastboot;
+        slot_start::reach_bootloader(i, device, handed_over.get(), fastboot)
+    });
+    // the lease was kept until the device was told to leave its image: a lapse before that restarts it into the
+    // slot written, under the tool being sent
+    let lapsed = lease.end();
+    let with_lease = |said: String| match &lapsed {
+        Some(lapsed) => format!("{lapsed}; {said}"),
+        None => said,
+    };
+    set_back_and_restart(i, device, stand, reached)
+        .map(with_lease)
+        .map_err(with_lease)
+}
+
+/// The rest of a slot plan's way back, the device where `reached` says: the slot set back, then the restart.
+fn set_back_and_restart(
+    i: &Install,
+    device: &mut dyn Device,
+    stand: &mut slot::Stand,
+    reached: Option<Result<String, String>>,
+) -> Result<String, String> {
+    let slot = slot::Run::of(i, device, stand).slot_back();
+    let joined = |said: String, slot: Option<String>| match slot {
+        Some(slot) => format!("{said}; {slot}"),
+        None => said,
+    };
+    // a device still in the image it was started into is not in its bootloader: the slot's part says the hand step
+    let slot = match (reached, slot) {
+        (Some(Err(why)), Err(by_hand)) => {
+            return Err(format!(
+                "the device was not brought to its bootloader ({why}); {by_hand}"
+            ))
+        }
+        (Some(Ok(said)), Err(by_hand)) => return Err(format!("{said}; {by_hand}")),
+        (Some(Err(why)), Ok(slot)) => Some(joined(
+            format!("its tool did not bring the device to its bootloader ({why}), where it answered all the same"),
+            slot,
+        )),
+        (Some(Ok(said)), Ok(slot)) => Some(joined(said, slot)),
+        (None, slot) => slot?,
+    };
     let back = if stand.in_android() {
         // nothing to restart: only confirmed
         let argv = i.way_back.back_on.as_ref().expect("read checked");
@@ -1160,11 +1272,7 @@ struct EnterLines {
     remove: String,
     /// Per declared bind: its name, the mkdir of its folder in the root and its mount.
     binds: Vec<(&'static str, String, String)>,
-    start: String,
-    /// A switch-root: the root's ssh destination and the seconds its sshd may take; the check is run there.
-    over_ssh: Option<(String, u32)>,
-    check: Option<String>,
-    check_wait: u32,
+    started: Started,
 }
 
 impl EnterLines {
@@ -1174,12 +1282,28 @@ impl EnterLines {
             .binds
             .iter()
             .flat_map(|(_, mkdir, mount)| [mkdir, mount]);
-        let mut v: Vec<String> = [&self.mkdir, &self.mount, &self.unpack, &self.remove]
+        [&self.mkdir, &self.mount, &self.unpack, &self.remove]
             .into_iter()
             .chain(binds)
-            .chain([&self.start])
             .map(|l| format!("on the device: {l}"))
-            .collect();
+            .chain(self.started.said())
+            .collect()
+    }
+}
+
+/// How a root that is put together is started and known to run, as shell lines: read by the dry run and by the run.
+pub(crate) struct Started {
+    pub(crate) start: String,
+    /// A switch-root: the root's ssh destination and the seconds its sshd may take; the check is run there.
+    pub(crate) over_ssh: Option<(String, u32)>,
+    pub(crate) check: Option<String>,
+    pub(crate) check_wait: u32,
+}
+
+impl Started {
+    /// The lines as the dry run says them: the check last, with how long it is tried.
+    pub(crate) fn said(&self) -> Vec<String> {
+        let mut v = vec![format!("on the device: {}", self.start)];
         if let Some((to, wait)) = &self.over_ssh {
             v.push(format!("wait for the root's sshd at {to} ({wait} s)"));
         }
@@ -1194,6 +1318,65 @@ impl EnterLines {
             ));
         }
         v
+    }
+
+    /// The command is started in the root (or, by switch-root, handed the ramdisk's place: the telnet shell is
+    /// gone, the root's sshd answers), and the check run every second until it holds or its wait is over - over
+    /// ssh after a switch-root.
+    pub(crate) fn run(&self, d: &mut dyn Device, handed_over: &HandedOver) -> Result<(), String> {
+        if let Some((to, wait)) = &self.over_ssh {
+            // a line sent may have handed over even when its answer is lost: the way back goes to the root first from here
+            handed_over.set();
+            // the line that ends the shell may lose its answer to the handover itself: an error here is not a failure,
+            // the sshd answering is the proof; a status the shell did say is
+            if let Ok(r) = d.shell(&self.start, 60) {
+                if r.status != 0 {
+                    return Err(format!(
+                        "`{}` ended with status {}: {}",
+                        self.start,
+                        r.status,
+                        r.text.trim()
+                    ));
+                }
+            }
+            d.connect_root(*wait).map_err(|e| {
+                format!("the root's sshd at {to} did not answer after the handover: {e}")
+            })?;
+        } else {
+            held(d, &self.start, false)?;
+        }
+        let ssh = self.over_ssh.is_some();
+        if let Some(check) = &self.check {
+            let until = Instant::now() + Duration::from_secs(self.check_wait.into());
+            while let Err(last) = held(d, check, ssh) {
+                if Instant::now() >= until {
+                    return Err(format!(
+                        "the check `{check}` did not hold within {} s of the start (its last try: {last})",
+                        self.check_wait
+                    ));
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One line on the device - in the booted image's shell, or over ssh in the root - that must end with status 0.
+pub(crate) fn held(d: &mut dyn Device, c: &str, ssh: bool) -> Result<(), String> {
+    let r = if ssh {
+        d.root_shell(c, 60)?
+    } else {
+        d.shell(c, 60)?
+    };
+    if r.status == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{c}` ended with status {}: {}",
+            r.status,
+            r.text.trim()
+        ))
     }
 }
 
@@ -1243,27 +1426,28 @@ fn enter_lines(i: &Install, s: &Step) -> Result<EnterLines, String> {
         unpack: format!("{unpack} | tar -x -C {root_q}"),
         remove: format!("rm -f {from_q}"),
         binds,
-        start: match s.how.expect("read checked") {
-            Enter::Chroot => format!("setsid chroot {root_q} {command} > /dev/null 2>&1 &"),
-            Enter::SwitchRoot => {
-                format!("setsid switch_root {root_q} {command} > /dev/null 2>&1 &")
-            }
+        started: Started {
+            start: match s.how.expect("read checked") {
+                Enter::Chroot => format!("setsid chroot {root_q} {command} > /dev/null 2>&1 &"),
+                Enter::SwitchRoot => {
+                    format!("setsid switch_root {root_q} {command} > /dev/null 2>&1 &")
+                }
+            },
+            over_ssh: (s.how == Some(Enter::SwitchRoot))
+                .then(|| i.root_connection.as_ref().expect("read checked"))
+                .map(|rc| (rc.destination(), rc.wait)),
+            check: s
+                .check
+                .as_deref()
+                .map(|c| say("check", shell_line(c)))
+                .transpose()?,
+            check_wait: s.check_wait.unwrap_or(DEFAULT_CHECK_WAIT),
         },
-        over_ssh: (s.how == Some(Enter::SwitchRoot))
-            .then(|| i.root_connection.as_ref().expect("read checked"))
-            .map(|rc| (rc.destination(), rc.wait)),
-        check: s
-            .check
-            .as_deref()
-            .map(|c| say("check", shell_line(c)))
-            .transpose()?,
-        check_wait: s.check_wait.unwrap_or(DEFAULT_CHECK_WAIT),
     })
 }
 
-/// The pushed root is unpacked into a tmpfs, the file removed, the command started in the chroot (or, by switch-root,
-/// handed the ramdisk's place: the telnet shell is gone, the root's sshd answers), the check run every second until
-/// it holds or its wait is over - over ssh after a switch-root.
+/// The pushed root is unpacked into a tmpfs, the file removed, its binds mounted, and the root started and checked
+/// (`Started::run`).
 fn enter(
     i: &Install,
     s: &Step,
@@ -1272,69 +1456,19 @@ fn enter(
 ) -> Result<(), String> {
     let lines = enter_lines(i, s)?;
     let root = s.root.as_deref().expect("read checked");
-    let ok = |d: &mut dyn Device, c: &str, ssh: bool| -> Result<(), String> {
-        let r = if ssh {
-            d.root_shell(c, 60)?
-        } else {
-            d.shell(c, 60)?
-        };
-        if r.status == 0 {
-            Ok(())
-        } else {
-            Err(format!(
-                "`{c}` ended with status {}: {}",
-                r.status,
-                r.text.trim()
-            ))
-        }
-    };
-    ok(d, &lines.mkdir, false)?;
+    held(d, &lines.mkdir, false)?;
     if d.shell(&lines.is_mounted, 10)?.status == 0 {
         return Err(format!("{root} is already mounted: a root is entered once"));
     }
-    ok(d, &lines.mount, false)?;
-    ok(d, &lines.unpack, false)?;
-    ok(d, &lines.remove, false)?;
+    held(d, &lines.mount, false)?;
+    held(d, &lines.unpack, false)?;
+    held(d, &lines.remove, false)?;
     for (name, mkdir, mount) in &lines.binds {
-        ok(d, mkdir, false)
-            .and_then(|()| ok(d, mount, false))
+        held(d, mkdir, false)
+            .and_then(|()| held(d, mount, false))
             .map_err(|e| format!("bind {name}: {e}"))?;
     }
-    if let Some((to, wait)) = &lines.over_ssh {
-        // a line sent may have handed over even when its answer is lost: the way back goes to the root first from here
-        handed_over.set();
-        // the line that ends the shell may lose its answer to the handover itself: an error here is not a failure,
-        // the sshd answering is the proof; a status the shell did say is
-        if let Ok(r) = d.shell(&lines.start, 60) {
-            if r.status != 0 {
-                return Err(format!(
-                    "`{}` ended with status {}: {}",
-                    lines.start,
-                    r.status,
-                    r.text.trim()
-                ));
-            }
-        }
-        d.connect_root(*wait).map_err(|e| {
-            format!("the root's sshd at {to} did not answer after the handover: {e}")
-        })?;
-    } else {
-        ok(d, &lines.start, false)?;
-    }
-    let ssh = lines.over_ssh.is_some();
-    if let Some(check) = &lines.check {
-        let until = Instant::now() + Duration::from_secs(lines.check_wait.into());
-        while let Err(last) = ok(d, check, ssh) {
-            if Instant::now() >= until {
-                return Err(format!(
-                    "the check `{check}` did not hold within {} s of the start (its last try: {last})",
-                    lines.check_wait
-                ));
-            }
-            std::thread::sleep(Duration::from_secs(1));
-        }
-    }
-    Ok(())
+    lines.started.run(d, handed_over)
 }
 
 /// The first line of a shell's text that is only a number (a status file's content, not the echoed command).
@@ -1343,7 +1477,7 @@ fn number_line(text: &str) -> Option<i32> {
 }
 
 /// The sha256 a `sha256sum` line holds: a 64-character hex word.
-fn digest_in(text: &str) -> Option<String> {
+pub(crate) fn digest_in(text: &str) -> Option<String> {
     text.split_whitespace()
         .find(|w| w.len() == 64 && w.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(str::to_lowercase)

@@ -306,6 +306,17 @@
             }
           ]
         },
+        "partition_root": {
+          "description": "The root on a partition a declared step wrote, entered once the device is started from that slot (a `start`\nstep): the partition read-only under a tmpfs overlay, handed over to by switch-root.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallPartitionRoot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "way_back": {
           "anyOf": [
             {
@@ -317,7 +328,7 @@
           ]
         },
         "step": {
-          "description": "The steps that put an image on the device, in order: each writes one output to one named place by one transport,\nor activates a slot. Refused at read when a step is neither or both.",
+          "description": "The steps that put an image on the device, in order: each writes one output to one named place by one transport,\nactivates a slot, or starts the device from it. Refused at read when a step is none or more than one of them.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/InstallStep"
@@ -628,6 +639,51 @@
         }
       ]
     },
+    "InstallPartitionRoot": {
+      "description": "`[install.partition_root]`: the root on a partition a step wrote, entered after the start from that slot.",
+      "type": "object",
+      "properties": {
+        "partition": {
+          "description": "The partition that holds the root: `NAME_{other}`, a place a step of the plan writes.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The folder the root is put together at in the booted image; the partition is mounted read-only at\n`PATH.lower` and the overlay's tmpfs at `PATH.overlay`.",
+          "type": "string"
+        },
+        "overlay_size_mib": {
+          "description": "The size of the tmpfs that takes what the root writes: nothing of it reaches the partition.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "command": {
+          "description": "The init the switch_root hands over to.",
+          "type": "string"
+        },
+        "check": {
+          "description": "One shell line, run by `sh -c` over ssh to the root: it must end with status 0 once the root has taken over\n(the only proof it did).",
+          "type": "string"
+        },
+        "check_wait": {
+          "description": "Seconds the check may take to hold, tried every second (10 when not declared).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "partition",
+        "path",
+        "overlay_size_mib",
+        "command",
+        "check"
+      ]
+    },
     "WayBackCommand": {
       "description": "How the booted image restarts the device when a step fails or the run ends.",
       "type": "object",
@@ -655,12 +711,52 @@
           "items": {
             "type": "string"
           }
+        },
+        "to_bootloader": {
+          "description": "Where a declared step starts the device from the slot written: the tool that sends the image it then runs\nto its bootloader (sent over the root's ssh, checked by sha256, run), where the slot is set back before the\nrestart - a restart alone would start the slot written again.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallToBootloader"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
     },
+    "InstallToBootloader": {
+      "description": "`[install.way_back.to_bootloader]`: how the image the device was started into is told to reach its bootloader.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The tool's absolute path on the host.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The tool's sha256: the host's file and the copy on the device are both checked against it.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Where the tool is put on the device: a path in the root's RAM (nothing of it is written to the device).",
+          "type": "string"
+        },
+        "command": {
+          "description": "The command that sends the device to its bootloader, its words as a command line.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256",
+        "to",
+        "command"
+      ]
+    },
     "InstallStep": {
-      "description": "One step of how an image of the device reaches it: `write` an output to a place, or `activate` a slot, by a transport.\n`{other}` in a place or a slot is the slot the device is not on, read at the run, never typed.",
+      "description": "One step of how an image of the device reaches it: `write` an output to a place, `activate` a slot, or `start`\nthe device from it, by a transport. `{other}` in a place or a slot is the slot the device is not on, read at the\nrun, never typed.",
       "type": "object",
       "properties": {
         "write": {
@@ -679,6 +775,13 @@
         },
         "activate": {
           "description": "The slot made the one the device starts from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start": {
+          "description": "The slot the device is started from, out of its bootloader, once it is activated: its image answers on\n`[install.connection]`.",
           "type": [
             "string",
             "null"

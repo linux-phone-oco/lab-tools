@@ -158,6 +158,12 @@ where
         self.after("< connect root", r, |()| "answered".into())
     }
 
+    fn root_send(&mut self, file: &str, to: &str, wait_s: u32) -> Result<(), String> {
+        self.note(&format!("> ssh: send {file} as {to} (up to {wait_s} s)"))?;
+        let r = self.inner.root_send(file, to, wait_s);
+        self.after("< ssh send", r, |()| "written".into())
+    }
+
     fn root_shell(&mut self, command: &str, wait_s: u32) -> Result<Shell, String> {
         self.note(&format!("> ssh: {command}"))?;
         let r = self.inner.root_shell(command, wait_s);

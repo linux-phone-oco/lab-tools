@@ -7,10 +7,12 @@
 use crate::boot::{self, Boot};
 use crate::declaration::{self, Arch, InstallTables, Root};
 use crate::install::{
-    self, Compression, Enter, Image, Install, Plan, RootConnection, Step, StepAction, Transport,
-    WayBack, WayBackAction,
+    self, Compression, Connection, Enter, Image, Install, Plan, RootConnection, Step, StepAction,
+    Transport, WayBack, WayBackAction,
 };
+use crate::lease::Lease;
 use crate::slot::{SlotStep, SlotStepText};
+use crate::slot_start::{PartitionRoot, ToBootloader};
 use crate::{compose, distro, relations, rootfs, tree};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -233,7 +235,7 @@ fn write_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String
 /// install-steps.toml, beside install.toml: the plan of the declaration's `[[install.step]]`, which writes the
 /// images to the device (install.toml boots them from RAM and writes nothing). Where none is made, why is said.
 fn write_steps_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String> {
-    match steps_plan_text(&d.text, packed)? {
+    match steps_plan_text_for_image(&d.text, packed, req.image.as_deref())? {
         StepsPlan::NotMade(why) => say(&format!("declared steps plan: none ({why})")),
         StepsPlan::Plan(text) => {
             let file = req.out.join("install-steps.toml");
@@ -314,6 +316,7 @@ pub fn plan_text_for_image(
                 image("boot", &packed.boot, None),
             ],
             slot_step: Vec::new(),
+            partition_root: None,
             step: vec![Step::boot_from_ram("boot")],
             after,
             way_back: WayBack {
@@ -323,6 +326,7 @@ pub fn plan_text_for_image(
                 command: None,
                 root_command: None,
                 back_on: boot_only_back_on,
+                to_bootloader: None,
             },
         },
         Some(connection) => {
@@ -350,6 +354,7 @@ pub fn plan_text_for_image(
                     image("root", &packed.root, Some(Compression::Gzip)),
                 ],
                 slot_step: Vec::new(),
+                partition_root: None,
                 step: vec![
                     Step::boot_from_ram("boot"),
                     push_step(root),
@@ -363,6 +368,7 @@ pub fn plan_text_for_image(
                     command: Some(way_back.command.clone().ok_or("[install.way_back] declares no command (the restart the booted image is told)")?),
                     root_command: way_back.root_command.clone(),
                     back_on: Some(way_back.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good: the way back is confirmed by it)")?),
+                    to_bootloader: None,
                 },
             }
         }
@@ -381,10 +387,23 @@ pub enum StepsPlan {
     NotMade(String),
 }
 
-/// The plan of a declaration's declared steps (`[[install.step]]`: an output written to a place of the slot the
-/// device is not on, that slot activated), for the images made. The steps are carried out from Android and the
-/// bootloader, so the declaration also says `[install.android]`, `[install.from_android]` and the way back's `back_on`.
+/// The plan of a declaration's declared steps, of a pack that names no image: refused where the steps start the
+/// device and an image of it declares a lease.
 pub fn steps_plan_text(declaration: &str, packed: &Packed) -> Result<StepsPlan, String> {
+    steps_plan_text_for_image(declaration, packed, None)
+}
+
+/// The plan of a declaration's declared steps (`[[install.step]]`: an output written to a place of the slot the
+/// device is not on, that slot activated, the device started from it), for the images made. The steps are carried
+/// out from Android and the bootloader, so the declaration also says `[install.android]`, `[install.from_android]`
+/// and the way back's `back_on`. Where a step starts the device, the plan carries what the started image needs:
+/// its connection, the lease of the image packed (`image_name`, `--image`), the root on the partition written with
+/// its ssh, and the way to the bootloader.
+pub fn steps_plan_text_for_image(
+    declaration: &str,
+    packed: &Packed,
+    image_name: Option<&str>,
+) -> Result<StepsPlan, String> {
     let decl = declaration::check(declaration)?;
     let Some(i) = decl.install.as_ref().filter(|i| !i.step.is_empty()) else {
         return Ok(StepsPlan::NotMade(
@@ -412,6 +431,7 @@ pub fn steps_plan_text(declaration: &str, packed: &Packed) -> Result<StepsPlan, 
                     write: s.write.clone(),
                     to: s.to.clone(),
                     activate: s.activate.clone(),
+                    start: s.start.clone(),
                     via,
                 })
             }
@@ -432,6 +452,7 @@ pub fn steps_plan_text(declaration: &str, packed: &Packed) -> Result<StepsPlan, 
         sha256: sha256.clone(),
         compression: None,
     };
+    let started = started_tables(i, &slot_step, image_name)?;
     let install = Install {
         device: decl.device.codename.clone(),
         serial_env: decl
@@ -439,13 +460,14 @@ pub fn steps_plan_text(declaration: &str, packed: &Packed) -> Result<StepsPlan, 
             .serial_env
             .clone()
             .unwrap_or_else(|| serial_env(&decl.device.codename)),
-        connection: None,
-        root_connection: None,
+        connection: started.connection,
+        root_connection: started.root_connection,
         from_android: i.from_android.clone(),
-        lease: None,
+        lease: started.lease,
         android: Some(android),
         image: vec![image("rootfs", &packed.rootfs), image("boot", &packed.boot)],
         slot_step,
+        partition_root: started.partition_root,
         step: Vec::new(),
         after: i.after.unwrap_or_default(),
         way_back: WayBack {
@@ -455,12 +477,64 @@ pub fn steps_plan_text(declaration: &str, packed: &Packed) -> Result<StepsPlan, 
             command: None,
             root_command: None,
             back_on: Some(back_on),
+            to_bootloader: started.to_bootloader,
         },
     };
     let text =
         toml::to_string(&Plan { install }).map_err(|e| format!("install-steps.toml: {e}"))?;
     install::read(&text)?; // what is written is what install now reads
     Ok(StepsPlan::Plan(text))
+}
+
+/// What a steps plan carries only where a step starts the device from the slot written: the declaration says
+/// these for its boots from RAM too, and a plan of writes and an activation boots no image.
+#[derive(Default)]
+struct StartedTables {
+    connection: Option<Connection>,
+    root_connection: Option<RootConnection>,
+    lease: Option<Lease>,
+    partition_root: Option<PartitionRoot>,
+    to_bootloader: Option<ToBootloader>,
+}
+
+fn started_tables(
+    i: &InstallTables,
+    slot_step: &[SlotStep],
+    image_name: Option<&str>,
+) -> Result<StartedTables, String> {
+    let to_bootloader = i.way_back.as_ref().and_then(|w| w.to_bootloader.clone());
+    if !slot_step.contains(&SlotStep::Start) {
+        // these two are said only for a start: a declaration that says one and starts nothing is not packed
+        let declared = [
+            ("[install.partition_root]", i.partition_root.is_some()),
+            ("[install.way_back.to_bootloader]", to_bootloader.is_some()),
+        ];
+        return match declared.iter().find(|(_, is)| *is) {
+            Some((key, _)) => Err(format!(
+                "{key} is declared and no [[install.step]] starts the device from the slot written (start = \"{{other}}\", after the activation)"
+            )),
+            None => Ok(StartedTables::default()),
+        };
+    }
+    if let Some(root) = &i.partition_root {
+        if names_path(&root.check, &root.path) {
+            return Err(format!(
+                "[install.partition_root] check = {:?} looks at {}: after the switch-root the root is / (e.g. /sbin/init)",
+                root.check, root.path
+            ));
+        }
+    }
+    Ok(StartedTables {
+        connection: i.connection.clone(),
+        // the root's ssh is the partition root's here: a start that enters no root has none
+        root_connection: i
+            .partition_root
+            .as_ref()
+            .and_then(|_| i.root_connection.clone()),
+        lease: i.lease.of(image_name)?.cloned(),
+        partition_root: i.partition_root.clone(),
+        to_bootloader,
+    })
 }
 
 /// The push of the root image: the receiver on the device, where it writes, the seconds it may take.

@@ -37,9 +37,24 @@ pub struct Android {
 
 /// A place a step writes: a partition of the slot the device is not on, `NAME_{other}`. A place of a named slot, or
 /// of no slot, does not parse.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(try_from = "String", into = "String")]
 pub struct Place {
     name: String,
+}
+
+impl TryFrom<String> for Place {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Place, String> {
+        Place::parse(&text)
+    }
+}
+
+impl From<Place> for String {
+    fn from(place: Place) -> String {
+        place.said()
+    }
 }
 
 const OTHER: &str = "{other}";
@@ -66,7 +81,7 @@ impl Place {
     }
 
     /// The partition's name once the slot is read: `system_a`.
-    fn on(&self, other: Slot) -> String {
+    pub(crate) fn on(&self, other: Slot) -> String {
         format!("{}_{}", self.name, other.letter())
     }
 }
@@ -162,39 +177,55 @@ pub struct SlotStepText {
     /// The slot made the one the device starts from: `{other}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activate: Option<String>,
+    /// The slot the device is started from, out of its bootloader: `{other}`, after its activation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
     pub via: Way,
 }
 
-/// One slot step, read: an image written to a place, or the other slot made the one the device starts from.
+/// One slot step, read: an image written to a place, the other slot made the one the device starts from, or the
+/// device started from it.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(try_from = "SlotStepText", into = "SlotStepText")]
 pub enum SlotStep {
     Write { image: String, to: Place, via: Way },
     Activate,
+    Start,
 }
 
 impl TryFrom<SlotStepText> for SlotStep {
     type Error = String;
 
     fn try_from(t: SlotStepText) -> Result<SlotStep, String> {
-        match (t.write, t.to, t.activate) {
-            (Some(image), Some(to), None) if !image.trim().is_empty() => Ok(SlotStep::Write {
-                image,
-                to: Place::parse(&to)?,
-                via: t.via,
-            }),
-            (None, None, Some(slot)) if slot == OTHER && t.via == Way::Fastboot => {
-                Ok(SlotStep::Activate)
+        // an activation and a start name the slot just written and are the bootloader's to do
+        let of_the_bootloader = |key: &str, slot: String, step: SlotStep| {
+            if slot != OTHER {
+                Err(format!(
+                    "{key} = {slot:?}: only {OTHER}, the slot just written, is activated and started"
+                ))
+            } else if t.via != Way::Fastboot {
+                Err(format!(
+                    "{key} via {}: a slot is activated and started by the bootloader (via = \"fastboot\")",
+                    t.via.name()
+                ))
+            } else {
+                Ok(step)
             }
-            (None, None, Some(slot)) if slot != OTHER => Err(format!(
-                "activate = {slot:?}: only {OTHER}, the slot just written, is made the one the device starts from"
-            )),
-            (None, None, Some(_)) => Err(format!(
-                "activate via {}: a slot is made active by the bootloader (via = \"fastboot\")",
-                t.via.name()
-            )),
+        };
+        match (t.write, t.to, t.activate, t.start) {
+            (Some(image), Some(to), None, None) if !image.trim().is_empty() => {
+                Ok(SlotStep::Write {
+                    image,
+                    to: Place::parse(&to)?,
+                    via: t.via,
+                })
+            }
+            (None, None, Some(slot), None) => {
+                of_the_bootloader("activate", slot, SlotStep::Activate)
+            }
+            (None, None, None, Some(slot)) => of_the_bootloader("start", slot, SlotStep::Start),
             _ => Err(
-                "a slot step is one `write` with its `to`, or one `activate` (not both, not neither)"
+                "a slot step is one `write` with its `to`, one `activate` or one `start` (one of them, not more, not none)"
                     .into(),
             ),
         }
@@ -208,12 +239,21 @@ impl From<SlotStep> for SlotStepText {
                 write: Some(image),
                 to: Some(to.said()),
                 activate: None,
+                start: None,
                 via,
             },
             SlotStep::Activate => SlotStepText {
                 write: None,
                 to: None,
                 activate: Some(OTHER.into()),
+                start: None,
+                via: Way::Fastboot,
+            },
+            SlotStep::Start => SlotStepText {
+                write: None,
+                to: None,
+                activate: None,
+                start: Some(OTHER.into()),
                 via: Way::Fastboot,
             },
         }
@@ -228,16 +268,26 @@ impl SlotStep {
                 format!("write {image} to {} via {}", to.said(), via.name())
             }
             SlotStep::Activate => format!("activate {OTHER}"),
+            SlotStep::Start => format!("start from {OTHER}"),
         }
     }
 }
 
 /// Whether a plan's slot steps can be carried out: what they need is declared, each image is listed, each place is
-/// written once, and an activation is the last of them (what is written after it would be the running slot's).
+/// written once, an activation is the last write's follower (what is written after it would be the running slot's)
+/// and a start, where there is one, follows the activation and ends the steps.
 pub fn check(i: &Install) -> Result<(), String> {
     if i.slot_step.is_empty() {
-        return match &i.android {
-            Some(_) => Err("[install.android] belongs to a plan with slot steps".into()),
+        let declared = [
+            ("[install.android]", i.android.is_some()),
+            ("[install.partition_root]", i.partition_root.is_some()),
+            (
+                "[install.way_back.to_bootloader]",
+                i.way_back.to_bootloader.is_some(),
+            ),
+        ];
+        return match declared.iter().find(|(_, is)| *is) {
+            Some((key, _)) => Err(format!("{key} belongs to a plan with slot steps")),
             None => Ok(()),
         };
     }
@@ -248,9 +298,7 @@ pub fn check(i: &Install) -> Result<(), String> {
     if i.from_android.is_none() {
         return Err("slot steps need [install.from_android] (how the device is told apart in Android and in its bootloader, and moved between them)".into());
     }
-    if i.connection.is_some() || i.root_connection.is_some() || i.lease.is_some() {
-        return Err("a plan of slot steps boots no image: [install.connection], [install.root_connection] and [install.lease] belong to a plan that does".into());
-    }
+    crate::slot_start::check(i)?;
     if i.way_back.back_on.is_none() {
         return Err("slot steps need the way back's back_on (the host command that ends with status 0 once the device is on its known good)".into());
     }
@@ -289,11 +337,24 @@ pub fn check(i: &Install) -> Result<(), String> {
                 }
                 written.push(to);
             }
-            SlotStep::Activate if n + 1 != i.slot_step.len() => {
+            SlotStep::Activate
+                if i.slot_step[n + 1..]
+                    .iter()
+                    .any(|after| !matches!(after, SlotStep::Start)) =>
+            {
                 return Err(format!(
-                    "{at}: an activation is the last slot step (a write after it would go to the slot the device then starts from)"
+                    "{at}: only a start follows an activation (a write after it would go to the slot the device then starts from)"
                 ));
             }
+            SlotStep::Start if n == 0 || i.slot_step[n - 1] != SlotStep::Activate => {
+                return Err(format!(
+                    "{at}: a start follows the activation (the device is started from the slot this plan wrote, read back and made active)"
+                ));
+            }
+            SlotStep::Start if n + 1 != i.slot_step.len() => {
+                return Err(format!("{at}: a start is the last slot step"));
+            }
+            SlotStep::Start => {}
             SlotStep::Activate if written.is_empty() => {
                 return Err(format!(
                     "{at}: nothing is written before it (a slot is made active once this plan wrote and read back what it starts from)"
@@ -307,7 +368,7 @@ pub fn check(i: &Install) -> Result<(), String> {
 
 /// A path or a file name that is one plain word wherever it is said: absolute, of letters, digits and `_ - . /`,
 /// with no `..`.
-fn plain_path(v: &str) -> Result<(), String> {
+pub(crate) fn plain_path(v: &str) -> Result<(), String> {
     let ok = v.starts_with('/')
         && !v.contains("..")
         && v.chars()
@@ -320,7 +381,7 @@ fn plain_path(v: &str) -> Result<(), String> {
 }
 
 /// A sha256 as `sha256sum` prints it: 64 hex digits, lowercase. It is said to the device's shell as it is.
-fn sha256_word(v: &str) -> Result<(), String> {
+pub(crate) fn sha256_word(v: &str) -> Result<(), String> {
     let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
     if v.len() == 64 && v.chars().all(hex) {
         Ok(())
@@ -390,10 +451,10 @@ fn read_back_script(node: &str, blocks: u64) -> String {
 }
 
 /// The slot steps as the dry run says them: each step, then its read-back; the slot's reading first and what the
-/// way back does about an activation last. Nothing is asked of the device and no image is read.
-pub fn said(i: &Install) -> Vec<String> {
+/// way back does about a start and an activation last. Nothing is asked of the device and no image is read.
+pub fn said(i: &Install) -> Result<Vec<String>, String> {
     let Some(android) = &i.android else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let serial = format!("${}", i.serial_env);
     let say = |argv: Vec<String>| argv.join(" ").replace("{serial}", &serial);
@@ -448,7 +509,31 @@ pub fn said(i: &Install) -> Vec<String> {
                     say(argv::bootloader_slot()),
                 ));
             }
+            SlotStep::Start => {
+                let c = i.connection.as_ref().expect("check holds");
+                out.push(format!(
+                    "start from {OTHER} (fastboot): in the bootloader, once `{}` names {OTHER}, `{}`",
+                    say(argv::bootloader_slot()),
+                    say(argv::leave_bootloader()),
+                ));
+                out.push(format!(
+                    "wait for the connection {}:{} ({} s): the image of the slot written answers there",
+                    c.address, c.shell_port, c.wait
+                ));
+                if let Some(l) = &i.lease {
+                    out.push(format!(
+                        "the lease {}: {}",
+                        l.path,
+                        l.said(c, i.root_connection.as_ref())?
+                    ));
+                }
+                out.extend(crate::slot_start::root_said(i)?);
+            }
         }
+    }
+    if i.slot_step.contains(&SlotStep::Start) {
+        let fastboot = &i.from_android.as_ref().expect("check holds").fastboot;
+        out.push(crate::slot_start::way_back_said(i, fastboot).replace("{serial}", &serial));
     }
     if i.slot_step.contains(&SlotStep::Activate) {
         out.push(format!(
@@ -457,7 +542,7 @@ pub fn said(i: &Install) -> Vec<String> {
             say(argv::bootloader_slot()),
         ));
     }
-    out
+    Ok(out)
 }
 
 /// Where the device is, as the run last left it.
@@ -474,6 +559,9 @@ pub struct Stand {
     ran_from: Option<Slot>,
     /// Once `set_active` was sent (whether or not its answer came): the slot the way back makes active again.
     set_back_to: Option<Slot>,
+    /// Once the start from the slot written was sent (whether or not its image answered): the way back first
+    /// brings the device to its bootloader.
+    started: bool,
 }
 
 impl Stand {
@@ -482,6 +570,7 @@ impl Stand {
             at: None,
             ran_from: None,
             set_back_to: None,
+            started: false,
         }
     }
 
@@ -493,6 +582,16 @@ impl Stand {
     /// Whether the plan's last slot step left the other slot the active one.
     pub fn activated(&self) -> bool {
         self.set_back_to.is_some()
+    }
+
+    /// Whether the device was sent out of its bootloader to start from the slot written.
+    pub fn started(&self) -> bool {
+        self.started
+    }
+
+    /// The slot the plan writes, once the slot the device runs from is read.
+    pub fn written(&self) -> Option<Slot> {
+        self.ran_from.map(Slot::other)
     }
 }
 
@@ -677,6 +776,30 @@ impl<'a> Run<'a> {
                         now.letter()
                     ))
                 }
+            }
+            SlotStep::Start => {
+                let other = ran_from.other();
+                let now = self.bootloader_slot()?;
+                if now != other {
+                    return Err(format!(
+                        "the bootloader's current slot is {}, not the slot written ({}): nothing is started",
+                        now.letter(),
+                        other.letter()
+                    ));
+                }
+                let c = self.install.connection.as_ref().expect("check holds");
+                // noted before it is sent: a send whose answer is lost may still have started the slot
+                self.stand.started = true;
+                self.stand.at = None;
+                self.ask(&argv::leave_bootloader(), ASK_S)?;
+                self.device.connect(c.wait).map_err(|e| {
+                    format!(
+                        "the image of slot {} did not answer at {}:{}: {e}",
+                        other.letter(),
+                        c.address,
+                        c.shell_port
+                    )
+                })
             }
         }
     }

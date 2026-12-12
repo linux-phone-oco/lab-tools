@@ -215,7 +215,35 @@ impl Device for Live {
             .root
             .clone()
             .ok_or("the plan declares no root connection")?;
-        run_captured("ssh", &ssh_args(&rc, command), u64::from(wait_s))
+        run_captured(
+            "ssh",
+            &ssh_args(&rc, command),
+            Stdio::null(),
+            u64::from(wait_s),
+        )
+    }
+
+    fn root_send(&mut self, file: &str, to: &str, wait_s: u32) -> Result<(), String> {
+        let rc = self
+            .root
+            .clone()
+            .ok_or("the plan declares no root connection")?;
+        let to = crate::install::path(to).map_err(|why| format!("{to:?}: {why}"))?;
+        let from = std::fs::File::open(file).map_err(|e| format!("{file}: {e}"))?;
+        // the file is ssh's standard input and `cat` writes it: no second program (scp, sftp) is asked of the root
+        let sent = run_captured(
+            "ssh",
+            &ssh_args(&rc, &format!("cat > {to}")),
+            Stdio::from(from),
+            u64::from(wait_s),
+        )?;
+        match sent.status {
+            0 => Ok(()),
+            status => Err(format!(
+                "sending {file} over ssh ended with status {status}: {}",
+                sent.text.trim()
+            )),
+        }
     }
 
     fn boot(&mut self, file: &str) -> Result<(), String> {
@@ -323,7 +351,7 @@ impl Device for Live {
     fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
-        run_captured(program, args, limit_s.into())
+        run_captured(program, args, Stdio::null(), limit_s.into())
     }
 
     fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
@@ -390,11 +418,17 @@ pub fn ssh_args(rc: &RootConnection, command: &str) -> Vec<String> {
     v
 }
 
-/// A host command run to its end within `limit_s` seconds: its status and its text (stdout then stderr).
-fn run_captured(program: &str, args: &[String], limit_s: u64) -> Result<Shell, String> {
+/// A host command run to its end within `limit_s` seconds, reading `stdin`: its status and its text (stdout then
+/// stderr).
+fn run_captured(
+    program: &str,
+    args: &[String],
+    stdin: Stdio,
+    limit_s: u64,
+) -> Result<Shell, String> {
     let mut child = Command::new(program)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

@@ -12,6 +12,7 @@ use crate::lease::Lease;
 use crate::part::PartName;
 use crate::previous_form::{PreviousForm, LEASE_OF_THE_DEVICE};
 use crate::slot::Android;
+use crate::slot_start::{PartitionRoot, ToBootloader};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -72,15 +73,19 @@ pub struct InstallTables {
     #[schemars(with = "BTreeMap<String, Lease>")]
     pub lease: Leases,
     pub root: Option<Root>,
+    /// The root on a partition a declared step wrote, entered once the device is started from that slot (a `start`
+    /// step): the partition read-only under a tmpfs overlay, handed over to by switch-root.
+    pub partition_root: Option<PartitionRoot>,
     pub way_back: Option<WayBackCommand>,
     /// The steps that put an image on the device, in order: each writes one output to one named place by one transport,
-    /// or activates a slot. Refused at read when a step is neither or both.
+    /// activates a slot, or starts the device from it. Refused at read when a step is none or more than one of them.
     #[serde(default)]
     pub step: Vec<InstallStep>,
 }
 
-/// One step of how an image of the device reaches it: `write` an output to a place, or `activate` a slot, by a transport.
-/// `{other}` in a place or a slot is the slot the device is not on, read at the run, never typed.
+/// One step of how an image of the device reaches it: `write` an output to a place, `activate` a slot, or `start`
+/// the device from it, by a transport. `{other}` in a place or a slot is the slot the device is not on, read at the
+/// run, never typed.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstallStep {
@@ -90,20 +95,24 @@ pub struct InstallStep {
     pub to: Option<String>,
     /// The slot made the one the device starts from.
     pub activate: Option<String>,
+    /// The slot the device is started from, out of its bootloader, once it is activated: its image answers on
+    /// `[install.connection]`.
+    pub start: Option<String>,
     /// The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.
     pub via: String,
 }
 
 impl InstallStep {
-    /// Whether the step is one write with its place, or one activation, by a named transport.
+    /// Whether the step is one write with its place, one activation or one start, by a named transport.
     fn check(&self) -> Result<(), String> {
         let word = |v: &str| !v.trim().is_empty();
-        match (&self.write, &self.to, &self.activate) {
-            (Some(w), Some(t), None) if word(w) && word(t) => {}
-            (None, None, Some(a)) if word(a) => {}
+        match (&self.write, &self.to, &self.activate, &self.start) {
+            (Some(w), Some(t), None, None) if word(w) && word(t) => {}
+            (None, None, Some(a), None) if word(a) => {}
+            (None, None, None, Some(s)) if word(s) => {}
             _ => {
                 return Err(
-                    "is one `write` with its `to`, or one `activate` (not both, not neither)"
+                    "is one `write` with its `to`, one `activate` or one `start` (one of them, not more, not none)"
                         .into(),
                 )
             }
@@ -159,6 +168,10 @@ pub struct WayBackCommand {
     /// The host command, as argv (`{serial}` is the device's serial), that ends with status 0 once the device is on its
     /// known good again: the way back is confirmed by it. Needed: a restart that is only sent is never known to have worked.
     pub back_on: Option<Vec<String>>,
+    /// Where a declared step starts the device from the slot written: the tool that sends the image it then runs
+    /// to its bootloader (sent over the root's ssh, checked by sha256, run), where the slot is set back before the
+    /// restart - a restart alone would start the slot written again.
+    pub to_bootloader: Option<ToBootloader>,
 }
 
 /// The device's own keys of `[device]`: its name, the machine kind of its packages and the variable that holds its
