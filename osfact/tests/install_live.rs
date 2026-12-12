@@ -631,3 +631,24 @@ fn the_live_devices_second_connection_is_a_shell_session_of_its_own() {
         ]
     );
 }
+
+/// Item osfact-carries-out-declared-install-steps: a slot step's host commands (adb, fastboot) are run as argv with
+/// the device's serial in place of `{serial}`, and their status and both of their streams come back - fastboot
+/// answers `getvar` on standard error.
+#[test]
+fn the_live_device_runs_a_host_command_with_its_serial_and_keeps_what_it_said() {
+    let mut d = Live::new("SERIAL-1".into(), None);
+    let argv: Vec<String> = ["sh", "-c", "echo out $0; echo err >&2; exit 3", "{serial}"]
+        .iter()
+        .map(|w| w.to_string())
+        .collect();
+    let said = d.said(&argv, 5).expect("the command ran");
+    assert_eq!(said.status, 3);
+    assert_eq!(said.text, "out SERIAL-1\nerr\n");
+    let slow: Vec<String> = ["sleep", "5"].iter().map(|w| w.to_string()).collect();
+    let why = d
+        .said(&slow, 1)
+        .err()
+        .expect("a command past its limit is ended");
+    assert!(why.contains("did not end within 1 s"), "{why}");
+}

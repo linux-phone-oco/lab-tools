@@ -4,14 +4,17 @@
 //! declared connection (`push`), enter it (`enter`, by chroot), and on any failure the declared way back.
 //! Where the booted image restarts the device by itself unless a host keeps a lease ahead, the plan declares it
 //! (`lease`) and the run keeps it beside its steps, to its end (`crate::lease`).
-//! What it does not allow (a write to the device, an unknown transport, an entry it does not run) does not parse:
-//! a refused plan fails at `read`, naming the value (a later item, osfact-install-flash, adds the writes).
+//! A second kind of plan writes to the device (`slot_step`, `crate::slot`): an image to a place of the slot the
+//! device is not on, read back from the device, and that slot made the one it starts from; it has no RAM step.
+//! What a plan does not allow (a write to the slot the device runs from or to a place of no slot, an unknown
+//! transport, an entry it does not run) does not parse: a refused plan fails at `read`, naming the value.
 //!
 //! The device is reached through the `Device` trait: `device::Live` is the real one (fastboot, a root shell over
 //! TCP, a pushed stream), a test brings a stand-in.
 
 use crate::lease::{HandedOver, Keeper, Lease};
 use crate::rootfs;
+use crate::slot::{self, Android, SlotStep};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -44,7 +47,18 @@ pub struct Install {
     /// unless one is ahead: written every period from the connection's answer to the plan's end, then left to lapse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lease: Option<Lease>,
+    /// What the device's Android needs said for a slot step: where an image is staged, the partitions by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub android: Option<Android>,
     pub image: Vec<Image>,
+    /// The steps that write to the device, run first and in order: an image to a place of the slot the device is not
+    /// on, read back from the device, and that slot made the one it starts from (`crate::slot`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<crate::slot::SlotStepText>")]
+    pub slot_step: Vec<SlotStep>,
+    /// The steps of a boot from RAM (nothing written): the boot, the push of the root image, its entry. A plan of
+    /// slot steps has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub step: Vec<Step>,
     /// What a run that went through every step leaves: the device where the last step put it (`stay`, the default:
     /// a real install stays) or taken back by the declared way back (`way-back`: a test run returns). A failed step
@@ -335,8 +349,19 @@ pub fn read(text: &str) -> Result<Plan, String> {
         toml::from_str(text).map_err(|e| format!("osfact refuses this install.toml: {e}"))?;
     let refuse = |why: String| Err(format!("osfact refuses this install.toml: {why}"));
     let i = &plan.install;
-    if i.step.is_empty() || i.step[0].action != StepAction::BootFromRam {
-        return Err("osfact refuses this install.toml: it has no boot step first".into());
+    if let Err(why) = slot::check(i) {
+        return refuse(why);
+    }
+    match (i.slot_step.is_empty(), i.step.first().map(|s| s.action)) {
+        (true, Some(StepAction::BootFromRam)) | (false, None) => {}
+        (true, _) => {
+            return Err("osfact refuses this install.toml: it has no boot step first".into())
+        }
+        (false, Some(_)) => {
+            return refuse(
+                "a plan of slot steps has no other step: the start from the slot written and the entry of a root on a partition are not carried out yet (item osfact-starts-from-the-slot-it-wrote)".into(),
+            )
+        }
     }
     for (n, s) in i.step.iter().enumerate() {
         let at = format!("step {} ({:?} {})", n + 1, s.action, s.write);
@@ -537,7 +562,8 @@ pub fn read(text: &str) -> Result<Plan, String> {
             "with a connection the way back is via shell: after the boot the device is not in fastboot".into(),
         );
     }
-    if i.after == After::WayBack && i.way_back.via != Transport::Shell {
+    // a plan of slot steps ends in the bootloader or in Android, never in a booted image: its restart is fastboot's
+    if !i.step.is_empty() && i.after == After::WayBack && i.way_back.via != Transport::Shell {
         return refuse(
             "after = way-back needs a way back via shell: a good run has left fastboot, and a fastboot reboot there fails (declare [install.connection])".into(),
         );
@@ -633,14 +659,14 @@ fn shell_line(v: &str) -> Result<String, String> {
     Ok(format!("sh -c {}", word(v)?))
 }
 
-fn image<'a>(i: &'a Install, name: &str) -> &'a Image {
+pub(crate) fn image<'a>(i: &'a Install, name: &str) -> &'a Image {
     i.image
         .iter()
         .find(|m| m.name == name)
         .expect("read checked that every step's image is listed")
 }
 
-fn basename(file: &str) -> &str {
+pub(crate) fn basename(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
@@ -657,6 +683,7 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             f.wait
         ));
     }
+    out.extend(slot::said(i));
     for s in &i.step {
         let m = image(i, &s.write);
         match s.action {
@@ -705,6 +732,9 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
         }
     }
     out.push(match i.after {
+        After::Stay if !i.slot_step.is_empty() => {
+            "after the last step: the device stays where the last step left it, an activated slot the one it starts from next (after = \"stay\")".to_string()
+        }
         After::Stay => {
             match &i.lease {
                 None => "after the last step: the device stays in the root (after = \"stay\")",
@@ -773,6 +803,11 @@ pub trait Device {
     /// A host command, as argv (`{serial}` the device's serial), ends with status 0 within `wait_s` seconds, tried
     /// again until it does.
     fn host(&mut self, _argv: &[String], _wait_s: u32) -> Result<(), String> {
+        Err("this device runs no host commands".into())
+    }
+    /// A host command, as argv (`{serial}` the device's serial), run once to its end within `limit_s` seconds: its
+    /// status and what it said (standard output, then standard error).
+    fn said(&mut self, _argv: &[String], _limit_s: u32) -> Result<Shell, String> {
         Err("this device runs no host commands".into())
     }
     /// The root's own sshd answers within `wait_s` seconds (an enter by switch-root): the root has taken over.
@@ -853,7 +888,7 @@ fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<String,
 /// Seconds one look at where the phone is (fastboot or adb answering) may take.
 const PROBE_S: u32 = 5;
 
-fn reach_fastboot(f: &FromAndroid, device: &mut dyn Device) -> Result<(), String> {
+pub(crate) fn reach_fastboot(f: &FromAndroid, device: &mut dyn Device) -> Result<(), String> {
     let said = |argv: &[String]| argv.join(" ");
     if device.once(&f.fastboot, PROBE_S).is_ok() {
         return Ok(());
@@ -889,6 +924,10 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
     };
     let mut lease = Keeper::of(i.lease.as_ref(), device)
         .map_err(|why| format!("before step 1 (the lease's own connection) failed: {why}"))?;
+    if !i.slot_step.is_empty() {
+        // read() holds that a plan of slot steps has no other step
+        return run_slot_steps(i, device, say);
+    }
     if let Some(f) = &i.from_android {
         say("bring the phone to fastboot");
         reach_fastboot(f, device)
@@ -928,6 +967,86 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
             Ok(())
         }
     }
+}
+
+/// A plan's slot steps: the slot read, each step carried out and read back in order; a failing one takes the way
+/// back and the error names the step and why. A run that went through leaves the device as `after` says.
+fn run_slot_steps(
+    i: &Install,
+    device: &mut dyn Device,
+    say: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    let mut stand = slot::Stand::new();
+    if let Err(why) = slot_steps(i, device, &mut stand, say) {
+        let (Ok(back) | Err(back)) = slot_way_back(i, device, &mut stand);
+        return Err(format!("{why}; {back}"));
+    }
+    match i.after {
+        After::Stay => {
+            say(match stand.activated() {
+                true => "the run is done: the way back is not run (after = \"stay\"); the device is in its bootloader and starts from the slot written next",
+                false => "the run is done: the way back is not run (after = \"stay\"); the device stays where the last step left it",
+            });
+            Ok(())
+        }
+        After::WayBack => {
+            say("the run is done: taking the device back (after = \"way-back\")");
+            let said = slot_way_back(i, device, &mut stand)?;
+            say(&said);
+            Ok(())
+        }
+    }
+}
+
+fn slot_steps(
+    i: &Install,
+    device: &mut dyn Device,
+    stand: &mut slot::Stand,
+    say: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    let mut run = slot::Run::of(i, device, stand);
+    say("read the slot the device runs from");
+    run.read_the_slot().map_err(|why| {
+        format!("before slot step 1 (read the slot the device runs from) failed: {why}")
+    })?;
+    for (n, s) in i.slot_step.iter().enumerate() {
+        let at = format!("slot step {} ({})", n + 1, s.name());
+        say(&at);
+        run.step(s).map_err(|why| format!("{at} failed: {why}"))?;
+    }
+    Ok(())
+}
+
+/// The way back of a plan of slot steps: an activation that was sent is undone first (the slot the device ran from
+/// made active again, read back) - and where that fails nothing is restarted, a restart would start the slot
+/// written; then the device is restarted out of its bootloader and confirmed by `back_on`.
+fn slot_way_back(
+    i: &Install,
+    device: &mut dyn Device,
+    stand: &mut slot::Stand,
+) -> Result<String, String> {
+    let slot = slot::Run::of(i, device, stand).slot_back()?;
+    let back = if stand.in_android() {
+        // nothing to restart: only confirmed
+        let argv = i.way_back.back_on.as_ref().expect("read checked");
+        device
+            .back_on(argv, i.way_back.wait)
+            .map(|()| format!("`{}` answered: the device is back", argv.join(" ")))
+            .map_err(|why| {
+                format!(
+                    "`{}` did not answer within {} s: {why}",
+                    argv.join(" "),
+                    i.way_back.wait
+                )
+            })
+    } else {
+        go_back(&i.way_back, device, Phase::InRamdisk)
+    };
+    let with_slot = |said: String| match &slot {
+        Some(slot) => format!("{slot}; {said}"),
+        None => said,
+    };
+    back.map(with_slot).map_err(with_slot)
 }
 
 /// `run`, with every operation on the device written to the log file `log` (created, or appended to: a run again keeps the one before it):

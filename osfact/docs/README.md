@@ -53,6 +53,22 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    The root's kernel filesystems are declared too: `[install.root] binds = ["proc", "sys", "dev"]` (also `dev-pts`, `run`) are mounted into it, in that order, after it is unpacked and before the chroot (a services-running root needs them); a mount that fails stops the step naming it. The way back restarts the phone, which ends them.
    After every step succeeded the run leaves the phone where `[install] after` says: `"stay"` (the default; a real install stays, and the run says the root stays) or `"way-back"`, which needs `[install.connection]` (a way back via shell; a boot-only plan is refused) (a test run returns: the way back is sent - over the root connection after a switch-root - and confirmed by `back_on`, else the run fails naming it).
    A phone that is in Android is brought to fastboot before step 1 when `[install.from_android]` declares how (`probe`, `reboot`, `fastboot`: host commands as argv, `{serial}` the serial; `wait` seconds for fastboot after `reboot`): a phone already in fastboot is left, one in Android is sent to its bootloader and waited for, one that answers neither - or never reaches fastboot within `wait` - stops the run before any boot, naming it (nothing was booted, so no way back runs).
+6. **the declared steps**: `install-steps.toml`, beside `install.toml`, where the device declares `[[install.step]]`
+   and `[install.android]` (`stage`, `by_name`, `wait`, `write_wait`), `[install.from_android]` and the way back's
+   `back_on`. `install.toml` tries the images from RAM and writes nothing; this plan writes them
+   (`[[install.slot_step]]`, `src/slot.rs`): each declared `write` of an output to `NAME_{other}` - a partition of the
+   slot the device is NOT on, the only place that parses - by `android-dd` (staged on Android, one `dd` as root) or
+   `fastboot` (`fastboot flash`), and `activate = "{other}"` (`fastboot set_active`). `{other}` is read at the run by
+   the bootloader and by Android, and nothing is written before the two agree; every write is read back from the
+   device by sha256 (a flash from Android, after a restart) and an activation by the bootloader's own current slot.
+   The ways are the ones google-walleye-lab proved by hand first (its procedures/install-rootfs-on-the-pixel-2 and
+   install-boot-on-the-pixel-2); what those check beyond this - the battery, a stored backup, the GPT read before
+   and after a slot switch - stays the lab's, run around the plan.
+   A failing step - and a good run with `after = "way-back"` - sets the slot the device ran from active again once
+   an activation was sent, reads that back, restarts the device and confirms `back_on`; where the slot cannot be set
+   back nothing is restarted and the error says what to do by hand. Without `[install.android]` the steps are read
+   and no plan is made, and pack says so. Not carried out yet: a start from the slot written and the entry of a
+   root on a partition (docs item osfact-starts-from-the-slot-it-wrote) - a plan of slot steps has no other step.
 
 ## The boundary
 

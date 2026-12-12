@@ -11,6 +11,7 @@ use crate::layer::Layer;
 use crate::lease::Lease;
 use crate::part::PartName;
 use crate::previous_form::{PreviousForm, LEASE_OF_THE_DEVICE};
+use crate::slot::Android;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -60,6 +61,9 @@ pub struct InstallTables {
     pub root_connection: Option<RootConnection>,
     /// How a phone that is in Android is brought to fastboot before the boot (adb reboot bootloader).
     pub from_android: Option<FromAndroid>,
+    /// What the device's Android needs said for a declared step to be carried out from it: where an image is staged,
+    /// the partitions by name, the waits. Without it the declared steps are read and no plan is made of them.
+    pub android: Option<Android>,
     /// The boot lease the host keeps while an install's steps run, by the image whose init reads one
     /// (`[install.lease.IMAGE]`: a booted image that restarts the device by itself unless a lease is ahead): its
     /// file on the device, how far ahead each write reaches, how often it is written, and the image's hard limit.

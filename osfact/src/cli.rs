@@ -1,6 +1,6 @@
 //! osfact's invocation surface, declared once with argenv.
 //!
-//!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure); --dry-run lists its commands and changes nothing
+//!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure) or an install-steps.toml (the device's declared steps: write to the slot it is not on, read back, activate); --dry-run lists its commands and changes nothing
 //!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image, built twice and compared
 //!   osfact tree now --distro FILE --arch ARCH --work DIR --tree DIR --tarball FILE   (run inside the build's user namespace by rootfs, not by hand) the root tree with its packages' scripts run, tidied, and its tar
 //!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts, and OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those)

@@ -66,13 +66,32 @@
             }
           ]
         },
+        "android": {
+          "description": "What the device's Android needs said for a slot step: where an image is staged, the partitions by name.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallAndroid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "image": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/Image"
           }
         },
+        "slot_step": {
+          "description": "The steps that write to the device, run first and in order: an image to a place of the slot the device is not\non, read back from the device, and that slot made the one it starts from (`crate::slot`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/InstallSlotStep"
+          }
+        },
         "step": {
+          "description": "The steps of a boot from RAM (nothing written): the boot, the push of the root image, its entry. A plan of\nslot steps has none.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/Step"
@@ -95,7 +114,6 @@
         "device",
         "serial_env",
         "image",
-        "step",
         "way_back"
       ]
     },
@@ -237,6 +255,39 @@
         "hard_limit"
       ]
     },
+    "InstallAndroid": {
+      "description": "What a device's Android needs said for a write from it; a device's declaration says it once (`[install.android]`).",
+      "type": "object",
+      "properties": {
+        "stage": {
+          "description": "The folder on the device an image is staged in before its one `dd` (the copy is removed after).",
+          "type": "string"
+        },
+        "by_name": {
+          "description": "The folder of the device's partitions by name (`/dev/block/by-name`).",
+          "type": "string"
+        },
+        "wait": {
+          "description": "Seconds Android may take to answer adb after a restart.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "write_wait": {
+          "description": "Seconds one write with its read-back may take.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "by_name",
+        "wait",
+        "write_wait"
+      ]
+    },
     "Image": {
       "type": "object",
       "properties": {
@@ -274,6 +325,55 @@
       "enum": [
         "gzip",
         "xz"
+      ]
+    },
+    "InstallSlotStep": {
+      "description": "One slot step as its file says it: a `write` with its `to`, or an `activate`, by a `via`.",
+      "type": "object",
+      "properties": {
+        "write": {
+          "description": "The image written: a name of `[[install.image]]`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "The place `write` goes to: `NAME_{other}`, a partition of the slot the device is not on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activate": {
+          "description": "The slot made the one the device starts from: `{other}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "via": {
+          "$ref": "#/definitions/Way"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "via"
+      ]
+    },
+    "Way": {
+      "description": "How a slot step reaches the device.",
+      "oneOf": [
+        {
+          "description": "From Android, as root: the image staged, one `dd` to the partition.",
+          "type": "string",
+          "const": "android-dd"
+        },
+        {
+          "description": "In the bootloader: `fastboot flash`, `fastboot set_active`.",
+          "type": "string",
+          "const": "fastboot"
+        }
       ]
     },
     "Step": {

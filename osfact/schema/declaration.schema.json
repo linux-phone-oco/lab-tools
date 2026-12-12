@@ -665,6 +665,17 @@
             }
           ]
         },
+        "android": {
+          "description": "What the device's Android needs said for a declared step to be carried out from it: where an image is staged,\nthe partitions by name, the waits. Without it the declared steps are read and no plan is made of them.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallAndroid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lease": {
           "description": "The boot lease the host keeps while an install's steps run, by the image whose init reads one\n(`[install.lease.IMAGE]`: a booted image that restarts the device by itself unless a lease is ahead): its\nfile on the device, how far ahead each write reaches, how often it is written, and the image's hard limit.\nAn image with no table here reads no lease, and its plan carries none.",
           "type": "object",
@@ -811,6 +822,39 @@
         "reboot",
         "fastboot",
         "wait"
+      ]
+    },
+    "InstallAndroid": {
+      "description": "What a device's Android needs said for a write from it; a device's declaration says it once (`[install.android]`).",
+      "type": "object",
+      "properties": {
+        "stage": {
+          "description": "The folder on the device an image is staged in before its one `dd` (the copy is removed after).",
+          "type": "string"
+        },
+        "by_name": {
+          "description": "The folder of the device's partitions by name (`/dev/block/by-name`).",
+          "type": "string"
+        },
+        "wait": {
+          "description": "Seconds Android may take to answer adb after a restart.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "write_wait": {
+          "description": "Seconds one write with its read-back may take.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "by_name",
+        "wait",
+        "write_wait"
       ]
     },
     "InstallLease": {

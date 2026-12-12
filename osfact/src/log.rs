@@ -138,6 +138,18 @@ where
         self.after("< host once", r, |()| "ended with status 0".into())
     }
 
+    fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
+        self.note(&format!("> host: {} (up to {limit_s} s)", argv.join(" ")))?;
+        let r = self.inner.said(argv, limit_s);
+        let r = self.after("< host", r, |s| format!("status {}", s.status));
+        if let Ok(s) = &r {
+            for line in s.text.lines().filter(|l| !l.trim().is_empty()) {
+                self.note(&format!("< {}", line.trim_end()))?;
+            }
+        }
+        r
+    }
+
     fn connect_root(&mut self, wait_s: u32) -> Result<(), String> {
         self.note(&format!(
             "> connect to the root over ssh (up to {wait_s} s)"

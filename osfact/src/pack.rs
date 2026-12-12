@@ -10,6 +10,7 @@ use crate::install::{
     self, Compression, Enter, Image, Install, Plan, RootConnection, Step, StepAction, Transport,
     WayBack, WayBackAction,
 };
+use crate::slot::{SlotStep, SlotStepText};
 use crate::{compose, distro, relations, rootfs, tree};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -226,6 +227,24 @@ fn write_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String
     let text = plan_text_for_image(&d.text, packed, req.image.as_deref())?;
     fs::write(&plan_file, text).map_err(|e| format!("{}: {e}", plan_file.display()))?;
     say(&format!("install: {command}"));
+    write_steps_plan(req, d, packed)
+}
+
+/// install-steps.toml, beside install.toml: the plan of the declaration's `[[install.step]]`, which writes the
+/// images to the device (install.toml boots them from RAM and writes nothing). Where none is made, why is said.
+fn write_steps_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String> {
+    match steps_plan_text(&d.text, packed)? {
+        StepsPlan::NotMade(why) => say(&format!("declared steps plan: none ({why})")),
+        StepsPlan::Plan(text) => {
+            let file = req.out.join("install-steps.toml");
+            fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+            say(&format!("declared steps plan: {}", file.display()));
+            say(&format!(
+                "install the declared steps: osfact install now --plan {}",
+                file.display()
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -289,10 +308,12 @@ pub fn plan_text_for_image(
             root_connection: None,
             from_android,
             lease,
+            android: None,
             image: vec![
                 image("rootfs", &packed.rootfs, None),
                 image("boot", &packed.boot, None),
             ],
+            slot_step: Vec::new(),
             step: vec![Step::boot_from_ram("boot")],
             after,
             way_back: WayBack {
@@ -323,10 +344,12 @@ pub fn plan_text_for_image(
                 root_connection,
                 from_android,
                 lease,
+                android: None,
                 image: vec![
                     image("boot", &packed.boot, None),
                     image("root", &packed.root, Some(Compression::Gzip)),
                 ],
+                slot_step: Vec::new(),
                 step: vec![
                     Step::boot_from_ram("boot"),
                     push_step(root),
@@ -347,6 +370,97 @@ pub fn plan_text_for_image(
     let text = toml::to_string(&Plan { install }).map_err(|e| format!("install.toml: {e}"))?;
     install::read(&text)?; // what is written is what install now reads
     Ok(text)
+}
+
+/// What a pack makes of a declaration's `[[install.step]]`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StepsPlan {
+    /// The text of install-steps.toml: what `install::read` accepts.
+    Plan(String),
+    /// No plan, and why: the declaration declares no step, or not yet what carrying them out needs.
+    NotMade(String),
+}
+
+/// The plan of a declaration's declared steps (`[[install.step]]`: an output written to a place of the slot the
+/// device is not on, that slot activated), for the images made. The steps are carried out from Android and the
+/// bootloader, so the declaration also says `[install.android]`, `[install.from_android]` and the way back's `back_on`.
+pub fn steps_plan_text(declaration: &str, packed: &Packed) -> Result<StepsPlan, String> {
+    let decl = declaration::check(declaration)?;
+    let Some(i) = decl.install.as_ref().filter(|i| !i.step.is_empty()) else {
+        return Ok(StepsPlan::NotMade(
+            "the declaration declares no [[install.step]]".into(),
+        ));
+    };
+    let Some(android) = i.android.clone() else {
+        return Ok(StepsPlan::NotMade(
+            "the declaration declares [[install.step]] and no [install.android] (where an image is staged, the partitions by name, the waits): the steps are read and not carried out".into(),
+        ));
+    };
+    let slot_step = i
+        .step
+        .iter()
+        .enumerate()
+        .map(|(n, s)| {
+            {
+                let via = toml::Value::String(s.via.clone()).try_into().map_err(|_| {
+                    format!(
+                        "via = {:?} is not a way osfact carries out (android-dd, fastboot)",
+                        s.via
+                    )
+                })?;
+                SlotStep::try_from(SlotStepText {
+                    write: s.write.clone(),
+                    to: s.to.clone(),
+                    activate: s.activate.clone(),
+                    via,
+                })
+            }
+            .map_err(|why: String| format!("[[install.step]] {}: {why}", n + 1))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let back_wait = Boot::from_declaration(declaration)?
+        .back_wait
+        .ok_or("[boot] says no back_wait (seconds the way back waits)")?;
+    let back_on = i
+        .way_back
+        .as_ref()
+        .and_then(|w| w.back_on.clone())
+        .ok_or("[[install.step]] is declared and [install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good)")?;
+    let image = |name: &str, (file, sha256): &Measured| Image {
+        name: name.into(),
+        file: file.clone(),
+        sha256: sha256.clone(),
+        compression: None,
+    };
+    let install = Install {
+        device: decl.device.codename.clone(),
+        serial_env: decl
+            .device
+            .serial_env
+            .clone()
+            .unwrap_or_else(|| serial_env(&decl.device.codename)),
+        connection: None,
+        root_connection: None,
+        from_android: i.from_android.clone(),
+        lease: None,
+        android: Some(android),
+        image: vec![image("rootfs", &packed.rootfs), image("boot", &packed.boot)],
+        slot_step,
+        step: Vec::new(),
+        after: i.after.unwrap_or_default(),
+        way_back: WayBack {
+            via: Transport::Fastboot,
+            action: WayBackAction::Reboot,
+            wait: back_wait,
+            command: None,
+            root_command: None,
+            back_on: Some(back_on),
+        },
+    };
+    let text =
+        toml::to_string(&Plan { install }).map_err(|e| format!("install-steps.toml: {e}"))?;
+    install::read(&text)?; // what is written is what install now reads
+    Ok(StepsPlan::Plan(text))
 }
 
 /// The push of the root image: the receiver on the device, where it writes, the seconds it may take.

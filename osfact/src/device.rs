@@ -320,6 +320,12 @@ impl Device for Live {
         try_once(program, args, limit_s.into())
     }
 
+    fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
+        let argv = back_on_argv(argv, &self.serial);
+        let (program, args) = argv.split_first().ok_or("no command named")?;
+        run_captured(program, args, limit_s.into())
+    }
+
     fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
