@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.60.6...lpoco-ffs-acm-v0.60.7) - 2026-12-13
+
+### Fixed
+
+- *(osfact)* a switch_root that fails at once ends the run with its status and words ([#807](https://github.com/linux-phone-oco/lab-tools/pull/807))
+
 ## [0.60.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.60.5...lpoco-ffs-acm-v0.60.6) - 2026-12-13
 
 ### Other
