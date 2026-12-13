@@ -934,6 +934,21 @@ fn a_handover_whose_answer_is_lost_to_the_dying_shell_still_goes_on_to_the_root(
         "{}",
         d.0.said()
     );
+    // and where the root never answers either, the error says the line's own answer was lost, and how
+    let faults = Faults {
+        no_root: true,
+        ..Faults::default()
+    };
+    let mut d = Dies(Stand::new(faults));
+    let why = install::run(&w.plan("walleye-switch-root.toml"), &mut d, &mut |_| {})
+        .expect_err("the run went on with no root");
+    assert!(
+        why.contains("did not answer after the handover")
+            && why.contains(
+                "`switch_root /mm /sbin/init` gave no answer of its own: the shell closed the connection"
+            ),
+        "{why}"
+    );
 }
 
 #[test]

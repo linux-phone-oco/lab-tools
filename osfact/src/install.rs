@@ -1330,9 +1330,10 @@ impl Started {
             handed_over.set();
             // the line that ends the shell may lose its answer to the handover itself: an error here is not a failure,
             // the sshd answering is the proof; a status the shell did say is
-            if let Ok(r) = d.shell(&self.start, 60) {
-                if r.status != 0 {
+            let lost = match d.shell(&self.start, 60) {
+                Ok(r) if r.status != 0 => {
                     // the shell answered, so it is still the image's: the way back starts from before the handover
+                    // (not known yet: a line a signal ended, status above 128, with the handover under way)
                     handed_over.take_back();
                     return Err(format!(
                         "`{}` ended with status {}: {}",
@@ -1341,9 +1342,14 @@ impl Started {
                         r.text.trim()
                     ));
                 }
-            }
+                Ok(_) => None,
+                Err(lost) => Some(lost),
+            };
             d.connect_root(*wait).map_err(|e| {
-                format!("the root's sshd at {to} did not answer after the handover: {e}")
+                let line = lost.map_or(String::new(), |lost| {
+                    format!("; `{}` gave no answer of its own: {lost}", self.start)
+                });
+                format!("the root's sshd at {to} did not answer after the handover: {e}{line}")
             })?;
         } else {
             held(d, &self.start, false)?;
@@ -1365,8 +1371,8 @@ impl Started {
     }
 }
 
-/// The line that hands the image's place to the root at `root` and its `command`, both already one shell word
-/// each. It runs in the foreground with its words kept, so a switch_root that fails at once - no such command in
+/// The line that hands the image's place to the root at `root` and its `command`: a path and the command's
+/// words, both already safe for the shell. It runs in the foreground with its words kept, so a switch_root that fails at once - no such command in
 /// the root, a root that is no mount point - answers with its status and what it said (`Started::run`); one that
 /// hands over takes the shell with it, and its lost answer is no failure. A backgrounded line always ended 0 and
 /// said nothing (tests/fixtures/switch-root/SOURCES.md).

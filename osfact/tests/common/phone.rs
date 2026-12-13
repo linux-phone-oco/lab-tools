@@ -133,13 +133,19 @@ pub const OVERLAY_REFUSED: (i32, &str) = (
     "mount: mounting overlay on /mm failed: Invalid argument",
 );
 
-/// What the shell of walleye's image said, in QEMU, to a switch_root line whose root holds no init at the
-/// command: started in the background as osfact 0.41.1 sent it, and in the foreground
-/// (tests/fixtures/switch-root/SOURCES.md).
-const NO_INIT_IN_THE_BACKGROUND: &str =
-    include_str!("../fixtures/switch-root/background-no-init.telnet.txt");
+/// What the shell of walleye's image said, in QEMU, to a switch_root line in the foreground whose root holds no
+/// init at the command (tests/fixtures/switch-root/SOURCES.md).
 pub const NO_INIT_IN_THE_FOREGROUND: &str =
     include_str!("../fixtures/switch-root/foreground-no-init.telnet.txt");
+/// The same line started in the background, as osfact 0.41.1 sent it.
+const NO_INIT_IN_THE_BACKGROUND: &str =
+    include_str!("../fixtures/switch-root/background-no-init.telnet.txt");
+/// A line in the foreground whose root holds the init: the image hands over.
+const HANDED_OVER_IN_THE_FOREGROUND: &str =
+    include_str!("../fixtures/switch-root/foreground-pass.telnet.txt");
+
+/// The capturing tool's own line after each one it sent: it prints the end word and the status.
+const END_ECHO: &str = "echo \"walleye-\"\"enter-end $?\"";
 
 /// The status and the words of the switch_root line in one of those captures: what the shell printed between
 /// the line and the capturing tool's own `echo`, and the number after its end word `walleye-enter-end`.
@@ -148,7 +154,10 @@ pub fn switch_root_answer(captured: &str) -> (i32, String) {
         .lines()
         .skip_while(|l| !l.contains("switch_root"))
         .skip(1);
-    let words: Vec<&str> = after.clone().take_while(|l| !l.contains("echo")).collect();
+    let words: Vec<&str> = after
+        .clone()
+        .take_while(|l| !l.ends_with(END_ECHO))
+        .collect();
     let status = after
         .filter_map(|l| l.strip_prefix("walleye-enter-end "))
         .next()
@@ -350,6 +359,11 @@ impl Stand {
                 true => At::Nowhere,
                 false => At::Root,
             };
+            // a line in the foreground that hands over ends 0 and says so
+            if !line.trim_end().ends_with('&') {
+                let (status, text) = switch_root_answer(HANDED_OVER_IN_THE_FOREGROUND);
+                return Ok(Shell { status, text });
+            }
         }
         ok("")
     }
