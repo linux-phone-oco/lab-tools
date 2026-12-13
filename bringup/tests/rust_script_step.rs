@@ -33,7 +33,12 @@ fn a_rust_script_step_packs_through_the_library() {
     let kernel = dir.join("kernel");
     fs::write(&kernel, k).unwrap();
     let (a, b) = (dir.join("a.img"), dir.join("b.img"));
+    // built in this target folder's own cache, never ~/.cache/rust-script (backlog rust-script-cache-owned)
     let o = Command::new("rust-script")
+        .env(
+            "XDG_CACHE_HOME",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("cache"),
+        )
         .arg(dir.join("step.rs"))
         .args([
             fx.join("device.toml"),

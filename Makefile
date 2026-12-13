@@ -41,7 +41,11 @@ land-check-build: $(TOOLS)/bin/rust-script $(TOOLS)/bin/release-plz cross-aarch6
 	@# the helpers that run on a phone build for its architecture: lpoco-ffs-acm, static (the aarch64 GCC links it,
 	@# as on the lab, health/build.sh); proof: lpoco/tests/ci_cross.rs
 	$(MAKE) --no-print-directory build-ffs-acm-aarch64
-	@# bringup's rust-script example test runs the script; the release test runs release-plz on a fixture workspace
+	@# bringup's rust-script example test runs the script; the release test runs release-plz on a fixture workspace.
+	@# What rust-script builds for the tests is this target folder's own cache, $(TARGET)/tmp/cache/rust-script
+	@# (never ~/.cache/rust-script, shared and not pruned): each run starts it empty, so it holds one run's
+	@# builds and ends with the target folder (backlog rust-script-cache-owned; attended/tests/rust_script_cache.rs)
+	rm -rf $(TARGET)/tmp/cache/rust-script
 	cargo test --workspace --locked
 
 # A changelog never changes without a version (.github/check-changelog.sh; proof: lpoco/tests/changelog_check.rs):

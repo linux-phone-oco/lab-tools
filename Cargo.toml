@@ -1,6 +1,8 @@
 [workspace]
 members = ["attended", "manifest", "layer", "tone", "devlab", "health", "lpoco", "bringup", "host", "ffs-acm", "osfact"]
 resolver = "2"
+# what rust-script generates for the tests' scripts (target/tmp/cache/rust-script/projects) is no member
+exclude = ["target"]
 
 # the health runner ships to phones: small
 [profile.release]

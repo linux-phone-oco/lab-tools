@@ -222,18 +222,26 @@ mod tests {
         );
     }
 
+    /// `sleep SECONDS` as only this test process starts it: its id is the fraction, at one width, so a `pgrep -f`
+    /// or `pkill -f` of the line finds no other run's sleep. Two checks run together shared the plain numbers,
+    /// and one's `pkill` ended the other's daemon before its bound (2026-12-20; backlog rust-script-cache-owned).
+    fn own_sleep(seconds: u32) -> String {
+        format!("sleep {seconds}.{:07}", std::process::id())
+    }
+
     #[test]
     fn a_respawning_child_and_a_daemon_holding_the_pipes_are_both_cut_by_the_limit() {
         let began = Instant::now();
+        let (respawned, daemon) = (own_sleep(7771), own_sleep(7773));
         let mut c = Command::new("sh");
-        c.args(["-c", "while :; do sleep 7771; done"]);
+        c.args(["-c", &format!("while :; do {respawned}; done")]);
         let e = run_limited(c, "", Some(Duration::from_secs(1)), DEFAULT_TAIL)
             .unwrap_err()
             .to_string();
         assert!(e.contains("call limit"), "{e}");
         std::thread::sleep(Duration::from_millis(200));
         let left = Command::new("pgrep")
-            .args(["-f", "sleep 7771"])
+            .args(["-f", &respawned])
             .output()
             .unwrap();
         assert!(
@@ -242,7 +250,7 @@ mod tests {
             String::from_utf8_lossy(&left.stdout)
         );
         let mut c = Command::new("sh");
-        c.args(["-c", "sleep 7773 & echo hi"]);
+        c.args(["-c", &format!("{daemon} & echo hi")]);
         let e = run_limited(c, "", Some(Duration::from_secs(1)), DEFAULT_TAIL)
             .unwrap_err()
             .to_string();
@@ -251,14 +259,15 @@ mod tests {
             "a daemon holding the pipes hung the step: {e}"
         );
         assert!(began.elapsed() < Duration::from_secs(10));
-        let _ = Command::new("pkill").args(["-f", "sleep 7773"]).status();
+        let _ = Command::new("pkill").args(["-f", &daemon]).status();
     }
 
     #[test]
     fn a_call_that_ended_but_left_its_output_open_fails_after_the_tail_bound() {
         // sh exits at once; the sleep it started holds the pipes, with no call limit to cut it
+        let daemon = own_sleep(7775);
         let mut c = Command::new("sh");
-        c.args(["-c", "sleep 7775 & echo hi"]);
+        c.args(["-c", &format!("{daemon} & echo hi")]);
         let began = Instant::now();
         let e = run_limited(c, "", None, Duration::from_millis(300))
             .unwrap_err()
@@ -268,7 +277,7 @@ mod tests {
             began.elapsed() < Duration::from_secs(10),
             "the tail was waited out"
         );
-        let _ = Command::new("pkill").args(["-f", "sleep 7775"]).status();
+        let _ = Command::new("pkill").args(["-f", &daemon]).status();
     }
     #[test]
     fn with_no_limit_a_slow_call_is_waited_for_and_stays_in_this_processs_group() {

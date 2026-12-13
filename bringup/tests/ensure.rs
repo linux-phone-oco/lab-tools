@@ -73,8 +73,19 @@ fn fixed_path(sha: &str, name: &str) -> String {
     text(&o.stdout).trim().to_string()
 }
 
+/// Take `path` out of the store. A path Nix keeps says why here, where it was asked - not steps later, as a
+/// build found "in the store" (seen 2026-12-20 in one of two checks run together).
 fn forget(path: &str) {
-    let _ = Command::new("nix-store").args(["--delete", path]).output();
+    let o = Command::new("nix-store")
+        .args(["--delete", path])
+        .output()
+        .expect("nix-store runs");
+    assert!(
+        !Path::new(path).exists(),
+        "{path} is still in the store after nix-store --delete: {}{}",
+        text(&o.stdout),
+        text(&o.stderr)
+    );
 }
 
 /// The control: a packed image, its id set to a stock-like value, then an AVB hash footer (as tests/swap.rs).
@@ -102,6 +113,15 @@ fn control(dir: &Path) -> PathBuf {
     assert!(o.status.success(), "pack: {}", text(&o.stderr));
     let mut b = fs::read(&img).unwrap();
     b[ID].fill(0xAA);
+    // this process's own, and this call's: the store paths Nix keys these tests' images to (by their sha256) are
+    // then no other run's and no other test's, so two checkouts checked together never forget or find each
+    // other's (seen 2026-12-14: a second run's `forget` then found the first run's build "in the store"), and
+    // one test's `forget` of its control never takes another's from under its build (seen 2026-12-20: "control.img
+    // is required, but there is no substituter"; backlog rust-script-cache-owned)
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    b[ID][..4].copy_from_slice(&std::process::id().to_le_bytes());
+    b[ID][4..8].copy_from_slice(&call.to_le_bytes());
     fs::write(&img, b).unwrap();
     let o = Command::new("avbtool")
         .args([
@@ -123,6 +143,15 @@ fn control(dir: &Path) -> PathBuf {
         .unwrap();
     assert!(o.status.success(), "avbtool: {}", text(&o.stderr));
     img
+}
+
+/// A recipe's new ramdisk in the seed, this process's own as the control is (its id in the first bytes): Nix keys
+/// it to a store path by its sha256, and one fixed file was every run's path - of two checks run together one
+/// could not forget it, alive under the other's image, and found its build "in the store" (seen 2026-12-20).
+fn new_ramdisk(seed: &Path, fill: u8) {
+    let mut bytes = vec![fill; 5000];
+    bytes[..4].copy_from_slice(&std::process::id().to_le_bytes());
+    fs::write(seed.join("ramdisk.new"), bytes).unwrap();
 }
 
 /// A manifest with the control, and `out` made of it with a new ramdisk (named by sha256) and command line.
@@ -170,7 +199,7 @@ fn an_image_is_served_by_its_sha256_from_the_store_or_the_cache_else_built_from_
     fs::create_dir_all(&seed).unwrap();
     let ctl = control(&dir);
     fs::rename(&ctl, seed.join("control.img")).unwrap();
-    fs::write(seed.join("ramdisk.new"), vec![0x5Au8; 5000]).unwrap();
+    new_ramdisk(&seed, 0x5A);
     let (control_sha, ramdisk_sha) = (
         sha256(&seed.join("control.img")),
         sha256(&seed.join("ramdisk.new")),
@@ -394,7 +423,7 @@ fn a_rebuild_fails_a_declared_sha256_the_recipe_does_not_make_though_plain_ensur
     let (seed, cache) = (dir.join("seed"), dir.join("cache"));
     fs::create_dir_all(&seed).unwrap();
     fs::rename(control(&dir), seed.join("control.img")).unwrap();
-    fs::write(seed.join("ramdisk.new"), vec![0x5Bu8; 5000]).unwrap();
+    new_ramdisk(&seed, 0x5B);
     // a file that is in the seed, so plain ensure serves it, and is not what the recipe makes
     let body = format!("not the recipe's {}", std::process::id());
     fs::write(seed.join("other.img"), body).unwrap();
@@ -533,7 +562,7 @@ fn a_rebuild_proves_an_input_that_has_a_recipe_and_names_a_seed_input_as_not_pro
     let (seed, cache) = (dir.join("seed"), dir.join("cache"));
     fs::create_dir_all(&seed).unwrap();
     fs::rename(control(&dir), seed.join("base.img")).unwrap();
-    fs::write(seed.join("ramdisk.new"), vec![0x5Bu8; 5000]).unwrap();
+    new_ramdisk(&seed, 0x5B);
     let swap = |from: &Path, to: &Path, cmdline: &str, ramdisk: Option<&Path>| {
         let mut args = vec![
             "image",
