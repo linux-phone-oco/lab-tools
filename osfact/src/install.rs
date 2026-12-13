@@ -1322,15 +1322,19 @@ impl Started {
 
     /// The command is started in the root (or, by switch-root, handed the ramdisk's place: the telnet shell is
     /// gone, the root's sshd answers), and the check run every second until it holds or its wait is over - over
-    /// ssh after a switch-root.
+    /// ssh after a switch-root. A switch_root the shell itself says failed has handed nothing over: the run ends
+    /// there with its status and words, the root's sshd not waited for.
     pub(crate) fn run(&self, d: &mut dyn Device, handed_over: &HandedOver) -> Result<(), String> {
         if let Some((to, wait)) = &self.over_ssh {
             // a line sent may have handed over even when its answer is lost: the way back goes to the root first from here
             handed_over.set();
             // the line that ends the shell may lose its answer to the handover itself: an error here is not a failure,
             // the sshd answering is the proof; a status the shell did say is
-            if let Ok(r) = d.shell(&self.start, 60) {
-                if r.status != 0 {
+            let lost = match d.shell(&self.start, 60) {
+                Ok(r) if r.status != 0 => {
+                    // the shell answered, so it is still the image's: the way back starts from before the handover
+                    // (not known yet: a line a signal ended, status above 128, with the handover under way)
+                    handed_over.take_back();
                     return Err(format!(
                         "`{}` ended with status {}: {}",
                         self.start,
@@ -1338,9 +1342,14 @@ impl Started {
                         r.text.trim()
                     ));
                 }
-            }
+                Ok(_) => None,
+                Err(lost) => Some(lost),
+            };
             d.connect_root(*wait).map_err(|e| {
-                format!("the root's sshd at {to} did not answer after the handover: {e}")
+                let line = lost.map_or(String::new(), |lost| {
+                    format!("; `{}` gave no answer of its own: {lost}", self.start)
+                });
+                format!("the root's sshd at {to} did not answer after the handover: {e}{line}")
             })?;
         } else {
             held(d, &self.start, false)?;
@@ -1360,6 +1369,15 @@ impl Started {
         }
         Ok(())
     }
+}
+
+/// The line that hands the image's place to the root at `root` and its `command`: a path and the command's
+/// words, both already safe for the shell. It runs in the foreground with its words kept, so a switch_root that fails at once - no such command in
+/// the root, a root that is no mount point - answers with its status and what it said (`Started::run`); one that
+/// hands over takes the shell with it, and its lost answer is no failure. A backgrounded line always ended 0 and
+/// said nothing (tests/fixtures/switch-root/SOURCES.md).
+pub(crate) fn switch_root_line(root: &str, command: &str) -> String {
+    format!("switch_root {root} {command}")
 }
 
 /// One line on the device - in the booted image's shell, or over ssh in the root - that must end with status 0.
@@ -1429,9 +1447,7 @@ fn enter_lines(i: &Install, s: &Step) -> Result<EnterLines, String> {
         started: Started {
             start: match s.how.expect("read checked") {
                 Enter::Chroot => format!("setsid chroot {root_q} {command} > /dev/null 2>&1 &"),
-                Enter::SwitchRoot => {
-                    format!("setsid switch_root {root_q} {command} > /dev/null 2>&1 &")
-                }
+                Enter::SwitchRoot => switch_root_line(&root_q, &command),
             },
             over_ssh: (s.how == Some(Enter::SwitchRoot))
                 .then(|| i.root_connection.as_ref().expect("read checked"))

@@ -8,7 +8,9 @@
 
 mod common;
 
-use common::phone::{hex, At, Faults, Stand, Work, OVERLAY_REFUSED};
+use common::phone::{
+    hex, switch_root_answer, At, Faults, Stand, Work, NO_INIT_IN_THE_FOREGROUND, OVERLAY_REFUSED,
+};
 use osfact::install;
 use osfact::pack::{steps_plan_text, steps_plan_text_for_image, StepsPlan};
 use std::process::Command;
@@ -159,7 +161,7 @@ fn the_dry_run_lists_the_start_the_lease_the_entry_and_the_way_to_the_bootloader
         at("PARTNAME=system_{other}"),
         at("mount -t tmpfs -o size=256m tmpfs /mm.overlay"),
         at("mount -t overlay -o lowerdir=/mm.lower,upperdir=/mm.overlay/upper,workdir=/mm.overlay/work overlay /mm"),
-        at("setsid switch_root /mm /sbin/init"),
+        at("on the device: switch_root /mm /sbin/init"),
         at("wait for the root's sshd at root@172.16.43.1:22 (60 s)"),
         at("over ssh to root@172.16.43.1:22: sh -c 'test -e /sbin/init'"),
         at("way back once the device was started from {other}"),
@@ -202,7 +204,7 @@ fn the_run_starts_the_slot_written_keeps_the_lease_enters_the_partition_and_come
         phone.pos("shell: mkdir -p /mm.lower /mm.overlay /mm"),
         phone.pos("PARTNAME=system_a"),
         phone.pos("shell: mount -t overlay"),
-        phone.pos("shell: setsid switch_root /mm /sbin/init"),
+        phone.pos("shell: switch_root /mm /sbin/init"),
         phone.pos("connect to the root"),
         phone.pos("ssh: sh -c 'test -e /sbin/init'"),
         // the way back: the tool sent, checked and run, the slot set again, and only then the restart
@@ -348,6 +350,46 @@ fn a_mount_the_image_refuses_stops_the_entry_at_that_line_with_its_status() {
     assert_eq!(phone.count("connect to the root"), 0, "{}", phone.said());
     nothing_was_restarted(&why, &phone);
     assert_eq!(phone.at, At::Image);
+}
+
+/// Item osfact-a-failing-switch-root-says-nothing: a switch_root that ends with another status than 0 at once -
+/// here a root with no init at the plan's command, with the status and the words walleye's image gave in QEMU
+/// (`NO_INIT_IN_THE_FOREGROUND`) - ends the run at that line, named with its status and its words: the root's
+/// sshd is not waited for, nothing is handed over to, and the way back is the one from before the handover.
+#[test]
+fn a_switch_root_that_fails_at_once_ends_the_run_with_its_status_and_words() {
+    let (status, text) = switch_root_answer(NO_INIT_IN_THE_FOREGROUND);
+    // the capture itself: the image refused, and said which file is no executable of the root
+    assert_eq!(status, 2, "{text}");
+    assert!(
+        text.contains("/mm/sbin/no-init is not an executable of the root"),
+        "{text}"
+    );
+    let work = work("no-init");
+    let faults = Faults {
+        root_holds_no_init: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).0.expect_err("the run went on");
+    let sent = phone.pos("switch_root");
+    let line = phone.ops[sent].strip_prefix("shell: ").unwrap();
+    assert!(
+        why.contains("the entry of the root on system_{other} failed")
+            && why.contains(&format!("`{line}` ended with status {status}: {text}"))
+            && why.contains("the root has not taken over"),
+        "{why}"
+    );
+    // the root's sshd was not waited for, and nothing was sent over its ssh
+    assert_eq!(phone.count("connect to the root"), 0, "{}", phone.said());
+    assert_eq!(phone.count("ssh"), 0, "{}", phone.said());
+    nothing_was_restarted(&why, &phone);
+    assert_eq!(phone.at, At::Image);
+    // the lease was never written over the root's ssh
+    assert!(
+        !phone.lease.lock().unwrap().contains(&"ssh"),
+        "a lease was written over ssh"
+    );
 }
 
 #[test]

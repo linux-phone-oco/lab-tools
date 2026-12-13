@@ -76,8 +76,12 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    the name the kernel says (`PARTNAME=` in `/sys/class/block/*/uevent`: a ramdisk has no udev), mounted read-only
    at `PATH.lower` under an overlay whose upper layer is a tmpfs at `PATH.overlay` - nothing is written to the
    device beyond the declared writes - and handed over to by switch-root; the check answers over
-   `[install.root_connection]`. A restart alone would start the slot written again, so the way back first brings
-   the device to its bootloader: `[install.way_back.to_bootloader]` (`file`, `sha256`, `to`, `command`) is a tool
+   `[install.root_connection]`. The handover is the line `switch_root PATH COMMAND` in the image's shell, in the
+   foreground with its words kept; a pushed root's switch-root is the same line. One that fails at once - no
+   `COMMAND` in the root - ends the run there with its status and what it said: the root's sshd is not waited
+   for, and the way back is the one from before the handover. One that hands over takes the shell with it, and
+   its lost answer is no failure. What walleye's image said to each: tests/fixtures/switch-root.
+   A restart alone would start the slot written again, so the way back first brings the device to its bootloader: `[install.way_back.to_bootloader]` (`file`, `sha256`, `to`, `command`) is a tool
    of the device's lab (the host's file is held to its sha256 before anything is written, and `command` runs the
    file at `to`), sent over the root's ssh, checked there by sha256 and run, the lease kept until then; then the slot is set back, read
    back, and the device restarted and confirmed by `back_on`. Where the root has not taken over, the tool cannot be
