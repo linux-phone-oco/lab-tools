@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.60.5...lpoco-health-v0.60.6) - 2026-12-13
+
+### Other
+
+- *(osfact)* a refused mount stops the entry at that line with its status ([#803](https://github.com/linux-phone-oco/lab-tools/pull/803))
+
 ## [0.60.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.60.4...lpoco-health-v0.60.5) - 2026-12-12
 
 ### Added
