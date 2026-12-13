@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.4...lpoco-manifest-v0.65.5) - 2026-12-13
+
+### Other
+
+- updated the following local packages: osfact
+
 ## [0.65.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.3...lpoco-manifest-v0.65.4) - 2026-12-12
 
 ### Added
