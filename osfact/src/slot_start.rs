@@ -247,7 +247,7 @@ impl RootLines {
                 "mount -t overlay -o lowerdir={lower},upperdir={over}/upper,workdir={over}/work overlay {path}"
             ),
             started: Started {
-                start: format!("setsid switch_root {path} {command} > /dev/null 2>&1 &"),
+                start: install::switch_root_line(path, &command),
                 over_ssh: Some((rc.destination(), rc.wait)),
                 check: Some(install::shell_line(&root.check)?),
                 check_wait: root.check_wait(),

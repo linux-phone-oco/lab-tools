@@ -1,0 +1,46 @@
+
+mkdir -p /run/walleye && echo $(( $(cut -d. -f1 /proc/uptime) + 90 )) > /run/walleye/lease
+echo "walleye-""enter-end $?"
+~ # mkdir -p /run/walleye && echo $(( $(cut -d. -f1 /proc/uptime) + 90 )) > /run
+/walleye/lease
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # mkdir -p /mm.lower /mm.overlay /mm
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # ( node=$(for u in /sys/class/block/*/uevent; do if grep -qxF PARTNAME=system
+_b "$u"; then d=${u%/uevent}; echo /dev/${d##*/}; fi; done); [ -b "$node" ] || {
+ echo "PARTNAME=system_b names no one block device: $node"; exit 1; }; mount -o 
+ro "$node" /mm.lower )
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # mount -t tmpfs -o size=400m tmpfs /mm.overlay
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # mkdir -p /mm.overlay/upper /mm.overlay/work
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # mount -t overlay -o lowerdir=/mm.lower,upperdir=/mm.overlay/upper,workdir=/m
+m.overlay/work overlay /mm
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # grep -lxF PARTNAME=system_b /sys/class/block/*/uevent
+/sys/class/block/vda2/uevent
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # cat /proc/mounts
+rootfs / rootfs rw,size=988588k,nr_inodes=247147 0 0
+proc /proc proc rw,relatime 0 0
+sys /sys sysfs rw,relatime 0 0
+dev /dev devtmpfs rw,relatime,size=988588k,nr_inodes=247147,mode=755 0 0
+devpts /dev/pts devpts rw,relatime,mode=600,ptmxmode=000 0 0
+none /sys/kernel/config configfs rw,relatime 0 0
+/dev/vda2 /mm.lower ext4 ro,relatime 0 0
+tmpfs /mm.overlay tmpfs rw,relatime,size=409600k 0 0
+overlay /mm overlay rw,relatime,lowerdir=/mm.lower,upperdir=/mm.overlay/upper,workdir=/mm.overlay/work,uuid=on 0 0
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0
+~ # switch_root /mm /sbin/init
+walleye-switch-root: asked PID 1 to hand over to /mm /sbin/init
+~ # echo "walleye-""enter-end $?"
+walleye-enter-end 0

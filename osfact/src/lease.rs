@@ -133,6 +133,10 @@ impl HandedOver {
     pub fn set(&self) {
         self.0.store(true, Ordering::SeqCst);
     }
+    /// The line that would have handed over answered that it failed: the image's shell is still the place.
+    pub fn take_back(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
     pub fn get(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }

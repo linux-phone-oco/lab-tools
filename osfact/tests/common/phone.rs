@@ -86,6 +86,8 @@ pub struct Faults {
     pub partition_is_not_named: bool,
     /// the image's mount refuses the overlay's options: it ends with [`OVERLAY_REFUSED`]
     pub overlay_mount_is_refused: bool,
+    /// the root holds no init at the plan's command: the image's switch_root ends with [`SWITCH_ROOT_REFUSED`]
+    pub root_holds_no_init: bool,
     /// the root never comes up after the handover
     pub root_does_not_come_up: bool,
     /// the root's check never holds
@@ -130,6 +132,30 @@ pub const OVERLAY_REFUSED: (i32, &str) = (
     255,
     "mount: mounting overlay on /mm failed: Invalid argument",
 );
+
+/// What the shell of walleye's image said, in QEMU, to a switch_root line whose root holds no init at the
+/// command: started in the background as osfact 0.41.1 sent it, and in the foreground
+/// (tests/fixtures/switch-root/SOURCES.md).
+const NO_INIT_IN_THE_BACKGROUND: &str =
+    include_str!("../fixtures/switch-root/background-no-init.telnet.txt");
+pub const NO_INIT_IN_THE_FOREGROUND: &str =
+    include_str!("../fixtures/switch-root/foreground-no-init.telnet.txt");
+
+/// The status and the words of the switch_root line in one of those captures: what the shell printed between
+/// the line and the capturing tool's own `echo`, and the number after its end word `walleye-enter-end`.
+pub fn switch_root_answer(captured: &str) -> (i32, String) {
+    let after = captured
+        .lines()
+        .skip_while(|l| !l.contains("switch_root"))
+        .skip(1);
+    let words: Vec<&str> = after.clone().take_while(|l| !l.contains("echo")).collect();
+    let status = after
+        .filter_map(|l| l.strip_prefix("walleye-enter-end "))
+        .next()
+        .and_then(|n| n.trim().parse().ok())
+        .expect("the capture ends its switch_root line with a status");
+    (status, words.join("\n"))
+}
 
 impl Stand {
     pub fn new(at: At, faults: Faults) -> Stand {
@@ -309,6 +335,15 @@ impl Stand {
                 status,
                 text: text.to_string(),
             });
+        }
+        if line.contains("switch_root") && self.faults.root_holds_no_init {
+            // the shell starts a line that ends in `&` in the background: it ends 0 at once whatever its command
+            // comes to, and its words go where the line sends them
+            let (status, text) = match line.trim_end().ends_with('&') {
+                true => switch_root_answer(NO_INIT_IN_THE_BACKGROUND),
+                false => switch_root_answer(NO_INIT_IN_THE_FOREGROUND),
+            };
+            return Ok(Shell { status, text });
         }
         if line.contains("switch_root") {
             self.at = match self.faults.root_does_not_come_up {

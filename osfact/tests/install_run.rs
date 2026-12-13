@@ -755,7 +755,7 @@ fn a_switch_root_run_pushes_checks_the_sum_hands_over_and_checks_over_ssh_never_
         s.at("shell sha256sum /tmp/root.tar.gz"),
         s.at("shell mount -t tmpfs -o size=400m tmpfs /mm"),
         s.at("gzip -dc /tmp/root.tar.gz | tar -x -C /mm"),
-        s.at("shell setsid switch_root /mm /sbin/init"),
+        s.at("shell switch_root /mm /sbin/init"),
         s.at("connect_root within 60"),
         s.at("ssh sh -c 'test -e /etc/alpine-release'"),
     ];
@@ -860,7 +860,7 @@ fn the_dry_run_of_a_switch_root_plan_says_the_handover_and_that_the_check_goes_o
     let at = |n: &str| said.find(n).unwrap_or_else(|| panic!("no `{n}`:\n{said}"));
     let order = [
         at("enter root: switch-root /mm /sbin/init"),
-        at("setsid switch_root /mm /sbin/init"),
+        at("on the device: switch_root /mm /sbin/init"),
         at("wait for the root's sshd at root@172.16.43.1:22"),
         at("over ssh to root@172.16.43.1:22: sh -c 'test -e /etc/alpine-release'"),
         at("way back once the root has taken over: over ssh to root@172.16.43.1:22 `reboot`"),
