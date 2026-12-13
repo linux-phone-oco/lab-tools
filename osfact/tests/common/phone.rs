@@ -84,6 +84,8 @@ pub struct Faults {
     pub image_does_not_answer: bool,
     /// the image's kernel names no partition as the plan does
     pub partition_is_not_named: bool,
+    /// the image's mount refuses the overlay's options: it ends with [`OVERLAY_REFUSED`]
+    pub overlay_mount_is_refused: bool,
     /// the root never comes up after the handover
     pub root_does_not_come_up: bool,
     /// the root's check never holds
@@ -120,6 +122,14 @@ fn ok(text: &str) -> Result<Shell, String> {
 fn failed(text: String) -> Result<Shell, String> {
     Ok(Shell { status: 1, text })
 }
+
+/// What busybox's mount said, and the status it ended with, when the overlay line carried an option the kernel
+/// refuses: walleye's image (boot.img 9cc8c10a) in QEMU, google-walleye-lab at bd44d007,
+/// research/walleye-bootimage/2026-12-13-step-2-enter-in-qemu/made-up-option/telnet.txt.
+pub const OVERLAY_REFUSED: (i32, &str) = (
+    255,
+    "mount: mounting overlay on /mm failed: Invalid argument",
+);
 
 impl Stand {
     pub fn new(at: At, faults: Faults) -> Stand {
@@ -292,6 +302,13 @@ impl Stand {
                 true => ok(""),
                 false => failed(format!("PARTNAME={partition} names no one block device: ")),
             };
+        }
+        if line.starts_with("mount -t overlay") && self.faults.overlay_mount_is_refused {
+            let (status, text) = OVERLAY_REFUSED;
+            return Ok(Shell {
+                status,
+                text: text.to_string(),
+            });
         }
         if line.contains("switch_root") {
             self.at = match self.faults.root_does_not_come_up {

@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::phone::{hex, At, Faults, Stand, Work};
+use common::phone::{hex, At, Faults, Stand, Work, OVERLAY_REFUSED};
 use osfact::install;
 use osfact::pack::{steps_plan_text, steps_plan_text_for_image, StepsPlan};
 use std::process::Command;
@@ -309,6 +309,43 @@ fn a_partition_the_image_does_not_name_stops_the_entry_before_the_handover() {
     );
     assert_eq!(phone.count("switch_root"), 0, "{}", phone.said());
     assert_eq!(phone.count("mount -t overlay"), 0, "{}", phone.said());
+    nothing_was_restarted(&why, &phone);
+    assert_eq!(phone.at, At::Image);
+}
+
+/// Item osfact-stops-at-a-failing-enter-line: a line of the entry that ends with another status than 0 - here the
+/// overlay's mount, with the status and the words busybox gave walleye's image (`OVERLAY_REFUSED`) - stops the
+/// run there: the error names the line, its status and what it said, nothing is handed over to, and the way back
+/// from before the handover is taken (the hand step, said; nothing restarted).
+#[test]
+fn a_mount_the_image_refuses_stops_the_entry_at_that_line_with_its_status() {
+    let work = work("refused");
+    let faults = Faults {
+        overlay_mount_is_refused: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).0.expect_err("the run went on");
+    let (status, text) = OVERLAY_REFUSED;
+    // the refused mount, as it was sent, is named with its status and its words
+    let refused = phone.pos("shell: mount -t overlay");
+    let line = phone.ops[refused].strip_prefix("shell: ").unwrap();
+    assert!(
+        why.contains("the entry of the root on system_{other} failed")
+            && why.contains(&format!("`{line}` ended with status {status}: {text}"))
+            && why.contains("the root has not taken over"),
+        "{why}"
+    );
+    // and it is the last line the image's shell was sent
+    assert!(
+        !phone.ops[refused + 1..]
+            .iter()
+            .any(|o| o.starts_with("shell:")),
+        "{}",
+        phone.said()
+    );
+    assert_eq!(phone.count("switch_root"), 0, "{}", phone.said());
+    assert_eq!(phone.count("connect to the root"), 0, "{}", phone.said());
     nothing_was_restarted(&why, &phone);
     assert_eq!(phone.at, At::Image);
 }
