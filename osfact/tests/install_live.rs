@@ -60,21 +60,31 @@ fn shell_server(held: Held) -> u16 {
                 say.push_str(&format!("{}  {path}\r\n", hex(&held.lock().unwrap())));
             } else if cmd.starts_with("cat ") && cmd.ends_with(".status") {
                 say.push_str("0\r\n");
-            } else if cmd.starts_with("mountpoint ") {
-                status = 1;
-            } else if is_false(&cmd) {
-                status = 3;
             }
-            if !is_false(&cmd)
-                && !cmd.starts_with("mountpoint ")
-                && !cmd.starts_with("printf '\\n__OS")
-            {
-                status = 0;
+            if !cmd.starts_with("printf '\\n__OS") {
+                status = status_of(&cmd);
             }
             c.write_all(say.as_bytes()).unwrap();
         }
     });
     port
+}
+
+/// The status the stand-in ends a command with: 1 for a mountpoint that is none, 3 for `false`, N for
+/// `( exit N )`, else 0.
+fn status_of(cmd: &str) -> i32 {
+    if cmd.starts_with("mountpoint ") {
+        1
+    } else if is_false(cmd) {
+        3
+    } else if let Some(n) = cmd
+        .strip_prefix("( exit ")
+        .and_then(|rest| rest.strip_suffix(" )"))
+    {
+        n.parse().expect("( exit N ) names a number")
+    } else {
+        0
+    }
 }
 
 /// A command the stand-in answers with status 3: `false` itself or the check `false` as the device is told it.
@@ -102,6 +112,9 @@ fn the_shell_ends_each_command_at_its_marker_and_reports_its_status() {
     assert!(ok.text.contains("hello"), "{}", ok.text);
     let Shell { status, .. } = d.shell("false", 5).unwrap();
     assert_eq!(status, 3, "the command's status is not carried");
+    // 255 is what busybox's mount ends with on an option the kernel refuses (tests/common/phone.rs, OVERLAY_REFUSED)
+    let Shell { status, .. } = d.shell("( exit 255 )", 5).unwrap();
+    assert_eq!(status, 255, "a status of 255 is not carried");
 }
 
 #[test]
