@@ -61,6 +61,11 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    `fastboot` (`fastboot flash`), and `activate = "{other}"` (`fastboot set_active`). `{other}` is read at the run by
    the bootloader and by Android, and nothing is written before the two agree; every write is read back from the
    device by sha256 (a flash from Android, after a restart) and an activation by the bootloader's own current slot.
+   Once an activation is read back the bootloader is asked the tries it gives the slot - `fastboot getvar
+   slot-retry-count:SLOT`, `slot-unbootable:SLOT`, `slot-successful:SLOT` - and the run says them (`slot a after
+   set_active: retry count 1, unbootable no, successful no`; the log holds the bootloader's own lines). They are
+   said, never judged: how many tries a `set_active` gives is the device's own, and one the bootloader does not
+   name is said `not known` (what a phone printed: tests/fixtures/slot).
    The ways are the ones google-walleye-lab proved by hand first (its procedures/install-rootfs-on-the-pixel-2 and
    install-boot-on-the-pixel-2); what those check beyond this - the battery, a stored backup, the GPT read before
    and after a slot switch - stays the lab's, run around the plan.
@@ -87,7 +92,17 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    back, and the device restarted and confirmed by `back_on`. Where the root has not taken over, the tool cannot be
    sent or the bootloader does not answer, nothing is restarted and the error says the hand step; `after =
    "way-back"` is refused without the table. What these tables say belongs to a plan with a `start` and is refused
-   in one without. Not known yet, a phone's keeper run says them: that the started image answers as after a boot
+   in one without.
+   A start that says `hand_over = false` (in the device's `[[install.step]]`, and so in the plan's
+   `[[install.slot_step]]`) starts the device the same way, hears its image answer on `[install.connection]` and
+   then leaves it to itself: no lease is kept, no root entered, nothing sent - the dry run lists it as `start from
+   {other} with no hand-over`. Its plan carries none of a hand-over's tables (`[install.lease]`,
+   `[install.root_connection]`, `[install.partition_root]`, `[install.way_back.to_bootloader]`: each is refused
+   by its name in a plan; pack leaves a declared lease and root connection out and refuses the other two) and its
+   `after` is "stay"; a start that fails says the hand step, as one with no tool declared does. A boot left to end
+   by the image's own means - a slot's fall-back by its retry count - is shown with it (asked by
+   google-walleye-lab, whose procedure made such a plan by hand).
+   Not known yet, a phone's keeper run says them: that the started image answers as after a boot
    from RAM, that its busybox mounts the overlay as written, and how long each wait is. Not carried out: a chroot
    into the partition, a root written to the partition's overlay, and a proof from the image itself of which slot
    it started from (its connection answering is the sign today).

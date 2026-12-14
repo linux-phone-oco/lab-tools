@@ -98,6 +98,10 @@ pub struct InstallStep {
     /// The slot the device is started from, out of its bootloader, once it is activated: its image answers on
     /// `[install.connection]`.
     pub start: Option<String>,
+    /// With `start`, and only `false` says anything: the device is started from the slot and nothing is handed
+    /// over - no lease kept, no root entered, nothing sent once its image answers; it is left to itself (a boot
+    /// that ends by the image's own means, as a slot's fall-back by its retry count is shown).
+    pub hand_over: Option<bool>,
     /// The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.
     pub via: String,
 }
@@ -116,6 +120,9 @@ impl InstallStep {
                         .into(),
                 )
             }
+        }
+        if self.hand_over.is_some() && self.start.is_none() {
+            return Err("says `hand_over`, which only a `start` has (what is handed over is the started image)".into());
         }
         if word(&self.via) {
             Ok(())

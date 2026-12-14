@@ -81,15 +81,19 @@ impl PartitionRoot {
 /// bootloader. Without a start none of it belongs to the plan.
 pub fn check(i: &Install) -> Result<(), String> {
     let (root, tool) = (&i.partition_root, &i.way_back.to_bootloader);
-    if !i.slot_step.contains(&slot::SlotStep::Start) {
-        let declared = [
-            ("[install.connection]", i.connection.is_some()),
-            ("[install.root_connection]", i.root_connection.is_some()),
-            ("[install.lease]", i.lease.is_some()),
-            ("[install.partition_root]", root.is_some()),
-            ("[install.way_back.to_bootloader]", tool.is_some()),
-        ];
-        return match declared.iter().find(|(_, is)| *is) {
+    // what a hand-over to the started image is made of, each by the name its plan says it by
+    let hand_over = [
+        ("[install.root_connection]", i.root_connection.is_some()),
+        ("[install.lease]", i.lease.is_some()),
+        ("[install.partition_root]", root.is_some()),
+        ("[install.way_back.to_bootloader]", tool.is_some()),
+    ];
+    let start = i.slot_step.iter().find(|s| s.starts());
+    if start.is_none() {
+        let declared = [("[install.connection]", i.connection.is_some())]
+            .into_iter()
+            .chain(hand_over);
+        return match declared.into_iter().find(|(_, is)| *is) {
             Some((key, _)) => Err(format!(
                 "{key} belongs to a plan that starts the device from the slot it wrote (a `start` slot step): a plan of writes and an activation boots no image"
             )),
@@ -101,6 +105,17 @@ pub fn check(i: &Install) -> Result<(), String> {
     }
     if i.way_back.via != install::Transport::Fastboot {
         return Err("a start from the slot written has its way back via fastboot: the device is brought to its bootloader first, and restarted from there".into());
+    }
+    if start == Some(&slot::SlotStep::StartAndStay) {
+        if let Some((key, _)) = hand_over.into_iter().find(|(_, is)| *is) {
+            return Err(format!(
+                "{key} belongs to a start that hands the device over, and this plan's start says hand_over = false: nothing is kept, entered or sent once the image answers"
+            ));
+        }
+        if i.after == install::After::WayBack {
+            return Err("after = \"way-back\" with a start that says hand_over = false: the way back would be sent to an image left to itself (after = \"stay\")".into());
+        }
+        return Ok(());
     }
     match root {
         None if i.root_connection.is_some() => {
@@ -317,6 +332,9 @@ pub(crate) fn way_back_said(i: &Install, fastboot: &[String]) -> String {
         "then wait for `{}` (until status 0, {wait} s)",
         fastboot.join(" ")
     );
+    if i.slot_step.contains(&slot::SlotStep::StartAndStay) {
+        return "way back once the device was started from {other}: the start hands nothing over (hand_over = false), so nothing is sent to the started image; the device is brought to its bootloader by hand, and nothing is restarted before the slot is set back".to_string();
+    }
     match (&i.way_back.to_bootloader, &i.root_connection) {
         (Some(tool), Some(rc)) => format!(
             "way back once the device was started from {{other}}: over ssh to {}, {} sent to {} and its sha256 {} checked there, `{}` run; {then}; where the root has not taken over or the bootloader does not answer nothing is restarted, and the error says the hand step",
@@ -359,7 +377,10 @@ pub(crate) fn reach_bootloader(
         .way_back
         .to_bootloader
         .as_ref()
-        .ok_or("the plan declares no [install.way_back.to_bootloader]")?;
+        .ok_or(match i.slot_step.contains(&slot::SlotStep::StartAndStay) {
+            true => "the plan's start hands nothing over (hand_over = false), so no tool is sent to the started image",
+            false => "the plan declares no [install.way_back.to_bootloader]",
+        })?;
     if !handed_over {
         return Err(
             "the root has not taken over, and the tool that reaches the bootloader is sent over its ssh".into(),

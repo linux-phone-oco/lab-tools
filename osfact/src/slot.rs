@@ -144,6 +144,25 @@ impl Slot {
     }
 }
 
+/// What a bootloader says of a slot it was told to start from, each by its `getvar` name and the word the run says
+/// it by: the tries left, whether it gave the slot up, whether a boot from it was confirmed (the names are the
+/// A/B bootloader's own: AOSP fastboot's `slot-retry-count`, `slot-unbootable`, `slot-successful`).
+const FLAGS: [(&str, &str); 3] = [
+    ("slot-retry-count", "retry count"),
+    ("slot-unbootable", "unbootable"),
+    ("slot-successful", "successful"),
+];
+
+/// The value of the flag `name` of `slot` in what `fastboot getvar NAME:SLOT` said: the line `NAME:SLOT: VALUE`
+/// (fastboot's own form) or `NAME:SLOT:VALUE` (as a lab keeps it). None where no line names it.
+pub fn flag_of(text: &str, name: &str, slot: Slot) -> Option<String> {
+    let key = format!("{name}:{}:", slot.letter());
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix(&key))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
 /// How a slot step reaches the device.
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -180,17 +199,28 @@ pub struct SlotStepText {
     /// The slot the device is started from, out of its bootloader: `{other}`, after its activation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
+    /// With `start`, and only `false` says anything: the device is started and nothing is handed over - no lease
+    /// kept, no root entered, nothing sent once its image answers. The plan then carries none of a hand-over's
+    /// tables and its `after` is "stay".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hand_over: Option<bool>,
     pub via: Way,
 }
 
 /// One slot step, read: an image written to a place, the other slot made the one the device starts from, or the
-/// device started from it.
+/// device started from it - handed over to (a lease kept, a root entered), or left to itself.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(try_from = "SlotStepText", into = "SlotStepText")]
 pub enum SlotStep {
-    Write { image: String, to: Place, via: Way },
+    Write {
+        image: String,
+        to: Place,
+        via: Way,
+    },
     Activate,
     Start,
+    /// A start with `hand_over = false`: the image's answer is heard and nothing is sent to it.
+    StartAndStay,
 }
 
 impl TryFrom<SlotStepText> for SlotStep {
@@ -212,6 +242,16 @@ impl TryFrom<SlotStepText> for SlotStep {
                 Ok(step)
             }
         };
+        if t.hand_over.is_some() && t.start.is_none() {
+            return Err(
+                "`hand_over` is a start's (what is handed over is the started image): a write and an activation say none"
+                    .into(),
+            );
+        }
+        let start = match t.hand_over {
+            Some(false) => SlotStep::StartAndStay,
+            _ => SlotStep::Start,
+        };
         match (t.write, t.to, t.activate, t.start) {
             (Some(image), Some(to), None, None) if !image.trim().is_empty() => {
                 Ok(SlotStep::Write {
@@ -223,7 +263,7 @@ impl TryFrom<SlotStepText> for SlotStep {
             (None, None, Some(slot), None) => {
                 of_the_bootloader("activate", slot, SlotStep::Activate)
             }
-            (None, None, None, Some(slot)) => of_the_bootloader("start", slot, SlotStep::Start),
+            (None, None, None, Some(slot)) => of_the_bootloader("start", slot, start),
             _ => Err(
                 "a slot step is one `write` with its `to`, one `activate` or one `start` (one of them, not more, not none)"
                     .into(),
@@ -234,27 +274,33 @@ impl TryFrom<SlotStepText> for SlotStep {
 
 impl From<SlotStep> for SlotStepText {
     fn from(s: SlotStep) -> SlotStepText {
+        let of_the_bootloader = SlotStepText {
+            write: None,
+            to: None,
+            activate: None,
+            start: None,
+            hand_over: None,
+            via: Way::Fastboot,
+        };
         match s {
             SlotStep::Write { image, to, via } => SlotStepText {
                 write: Some(image),
                 to: Some(to.said()),
-                activate: None,
-                start: None,
                 via,
+                ..of_the_bootloader
             },
             SlotStep::Activate => SlotStepText {
-                write: None,
-                to: None,
                 activate: Some(OTHER.into()),
-                start: None,
-                via: Way::Fastboot,
+                ..of_the_bootloader
             },
             SlotStep::Start => SlotStepText {
-                write: None,
-                to: None,
-                activate: None,
                 start: Some(OTHER.into()),
-                via: Way::Fastboot,
+                ..of_the_bootloader
+            },
+            SlotStep::StartAndStay => SlotStepText {
+                start: Some(OTHER.into()),
+                hand_over: Some(false),
+                ..of_the_bootloader
             },
         }
     }
@@ -269,7 +315,13 @@ impl SlotStep {
             }
             SlotStep::Activate => format!("activate {OTHER}"),
             SlotStep::Start => format!("start from {OTHER}"),
+            SlotStep::StartAndStay => format!("start from {OTHER} with no hand-over"),
         }
+    }
+
+    /// Whether the step starts the device from the slot written, handed over to or not.
+    pub fn starts(&self) -> bool {
+        matches!(self, SlotStep::Start | SlotStep::StartAndStay)
     }
 }
 
@@ -337,24 +389,22 @@ pub fn check(i: &Install) -> Result<(), String> {
                 }
                 written.push(to);
             }
-            SlotStep::Activate
-                if i.slot_step[n + 1..]
-                    .iter()
-                    .any(|after| !matches!(after, SlotStep::Start)) =>
-            {
+            SlotStep::Activate if i.slot_step[n + 1..].iter().any(|after| !after.starts()) => {
                 return Err(format!(
                     "{at}: only a start follows an activation (a write after it would go to the slot the device then starts from)"
                 ));
             }
-            SlotStep::Start if n == 0 || i.slot_step[n - 1] != SlotStep::Activate => {
+            SlotStep::Start | SlotStep::StartAndStay
+                if n == 0 || i.slot_step[n - 1] != SlotStep::Activate =>
+            {
                 return Err(format!(
                     "{at}: a start follows the activation (the device is started from the slot this plan wrote, read back and made active)"
                 ));
             }
-            SlotStep::Start if n + 1 != i.slot_step.len() => {
+            SlotStep::Start | SlotStep::StartAndStay if n + 1 != i.slot_step.len() => {
                 return Err(format!("{at}: a start is the last slot step"));
             }
-            SlotStep::Start => {}
+            SlotStep::Start | SlotStep::StartAndStay => {}
             SlotStep::Activate if written.is_empty() => {
                 return Err(format!(
                     "{at}: nothing is written before it (a slot is made active once this plan wrote and read back what it starts from)"
@@ -419,6 +469,15 @@ mod argv {
     }
     pub fn set_active(slot: &str) -> Vec<String> {
         words(&["fastboot", "-s", "{serial}", "set_active", slot])
+    }
+    pub fn slot_flag(name: &str, slot: &str) -> Vec<String> {
+        words(&[
+            "fastboot",
+            "-s",
+            "{serial}",
+            "getvar",
+            &format!("{name}:{slot}"),
+        ])
     }
     pub fn leave_bootloader() -> Vec<String> {
         words(&["fastboot", "-s", "{serial}", "reboot"])
@@ -508,11 +567,20 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                     "read back: `{}` names {OTHER} or the step fails",
                     say(argv::bootloader_slot()),
                 ));
+                let asked: Vec<String> = FLAGS
+                    .iter()
+                    .map(|(name, _)| format!("`{}`", say(argv::slot_flag(name, OTHER))))
+                    .collect();
+                out.push(format!(
+                    "the tries the bootloader gives {OTHER}, said and never judged: {} (what it does not name is said not known)",
+                    asked.join(", "),
+                ));
             }
-            SlotStep::Start => {
+            SlotStep::Start | SlotStep::StartAndStay => {
                 let c = i.connection.as_ref().expect("check holds");
                 out.push(format!(
-                    "start from {OTHER} (fastboot): in the bootloader, once `{}` names {OTHER}, `{}`",
+                    "{} (fastboot): in the bootloader, once `{}` names {OTHER}, `{}`",
+                    s.name(),
                     say(argv::bootloader_slot()),
                     say(argv::leave_bootloader()),
                 ));
@@ -520,6 +588,13 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                     "wait for the connection {}:{} ({} s): the image of the slot written answers there",
                     c.address, c.shell_port, c.wait
                 ));
+                if *s == SlotStep::StartAndStay {
+                    out.push(
+                        "no hand-over (hand_over = false): no lease is kept, no root is entered and nothing is sent to the started image; it is left to itself"
+                            .into(),
+                    );
+                    continue;
+                }
                 if let Some(l) = &i.lease {
                     out.push(format!(
                         "the lease {}: {}",
@@ -531,7 +606,7 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
             }
         }
     }
-    if i.slot_step.contains(&SlotStep::Start) {
+    if i.slot_step.iter().any(SlotStep::starts) {
         let fastboot = &i.from_android.as_ref().expect("check holds").fastboot;
         out.push(crate::slot_start::way_back_said(i, fastboot).replace("{serial}", &serial));
     }
@@ -701,9 +776,31 @@ impl<'a> Run<'a> {
         Ok(bootloader)
     }
 
-    /// One slot step, carried out and read back. The slot read at the start is read again where the step runs, and
-    /// a device found on another slot is not written.
-    pub fn step(&mut self, s: &SlotStep) -> Result<(), String> {
+    /// What the bootloader says of `slot`'s tries, asked once its activation was read back: said as it names
+    /// them and never judged (how many tries a `set_active` gives is the device's own, and its lab's to hold). A flag
+    /// the bootloader does not name is not known, and the activation holds all the same.
+    fn flags_said(&mut self, slot: Slot) -> String {
+        let said: Vec<String> = FLAGS
+            .iter()
+            .map(|(name, word)| {
+                let value = self
+                    .ask(&argv::slot_flag(name, slot.letter()), ASK_S)
+                    .ok()
+                    .and_then(|text| flag_of(&text, name, slot));
+                format!("{word} {}", value.as_deref().unwrap_or("not known"))
+            })
+            .collect();
+        format!(
+            "slot {} after set_active: {}",
+            slot.letter(),
+            said.join(", ")
+        )
+    }
+
+    /// One slot step, carried out and read back; Ok with what the device said that the run says on (a slot's
+    /// flags after its activation). The slot read at the start is read again where the step runs, and a device
+    /// found on another slot is not written.
+    pub fn step(&mut self, s: &SlotStep) -> Result<Option<String>, String> {
         let ran_from = self
             .stand
             .ran_from
@@ -752,7 +849,7 @@ impl<'a> Run<'a> {
                 };
                 let there = read_back.lines().last().unwrap_or("").trim();
                 if there == m.sha256 {
-                    Ok(())
+                    Ok(None)
                 } else {
                     Err(format!(
                         "{partition} read back as {there:?}, not the image's {}",
@@ -768,7 +865,7 @@ impl<'a> Run<'a> {
                 self.ask(&argv::set_active(other.letter()), ASK_S)?;
                 let now = self.bootloader_slot()?;
                 if now == other {
-                    Ok(())
+                    Ok(Some(self.flags_said(other)))
                 } else {
                     Err(format!(
                         "after set_active {} the bootloader's current slot is {}",
@@ -777,7 +874,7 @@ impl<'a> Run<'a> {
                     ))
                 }
             }
-            SlotStep::Start => {
+            SlotStep::Start | SlotStep::StartAndStay => {
                 let other = ran_from.other();
                 let now = self.bootloader_slot()?;
                 if now != other {
@@ -799,7 +896,8 @@ impl<'a> Run<'a> {
                         c.address,
                         c.shell_port
                     )
-                })
+                })?;
+                Ok(None)
             }
         }
     }
@@ -903,6 +1001,39 @@ mod tests {
         }
         for doubt in ["", "b", "_c", "a"] {
             assert!(Slot::of_android(doubt).is_err(), "{doubt:?}");
+        }
+    }
+
+    /// A slot's flag is read in both forms, and only by its whole name and its own slot.
+    #[test]
+    fn a_slots_flag_is_read_as_a_lab_keeps_it_and_as_fastboot_prints_it() {
+        // the lines the phone's lab kept (tests/fixtures/slot/SOURCES.md): slot b's retry count 0, a's successful
+        assert_eq!(
+            flag_of(BOOTLOADER_ON_B, "slot-retry-count", Slot::B).as_deref(),
+            Some("0")
+        );
+        assert_eq!(
+            flag_of(BOOTLOADER_ON_B, "slot-successful", Slot::A).as_deref(),
+            Some("yes")
+        );
+        // fastboot's own form, `NAME: VALUE` with the line it ends on (as `current-slot: a` above; the value here
+        // is typed, the form is not captured for this variable: SOURCES.md)
+        assert_eq!(
+            flag_of(
+                "slot-retry-count:a: 1\nFinished. Total time: 0.001s\n",
+                "slot-retry-count",
+                Slot::A
+            )
+            .as_deref(),
+            Some("1")
+        );
+        for none in [
+            "",
+            "slot-retry-count:b: 1",
+            "slot-retry-count:a:",
+            "current-slot: a",
+        ] {
+            assert_eq!(flag_of(none, "slot-retry-count", Slot::A), None, "{none:?}");
         }
     }
 

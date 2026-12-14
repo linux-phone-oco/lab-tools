@@ -39,6 +39,7 @@ fn the_install_steps_are_typed_and_read_in_order() {
             to: to.map(str::to_string),
             activate: activate.map(str::to_string),
             start: None,
+            hand_over: None,
             via: via.to_string(),
         };
     assert_eq!(

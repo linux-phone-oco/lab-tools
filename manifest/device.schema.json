@@ -787,6 +787,13 @@
             "null"
           ]
         },
+        "hand_over": {
+          "description": "With `start`, and only `false` says anything: the device is started from the slot and nothing is handed\nover - no lease kept, no root entered, nothing sent once its image answers; it is left to itself (a boot\nthat ends by the image's own means, as a slot's fall-back by its retry count is shown).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "via": {
           "description": "The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.",
           "type": "string"

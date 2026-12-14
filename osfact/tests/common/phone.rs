@@ -12,6 +12,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const BOOTLOADER_ON_B: &str = include_str!("../fixtures/slot/fastboot-slots-on-b.txt");
+/// The slots' flags a phone printed after `set_active a` (SOURCES.md): slot a current, one try, not successful.
+pub const BOOTLOADER_AFTER_SET_ACTIVE_A: &str =
+    include_str!("../fixtures/slot/fastboot-slots-after-set-active-a.txt");
 const ANDROID_ON_B: &str = include_str!("../fixtures/slot/android-slot-suffix-on-b.txt");
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -80,6 +83,8 @@ pub struct Faults {
     pub set_back_does_not_take: bool,
     /// Android names the other slot from its second answer on: the phone is no longer where it was read
     pub slot_changes_after_reading: bool,
+    /// the bootloader knows no variable of a slot's flags: each `getvar slot-...` ends with status 1
+    pub bootloader_names_no_flags: bool,
     /// the image of the slot written never answers on its connection
     pub image_does_not_answer: bool,
     /// the image's kernel names no partition as the plan does
@@ -217,6 +222,16 @@ impl Stand {
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "current-slot"]) => {
                 ok(&BOOTLOADER_ON_B
                     .replace("current-slot:b", &format!("current-slot:{}", self.active)))
+            }
+            // a slot's flag: the lines the phone printed, with a made active (after `set_active a`) or on b
+            (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", flag])
+                if flag.starts_with("slot-") =>
+            {
+                match (self.faults.bootloader_names_no_flags, self.active) {
+                    (true, _) => failed(format!("the stand-in names no {flag}")),
+                    (false, 'a') => ok(BOOTLOADER_AFTER_SET_ACTIVE_A),
+                    (false, _) => ok(BOOTLOADER_ON_B),
+                }
             }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "product"]) => {
                 ok("product: walleye")

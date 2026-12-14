@@ -432,6 +432,7 @@ pub fn steps_plan_text_for_image(
                     to: s.to.clone(),
                     activate: s.activate.clone(),
                     start: s.start.clone(),
+                    hand_over: s.hand_over,
                     via,
                 })
             }
@@ -503,17 +504,27 @@ fn started_tables(
     image_name: Option<&str>,
 ) -> Result<StartedTables, String> {
     let to_bootloader = i.way_back.as_ref().and_then(|w| w.to_bootloader.clone());
-    if !slot_step.contains(&SlotStep::Start) {
-        // these two are said only for a start: a declaration that says one and starts nothing is not packed
+    let start = slot_step.iter().find(|s| s.starts());
+    if start != Some(&SlotStep::Start) {
+        // these two are said only for a start that hands over: a declaration that says one and hands nothing
+        // over is not packed
         let declared = [
             ("[install.partition_root]", i.partition_root.is_some()),
             ("[install.way_back.to_bootloader]", to_bootloader.is_some()),
         ];
-        return match declared.iter().find(|(_, is)| *is) {
-            Some((key, _)) => Err(format!(
+        return match (declared.iter().find(|(_, is)| *is), start) {
+            (Some((key, _)), None) => Err(format!(
                 "{key} is declared and no [[install.step]] starts the device from the slot written (start = \"{{other}}\", after the activation)"
             )),
-            None => Ok(StartedTables::default()),
+            (Some((key, _)), Some(_)) => Err(format!(
+                "{key} is declared and the [[install.step]] that starts the device says hand_over = false (no root is entered and nothing is sent to an image left to itself)"
+            )),
+            (None, None) => Ok(StartedTables::default()),
+            // left to itself, the started image is only heard: its connection, and nothing kept or sent
+            (None, Some(_)) => Ok(StartedTables {
+                connection: i.connection.clone(),
+                ..StartedTables::default()
+            }),
         };
     }
     if let Some(root) = &i.partition_root {
