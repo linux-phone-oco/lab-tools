@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.6...lpoco-manifest-v0.65.7) - 2026-12-14
+
+### Added
+
+- *(osfact)* say a slot's tries after its activation; a start with no hand-over ([#811](https://github.com/linux-phone-oco/lab-tools/pull/811))
+
 ## [0.65.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.5...lpoco-manifest-v0.65.6) - 2026-12-13
 
 ### Other
