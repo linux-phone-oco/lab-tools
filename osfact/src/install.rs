@@ -747,7 +747,7 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
         }
     }
     out.push(match i.after {
-        After::Stay if i.slot_step.contains(&SlotStep::Start) => {
+        After::Stay if i.slot_step.iter().any(SlotStep::starts) => {
             match &i.lease {
                 None => "after the last step: the device stays in the image of the slot written (after = \"stay\")",
                 Some(_) => "after the last step: the device stays in the image of the slot written until its lease lapses, then restarts by itself - into the slot written, which is the active one (after = \"stay\")",
@@ -1054,12 +1054,16 @@ fn slot_steps(
         let at = format!("slot step {} ({})", n + 1, s.name());
         say(&at);
         // the started image's shell answers once a start is done: the lease is written from then on
-        run.step(s)
-            .and_then(|()| match s {
-                SlotStep::Start => lease.start(handed_over),
-                _ => Ok(()),
+        let device_said = run
+            .step(s)
+            .and_then(|said| match s {
+                SlotStep::Start => lease.start(handed_over).map(|()| said),
+                _ => Ok(said),
             })
             .map_err(|why| format!("{at} failed: {why}"))?;
+        if let Some(line) = device_said {
+            say(&line);
+        }
     }
     Ok(())
 }

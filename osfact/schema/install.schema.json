@@ -370,6 +370,13 @@
             "null"
           ]
         },
+        "hand_over": {
+          "description": "With `start`, and only `false` says anything: the device is started and nothing is handed over - no lease\nkept, no root entered, nothing sent once its image answers. The plan then carries none of a hand-over's\ntables and its `after` is \"stay\".",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "via": {
           "$ref": "#/definitions/Way"
         }
