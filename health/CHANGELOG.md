@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.61.4...lpoco-health-v0.61.5) - 2026-12-20
+
+### Added
+
+- *(osfact)* the started image proves the slot it started from before the root is entered ([#832](https://github.com/linux-phone-oco/lab-tools/pull/832))
+
 ## [0.61.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.61.3...lpoco-health-v0.61.4) - 2026-12-20
 
 ### Other

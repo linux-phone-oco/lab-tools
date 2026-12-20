@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.45.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.44.0...osfact-v0.45.0) - 2026-12-20
+
+### Added
+
+- *(osfact)* the started image proves the slot it started from before the root is entered ([#832](https://github.com/linux-phone-oco/lab-tools/pull/832))
+
 ## [0.44.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.43.0...osfact-v0.44.0) - 2026-12-20
 
 ### Added
