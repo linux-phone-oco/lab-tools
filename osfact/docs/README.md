@@ -102,6 +102,12 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    `after` is "stay"; a start that fails says the hand step, as one with no tool declared does. A boot left to end
    by the image's own means - a slot's fall-back by its retry count - is shown with it (asked by
    google-walleye-lab, whose procedure made such a plan by hand).
+   One declaration says both installs of a device: a start step that hands over and says `also_left_to_itself =
+   true` packs a second plan, `install-steps-left-to-itself.toml`, beside `install-steps.toml` - the same writes,
+   activation and start, the start with `hand_over = false`, none of a hand-over's tables and `after` "stay",
+   whatever the declaration's `after` says of the hand-over (`pack::left_to_itself_plan_text`; the pack names the
+   file). `--image` does not reach it: no lease is kept, so an image whose init reads one ends its boot by itself. The key is a start's, reaches no plan, and is refused beside `hand_over = false` (that start is left to
+   itself already); `hand_over = false` beside a declared `[install.partition_root]` stays refused.
    Not known yet, a phone's keeper run says them: that the started image answers as after a boot
    from RAM, that its busybox mounts the overlay as written, and how long each wait is. Not carried out: a chroot
    into the partition, a root written to the partition's overlay, and a proof from the image itself of which slot

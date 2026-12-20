@@ -102,11 +102,55 @@ pub struct InstallStep {
     /// over - no lease kept, no root entered, nothing sent once its image answers; it is left to itself (a boot
     /// that ends by the image's own means, as a slot's fall-back by its retry count is shown).
     pub hand_over: Option<bool>,
+    /// With a `start` that hands over, and only `true` says anything: the device has a second install, the same
+    /// steps with this start left to itself. A pack then makes its plan too (install-steps-left-to-itself.toml,
+    /// beside install-steps.toml): the start says `hand_over = false`, none of a hand-over's tables is carried
+    /// and its `after` is "stay".
+    pub also_left_to_itself: Option<bool>,
     /// The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.
     pub via: String,
 }
 
+impl InstallTables {
+    /// The device's second install, where its start says one (`also_left_to_itself = true`): the same steps with
+    /// that start handing nothing over, so without the tables only a hand-over has and with nothing taken back.
+    /// A declared lease and root connection stay: they are the boots' from RAM too, and a pack leaves them out
+    /// of a plan whose start hands nothing over.
+    pub fn left_to_itself(&self) -> Option<InstallTables> {
+        if !self.step.iter().any(InstallStep::packs_left_to_itself_too) {
+            return None;
+        }
+        Some(InstallTables {
+            after: Some(After::Stay),
+            partition_root: None,
+            way_back: self.way_back.clone().map(|w| WayBackCommand {
+                to_bootloader: None,
+                ..w
+            }),
+            step: self
+                .step
+                .iter()
+                .cloned()
+                .map(|s| match s.packs_left_to_itself_too() {
+                    true => InstallStep {
+                        hand_over: Some(false),
+                        also_left_to_itself: None,
+                        ..s
+                    },
+                    false => s,
+                })
+                .collect(),
+            ..self.clone()
+        })
+    }
+}
+
 impl InstallStep {
+    /// Whether a pack makes this start's plan a second time, left to itself.
+    fn packs_left_to_itself_too(&self) -> bool {
+        self.also_left_to_itself == Some(true)
+    }
+
     /// Whether the step is one write with its place, one activation or one start, by a named transport.
     fn check(&self) -> Result<(), String> {
         let word = |v: &str| !v.trim().is_empty();
@@ -123,6 +167,12 @@ impl InstallStep {
         }
         if self.hand_over.is_some() && self.start.is_none() {
             return Err("says `hand_over`, which only a `start` has (what is handed over is the started image)".into());
+        }
+        if self.also_left_to_itself.is_some() && self.start.is_none() {
+            return Err("says `also_left_to_itself`, which only a `start` has (what is left to itself is the started image)".into());
+        }
+        if self.packs_left_to_itself_too() && self.hand_over == Some(false) {
+            return Err("says `also_left_to_itself = true` and hand_over = false: the start is left to itself already, and a second install is said beside one that hands over".into());
         }
         if word(&self.via) {
             Ok(())
