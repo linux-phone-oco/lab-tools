@@ -1,0 +1,16 @@
+exit: 2
+--- stdout
+step 1: the phone answers - skipped (before --from)
+ask 2: ask the author: hold volume down and plug the cable in - skipped (before --from)
+step 3: put the kernel on it - skipped (before --from)
+check 4: the kernel is the one we flashed - skipped (before --from)
+check 5: pmicwdt is bound - skipped (before --from)
+--- stderr
+boot the pmicwdt kernel: no step is called "no such step" (--from); the steps are: "the phone answers", "ask the author: hold volume down and plug the cable in", "put the kernel on it", "the kernel is the one we flashed", "pmicwdt is bound"
+--- log
+start : boot the pmicwdt kernel on xiaomi-surya (dry run)
+skip the phone answers: before --from
+skip ask the author: hold volume down and plug the cable in: before --from
+skip put the kernel on it: before --from
+skip the kernel is the one we flashed: before --from
+skip pmicwdt is bound: before --from

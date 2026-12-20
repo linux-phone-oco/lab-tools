@@ -1,0 +1,17 @@
+exit: 0
+--- stdout
+step 1: the phone answers - dry run, not run
+ask 2: ask the author: hold volume down and plug the cable in - dry run, not run (by person)
+step 3: put the kernel on it - dry run, not run
+check 4: the kernel is the one we flashed - dry run, not run
+check 5: pmicwdt is bound - dry run, not run
+boot the pmicwdt kernel: all 5 steps passed (dry run: nothing was done)
+--- stderr
+--- log
+start : boot the pmicwdt kernel on xiaomi-surya (dry run)
+dry the phone answers: step
+dry ask the author: hold volume down and plug the cable in: ask
+dry put the kernel on it: step
+dry the kernel is the one we flashed: check [source research:2026-11-23-uname]
+dry pmicwdt is bound: check [source research:2026-11-23-lsmod]
+end : all steps walked (dry run: nothing was done)

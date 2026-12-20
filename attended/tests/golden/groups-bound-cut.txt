@@ -1,0 +1,38 @@
+exit: 1
+--- stdout
+group: reach the phone (way back: leave the outer mark)
+  check 1: the phone answers
+  check 2: the shell is up
+group: do the work
+  group: the inner part (way back: leave the inner mark)
+    step 3: work unless told not to
+  check 4: the work is done
+step 5: a bounded step
+way back: leave the inner mark
+way back: leave the outer mark
+--- stderr
+groups: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+groups: stopped at step 5 "a bounded step": the phone's script: the step's bound of 1 s passed; the call was cut
+--- log
+start : groups on xiaomi-surya
+group reach the phone:  (way back: leave the outer mark)
+begin reach the phone > the phone answers: check
+ok reach the phone > the phone answers: 
+begin reach the phone > the shell is up: check
+out reach the phone > the shell is up: up
+ok reach the phone > the shell is up: 
+group do the work: 
+group do the work > the inner part:  (way back: leave the inner mark)
+begin do the work > the inner part > work unless told not to: step
+ok do the work > the inner part > work unless told not to: 
+begin do the work > the work is done: check
+ok do the work > the work is done: 
+begin a bounded step: step
+FAIL a bounded step: the phone's script: the step's bound of 1 s passed; the call was cut
+way-back leave the inner mark: begin
+way-back leave the inner mark: ok
+way-back leave the outer mark: begin
+way-back leave the outer mark: ok
+--- way backs left on the phone
+inner
+outer

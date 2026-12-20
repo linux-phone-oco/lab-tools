@@ -1,0 +1,17 @@
+exit: 1
+--- stdout
+step 1: the phone answers
+ask 2: ask the author: hold volume down and plug the cable in
+  ATTENDED - please hold volume down and plug the cable in.
+  Check that the screen shows the fastboot logo. Answer ok, or say what you saw instead:
+--- stderr
+boot the pmicwdt kernel: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+  (no terminal, waiting on the answer file)
+boot the pmicwdt kernel: stopped at ask 2 "ask the author: hold volume down and plug the cable in": expected that the screen shows the fastboot logo, the author saw: the screen stayed black
+--- log
+start : boot the pmicwdt kernel on xiaomi-surya
+begin the phone answers: step
+ok the phone answers: 
+begin ask the author: hold volume down and plug the cable in: ask
+asked ask the author: hold volume down and plug the cable in: check: the screen shows the fastboot logo; answer: the screen stayed black; by: terminal
+FAIL ask the author: hold volume down and plug the cable in: expected that the screen shows the fastboot logo, the author saw: the screen stayed black
