@@ -149,6 +149,24 @@ pub struct Connection {
     pub shell_port: u16,
     /// Seconds the shell may take to answer after the boot.
     pub wait: u32,
+    /// With a `start` slot step that hands the device over: one shell line, run by `sh -c` in the started image's own
+    /// shell once it answers and before the root is entered, that prints the slot the image started from as a
+    /// suffix, `_a` or `_b` (what the device's kernel was told on its command line, or its own way of saying). It
+    /// must name the slot written and activated: the bootloader that started another one is seen before the root
+    /// on the partition written is entered. Not declared, the image's slot is not asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_slot: Option<String>,
+}
+
+impl Connection {
+    /// The connection of a plan that starts no slot (a boot from RAM, a start left to itself): the line that asks
+    /// a started image its slot belongs to a start that hands the device over, and is left out.
+    pub fn without_started_slot(self) -> Connection {
+        Connection {
+            started_slot: None,
+            ..self
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
@@ -1011,6 +1029,7 @@ fn run_slot_steps(
     let mut stand = slot::Stand::new();
     let handed_over = HandedOver::default();
     let done = slot_steps(i, device, &mut stand, lease, &handed_over, say)
+        .and_then(|()| image_proves_its_slot(i, device, &stand, say))
         .and_then(|()| enter_partition_root(i, device, &stand, &handed_over, say));
     if let Err(why) = done {
         let (Ok(back) | Err(back)) = slot_way_back(i, device, &mut stand, &handed_over, lease);
@@ -1066,6 +1085,25 @@ fn slot_steps(
         }
     }
     Ok(())
+}
+
+/// The started image says the slot it started from, where the plan declares the line that asks it: it must be the
+/// slot written and activated, or the run ends before anything of the root is entered.
+fn image_proves_its_slot(
+    i: &Install,
+    device: &mut dyn Device,
+    stand: &slot::Stand,
+    say: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    if slot_start::started_slot(i).is_none() {
+        return Ok(());
+    }
+    let at = "the slot the started image says it started from";
+    say(at);
+    let written = stand
+        .written()
+        .ok_or_else(|| format!("{at} failed: the slot the device ran from was not read"))?;
+    slot_start::proves_its_slot(i, written, device).map_err(|why| format!("{at} failed: {why}"))
 }
 
 /// The root on the partition the plan wrote, entered where the plan declares one.

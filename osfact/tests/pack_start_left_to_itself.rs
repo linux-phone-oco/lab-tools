@@ -269,3 +269,30 @@ fn the_second_install_is_a_handing_over_starts_to_say() {
         "{why}"
     );
 }
+
+/// Item osfact-image-proves-its-started-slot: the line that asks the started image its slot is a hand-over's own, in
+/// the connection the start left to itself shares with it: the hand-over's plan carries it, the plan of the start
+/// left to itself hears the image on the same connection and asks nothing of it.
+#[test]
+fn the_line_that_asks_the_started_image_its_slot_is_in_the_hand_over_and_not_in_the_start_left_to_itself(
+) {
+    let work = work("asks");
+    let asked = declaration(&work, BOTH).replacen(
+        "[install.connection]\n",
+        "[install.connection]\nstarted_slot = \"cat /proc/cmdline\"\n",
+        1,
+    );
+    let (hand_over, left) = (
+        made(steps_plan_text_for_image(
+            &asked,
+            &work.packed(),
+            Some(IMAGE),
+        )),
+        made(left_to_itself_plan_text(&asked, &work.packed())),
+    );
+    assert!(hand_over.contains("started_slot"), "{hand_over}");
+    assert!(
+        left.contains("[install.connection]") && !left.contains("started_slot"),
+        "{left}"
+    );
+}

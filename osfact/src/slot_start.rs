@@ -2,6 +2,11 @@
 //! root on the partition written is entered, and the way back first brings the device to its bootloader from the
 //! image it runs, because a plain restart would start the slot written again.
 //!
+//! Before the root is entered the started image proves which slot it started from, where the plan declares the line
+//! that asks it (`[install.connection] started_slot`, the device's own fact: `proves_its_slot`): the image answering
+//! on the connection says nothing of it, and a bootloader that fell back to the other slot would have the root
+//! entered on the partition written while the old slot's image runs.
+//!
 //! The root (`[install.partition_root]`) is the partition a step wrote, found by its name in the kernel's own
 //! `/sys/class/block/*/uevent` (`PARTNAME=`, block/partitions/core.c `part_uevent`; a ramdisk has no udev and so no
 //! /dev/disk/by-partlabel), mounted read-only under an overlay whose upper layer is a tmpfs - the run writes
@@ -106,6 +111,11 @@ impl PartitionRoot {
 /// bootloader. Without a start none of it belongs to the plan.
 pub fn check(i: &Install) -> Result<(), String> {
     let (root, tool) = (&i.partition_root, &i.way_back.to_bootloader);
+    // what asks the started image its slot: a part of the connection that only a hand-over to the image uses
+    let asked = (
+        "[install.connection] started_slot",
+        started_slot(i).is_some(),
+    );
     // what a hand-over to the started image is made of, each by the name its plan says it by
     let hand_over = [
         ("[install.root_connection]", i.root_connection.is_some()),
@@ -115,7 +125,7 @@ pub fn check(i: &Install) -> Result<(), String> {
     ];
     let start = i.slot_step.iter().find(|s| s.starts());
     if start.is_none() {
-        let declared = [("[install.connection]", i.connection.is_some())]
+        let declared = [asked, ("[install.connection]", i.connection.is_some())]
             .into_iter()
             .chain(hand_over);
         return match declared.into_iter().find(|(_, is)| *is) {
@@ -132,15 +142,19 @@ pub fn check(i: &Install) -> Result<(), String> {
         return Err("a start from the slot written has its way back via fastboot: the device is brought to its bootloader first, and restarted from there".into());
     }
     if start == Some(&slot::SlotStep::StartAndStay) {
-        if let Some((key, _)) = hand_over.into_iter().find(|(_, is)| *is) {
+        if let Some((key, _)) = [asked].into_iter().chain(hand_over).find(|(_, is)| *is) {
             return Err(format!(
-                "{key} belongs to a start that hands the device over, and this plan's start says hand_over = false: nothing is kept, entered or sent once the image answers"
+                "{key} belongs to a start that hands the device over, and this plan's start says hand_over = false: nothing is kept, entered, sent or asked once the image answers"
             ));
         }
         if i.after == install::After::WayBack {
             return Err("after = \"way-back\" with a start that says hand_over = false: the way back would be sent to an image left to itself (after = \"stay\")".into());
         }
         return Ok(());
+    }
+    if let Some(line) = started_slot(i) {
+        install::shell_line(line)
+            .map_err(|why| format!("[install.connection] started_slot = {line:?}: {why}"))?;
     }
     match root {
         None if i.root_connection.is_some() => {
@@ -253,6 +267,58 @@ pub(crate) fn bounds(i: &Install) -> Vec<(String, u32)> {
         root.check_wait(),
     );
     sshd.into_iter().chain([check]).collect()
+}
+
+/// The line the plan declares for the started image to say the slot it started from, where it declares one.
+pub(crate) fn started_slot(i: &Install) -> Option<&str> {
+    i.connection.as_ref()?.started_slot.as_deref()
+}
+
+/// What the dry run says of the started image's slot: the line and what it must print, or that it is not asked.
+pub(crate) fn started_slot_said(i: &Install) -> Result<String, String> {
+    let Some(line) = started_slot(i) else {
+        return Ok("the slot the started image started from is not asked (not known): no [install.connection] started_slot is declared, so a bootloader that started another slot than {other} is not seen before the root is entered".into());
+    };
+    Ok(format!(
+        "the slot the started image says it started from: on the device, {}; it must print the suffix of {{other}} (_a or _b) - another slot, or an answer that names none, ends the run before the root is entered",
+        install::shell_line(line)?
+    ))
+}
+
+/// The started image says the slot it started from, and it is the slot written and activated. Asked once the image
+/// answers and before anything of the root's entry is sent; where no line is declared, nothing is asked. Err with
+/// both slots, or with what the image said that names none.
+pub(crate) fn proves_its_slot(
+    i: &Install,
+    written: Slot,
+    d: &mut dyn Device,
+) -> Result<(), String> {
+    let Some(line) = started_slot(i) else {
+        return Ok(());
+    };
+    let line = install::shell_line(line)?;
+    let said = d.shell(&line, LINE_S)?;
+    if said.status != 0 {
+        return Err(format!(
+            "`{line}` ended with status {}: {}",
+            said.status,
+            said.text.trim()
+        ));
+    }
+    let started = Slot::of_started_image(&said.text).map_err(|why| {
+        format!(
+            "{why}; the slot written and activated is slot {}",
+            written.letter()
+        )
+    })?;
+    if started == written {
+        return Ok(());
+    }
+    Err(format!(
+        "the image says it started from slot {}, and the slot written and activated is slot {}: the bootloader did not start the slot written, and nothing of the root is entered",
+        started.letter(),
+        written.letter()
+    ))
 }
 
 /// The shell line that prints the device node of every partition the kernel names `partition`, one a line: read

@@ -115,13 +115,18 @@ impl InstallTables {
     /// The device's second install, where its start says one (`also_left_to_itself = true`): the same steps with
     /// that start handing nothing over, so without the tables only a hand-over has and with nothing taken back.
     /// A declared lease and root connection stay: they are the boots' from RAM too, and a pack leaves them out
-    /// of a plan whose start hands nothing over.
+    /// of a plan whose start hands nothing over; so does the connection's `started_slot`, which asks the started
+    /// image only where the plan hands the device over to it.
     pub fn left_to_itself(&self) -> Option<InstallTables> {
         if !self.step.iter().any(InstallStep::packs_left_to_itself_too) {
             return None;
         }
         Some(InstallTables {
             after: Some(After::Stay),
+            connection: self
+                .connection
+                .clone()
+                .map(Connection::without_started_slot),
             partition_root: None,
             way_back: self.way_back.clone().map(|w| WayBackCommand {
                 to_bootloader: None,

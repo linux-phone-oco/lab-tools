@@ -99,6 +99,7 @@ fn live(shell_port: u16) -> Live {
             address: "127.0.0.1".into(),
             shell_port,
             wait: 5,
+            started_slot: None,
         }),
     )
 }

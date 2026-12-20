@@ -750,6 +750,13 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "started_slot": {
+          "description": "With a `start` slot step that hands the device over: one shell line, run by `sh -c` in the started image's own\nshell once it answers and before the root is entered, that prints the slot the image started from as a\nsuffix, `_a` or `_b` (what the device's kernel was told on its command line, or its own way of saying). It\nmust name the slot written and activated: the bootloader that started another one is seen before the root\non the partition written is entered. Not declared, the image's slot is not asked.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,

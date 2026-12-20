@@ -27,3 +27,17 @@ tests/install_slot_flags.rs.
 - A bootloader that names no such variable: the stand-in ends that `getvar` with status 1; osfact reads only the
   status there, never the words (the stand-in's words are its own, no phone's). No phone of ours refused one:
   not known yet.
+
+What the image a phone started says of the slot it started from, read by the line a plan's `[install.connection]
+started_slot` runs in that image's own shell (tests/install_slot_start.rs).
+
+- `started-image-cmdline-on-b.txt`: `/proc/cmdline` of our kernel's image running on the Pixel 2, the phone on slot b:
+  the `---cmdline` section of google-walleye-lab procedures/steps/fixtures/rootfs-boots-run3-read.txt (at 29844cb0,
+  last changed in c445318b), copied whole - its serial is `REDACTED` there already. Its `androidboot.slot_suffix=_b`
+  is the word Android's own init reads (AOSP fs_mgr `fs_mgr_get_slot_suffix`); a stock Android boot of the same
+  phone on slot b carries the same word, put there by the bootloader (the lab's procedures/steps/fixtures/
+  android-b-cmdline.txt). Not known yet: the command line of an image the bootloader started from a slot the plan
+  wrote - this capture is of an image booted once from memory, whose run put the slot on its command line itself
+  (the research it belongs to: rootfs-boots-on-the-pixel-2.rs, "a fastboot boot from memory gives the kernel no
+  androidboot.slot_suffix"). The stand-in answers the declared line by running it, with this host's `sh`, over this
+  text: the line is run for real, the capture is the phone's.
