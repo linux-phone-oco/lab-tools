@@ -13,6 +13,7 @@
 RELEASE_PLZ := 0.4.3
 E2FSPROGS := 1.47.2
 E2FSPROGS_SHA256 := 08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
+E2FSPROGS_URLS := https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$(E2FSPROGS)/e2fsprogs-$(E2FSPROGS).tar.xz https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$(E2FSPROGS)/e2fsprogs-$(E2FSPROGS).tar.xz
 NFPM := 2.49.0
 NFPM_SHA256 := 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
 
@@ -144,15 +145,25 @@ $(TOOLS)/bin/release-plz:
 
 # e2fsprogs 1.47.2: mke2fs -d takes a tar (the runner's 1.47.0 refuses it). Hash copied from kernel.org
 # sha256sums.asc (signature not verified).
-$(TOOLS)/bin/mke2fs:
+$(TOOLS)/bin/mke2fs: $(TOOLS)/src/e2fsprogs-$(E2FSPROGS).tar.xz
 	rm -rf $(TOOLS)/build-e2fs
 	mkdir -p $(TOOLS)/build-e2fs $(TOOLS)/bin
-	curl --fail --silent --show-error --location --retry 3 --max-time 300 -o $(TOOLS)/build-e2fs/e2fsprogs.tar.xz https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$(E2FSPROGS)/e2fsprogs-$(E2FSPROGS).tar.xz
-	echo '$(E2FSPROGS_SHA256)  $(TOOLS)/build-e2fs/e2fsprogs.tar.xz' | sha256sum -c -
-	tar xf $(TOOLS)/build-e2fs/e2fsprogs.tar.xz -C $(TOOLS)/build-e2fs
+	tar xf $< -C $(TOOLS)/build-e2fs
 	cd $(TOOLS)/build-e2fs/e2fsprogs-$(E2FSPROGS) && ./configure --prefix=$(TOOLS)/e2fs --without-udev-rules-dir --without-crond-dir --without-systemd-unit-dir --disable-fsck --disable-e2initrd-helper -q && make -j"$$(nproc)" -s && make -s install
 	ln -sf $(TOOLS)/e2fs/sbin/* $(TOOLS)/e2fs/bin/* $(TOOLS)/bin/
 	rm -rf $(TOOLS)/build-e2fs
+
+# The source, from the first of E2FSPROGS_URLS that gives the pinned file: a source that does not answer, or gives
+# other bytes, is named and passed over; with none left nothing is kept. Three runs failed on 2026-12-20 while the
+# one source named then, mirrors.edge.kernel.org, did not answer (proof: lpoco/tests/e2fsprogs_sources.rs).
+$(TOOLS)/src/e2fsprogs-$(E2FSPROGS).tar.xz:
+	mkdir -p $(@D)
+	for url in $(E2FSPROGS_URLS); do \
+		if curl --fail --silent --show-error --location --connect-timeout 20 --retry 2 --max-time 300 -o $@.part "$$url" \
+			&& echo '$(E2FSPROGS_SHA256)  $@.part' | sha256sum -c - >/dev/null; then mv $@.part $@; exit 0; fi; \
+		echo "e2fsprogs: $$url did not give the pinned file, the next source is tried" >&2; \
+	done; \
+	rm -f $@.part; echo "e2fsprogs: no source gave the pinned e2fsprogs-$(E2FSPROGS).tar.xz ($(E2FSPROGS_SHA256))" >&2; exit 1
 
 # nfpm, the lab's version; its tarball's sha256 from the release's checksums.txt.
 $(TOOLS)/bin/nfpm:
