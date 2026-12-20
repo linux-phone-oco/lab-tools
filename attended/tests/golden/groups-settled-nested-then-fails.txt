@@ -1,0 +1,41 @@
+exit: 1
+--- stdout
+group: reach the phone (way back: leave the outer mark)
+  check 1: the phone answers
+  check 2: the shell is up
+group: do the work
+  group: the inner part (way back: leave the inner mark)
+    step 3: work unless told not to
+  check 4: the work is done
+group: wrap up (way back: leave the wrapper mark)
+  group: put the phone back (settles the way backs of finished groups)
+    step 5: put it back
+  step 6: work after settling
+way back: leave the wrapper mark
+--- stderr
+groups: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+groups: stopped at step 6 "work after settling" in wrap up: the phone's script exited 1: 
+--- log
+start : groups on xiaomi-surya
+group reach the phone:  (way back: leave the outer mark)
+begin reach the phone > the phone answers: check
+ok reach the phone > the phone answers: 
+begin reach the phone > the shell is up: check
+out reach the phone > the shell is up: up
+ok reach the phone > the shell is up: 
+group do the work: 
+group do the work > the inner part:  (way back: leave the inner mark)
+begin do the work > the inner part > work unless told not to: step
+ok do the work > the inner part > work unless told not to: 
+begin do the work > the work is done: check
+ok do the work > the work is done: 
+group wrap up:  (way back: leave the wrapper mark)
+group wrap up > put the phone back:  (settles the way backs of finished groups)
+begin wrap up > put the phone back > put it back: step
+ok wrap up > put the phone back > put it back: 
+begin wrap up > work after settling: step
+FAIL wrap up > work after settling: the phone's script exited 1: 
+way-back leave the wrapper mark: begin
+way-back leave the wrapper mark: ok
+--- way backs left on the phone
+wrapper

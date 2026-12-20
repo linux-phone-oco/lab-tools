@@ -1,0 +1,7 @@
+exit: 2
+--- stdout
+--- stderr
+boot the pmicwdt kernel: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+boot the pmicwdt kernel: this procedure has no stages (--stage "boot" was given); nothing was run
+--- log
+start : boot the pmicwdt kernel on xiaomi-surya

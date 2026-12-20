@@ -96,7 +96,7 @@ pub trait Bench: Send + Sync {
 
 static BENCHES: Mutex<Vec<Arc<dyn Bench>>> = Mutex::new(Vec::new());
 
-/// Put a bench on the bench, after [`procedure`](crate::procedure) and before the steps it should do. The first that
+/// Put a bench on the bench, after [`procedure`](crate::procedure()) and before the steps it should do. The first that
 /// claims an act does it. A step takes its doer when it is built: a bench put on the bench after a step was built does not do it.
 pub fn bench(b: impl Bench + 'static) {
     BENCHES

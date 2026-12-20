@@ -1,0 +1,26 @@
+exit: 0
+--- stdout
+step 1: boot z21 once
+booted from memory
+ask 2: ask the author: stand at the phone
+  first the reboot of image z21 is held (self_reboot_hold: date +%s > <DIR>/hold)
+  ATTENDED - please stand at the phone.
+  Check that the words are on the glass. Answer ok, or say what you saw instead:
+step 3: the test draws
+library steps: all 3 steps passed
+--- stderr
+library steps: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+  (no terminal, waiting on the answer file)
+--- log
+start : library steps on xiaomi-surya
+begin boot z21 once: step
+out boot z21 once: 6.1.0-golden
+out boot z21 once: x: S is in fastboot
+out boot z21 once: booted from memory
+ok boot z21 once: 
+begin ask the author: stand at the phone: ask
+asked ask the author: stand at the phone: check: the words are on the glass; answer: ok; by: file, written by test
+ok ask the author: stand at the phone: 
+begin the test draws: step
+ok the test draws: 
+end : all steps passed

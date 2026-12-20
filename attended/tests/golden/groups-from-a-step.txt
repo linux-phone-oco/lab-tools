@@ -1,0 +1,27 @@
+exit: 0
+--- stdout
+group: reach the phone (way back: leave the outer mark)
+  check 1: the phone answers - skipped (before --from)
+  check 2: the shell is up - skipped (before --from)
+group: do the work
+  group: the inner part (way back: leave the inner mark)
+    step 3: work unless told not to - skipped (before --from)
+  check 4: the work is done
+step 5: all done
+groups: all 5 steps passed
+--- stderr
+groups: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+--- log
+start : groups on xiaomi-surya
+group reach the phone:  (way back: leave the outer mark)
+skip reach the phone > the phone answers: before --from
+skip reach the phone > the shell is up: before --from
+group do the work: 
+group do the work > the inner part:  (way back: leave the inner mark)
+skip do the work > the inner part > work unless told not to: before --from
+begin do the work > the work is done: check
+ok do the work > the work is done: 
+begin all done: step
+ok all done: 
+end : all steps passed
+--- way backs left on the phone

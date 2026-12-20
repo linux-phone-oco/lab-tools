@@ -1,0 +1,29 @@
+exit: 3
+--- stdout
+groups: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+group: reach the phone (way back: leave the outer mark)
+  check 1: the phone answers
+  check 2: the shell is up
+group: do the work
+  group: the inner part (way back: leave the inner mark)
+    step 3: work unless told not to
+groups: stopped by SIGINT at "do the work > the inner part > work unless told not to"
+way back: leave the inner mark
+groups: way back "leave the inner mark" left unfinished (a third signal ended the run); the way backs after it did not run. Its command may still be running; bring the phone back by hand - look at what "leave the inner mark" does in the procedure, and at the log
+--- stderr
+--- log
+start : groups on xiaomi-surya
+group reach the phone:  (way back: leave the outer mark)
+begin reach the phone > the phone answers: check
+ok reach the phone > the phone answers: 
+begin reach the phone > the shell is up: check
+out reach the phone > the shell is up: up
+ok reach the phone > the shell is up: 
+group do the work: 
+group do the work > the inner part:  (way back: leave the inner mark)
+begin do the work > the inner part > work unless told not to: step
+FAIL do the work > the inner part > work unless told not to: the phone's script: stopped by SIGINT; the call was cut
+SIGNAL do the work > the inner part > work unless told not to: SIGINT: the run was stopped; the way backs owed run
+way-back leave the inner mark: begin
+way-back leave the inner mark: left unfinished by a third signal
+--- way backs left on the phone
