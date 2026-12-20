@@ -29,7 +29,8 @@ const TOOL: &[u8] = b"a tool that restarts into the bootloader";
 /// [procedures.install-rootfs-on-the-pixel-2]. The start step, [install.partition_root] and
 /// [install.way_back.to_bootloader] are that lab's answers (its research step-2-slot-start-answers: the root
 /// read-only under a tmpfs overlay at /mm, entered by switch-root; /tmp/walleye-reboot --command bootloader).
-fn tables(work: &Work) -> String {
+/// `receiver` is the tool's own keys for the started image's shell (`RECEIVER`), or none.
+fn tables(work: &Work, receiver: &str) -> String {
     format!(
         r#"
 [[install.step]]
@@ -74,20 +75,28 @@ file = "{tool}"
 sha256 = "{sha256}"
 to = "/tmp/walleye-reboot"
 command = "/tmp/walleye-reboot --command bootloader"
-"#,
+{receiver}"#,
         tool = work.file("walleye-reboot"),
         sha256 = hex(TOOL),
     )
 }
 
+/// What the tool's table gains to be sent through the started image's own shell: the port its receiver listens on
+/// and the receiver, as an `[install.root]` push declares them.
+const RECEIVER: &str = "port = 9002\nreceive = \"nc -l -p 9002\"\n";
+
 /// The fixture, a run that returns (`after = "way-back"`, as walleye's own device.toml says), and the tables above.
 fn declaration(work: &Work) -> String {
+    declaration_with(work, "")
+}
+
+fn declaration_with(work: &Work, receiver: &str) -> String {
     let (head, steps) = FIXTURE
         .split_once("[[install.step]]")
         .expect("the fixture declares steps");
     format!(
         "{head}[install]\nafter = \"way-back\"\n\n[[install.step]]{steps}{}",
-        tables(work)
+        tables(work, receiver)
     )
 }
 
@@ -98,7 +107,17 @@ fn work(tag: &str) -> Work {
 }
 
 fn plan_text(work: &Work) -> String {
-    match steps_plan_text_for_image(&declaration(work), &work.packed(), Some(IMAGE)) {
+    plan_text_with(work, "")
+}
+
+/// The plan pack makes from the declaration whose tool's table says `receiver` too.
+fn plan_text_with(work: &Work, receiver: &str) -> String {
+    plan_of(work, &declaration_with(work, receiver))
+}
+
+/// The plan pack makes from `declared`, a device.toml's text.
+fn plan_of(work: &Work, declared: &str) -> String {
+    match steps_plan_text_for_image(declared, &work.packed(), Some(IMAGE)) {
         Ok(StepsPlan::Plan(text)) => text,
         other => panic!("pack made no plan of the declared steps: {other:?}"),
     }
@@ -306,7 +325,8 @@ fn a_partition_the_image_does_not_name_stops_the_entry_before_the_handover() {
     assert!(
         why.contains("the entry of the root on system_{other} failed")
             && why.contains("PARTNAME=system_a names no one block device")
-            && why.contains("the root has not taken over"),
+            && why.contains("the root has not taken over")
+            && why.contains("no receiver (port, receive)"),
         "{why}"
     );
     assert_eq!(phone.count("switch_root"), 0, "{}", phone.said());
@@ -350,6 +370,247 @@ fn a_mount_the_image_refuses_stops_the_entry_at_that_line_with_its_status() {
     assert_eq!(phone.count("connect to the root"), 0, "{}", phone.said());
     nothing_was_restarted(&why, &phone);
     assert_eq!(phone.at, At::Image);
+}
+
+/// Item osfact-way-back-from-the-image-shell: where the tool's table declares a receiver (`port`, `receive`, read from
+/// the device.toml and written into the plan by pack) the same refused mount - the root has not taken over - ends
+/// with the tool sent through the image's own shell, the way an `[install.root]` push is: the receiver started on the
+/// device, the file sent to its port, the end read, the digest read back, the tool run. The device is in its
+/// bootloader, the slot is set back and read back and the device restarted: not the hand step.
+#[test]
+fn a_mount_the_image_refuses_ends_in_the_bootloader_by_the_tool_sent_through_the_images_shell() {
+    let work = work("refused-receiver");
+    let text = plan_text_with(&work, RECEIVER);
+    assert!(
+        text.contains("port = 9002") && text.contains("receive = \"nc -l -p 9002\""),
+        "pack wrote no receiver into the plan:\n{text}"
+    );
+    let faults = Faults {
+        overlay_mount_is_refused: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run_text(&text, &mut phone).0.expect_err("the run went on");
+    let (status, words) = OVERLAY_REFUSED;
+    assert!(
+        why.contains(&format!("ended with status {status}: {words}"))
+            && why.contains(
+                "the device reached its bootloader by `/tmp/walleye-reboot --command bootloader`"
+            )
+            && why.contains("slot b is the active one again")
+            && why.contains("the device is back"),
+        "{why}"
+    );
+    assert!(
+        !why.contains("the slot was NOT set back") && !why.contains("by hand"),
+        "{why}"
+    );
+    // the tool went through the image's shell: the receiver, the send to its port, the end read, the digest read
+    // back, the mode, the command - and only then the slot set back and the restart
+    let order = [
+        phone.pos("shell: mount -t overlay"),
+        phone.pos("shell: ( nc -l -p 9002 > /tmp/walleye-reboot;"),
+        phone.pos("send 9002:"),
+        phone.pos("shell: cat /tmp/walleye-reboot.status"),
+        phone.pos("shell: sha256sum /tmp/walleye-reboot"),
+        phone.pos("shell: chmod +x /tmp/walleye-reboot"),
+        phone.pos("shell: /tmp/walleye-reboot --command bootloader"),
+        phone.pos("set_active b"),
+        phone.pos("way back: fastboot reboot"),
+        phone.pos("back on:"),
+    ];
+    assert!(order.is_sorted(), "{order:?}\n{}", phone.said());
+    assert_eq!(phone.sent["/tmp/walleye-reboot"], TOOL);
+    assert_eq!(phone.count("ssh"), 0, "{}", phone.said());
+    assert_eq!(phone.count("switch_root"), 0, "{}", phone.said());
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn a_tool_that_arrives_as_other_bytes_through_the_images_shell_is_not_run() {
+    let work = work("receiver-changed");
+    let faults = Faults {
+        overlay_mount_is_refused: true,
+        tool_arrives_changed: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run_text(&plan_text_with(&work, RECEIVER), &mut phone)
+        .0
+        .expect_err("the run said the phone was taken back");
+    assert!(why.contains("it is not run"), "{why}");
+    assert_eq!(phone.count("--command bootloader"), 0, "{}", phone.said());
+    assert_eq!(phone.count("chmod"), 0, "{}", phone.said());
+    nothing_was_restarted(&why, &phone);
+    assert_eq!(phone.at, At::Image);
+}
+
+/// Where no receiver is declared the image's shell is not a way: the hand step is said, and its words name the
+/// receiver as the other way.
+#[test]
+fn without_a_receiver_a_root_that_has_not_taken_over_is_the_hand_step_and_says_what_is_missing() {
+    let work = work("no-receiver");
+    let faults = Faults {
+        overlay_mount_is_refused: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).0.expect_err("the run went on");
+    assert!(
+        why.contains("no receiver (port, receive) is declared for the image's own shell"),
+        "{why}"
+    );
+    assert_eq!(phone.count("send "), 0, "{}", phone.said());
+    nothing_was_restarted(&why, &phone);
+}
+
+/// A start that enters no root has no ssh to send the tool over: with a receiver declared the tool goes through the
+/// image's shell, and the plan needs no `[install.partition_root]` for it.
+#[test]
+fn a_start_that_enters_no_root_takes_the_tool_through_the_images_shell() {
+    let work = work("no-root");
+    let declared = declaration_with(&work, RECEIVER);
+    let declared = without(
+        &without(&declared, "[install.partition_root]"),
+        "[install.root_connection]",
+    );
+    let text = plan_of(&work, &declared);
+    assert!(!text.contains("[install.partition_root]"), "{text}");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let (r, _) = run_text(&text, &mut phone);
+    r.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!(phone.sent["/tmp/walleye-reboot"], TOOL);
+    assert_eq!(phone.count("switch_root"), 0, "{}", phone.said());
+    assert_eq!(phone.count("ssh"), 0, "{}", phone.said());
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+    // without a receiver the same plan is refused, its words naming the receiver as the other way
+    let declared = declaration_with(&work, "");
+    let declared = without(
+        &without(&declared, "[install.partition_root]"),
+        "[install.root_connection]",
+    );
+    let why = steps_plan_text_for_image(&declared, &work.packed(), Some(IMAGE))
+        .expect_err("a plan was made");
+    assert!(
+        why.contains("needs [install.partition_root]") && why.contains("receiver"),
+        "{why}"
+    );
+}
+
+/// A handover whose line lost its answer and did not happen leaves the image's shell alive: the root's ssh is tried
+/// first, as the way back sent from the ramdisk does, and the image's shell where that does not take.
+#[test]
+fn a_handover_that_did_not_happen_sends_the_tool_through_the_image_shell_after_the_ssh_did_not_take(
+) {
+    let work = work("handover-lost");
+    let faults = Faults {
+        switch_root_answer_is_lost: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run_text(&plan_text_with(&work, RECEIVER), &mut phone)
+        .0
+        .expect_err("the run went on");
+    assert!(
+        why.contains("the root's sshd at root@172.16.43.1:22 did not answer after the handover")
+            && why.contains(
+                "the device reached its bootloader by `/tmp/walleye-reboot --command bootloader`"
+            )
+            && why.contains("through the image's own shell")
+            && why.contains("the device is back"),
+        "{why}"
+    );
+    let order = [
+        phone.pos("ssh send:"),
+        phone.pos("shell: ( nc -l -p 9002 > /tmp/walleye-reboot;"),
+        phone.pos("shell: /tmp/walleye-reboot --command bootloader"),
+        phone.pos("back on:"),
+    ];
+    assert!(order.is_sorted(), "{order:?}\n{}", phone.said());
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn where_the_ssh_and_the_image_shell_both_fail_the_error_names_both() {
+    let work = work("both-fail");
+    let faults = Faults {
+        switch_root_answer_is_lost: true,
+        tool_arrives_changed: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run_text(&plan_text_with(&work, RECEIVER), &mut phone)
+        .0
+        .expect_err("the run went on");
+    assert!(
+        why.contains("ssh did not answer")
+            && why.contains("from the image's shell too")
+            && why.contains("it is not run"),
+        "{why}"
+    );
+    assert_eq!(phone.count("--command bootloader"), 0, "{}", phone.said());
+    nothing_was_restarted(&why, &phone);
+}
+
+#[test]
+fn a_port_without_a_receiver_or_a_receiver_without_a_port_is_refused() {
+    let work = work("half-receiver");
+    let text = plan_text_with(&work, RECEIVER);
+    for (half, missing) in [
+        (text.replace("receive = \"nc -l -p 9002\"\n", ""), "receive"),
+        (text.replace("port = 9002\n", ""), "port"),
+    ] {
+        assert_ne!(half, text);
+        let why = refused(&half);
+        assert!(
+            why.contains("[install.way_back.to_bootloader]")
+                && why.contains(&format!("needs {missing}")),
+            "{why}"
+        );
+    }
+    // and pack refuses the same from the device.toml
+    let declared = declaration_with(&work, "port = 9002\n");
+    let why = steps_plan_text_for_image(&declared, &work.packed(), Some(IMAGE))
+        .expect_err("a plan was made");
+    assert!(why.contains("needs receive"), "{why}");
+    // the receiver is one command line of words, as a push's
+    let open = declaration_with(&work, "port = 9002\nreceive = \"nc -l 'x\"\n");
+    let why =
+        steps_plan_text_for_image(&open, &work.packed(), Some(IMAGE)).expect_err("a plan was made");
+    assert!(why.contains("receive") && why.contains("quotes"), "{why}");
+}
+
+#[test]
+fn the_dry_run_says_the_way_through_the_images_shell_beside_the_ssh_one() {
+    let work = work("dry-receiver");
+    let plan = work.dir.join("install-steps.toml");
+    std::fs::write(&plan, plan_text_with(&work, RECEIVER)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["install", "now", "--dry-run", "--plan"])
+        .arg(&plan)
+        .output()
+        .expect("osfact runs");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the dry run failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let back = said
+        .lines()
+        .find(|l| l.contains("way back once the device was started"))
+        .unwrap_or_else(|| panic!("no way back line in:\n{said}"));
+    for needle in [
+        "over ssh to root@172.16.43.1:22",
+        "through the started image's own shell",
+        "port 9002",
+        "nc -l -p 9002",
+        "/tmp/walleye-reboot",
+        hex(TOOL).as_str(),
+        "/tmp/walleye-reboot --command bootloader",
+    ] {
+        assert!(back.contains(needle), "no `{needle}` in: {back}");
+    }
 }
 
 /// Item osfact-a-failing-switch-root-says-nothing: a switch_root that ends with another status than 0 at once -

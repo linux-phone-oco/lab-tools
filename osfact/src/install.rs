@@ -1230,34 +1230,13 @@ fn push(s: &Step, m: &Image, d: &mut dyn Device) -> Result<(), String> {
             m.file, m.sha256
         ));
     }
-    let say = |what: &str, v: Result<String, String>| v.map_err(|e| format!("{what}: {e}"));
-    let to_q = say("to", path(to))?;
-    let status = say("to", path(&format!("{to}.status")))?;
-    let receive = say("receive", command_line(receive))?;
-    d.shell(&format!("rm -f {status} {to_q}"), 5)?;
-    d.shell(&receiver_line(&receive, &to_q, &status), 5)?;
-    d.send(port, &m.file, wait)?;
-    let until = Instant::now() + Duration::from_secs(wait.into());
-    loop {
-        let got = d.shell(&format!("cat {status}"), 5)?;
-        match number_line(&got.text) {
-            Some(0) => break,
-            Some(n) => return Err(format!("the receiver ended with status {n}")),
-            None if Instant::now() >= until => {
-                return Err(format!(
-                    "the receiver did not end within {wait} s of the push"
-                ))
-            }
-            None => std::thread::sleep(Duration::from_secs(1)),
-        }
+    let there = Receiver {
+        port,
+        receive,
+        to,
+        wait,
     }
-    let got = d.shell(&format!("sha256sum {to_q}"), 60)?;
-    let there = digest_in(&got.text).ok_or_else(|| {
-        format!(
-            "sha256sum on the device said no digest: {}",
-            got.text.trim()
-        )
-    })?;
+    .take(d, &m.file)?;
     if there != m.sha256 {
         return Err(format!(
             "sha256 on the device is {there}, the packed image's is {}",
@@ -1265,6 +1244,55 @@ fn push(s: &Step, m: &Image, d: &mut dyn Device) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// A receiver the booted image's own shell runs and the port it listens on: what a push step and the tool that
+/// reaches the bootloader (`[install.way_back.to_bootloader]`) both declare to put a host file on the device.
+pub(crate) struct Receiver<'a> {
+    /// The device's port the receiver listens on.
+    pub(crate) port: u16,
+    /// The receiver's command, its standard output written to `to`.
+    pub(crate) receive: &'a str,
+    /// Where the receiver writes the file on the device.
+    pub(crate) to: &'a str,
+    /// The seconds the whole send may take to end.
+    pub(crate) wait: u32,
+}
+
+impl Receiver<'_> {
+    /// The receiver is started on the device (its end noted in a status file), the file is sent, and what the device
+    /// holds is hashed on the device: its sha256, for the caller to hold to the one it declared.
+    pub(crate) fn take(&self, d: &mut dyn Device, file: &str) -> Result<String, String> {
+        let say = |what: &str, v: Result<String, String>| v.map_err(|e| format!("{what}: {e}"));
+        let to = say("to", path(self.to))?;
+        let status = say("to", path(&format!("{}.status", self.to)))?;
+        let receive = say("receive", command_line(self.receive))?;
+        d.shell(&format!("rm -f {status} {to}"), 5)?;
+        d.shell(&receiver_line(&receive, &to, &status), 5)?;
+        let wait = self.wait;
+        d.send(self.port, file, wait)?;
+        let until = Instant::now() + Duration::from_secs(wait.into());
+        loop {
+            let got = d.shell(&format!("cat {status}"), 5)?;
+            match number_line(&got.text) {
+                Some(0) => break,
+                Some(n) => return Err(format!("the receiver ended with status {n}")),
+                None if Instant::now() >= until => {
+                    return Err(format!(
+                        "the receiver did not end within {wait} s of the push"
+                    ))
+                }
+                None => std::thread::sleep(Duration::from_secs(1)),
+            }
+        }
+        let got = d.shell(&format!("sha256sum {to}"), 60)?;
+        digest_in(&got.text).ok_or_else(|| {
+            format!(
+                "sha256sum on the device said no digest: {}",
+                got.text.trim()
+            )
+        })
+    }
 }
 
 /// What `enter` runs on the device, as shell lines in order: one place, read by the dry run and by the run.

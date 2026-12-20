@@ -713,7 +713,7 @@
           }
         },
         "to_bootloader": {
-          "description": "Where a declared step starts the device from the slot written: the tool that sends the image it then runs\nto its bootloader (sent over the root's ssh, checked by sha256, run), where the slot is set back before the\nrestart - a restart alone would start the slot written again.",
+          "description": "Where a declared step starts the device from the slot written: the tool that sends the image it then runs\nto its bootloader (sent over the root's ssh, or through the image's own shell where it declares a receiver;\nchecked by sha256, run), where the slot is set back before the restart - a restart alone would start the slot\nwritten again.",
           "anyOf": [
             {
               "$ref": "#/definitions/InstallToBootloader"
@@ -745,6 +745,23 @@
         "command": {
           "description": "The command that sends the device to its bootloader, its words as a command line.",
           "type": "string"
+        },
+        "port": {
+          "description": "With `receive`: the device's port the receiver listens on, in the started image's own shell. Declared where\nthe root may not take over (a partition not named, a mount that fails): the tool is then sent there, as an\n`[install.root]` push is, and not over the root's ssh.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "receive": {
+          "description": "With `port`: the receiver the started image's own shell runs, its command line; its standard output is\nwritten to `to`, as a push step's `receive`.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
