@@ -1,0 +1,2533 @@
+$ lpoco-lab --help
+exit 0
+--- stdout
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+--- stderr
+
+$ lpoco-lab -h
+exit 0
+--- stdout
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+--- stderr
+
+$ lpoco-lab phone --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone [OPTIONS] ACTION
+
+Reach the phone
+
+Actions:
+  find       Print the address that answers
+  sh         Run the commands on standard input as the user
+  root       Run the commands on standard input as root
+  put        Copy a local file to the phone
+  reboot     Reboot, and wait until the phone answers again
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone [OPTIONS] ACTION
+
+Reach the phone
+
+Actions:
+  find       Print the address that answers
+  sh         Run the commands on standard input as the user
+  root       Run the commands on standard input as root
+  put        Copy a local file to the phone
+  reboot     Reboot, and wait until the phone answers again
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone find --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone find [OPTIONS] 
+
+Print the address that answers
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone find -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone find [OPTIONS] 
+
+Print the address that answers
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone sh --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone sh [OPTIONS] 
+
+Run the commands on standard input as the user
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone sh -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone sh [OPTIONS] 
+
+Run the commands on standard input as the user
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone root --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone root [OPTIONS] 
+
+Run the commands on standard input as root
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone root -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone root [OPTIONS] 
+
+Run the commands on standard input as root
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone put --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone put [OPTIONS] LOCAL REMOTE
+
+Copy a local file to the phone
+
+Arguments:
+  LOCAL                      A file on the lab machine.
+  REMOTE                     Where it goes on the phone.
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone put -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone put [OPTIONS] LOCAL REMOTE
+
+Copy a local file to the phone
+
+Arguments:
+  LOCAL                      A file on the lab machine.
+  REMOTE                     Where it goes on the phone.
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone reboot --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone reboot [OPTIONS] 
+
+Reboot, and wait until the phone answers again
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone reboot -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone reboot [OPTIONS] 
+
+Reboot, and wait until the phone answers again
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab flash --help
+exit 0
+--- stdout
+Usage: lpoco-lab flash [OPTIONS] NOW IMAGE BOOTLOADER
+
+Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+  IMAGE                      The image to flash.
+  BOOTLOADER                 The bootloader image.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --as-is                    Bake in nothing but access - to tell an image's fault from ours.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab flash -h
+exit 0
+--- stdout
+Usage: lpoco-lab flash [OPTIONS] NOW IMAGE BOOTLOADER
+
+Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+  IMAGE                      The image to flash.
+  BOOTLOADER                 The bootloader image.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --as-is                    Bake in nothing but access - to tell an image's fault from ours.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab provision --help
+exit 0
+--- stdout
+Usage: lpoco-lab provision [OPTIONS] NOW
+
+Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab provision -h
+exit 0
+--- stdout
+Usage: lpoco-lab provision [OPTIONS] NOW
+
+Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab test --help
+exit 0
+--- stdout
+Usage: lpoco-lab test [OPTIONS] 
+
+Run the device's checks now
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab test -h
+exit 0
+--- stdout
+Usage: lpoco-lab test [OPTIONS] 
+
+Run the device's checks now
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab hear --help
+exit 0
+--- stdout
+Usage: lpoco-lab hear [OPTIONS] 
+
+Listen: play a tone on each speaker and hear it through the lab's microphone
+
+Options:
+  --placed                   The word that the microphone has been placed by the phone (its keeper told, and agreed).
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab hear -h
+exit 0
+--- stdout
+Usage: lpoco-lab hear [OPTIONS] 
+
+Listen: play a tone on each speaker and hear it through the lab's microphone
+
+Options:
+  --placed                   The word that the microphone has been placed by the phone (its keeper told, and agreed).
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab health --help
+exit 0
+--- stdout
+Usage: lpoco-lab health [OPTIONS] 
+
+The checks against everything that worked before; exit 1 on a regression
+
+Options:
+  --hear                     Listen too: play a tone on each speaker and hear it through the lab's microphone.
+  --placed                   The word that the microphone has been placed by the phone (its keeper told, and agreed).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab health -h
+exit 0
+--- stdout
+Usage: lpoco-lab health [OPTIONS] 
+
+The checks against everything that worked before; exit 1 on a regression
+
+Options:
+  --hear                     Listen too: play a tone on each speaker and hear it through the lab's microphone.
+  --placed                   The word that the microphone has been placed by the phone (its keeper told, and agreed).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab gather --help
+exit 0
+--- stdout
+Usage: lpoco-lab gather [OPTIONS] NOW
+
+Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+
+Options:
+  --docs <DOCS>              File into docs at this place instead (default: the lab itself when it has a devicebase.toml, else ../docs).
+  --land                     Land it too: in lpoco-lab's own clone of the lab (and of docs, with --docs or a lab without a base), through `land`.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab gather -h
+exit 0
+--- stdout
+Usage: lpoco-lab gather [OPTIONS] NOW
+
+Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+
+Options:
+  --docs <DOCS>              File into docs at this place instead (default: the lab itself when it has a devicebase.toml, else ../docs).
+  --land                     Land it too: in lpoco-lab's own clone of the lab (and of docs, with --docs or a lab without a base), through `land`.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite --help
+exit 0
+--- stdout
+Usage: lpoco-lab suite [OPTIONS] ACTION
+
+The phone's own health suite: put it on the phone, run it, read its latest report
+
+Actions:
+  put        Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer
+  run        Run it on the phone now, and say what it found; exit 1 when unhealthy
+  latest     The latest report the phone keeps, as it is (JSON lines)
+  off        Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when
+  on         Switch a test on again on the phone
+  list       The phone's tests with their switches, and the conditions it finds out about itself now
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite -h
+exit 0
+--- stdout
+Usage: lpoco-lab suite [OPTIONS] ACTION
+
+The phone's own health suite: put it on the phone, run it, read its latest report
+
+Actions:
+  put        Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer
+  run        Run it on the phone now, and say what it found; exit 1 when unhealthy
+  latest     The latest report the phone keeps, as it is (JSON lines)
+  off        Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when
+  on         Switch a test on again on the phone
+  list       The phone's tests with their switches, and the conditions it finds out about itself now
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite put --help
+exit 0
+--- stdout
+Usage: lpoco-lab suite put [OPTIONS] NOW
+
+Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --runner <FILE>            A runner built elsewhere, copied with the generic checks - to try what is not released yet. (Alone, the built runner is now --built-runner.) Without --runner and --built-runner, the Alpine package (lpoco-health).
+  --built-runner             The runner built (health/build.sh) from the lab-tools this lpoco-lab was built from, whose generic checks it carries.
+  --here                     The lab's checks and manifest as this clone holds them, not as its main has them - to try a check before it lands.
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite put -h
+exit 0
+--- stdout
+Usage: lpoco-lab suite put [OPTIONS] NOW
+
+Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --runner <FILE>            A runner built elsewhere, copied with the generic checks - to try what is not released yet. (Alone, the built runner is now --built-runner.) Without --runner and --built-runner, the Alpine package (lpoco-health).
+  --built-runner             The runner built (health/build.sh) from the lab-tools this lpoco-lab was built from, whose generic checks it carries.
+  --here                     The lab's checks and manifest as this clone holds them, not as its main has them - to try a check before it lands.
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite run --help
+exit 0
+--- stdout
+Usage: lpoco-lab suite run [OPTIONS] 
+
+Run it on the phone now, and say what it found; exit 1 when unhealthy
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite run -h
+exit 0
+--- stdout
+Usage: lpoco-lab suite run [OPTIONS] 
+
+Run it on the phone now, and say what it found; exit 1 when unhealthy
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite latest --help
+exit 0
+--- stdout
+Usage: lpoco-lab suite latest [OPTIONS] 
+
+The latest report the phone keeps, as it is (JSON lines)
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite latest -h
+exit 0
+--- stdout
+Usage: lpoco-lab suite latest [OPTIONS] 
+
+The latest report the phone keeps, as it is (JSON lines)
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite off --help
+exit 0
+--- stdout
+Usage: lpoco-lab suite off [OPTIONS] TEST
+
+Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --reason <REASON>          Why: a test is never switched off without one.
+  --by <BY>                  Who asks (devlab by default).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite off -h
+exit 0
+--- stdout
+Usage: lpoco-lab suite off [OPTIONS] TEST
+
+Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --reason <REASON>          Why: a test is never switched off without one.
+  --by <BY>                  Who asks (devlab by default).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite on --help
+exit 0
+--- stdout
+Usage: lpoco-lab suite on [OPTIONS] TEST
+
+Switch a test on again on the phone
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite on -h
+exit 0
+--- stdout
+Usage: lpoco-lab suite on [OPTIONS] TEST
+
+Switch a test on again on the phone
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite list --help
+exit 0
+--- stdout
+Usage: lpoco-lab suite list [OPTIONS] 
+
+The phone's tests with their switches, and the conditions it finds out about itself now
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab suite list -h
+exit 0
+--- stdout
+Usage: lpoco-lab suite list [OPTIONS] 
+
+The phone's tests with their switches, and the conditions it finds out about itself now
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab mcp --help
+exit 0
+--- stdout
+Usage: lpoco-lab mcp [OPTIONS] 
+
+lpoco-lab's door for agents: an MCP server on standard input and output
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab mcp -h
+exit 0
+--- stdout
+Usage: lpoco-lab mcp [OPTIONS] 
+
+lpoco-lab's door for agents: an MCP server on standard input and output
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab watch --help
+exit 0
+--- stdout
+Usage: lpoco-lab watch [OPTIONS] 
+
+Watch the phone: health after every boot, silent when well, a journal line when not
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab watch -h
+exit 0
+--- stdout
+Usage: lpoco-lab watch [OPTIONS] 
+
+Watch the phone: health after every boot, silent when well, a journal line when not
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot --help
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot [OPTIONS] ACTION
+
+The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+
+Actions:
+  state      Whether it is in fastboot now, and what its bootloader says of itself (read only)
+  getvar     One bootloader variable (read only)
+  boot       Boot an Android boot image from memory (say `now`): nothing is written; it says where the phone went and what the bootloader did to the slots' flags
+  reboot     Leave fastboot to the active slot (say `now`), or with --bootloader come back into fastboot
+  set-active Make SLOT (a or b) the active one (say `now`): metadata only, and only where the manifest says [fastboot] slot_switch = true
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot -h
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot [OPTIONS] ACTION
+
+The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+
+Actions:
+  state      Whether it is in fastboot now, and what its bootloader says of itself (read only)
+  getvar     One bootloader variable (read only)
+  boot       Boot an Android boot image from memory (say `now`): nothing is written; it says where the phone went and what the bootloader did to the slots' flags
+  reboot     Leave fastboot to the active slot (say `now`), or with --bootloader come back into fastboot
+  set-active Make SLOT (a or b) the active one (say `now`): metadata only, and only where the manifest says [fastboot] slot_switch = true
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot state --help
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot state [OPTIONS] 
+
+Whether it is in fastboot now, and what its bootloader says of itself (read only)
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot state -h
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot state [OPTIONS] 
+
+Whether it is in fastboot now, and what its bootloader says of itself (read only)
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot getvar --help
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot getvar [OPTIONS] NAME
+
+One bootloader variable (read only)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot getvar -h
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot getvar [OPTIONS] NAME
+
+One bootloader variable (read only)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot boot --help
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot boot [OPTIONS] NOW IMAGE
+
+Boot an Android boot image from memory (say `now`): nothing is written; it says where the phone went and what the bootloader did to the slots' flags
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  IMAGE                      The Android boot image to boot from memory.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot boot -h
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot boot [OPTIONS] NOW IMAGE
+
+Boot an Android boot image from memory (say `now`): nothing is written; it says where the phone went and what the bootloader did to the slots' flags
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  IMAGE                      The Android boot image to boot from memory.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot reboot --help
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot reboot [OPTIONS] NOW
+
+Leave fastboot to the active slot (say `now`), or with --bootloader come back into fastboot
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --bootloader               Come back into fastboot instead of leaving it.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot reboot -h
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot reboot [OPTIONS] NOW
+
+Leave fastboot to the active slot (say `now`), or with --bootloader come back into fastboot
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --bootloader               Come back into fastboot instead of leaving it.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot set-active --help
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot set-active [OPTIONS] NOW SLOT
+
+Make SLOT (a or b) the active one (say `now`): metadata only, and only where the manifest says [fastboot] slot_switch = true
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  SLOT                       The slot to make active: a or b.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab fastboot set-active -h
+exit 0
+--- stdout
+Usage: lpoco-lab fastboot set-active [OPTIONS] NOW SLOT
+
+Make SLOT (a or b) the active one (say `now`): metadata only, and only where the manifest says [fastboot] slot_switch = true
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  SLOT                       The slot to make active: a or b.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper --help
+exit 0
+--- stdout
+Usage: lpoco-lab keeper [OPTIONS] ACTION
+
+The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+
+Actions:
+  take       Take the lease (exit 1, saying who holds it, while another keeper is live)
+  renew      Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
+  release    Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
+  status     Who keeps the phone now; or free
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper -h
+exit 0
+--- stdout
+Usage: lpoco-lab keeper [OPTIONS] ACTION
+
+The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+
+Actions:
+  take       Take the lease (exit 1, saying who holds it, while another keeper is live)
+  renew      Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
+  release    Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
+  status     Who keeps the phone now; or free
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper take --help
+exit 0
+--- stdout
+Usage: lpoco-lab keeper take [OPTIONS] NAME
+
+Take the lease (exit 1, saying who holds it, while another keeper is live)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper take -h
+exit 0
+--- stdout
+Usage: lpoco-lab keeper take [OPTIONS] NAME
+
+Take the lease (exit 1, saying who holds it, while another keeper is live)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper renew --help
+exit 0
+--- stdout
+Usage: lpoco-lab keeper renew [OPTIONS] NAME
+
+Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper renew -h
+exit 0
+--- stdout
+Usage: lpoco-lab keeper renew [OPTIONS] NAME
+
+Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper release --help
+exit 0
+--- stdout
+Usage: lpoco-lab keeper release [OPTIONS] NAME
+
+Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper release -h
+exit 0
+--- stdout
+Usage: lpoco-lab keeper release [OPTIONS] NAME
+
+Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper status --help
+exit 0
+--- stdout
+Usage: lpoco-lab keeper status [OPTIONS] 
+
+Who keeps the phone now; or free
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab keeper status -h
+exit 0
+--- stdout
+Usage: lpoco-lab keeper status [OPTIONS] 
+
+Who keeps the phone now; or free
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard --help
+exit 0
+--- stdout
+Usage: lpoco-lab guard [OPTIONS] ACTION
+
+The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+
+Actions:
+  tool       PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard -h
+exit 0
+--- stdout
+Usage: lpoco-lab guard [OPTIONS] ACTION
+
+The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+
+Actions:
+  tool       PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard tool --help
+exit 0
+--- stdout
+Usage: lpoco-lab guard tool [OPTIONS] 
+
+PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard tool -h
+exit 0
+--- stdout
+Usage: lpoco-lab guard tool [OPTIONS] 
+
+PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel --help
+exit 0
+--- stdout
+Usage: lpoco-lab kernel [OPTIONS] ACTION
+
+A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Actions:
+  install    Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+  try        Reboot into it once, with another device tree (--dtb) or more kernel options (--cmdline); any later boot is stock (or the kept kernel)
+  log        What a timed-out try left on the boot partition
+  remove     Remove it and its modules
+  keep       Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself
+  unkeep     Give the default back to stock (say `now`); the kernel stays installed
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel -h
+exit 0
+--- stdout
+Usage: lpoco-lab kernel [OPTIONS] ACTION
+
+A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Actions:
+  install    Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+  try        Reboot into it once, with another device tree (--dtb) or more kernel options (--cmdline); any later boot is stock (or the kept kernel)
+  log        What a timed-out try left on the boot partition
+  remove     Remove it and its modules
+  keep       Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself
+  unkeep     Give the default back to stock (say `now`); the kernel stays installed
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel install --help
+exit 0
+--- stdout
+Usage: lpoco-lab kernel install [OPTIONS] NAME VMLINUZ DTB MODULES
+
+Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  VMLINUZ                    The kernel image (EFI) on the lab machine.
+  DTB                        The device tree on the lab machine.
+  MODULES                    A tar.gz holding lib/modules/RELEASE.
+
+Options:
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel install -h
+exit 0
+--- stdout
+Usage: lpoco-lab kernel install [OPTIONS] NAME VMLINUZ DTB MODULES
+
+Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  VMLINUZ                    The kernel image (EFI) on the lab machine.
+  DTB                        The device tree on the lab machine.
+  MODULES                    A tar.gz holding lib/modules/RELEASE.
+
+Options:
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel try --help
+exit 0
+--- stdout
+Usage: lpoco-lab kernel try [OPTIONS] NAME
+
+Reboot into it once, with another device tree (--dtb) or more kernel options (--cmdline); any later boot is stock (or the kept kernel)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel try -h
+exit 0
+--- stdout
+Usage: lpoco-lab kernel try [OPTIONS] NAME
+
+Reboot into it once, with another device tree (--dtb) or more kernel options (--cmdline); any later boot is stock (or the kept kernel)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel log --help
+exit 0
+--- stdout
+Usage: lpoco-lab kernel log [OPTIONS] 
+
+What a timed-out try left on the boot partition
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel log -h
+exit 0
+--- stdout
+Usage: lpoco-lab kernel log [OPTIONS] 
+
+What a timed-out try left on the boot partition
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel remove --help
+exit 0
+--- stdout
+Usage: lpoco-lab kernel remove [OPTIONS] NAME
+
+Remove it and its modules
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel remove -h
+exit 0
+--- stdout
+Usage: lpoco-lab kernel remove [OPTIONS] NAME
+
+Remove it and its modules
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel keep --help
+exit 0
+--- stdout
+Usage: lpoco-lab kernel keep [OPTIONS] NAME NOW
+
+Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel keep -h
+exit 0
+--- stdout
+Usage: lpoco-lab kernel keep [OPTIONS] NAME NOW
+
+Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel unkeep --help
+exit 0
+--- stdout
+Usage: lpoco-lab kernel unkeep [OPTIONS] NAME NOW
+
+Give the default back to stock (say `now`); the kernel stays installed
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab kernel unkeep -h
+exit 0
+--- stdout
+Usage: lpoco-lab kernel unkeep [OPTIONS] NAME NOW
+
+Give the default back to stock (say `now`); the kernel stays installed
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab 
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: a command is needed
+
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+
+
+$ lpoco-lab phone
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: an action is needed
+
+Usage: lpoco-lab phone [OPTIONS] ACTION
+
+Reach the phone
+
+Actions:
+  find       Print the address that answers
+  sh         Run the commands on standard input as the user
+  root       Run the commands on standard input as root
+  put        Copy a local file to the phone
+  reboot     Reboot, and wait until the phone answers again
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab bogus
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: command (from argument) is `bogus`, which is invalid: accepted: phone, flash, provision, test, hear, health, gather, suite, mcp, watch, fastboot, keeper, job, guard, kernel, manifest
+
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+
+
+$ lpoco-lab phone bogus
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: unrecognized command 'phone bogus'
+
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+
+
+$ lpoco-lab phone --bogus
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --bogus is not a declared flag
+
+Usage: lpoco-lab phone [OPTIONS] ACTION
+
+Reach the phone
+
+Actions:
+  find       Print the address that answers
+  sh         Run the commands on standard input as the user
+  root       Run the commands on standard input as root
+  put        Copy a local file to the phone
+  reboot     Reboot, and wait until the phone answers again
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab --device
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --device needs a value
+
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+
+
+$ lpoco-lab --device x
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: a command is needed
+
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+
+
+$ lpoco-lab test --no-such-flag
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --no-such-flag is not a declared flag
+
+Usage: lpoco-lab test [OPTIONS] 
+
+Run the device's checks now
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab suite put now --runner
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --runner needs a value
+
+Usage: lpoco-lab suite put [OPTIONS] NOW
+
+Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --runner <FILE>            A runner built elsewhere, copied with the generic checks - to try what is not released yet. (Alone, the built runner is now --built-runner.) Without --runner and --built-runner, the Alpine package (lpoco-health).
+  --built-runner             The runner built (health/build.sh) from the lab-tools this lpoco-lab was built from, whose generic checks it carries.
+  --here                     The lab's checks and manifest as this clone holds them, not as its main has them - to try a check before it lands.
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab phone find --dtb x
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --dtb does not apply to `phone` (it applies to: flash, kernel)
+
+Usage: lpoco-lab phone find [OPTIONS] 
+
+Print the address that answers
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab fastboot state --bootloader
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --bootloader does not apply to fastboot state
+
+Usage: lpoco-lab fastboot state [OPTIONS] 
+
+Whether it is in fastboot now, and what its bootloader says of itself (read only)
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab suite on t --reason x
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --reason does not apply to suite on
+
+Usage: lpoco-lab suite on [OPTIONS] TEST
+
+Switch a test on again on the phone
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel install n v d m --dtb x
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --dtb does not apply to kernel install
+
+Usage: lpoco-lab kernel install [OPTIONS] NAME VMLINUZ DTB MODULES
+
+Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  VMLINUZ                    The kernel image (EFI) on the lab machine.
+  DTB                        The device tree on the lab machine.
+  MODULES                    A tar.gz holding lib/modules/RELEASE.
+
+Options:
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab phone put a b c
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: unexpected argument 'c'
+
+Usage: lpoco-lab phone put [OPTIONS] LOCAL REMOTE
+
+Copy a local file to the phone
+
+Arguments:
+  LOCAL                      A file on the lab machine.
+  REMOTE                     Where it goes on the phone.
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab test x
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: unexpected argument 'x'
+
+Usage: lpoco-lab test [OPTIONS] 
+
+Run the device's checks now
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab phone find x
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: unexpected argument 'x'
+
+Usage: lpoco-lab phone find [OPTIONS] 
+
+Print the address that answers
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel keep k now x
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: unexpected argument 'x'
+
+Usage: lpoco-lab kernel keep [OPTIONS] NAME NOW
+
+Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab suite put now --runner a --built-runner
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --runner FILE and --built-runner are two ways to say which runner: say one
+
+Usage: lpoco-lab suite put [OPTIONS] NOW
+
+Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --runner <FILE>            A runner built elsewhere, copied with the generic checks - to try what is not released yet. (Alone, the built runner is now --built-runner.) Without --runner and --built-runner, the Alpine package (lpoco-health).
+  --built-runner             The runner built (health/build.sh) from the lab-tools this lpoco-lab was built from, whose generic checks it carries.
+  --here                     The lab's checks and manifest as this clone holds them, not as its main has them - to try a check before it lands.
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab suite off t
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --reason is needed: a test is never switched off without one
+
+Usage: lpoco-lab suite off [OPTIONS] TEST
+
+Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --reason <REASON>          Why: a test is never switched off without one.
+  --by <BY>                  Who asks (devlab by default).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab phone put
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument LOCAL is needed
+
+Usage: lpoco-lab phone put [OPTIONS] LOCAL REMOTE
+
+Copy a local file to the phone
+
+Arguments:
+  LOCAL                      A file on the lab machine.
+  REMOTE                     Where it goes on the phone.
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab phone put a
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument REMOTE is needed
+
+Usage: lpoco-lab phone put [OPTIONS] LOCAL REMOTE
+
+Copy a local file to the phone
+
+Arguments:
+  LOCAL                      A file on the lab machine.
+  REMOTE                     Where it goes on the phone.
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab flash
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab flash [OPTIONS] NOW IMAGE BOOTLOADER
+
+Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+  IMAGE                      The image to flash.
+  BOOTLOADER                 The bootloader image.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --as-is                    Bake in nothing but access - to tell an image's fault from ours.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab flash now
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument IMAGE is needed
+
+Usage: lpoco-lab flash [OPTIONS] NOW IMAGE BOOTLOADER
+
+Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+  IMAGE                      The image to flash.
+  BOOTLOADER                 The bootloader image.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --as-is                    Bake in nothing but access - to tell an image's fault from ours.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab flash now i
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument BOOTLOADER is needed
+
+Usage: lpoco-lab flash [OPTIONS] NOW IMAGE BOOTLOADER
+
+Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+  IMAGE                      The image to flash.
+  BOOTLOADER                 The bootloader image.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --as-is                    Bake in nothing but access - to tell an image's fault from ours.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab provision
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab provision [OPTIONS] NOW
+
+Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab gather
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab gather [OPTIONS] NOW
+
+Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+
+Arguments:
+  NOW                        The word `now`: it changes the phone or this lab, so it is said.
+
+Options:
+  --docs <DOCS>              File into docs at this place instead (default: the lab itself when it has a devicebase.toml, else ../docs).
+  --land                     Land it too: in lpoco-lab's own clone of the lab (and of docs, with --docs or a lab without a base), through `land`.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab suite put
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab suite put [OPTIONS] NOW
+
+Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --runner <FILE>            A runner built elsewhere, copied with the generic checks - to try what is not released yet. (Alone, the built runner is now --built-runner.) Without --runner and --built-runner, the Alpine package (lpoco-health).
+  --built-runner             The runner built (health/build.sh) from the lab-tools this lpoco-lab was built from, whose generic checks it carries.
+  --here                     The lab's checks and manifest as this clone holds them, not as its main has them - to try a check before it lands.
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab suite off
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument TEST is needed
+
+Usage: lpoco-lab suite off [OPTIONS] TEST
+
+Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --reason <REASON>          Why: a test is never switched off without one.
+  --by <BY>                  Who asks (devlab by default).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab suite on
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument TEST is needed
+
+Usage: lpoco-lab suite on [OPTIONS] TEST
+
+Switch a test on again on the phone
+
+Arguments:
+  TEST                       The phone's test to switch (suite list says them).
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab fastboot getvar
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab fastboot getvar [OPTIONS] NAME
+
+One bootloader variable (read only)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab fastboot boot
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab fastboot boot [OPTIONS] NOW IMAGE
+
+Boot an Android boot image from memory (say `now`): nothing is written; it says where the phone went and what the bootloader did to the slots' flags
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  IMAGE                      The Android boot image to boot from memory.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab fastboot boot now
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument IMAGE is needed
+
+Usage: lpoco-lab fastboot boot [OPTIONS] NOW IMAGE
+
+Boot an Android boot image from memory (say `now`): nothing is written; it says where the phone went and what the bootloader did to the slots' flags
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  IMAGE                      The Android boot image to boot from memory.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab fastboot reboot
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab fastboot reboot [OPTIONS] NOW
+
+Leave fastboot to the active slot (say `now`), or with --bootloader come back into fastboot
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+
+Options:
+  --bootloader               Come back into fastboot instead of leaving it.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab fastboot set-active
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab fastboot set-active [OPTIONS] NOW SLOT
+
+Make SLOT (a or b) the active one (say `now`): metadata only, and only where the manifest says [fastboot] slot_switch = true
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  SLOT                       The slot to make active: a or b.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab fastboot set-active now
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument SLOT is needed
+
+Usage: lpoco-lab fastboot set-active [OPTIONS] NOW SLOT
+
+Make SLOT (a or b) the active one (say `now`): metadata only, and only where the manifest says [fastboot] slot_switch = true
+
+Arguments:
+  NOW                        The word `now`: it changes the phone, so it is said.
+  SLOT                       The slot to make active: a or b.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab job start
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab job start [OPTIONS] NAME SCRIPT
+
+Run the executable SCRIPT as the unit lpoco-job-NAME (a name already claimed is refused until `job stop`)
+
+Arguments:
+  NAME                       The job's name: letters, digits, '.', '_' and '-'; its unit is lpoco-job-NAME.
+  SCRIPT                     The executable the job runs; its output is the job's log.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab job start n
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument SCRIPT is needed
+
+Usage: lpoco-lab job start [OPTIONS] NAME SCRIPT
+
+Run the executable SCRIPT as the unit lpoco-job-NAME (a name already claimed is refused until `job stop`)
+
+Arguments:
+  NAME                       The job's name: letters, digits, '.', '_' and '-'; its unit is lpoco-job-NAME.
+  SCRIPT                     The executable the job runs; its output is the job's log.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab job status
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab job status [OPTIONS] NAME
+
+How the job stands: running since T, finished ok, failed (exit N), or not found
+
+Arguments:
+  NAME                       The job's name: letters, digits, '.', '_' and '-'; its unit is lpoco-job-NAME.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab job log
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab job log [OPTIONS] NAME
+
+The output of the job's current run, from the journal
+
+Arguments:
+  NAME                       The job's name: letters, digits, '.', '_' and '-'; its unit is lpoco-job-NAME.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab job stop
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab job stop [OPTIONS] NAME
+
+End the job if it runs, and free its name
+
+Arguments:
+  NAME                       The job's name: letters, digits, '.', '_' and '-'; its unit is lpoco-job-NAME.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab keeper take
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab keeper take [OPTIONS] NAME
+
+Take the lease (exit 1, saying who holds it, while another keeper is live)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab keeper renew
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab keeper renew [OPTIONS] NAME
+
+Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab keeper release
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab keeper release [OPTIONS] NAME
+
+Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel install
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab kernel install [OPTIONS] NAME VMLINUZ DTB MODULES
+
+Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  VMLINUZ                    The kernel image (EFI) on the lab machine.
+  DTB                        The device tree on the lab machine.
+  MODULES                    A tar.gz holding lib/modules/RELEASE.
+
+Options:
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel install n
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument VMLINUZ is needed
+
+Usage: lpoco-lab kernel install [OPTIONS] NAME VMLINUZ DTB MODULES
+
+Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  VMLINUZ                    The kernel image (EFI) on the lab machine.
+  DTB                        The device tree on the lab machine.
+  MODULES                    A tar.gz holding lib/modules/RELEASE.
+
+Options:
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel install n v
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument DTB is needed
+
+Usage: lpoco-lab kernel install [OPTIONS] NAME VMLINUZ DTB MODULES
+
+Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  VMLINUZ                    The kernel image (EFI) on the lab machine.
+  DTB                        The device tree on the lab machine.
+  MODULES                    A tar.gz holding lib/modules/RELEASE.
+
+Options:
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel install n v d
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument MODULES is needed
+
+Usage: lpoco-lab kernel install [OPTIONS] NAME VMLINUZ DTB MODULES
+
+Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  VMLINUZ                    The kernel image (EFI) on the lab machine.
+  DTB                        The device tree on the lab machine.
+  MODULES                    A tar.gz holding lib/modules/RELEASE.
+
+Options:
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel try
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab kernel try [OPTIONS] NAME
+
+Reboot into it once, with another device tree (--dtb) or more kernel options (--cmdline); any later boot is stock (or the kept kernel)
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --dtb <DTB>                A device tree to put in the image's place for it (flash), or to boot NAME's kernel and modules with, once, as the entry NAME-dt (kernel try).
+  --cmdline <CMDLINE>        Extra kernel options for this entry only (e.g. dyndbg="file drivers/soundwire/* +p").
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel remove
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab kernel remove [OPTIONS] NAME
+
+Remove it and its modules
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel keep
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab kernel keep [OPTIONS] NAME NOW
+
+Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel keep k
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab kernel keep [OPTIONS] NAME NOW
+
+Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel unkeep
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NAME is needed
+
+Usage: lpoco-lab kernel unkeep [OPTIONS] NAME NOW
+
+Give the default back to stock (say `now`); the kernel stays installed
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab kernel unkeep k
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument NOW is needed
+
+Usage: lpoco-lab kernel unkeep [OPTIONS] NAME NOW
+
+Give the default back to stock (say `now`); the kernel stays installed
+
+Arguments:
+  NAME                       The kernel entry's name, the keeper's, or the bootloader variable's.
+  NOW                        The word `now`: it changes which kernel the phone boots.
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab bogus --help
+exit 0
+--- stdout
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+--- stderr
+
+$ lpoco-lab phone bogus -h
+exit 0
+--- stdout
+Usage: lpoco-lab [OPTIONS] COMMAND
+
+The device lab for Linux phones, for any device from its manifest
+
+Commands:
+  phone      Reach the phone
+  flash      Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted
+  provision  Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)
+  test       Run the device's checks now
+  hear       Listen: play a tone on each speaker and hear it through the lab's microphone
+  health     The checks against everything that worked before; exit 1 on a regression
+  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  suite      The phone's own health suite: put it on the phone, run it, read its latest report
+  mcp        lpoco-lab's door for agents: an MCP server on standard input and output
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
+  keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
+  job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
+  guard      The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)
+  manifest   The device manifest as the host reads it (needs no phone, no state)
+  kernel     A test kernel beside the stock one: tried once, falls back to stock by itself
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+  -V, --version              Print the version (the lpoco family's one version) and stop.
+
+Environment:
+  PHONE_PASS                 The phone user's password, when ssh keys are not set up yet (a private file's value, never in a repository).
+  DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
+  LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
+  HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+--- stderr
+

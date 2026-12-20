@@ -1,78 +1,66 @@
 //! lpoco-lab's invocation surface, declared once with argenv: its commands, their arguments and the
 //! environment variables it reads (backlog lpoco-lab-argenv; devlab is the same program under its old
-//! name). The words are the ones clap gave it; the dispatcher in main.rs builds its commands from this.
+//! name). The words are the ones clap gave it; the dispatcher in main.rs acts on the commands built here.
 //!
 //! argenv reads one level of subcommand: the first word is the command (`phone`, `kernel`, ...), and
 //! for a command with actions the second word is its action, the rest positionals scoped to the
-//! command. `TREE` says which action takes which of the declared inputs, and is what `--help` prints
-//! and the dispatcher checks the count of arguments against; a test checks every name in it is declared.
+//! command. `TREE` is where each command is declared once: a row holds its words, what `--help`
+//! prints, the inputs it takes and the `Cmd` it builds from them - so a row cannot be written without
+//! its command. What `cargo test` holds (the tests below, and tests/parses.txt): every name a row lists
+//! is declared, at the position and scope the row says; each row reads what it lists; every variant of
+//! `Cmd` and its action enums is built by some row; and each command line builds exactly the `Cmd` it
+//! built before the tree was declared once. The build refuses (`-D warnings`) a variant nothing builds.
+//! argenv (0.4) has no tree of commands mapped to an enum of its own, so this is the local structure.
 
+use crate::command::{
+    Cmd, FastbootCmd, GuardCmd, JobCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
+};
 use argenv_resolve::*;
+use std::path::PathBuf;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Command {
-    Phone,
-    Flash,
-    Provision,
-    Test,
-    Hear,
-    Health,
-    Gather,
-    Suite,
-    Mcp,
-    Watch,
-    Fastboot,
-    Keeper,
-    Job,
-    Guard,
-    Kernel,
-    Manifest,
+/// The commands, each with the word that says it: the enum, `TOKENS` and the reading of a word, from one list.
+macro_rules! commands {
+    ($($variant:ident = $token:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Command {
+            $($variant),+
+        }
+
+        impl Command {
+            pub const TOKENS: &'static [&'static str] = &[$($token),+];
+            #[cfg(test)]
+            pub const ALL: &'static [Command] = &[$(Command::$variant),+];
+        }
+
+        impl FromRaw for Command {
+            fn from_raw(s: &str) -> Option<Command> {
+                match s.trim() {
+                    $($token => Some(Command::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
 }
 
-impl Command {
-    pub const TOKENS: &'static [&'static str] = &[
-        "phone",
-        "flash",
-        "provision",
-        "test",
-        "hear",
-        "health",
-        "gather",
-        "suite",
-        "mcp",
-        "watch",
-        "fastboot",
-        "keeper",
-        "job",
-        "guard",
-        "kernel",
-        "manifest",
-    ];
-}
-
-impl FromRaw for Command {
-    fn from_raw(s: &str) -> Option<Command> {
-        Some(match s.trim() {
-            "phone" => Command::Phone,
-            "flash" => Command::Flash,
-            "provision" => Command::Provision,
-            "test" => Command::Test,
-            "hear" => Command::Hear,
-            "health" => Command::Health,
-            "gather" => Command::Gather,
-            "suite" => Command::Suite,
-            "mcp" => Command::Mcp,
-            "watch" => Command::Watch,
-            "fastboot" => Command::Fastboot,
-            "keeper" => Command::Keeper,
-            "job" => Command::Job,
-            "guard" => Command::Guard,
-            "kernel" => Command::Kernel,
-            "manifest" => Command::Manifest,
-            _ => return None,
-        })
-    }
+commands! {
+    Phone = "phone",
+    Flash = "flash",
+    Provision = "provision",
+    Test = "test",
+    Hear = "hear",
+    Health = "health",
+    Gather = "gather",
+    Suite = "suite",
+    Mcp = "mcp",
+    Watch = "watch",
+    Fastboot = "fastboot",
+    Keeper = "keeper",
+    Job = "job",
+    Guard = "guard",
+    Kernel = "kernel",
+    Manifest = "manifest",
 }
 
 contract! {
@@ -482,243 +470,667 @@ pub fn env() -> &'static EnvIn {
     e
 }
 
-/// One command or action: what it says, the positionals it takes (keys, in order) and the flags it knows.
-pub struct Node {
+/// What a command's row reads of the resolved command line - the one place a value is taken from it, so a
+/// missing positional is said the same way everywhere. Under test it notes which inputs were read, to hold
+/// a row's `args` and `flags` to what its constructor takes.
+pub struct Given<'a> {
+    resolution: &'a Resolution,
+    #[cfg(test)]
+    read: std::cell::RefCell<Vec<&'static str>>,
+}
+
+impl<'a> Given<'a> {
+    pub fn new(resolution: &'a Resolution) -> Given<'a> {
+        Given {
+            resolution,
+            #[cfg(test)]
+            read: Default::default(),
+        }
+    }
+
+    #[cfg(test)]
+    fn note(&self, key: &'static str) {
+        self.read.borrow_mut().push(key);
+    }
+
+    #[cfg(not(test))]
+    fn note(&self, _key: &'static str) {}
+
+    /// A positional the command requires: its word, or the usage mistake that says which is missing.
+    pub fn arg(&self, input: &Input<String, Command>) -> Result<String, String> {
+        self.note(input.key);
+        input.get_from(self.resolution).ok_or_else(|| {
+            format!(
+                "the argument {} is needed",
+                input.arg.map_or("", |a| a.value_name)
+            )
+        })
+    }
+
+    /// A flag that takes a value, when it was given.
+    pub fn opt(&self, input: &Input<String, Command>) -> Option<String> {
+        self.note(input.key);
+        input.get_from(self.resolution)
+    }
+
+    /// A flag that stands alone: said or not.
+    pub fn flag(&self, input: &Input<bool, Command>) -> bool {
+        self.note(input.key);
+        input.get_from(self.resolution).unwrap_or(false)
+    }
+}
+
+/// What a leaf builds its command from.
+pub type Build = fn(&Given) -> Result<Cmd, String>;
+
+/// A command that only lists its actions (`phone`, `kernel`, ...): it is never run itself.
+pub struct Group {
+    pub name: &'static str,
+    pub summary: &'static str,
+}
+
+/// A command or action that runs: what it says, the positionals it takes (keys, in order), the flags it
+/// knows, and how to build the `Cmd` it is from them.
+pub struct Leaf {
     pub path: &'static [&'static str],
     pub summary: &'static str,
     pub args: &'static [&'static str],
     pub flags: &'static [&'static str],
+    pub build: Build,
 }
 
-const fn n(
+/// One row of the tree.
+pub enum Node {
+    Group(Group),
+    Leaf(Leaf),
+}
+
+impl Node {
+    /// The words that say it: the command, then its action.
+    fn path(&self) -> &[&'static str] {
+        match self {
+            Node::Group(g) => std::slice::from_ref(&g.name),
+            Node::Leaf(l) => l.path,
+        }
+    }
+
+    fn summary(&self) -> &'static str {
+        match self {
+            Node::Group(g) => g.summary,
+            Node::Leaf(l) => l.summary,
+        }
+    }
+}
+
+const fn group(name: &'static str, summary: &'static str) -> Node {
+    Node::Group(Group { name, summary })
+}
+
+const fn leaf(
     path: &'static [&'static str],
     summary: &'static str,
     args: &'static [&'static str],
     flags: &'static [&'static str],
+    build: Build,
 ) -> Node {
-    Node {
+    Node::Leaf(Leaf {
         path,
         summary,
         args,
         flags,
-    }
+        build,
+    })
 }
 
-/// Every command and action, as clap listed them.
+type C = Contract;
+
+/// Every command and action, as clap listed them: the one place each is declared.
 pub const TREE: &[Node] = &[
-    n(&["phone"], "Reach the phone", &[], &[]),
-    n(&["phone", "find"], "Print the address that answers", &[], &["connection"]),
-    n(&["phone", "sh"], "Run the commands on standard input as the user", &[], &["connection"]),
-    n(&["phone", "root"], "Run the commands on standard input as root", &[], &["connection"]),
-    n(&["phone", "put"], "Copy a local file to the phone", &["local", "remote"], &["connection"]),
-    n(&["phone", "reboot"], "Reboot, and wait until the phone answers again", &[], &[]),
-    n(
+    group("phone", "Reach the phone"),
+    leaf(
+        &["phone", "find"],
+        "Print the address that answers",
+        &[],
+        &[C::CONNECTION.key],
+        |_| {
+            Ok(Cmd::Phone {
+                action: PhoneCmd::Find,
+            })
+        },
+    ),
+    leaf(
+        &["phone", "sh"],
+        "Run the commands on standard input as the user",
+        &[],
+        &[C::CONNECTION.key],
+        |_| {
+            Ok(Cmd::Phone {
+                action: PhoneCmd::Sh,
+            })
+        },
+    ),
+    leaf(
+        &["phone", "root"],
+        "Run the commands on standard input as root",
+        &[],
+        &[C::CONNECTION.key],
+        |_| {
+            Ok(Cmd::Phone {
+                action: PhoneCmd::Root,
+            })
+        },
+    ),
+    leaf(
+        &["phone", "put"],
+        "Copy a local file to the phone",
+        &[C::LOCAL.key, C::REMOTE.key],
+        &[C::CONNECTION.key],
+        |g| {
+            Ok(Cmd::Phone {
+                action: PhoneCmd::Put {
+                    local: g.arg(&C::LOCAL)?,
+                    remote: g.arg(&C::REMOTE)?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["phone", "reboot"],
+        "Reboot, and wait until the phone answers again",
+        &[],
+        &[],
+        |_| {
+            Ok(Cmd::Phone {
+                action: PhoneCmd::Reboot,
+            })
+        },
+    ),
+    leaf(
         &["flash"],
         "Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted",
-        &["now", "image", "bootloader_file"],
-        &["dtb", "as_is"],
+        &[C::NOW.key, C::IMAGE.key, C::BOOTLOADER_FILE.key],
+        &[C::DTB.key, C::AS_IS.key],
+        |g| {
+            Ok(Cmd::Flash {
+                now: g.arg(&C::NOW)?,
+                image: g.arg(&C::IMAGE)?.into(),
+                bootloader: g.arg(&C::BOOTLOADER_FILE)?.into(),
+                dtb: g.opt(&C::DTB).map(PathBuf::from),
+                as_is: g.flag(&C::AS_IS),
+            })
+        },
     ),
-    n(
+    leaf(
         &["provision"],
         "Provision a freshly flashed phone: packages, files, Wi-Fi (say `now`: it changes this machine's networking for a while)",
-        &["now"],
+        &[C::NOW.key],
         &[],
+        |g| {
+            Ok(Cmd::Provision {
+                now: g.arg(&C::NOW)?,
+            })
+        },
     ),
-    n(&["test"], "Run the device's checks now", &[], &[]),
-    n(
+    leaf(
+        &["test"],
+        "Run the device's checks now",
+        &[],
+        &[],
+        |_| Ok(Cmd::Test),
+    ),
+    leaf(
         &["hear"],
         "Listen: play a tone on each speaker and hear it through the lab's microphone",
         &[],
-        &["placed"],
+        &[C::PLACED.key],
+        |g| {
+            Ok(Cmd::Hear {
+                placed: g.flag(&C::PLACED),
+            })
+        },
     ),
-    n(
+    leaf(
         &["health"],
         "The checks against everything that worked before; exit 1 on a regression",
         &[],
-        &["hear", "placed", "connection"],
+        &[C::HEAR.key, C::PLACED.key, C::CONNECTION.key],
+        |g| {
+            Ok(Cmd::Health {
+                hear: g.flag(&C::HEAR),
+                placed: g.flag(&C::PLACED),
+            })
+        },
     ),
-    n(
+    leaf(
         &["gather"],
         "Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs",
-        &["now"],
-        &["docs", "land"],
+        &[C::NOW.key],
+        &[C::DOCS.key, C::LAND.key],
+        |g| {
+            Ok(Cmd::Gather {
+                now: g.arg(&C::NOW)?,
+                docs: g.opt(&C::DOCS).map(PathBuf::from),
+                land: g.flag(&C::LAND),
+            })
+        },
     ),
-    n(
-        &["suite"],
+    group(
+        "suite",
         "The phone's own health suite: put it on the phone, run it, read its latest report",
-        &[],
-        &[],
     ),
-    n(
+    leaf(
         &["suite", "put"],
         "Put the suite on the phone (say `now`): the runner, the checks, the manifest's [health], the timer",
-        &["action_now"],
-        &["runner", "built_runner", "here", "connection"],
+        &[C::ACTION_NOW.key],
+        &[
+            C::RUNNER.key,
+            C::BUILT_RUNNER.key,
+            C::HERE.key,
+            C::CONNECTION.key,
+        ],
+        |g| {
+            let (file, built) = (g.opt(&C::RUNNER), g.flag(&C::BUILT_RUNNER));
+            if file.is_some() && built {
+                return Err(
+                    "--runner FILE and --built-runner are two ways to say which runner: say one"
+                        .into(),
+                );
+            }
+            Ok(Cmd::Suite {
+                action: SuiteCmd::Put {
+                    now: g.arg(&C::ACTION_NOW)?,
+                    runner: match (file, built) {
+                        (Some(f), _) => Some(Some(PathBuf::from(f))),
+                        (None, true) => Some(None),
+                        (None, false) => None,
+                    },
+                    here: g.flag(&C::HERE),
+                },
+            })
+        },
     ),
-    n(
+    leaf(
         &["suite", "run"],
         "Run it on the phone now, and say what it found; exit 1 when unhealthy",
         &[],
-        &["connection"],
+        &[C::CONNECTION.key],
+        |_| {
+            Ok(Cmd::Suite {
+                action: SuiteCmd::Run,
+            })
+        },
     ),
-    n(
+    leaf(
         &["suite", "latest"],
         "The latest report the phone keeps, as it is (JSON lines)",
         &[],
-        &["connection"],
+        &[C::CONNECTION.key],
+        |_| {
+            Ok(Cmd::Suite {
+                action: SuiteCmd::Latest,
+            })
+        },
     ),
-    n(
+    leaf(
         &["suite", "off"],
         "Switch a test off on the phone, with a reason: the phone's suite keeps it, with who and when",
-        &["test"],
-        &["reason", "by", "connection"],
+        &[C::TEST.key],
+        &[C::REASON.key, C::BY.key, C::CONNECTION.key],
+        |g| {
+            Ok(Cmd::Suite {
+                action: SuiteCmd::Off {
+                    test: g.arg(&C::TEST)?,
+                    reason: g.opt(&C::REASON).ok_or(
+                        "--reason is needed: a test is never switched off without one",
+                    )?,
+                    by: g.opt(&C::BY).unwrap_or_else(|| "devlab".into()),
+                },
+            })
+        },
     ),
-    n(&["suite", "on"], "Switch a test on again on the phone", &["test"], &["connection"]),
-    n(
+    leaf(
+        &["suite", "on"],
+        "Switch a test on again on the phone",
+        &[C::TEST.key],
+        &[C::CONNECTION.key],
+        |g| {
+            Ok(Cmd::Suite {
+                action: SuiteCmd::On {
+                    test: g.arg(&C::TEST)?,
+                },
+            })
+        },
+    ),
+    leaf(
         &["suite", "list"],
         "The phone's tests with their switches, and the conditions it finds out about itself now",
         &[],
-        &["connection"],
+        &[C::CONNECTION.key],
+        |_| {
+            Ok(Cmd::Suite {
+                action: SuiteCmd::List,
+            })
+        },
     ),
-    n(
+    leaf(
         &["mcp"],
         "lpoco-lab's door for agents: an MCP server on standard input and output",
         &[],
         &[],
+        |_| Ok(Cmd::Mcp),
     ),
-    n(
+    leaf(
         &["watch"],
         "Watch the phone: health after every boot, silent when well, a journal line when not",
         &[],
-        &["connection"],
+        &[C::CONNECTION.key],
+        |_| Ok(Cmd::Watch),
     ),
-    n(
-        &["fastboot"],
+    group(
+        "fastboot",
         "The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after",
-        &[],
-        &[],
     ),
-    n(
+    leaf(
         &["fastboot", "state"],
         "Whether it is in fastboot now, and what its bootloader says of itself (read only)",
         &[],
         &[],
+        |_| {
+            Ok(Cmd::Fastboot {
+                action: FastbootCmd::State,
+            })
+        },
     ),
-    n(&["fastboot", "getvar"], "One bootloader variable (read only)", &["name"], &[]),
-    n(
+    leaf(
+        &["fastboot", "getvar"],
+        "One bootloader variable (read only)",
+        &[C::NAME.key],
+        &[],
+        |g| {
+            Ok(Cmd::Fastboot {
+                action: FastbootCmd::Getvar {
+                    name: g.arg(&C::NAME)?,
+                },
+            })
+        },
+    ),
+    leaf(
         &["fastboot", "boot"],
         "Boot an Android boot image from memory (say `now`): nothing is written; it says where the phone went and what the bootloader did to the slots' flags",
-        &["action_now", "fb_image"],
+        &[C::ACTION_NOW.key, C::FB_IMAGE.key],
         &[],
+        |g| {
+            Ok(Cmd::Fastboot {
+                action: FastbootCmd::Boot {
+                    now: g.arg(&C::ACTION_NOW)?,
+                    image: g.arg(&C::FB_IMAGE)?.into(),
+                },
+            })
+        },
     ),
-    n(
+    leaf(
         &["fastboot", "reboot"],
         "Leave fastboot to the active slot (say `now`), or with --bootloader come back into fastboot",
-        &["action_now"],
-        &["bootloader"],
+        &[C::ACTION_NOW.key],
+        &[C::BOOTLOADER.key],
+        |g| {
+            Ok(Cmd::Fastboot {
+                action: FastbootCmd::Reboot {
+                    now: g.arg(&C::ACTION_NOW)?,
+                    bootloader: g.flag(&C::BOOTLOADER),
+                },
+            })
+        },
     ),
-    n(
+    leaf(
         &["fastboot", "set-active"],
         "Make SLOT (a or b) the active one (say `now`): metadata only, and only where the manifest says [fastboot] slot_switch = true",
-        &["action_now", "slot"],
+        &[C::ACTION_NOW.key, C::SLOT.key],
         &[],
+        |g| {
+            Ok(Cmd::Fastboot {
+                action: FastbootCmd::SetActive {
+                    now: g.arg(&C::ACTION_NOW)?,
+                    slot: g.arg(&C::SLOT)?,
+                },
+            })
+        },
     ),
-    n(
-        &["keeper"],
+    group(
+        "keeper",
         "The phone's keeper: the one session that owns its flow - a lease, so two keepers never run",
-        &[],
-        &[],
     ),
-    n(
+    leaf(
         &["keeper", "take"],
         "Take the lease (exit 1, saying who holds it, while another keeper is live)",
-        &["name"],
+        &[C::NAME.key],
         &[],
+        |g| {
+            Ok(Cmd::Keeper {
+                action: KeeperCmd::Take {
+                    name: g.arg(&C::NAME)?,
+                },
+            })
+        },
     ),
-    n(
+    leaf(
         &["keeper", "renew"],
         "Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed",
-        &["name"],
+        &[C::NAME.key],
         &[],
+        |g| {
+            Ok(Cmd::Keeper {
+                action: KeeperCmd::Renew {
+                    name: g.arg(&C::NAME)?,
+                },
+            })
+        },
     ),
-    n(
+    leaf(
         &["keeper", "release"],
         "Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)",
-        &["name"],
+        &[C::NAME.key],
         &[],
+        |g| {
+            Ok(Cmd::Keeper {
+                action: KeeperCmd::Release {
+                    name: g.arg(&C::NAME)?,
+                },
+            })
+        },
     ),
-    n(&["keeper", "status"], "Who keeps the phone now; or free", &[], &[]),
-    n(
-        &["job"],
+    leaf(
+        &["keeper", "status"],
+        "Who keeps the phone now; or free",
+        &[],
+        &[],
+        |_| {
+            Ok(Cmd::Keeper {
+                action: KeeperCmd::Status,
+            })
+        },
+    ),
+    group(
+        "job",
         "A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)",
-        &[],
-        &[],
     ),
-    n(
+    leaf(
         &["job", "start"],
         "Run the executable SCRIPT as the unit lpoco-job-NAME (a name already claimed is refused until `job stop`)",
-        &["job_name", "job_script"],
+        &[C::JOB_NAME.key, C::JOB_SCRIPT.key],
         &[],
+        |g| {
+            Ok(Cmd::Job {
+                action: JobCmd::Start {
+                    name: g.arg(&C::JOB_NAME)?,
+                    script: g.arg(&C::JOB_SCRIPT)?.into(),
+                },
+            })
+        },
     ),
-    n(&["job", "status"], "How the job stands: running since T, finished ok, failed (exit N), or not found", &["job_name"], &[]),
-    n(&["job", "log"], "The output of the job's current run, from the journal", &["job_name"], &[]),
-    n(&["job", "stop"], "End the job if it runs, and free its name", &["job_name"], &[]),
-    n(&["job", "list"], "Every job and how it stands", &[], &[]),
-    n(
-        &["guard"],
+    leaf(
+        &["job", "status"],
+        "How the job stands: running since T, finished ok, failed (exit N), or not found",
+        &[C::JOB_NAME.key],
+        &[],
+        |g| {
+            Ok(Cmd::Job {
+                action: JobCmd::Status {
+                    name: g.arg(&C::JOB_NAME)?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["job", "log"],
+        "The output of the job's current run, from the journal",
+        &[C::JOB_NAME.key],
+        &[],
+        |g| {
+            Ok(Cmd::Job {
+                action: JobCmd::Log {
+                    name: g.arg(&C::JOB_NAME)?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["job", "stop"],
+        "End the job if it runs, and free its name",
+        &[C::JOB_NAME.key],
+        &[],
+        |g| {
+            Ok(Cmd::Job {
+                action: JobCmd::Stop {
+                    name: g.arg(&C::JOB_NAME)?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["job", "list"],
+        "Every job and how it stands",
+        &[],
+        &[],
+        |_| {
+            Ok(Cmd::Job {
+                action: JobCmd::List,
+            })
+        },
+    ),
+    group(
+        "guard",
         "The ways, held for agents: what Claude Code's hooks on the lab call (needs no manifest)",
-        &[],
-        &[],
     ),
-    n(
+    leaf(
         &["guard", "tool"],
         "PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why",
         &[],
         &[],
+        |_| {
+            Ok(Cmd::Guard {
+                event: GuardCmd::Tool,
+            })
+        },
     ),
-    n(
-        &["manifest"],
+    group(
+        "manifest",
         "The device manifest as the host reads it (needs no phone, no state)",
-        &[],
-        &[],
     ),
-    n(
+    leaf(
         &["manifest", "check"],
         "Read the manifest (--device FILE, or device.toml here or above) as every command does and say whether this version of lpoco-lab accepts it: parse and validate only, nothing written, no phone, no lease (exit 1 with the reason when not)",
         &[],
         &[],
+        |_| Ok(Cmd::ManifestCheck),
     ),
-    n(
-        &["kernel"],
+    group(
+        "kernel",
         "A test kernel beside the stock one: tried once, falls back to stock by itself",
-        &[],
-        &[],
     ),
-    n(
+    leaf(
         &["kernel", "install"],
         "Install it as a second boot entry with one try (MODULES.tgz holds lib/modules/RELEASE)",
-        &["name", "vmlinuz", "dtb_file", "modules"],
-        &["cmdline"],
+        &[C::NAME.key, C::VMLINUZ.key, C::DTB_FILE.key, C::MODULES.key],
+        &[C::CMDLINE.key],
+        |g| {
+            Ok(Cmd::Kernel {
+                action: KernelCmd::Install {
+                    name: g.arg(&C::NAME)?,
+                    vmlinuz: g.arg(&C::VMLINUZ)?.into(),
+                    dtb: g.arg(&C::DTB_FILE)?.into(),
+                    modules: g.arg(&C::MODULES)?.into(),
+                    cmdline: g.opt(&C::CMDLINE).unwrap_or_default(),
+                },
+            })
+        },
     ),
-    n(
+    leaf(
         &["kernel", "try"],
         "Reboot into it once, with another device tree (--dtb) or more kernel options (--cmdline); any later boot is stock (or the kept kernel)",
-        &["name"],
-        &["dtb", "cmdline"],
+        &[C::NAME.key],
+        &[C::DTB.key, C::CMDLINE.key],
+        |g| {
+            Ok(Cmd::Kernel {
+                action: KernelCmd::Try {
+                    name: g.arg(&C::NAME)?,
+                    dtb: g.opt(&C::DTB).map(PathBuf::from),
+                    cmdline: g.opt(&C::CMDLINE),
+                },
+            })
+        },
     ),
-    n(&["kernel", "log"], "What a timed-out try left on the boot partition", &[], &[]),
-    n(&["kernel", "remove"], "Remove it and its modules", &["name"], &[]),
-    n(
+    leaf(
+        &["kernel", "log"],
+        "What a timed-out try left on the boot partition",
+        &[],
+        &[],
+        |_| {
+            Ok(Cmd::Kernel {
+                action: KernelCmd::Log,
+            })
+        },
+    ),
+    leaf(
+        &["kernel", "remove"],
+        "Remove it and its modules",
+        &[C::NAME.key],
+        &[],
+        |g| {
+            Ok(Cmd::Kernel {
+                action: KernelCmd::Remove {
+                    name: g.arg(&C::NAME)?,
+                },
+            })
+        },
+    ),
+    leaf(
         &["kernel", "keep"],
         "Keep it (say `now`): the default from the next boot, blessed by its first good boot; after 3 bad boots in a row stock boots by itself",
-        &["name", "kernel_now"],
+        &[C::NAME.key, C::KERNEL_NOW.key],
         &[],
+        |g| {
+            Ok(Cmd::Kernel {
+                action: KernelCmd::Keep {
+                    name: g.arg(&C::NAME)?,
+                    now: g.arg(&C::KERNEL_NOW)?,
+                },
+            })
+        },
     ),
-    n(
+    leaf(
         &["kernel", "unkeep"],
         "Give the default back to stock (say `now`); the kernel stays installed",
-        &["name", "kernel_now"],
+        &[C::NAME.key, C::KERNEL_NOW.key],
         &[],
+        |g| {
+            Ok(Cmd::Kernel {
+                action: KernelCmd::Unkeep {
+                    name: g.arg(&C::NAME)?,
+                    now: g.arg(&C::KERNEL_NOW)?,
+                },
+            })
+        },
     ),
 ];
 
@@ -727,36 +1139,40 @@ pub const ABOUT: &str = "The device lab for Linux phones, for any device from it
 /// Where a command line's words lead: the command or action to run, the group whose actions to list, or nothing known.
 pub enum Found {
     Top,
-    Group(&'static [&'static str]),
-    Leaf(&'static Node),
+    Group(&'static Group),
+    Leaf(&'static Leaf),
     Unknown(String),
 }
 
-/// A command with actions has its own node (no args) and children whose path is longer.
-fn has_actions(group: &str) -> bool {
-    TREE.iter().any(|t| t.path.len() == 2 && t.path[0] == group)
+fn find_group(name: &str) -> Option<&'static Group> {
+    TREE.iter().find_map(|n| match n {
+        Node::Group(g) if g.name == name => Some(g),
+        _ => None,
+    })
+}
+
+fn find_leaf(path: &[&str]) -> Option<&'static Leaf> {
+    TREE.iter().find_map(|n| match n {
+        Node::Leaf(l) if l.path == path => Some(l),
+        _ => None,
+    })
 }
 
 pub fn find(words: &[String]) -> Found {
     let Some(first) = words.first() else {
         return Found::Top;
     };
-    if has_actions(first) {
+    if let Some(g) = find_group(first) {
         return match words.get(1) {
-            None => Found::Group(
-                TREE.iter()
-                    .find(|t| t.path == [first.as_str()])
-                    .unwrap()
-                    .path,
-            ),
-            Some(a) => match TREE.iter().find(|t| t.path == [first.as_str(), a.as_str()]) {
-                Some(t) => Found::Leaf(t),
+            None => Found::Group(g),
+            Some(a) => match find_leaf(&[first, a]) {
+                Some(l) => Found::Leaf(l),
                 None => Found::Unknown(format!("{first} {a}")),
             },
         };
     }
-    match TREE.iter().find(|t| t.path == [first.as_str()]) {
-        Some(t) => Found::Leaf(t),
+    match find_leaf(&[first]) {
+        Some(l) => Found::Leaf(l),
         None => Found::Unknown(first.clone()),
     }
 }
@@ -779,8 +1195,8 @@ pub fn usage(found: &Found) -> String {
     match found {
         Found::Top | Found::Unknown(_) => {
             let mut out = format!("Usage: lpoco-lab [OPTIONS] COMMAND\n\n{ABOUT}\n\nCommands:\n");
-            for t in TREE.iter().filter(|t| t.path.len() == 1) {
-                out.push_str(&format!("  {:<10} {}\n", t.path[0], t.summary));
+            for t in TREE.iter().filter(|t| t.path().len() == 1) {
+                out.push_str(&format!("  {:<10} {}\n", t.path()[0], t.summary()));
             }
             out.push_str("\nOptions:\n");
             for k in ["device", "help", "version"] {
@@ -798,17 +1214,16 @@ pub fn usage(found: &Found) -> String {
             out.push_str(&format!("\nEnvironment:\n{envs}"));
             out
         }
-        Found::Group(path) => {
-            let g = TREE.iter().find(|t| t.path == *path).unwrap();
+        Found::Group(g) => {
             let mut out = format!(
                 "Usage: lpoco-lab {} [OPTIONS] ACTION\n\n{}\n\nActions:\n",
-                g.path[0], g.summary
+                g.name, g.summary
             );
             for t in TREE
                 .iter()
-                .filter(|t| t.path.len() == 2 && t.path[0] == g.path[0])
+                .filter(|t| t.path().len() == 2 && t.path()[0] == g.name)
             {
-                out.push_str(&format!("  {:<10} {}\n", t.path[1], t.summary));
+                out.push_str(&format!("  {:<10} {}\n", t.path()[1], t.summary()));
             }
             out.push_str("\nOptions:\n");
             for k in ["device", "help"] {
@@ -859,10 +1274,17 @@ mod tests {
         );
     }
 
+    fn leaves() -> impl Iterator<Item = &'static Leaf> {
+        TREE.iter().filter_map(|n| match n {
+            Node::Leaf(l) => Some(l),
+            Node::Group(_) => None,
+        })
+    }
+
     #[test]
     fn the_tree_names_only_what_is_declared() {
         let keys: Vec<String> = Contract::records().into_iter().map(|r| r.key).collect();
-        for t in TREE {
+        for t in leaves() {
             for k in t.args.iter().chain(t.flags) {
                 assert!(keys.iter().any(|x| x == k), "{:?} names {k}", t.path);
             }
@@ -870,9 +1292,192 @@ mod tests {
     }
 
     #[test]
-    fn every_command_token_has_a_node() {
+    fn every_command_token_is_one_row_and_every_row_is_a_command_token() {
         for tok in Command::TOKENS {
-            assert!(TREE.iter().any(|t| t.path == [*tok]), "{tok}");
+            let rows = TREE.iter().filter(|t| t.path() == [*tok]).count();
+            assert_eq!(rows, 1, "{tok}");
+        }
+        for t in TREE {
+            let path = t.path();
+            assert!(Command::TOKENS.contains(&path[0]), "{path:?}");
+            assert!(path.len() <= 2, "{path:?}");
+            let same = TREE.iter().filter(|o| o.path() == path).count();
+            assert_eq!(same, 1, "{path:?} is declared {same} times");
+        }
+    }
+
+    #[test]
+    fn a_group_has_actions_and_an_action_has_a_group() {
+        for t in TREE {
+            match t {
+                Node::Group(g) => assert!(
+                    leaves().any(|l| l.path.len() == 2 && l.path[0] == g.name),
+                    "{} lists no action",
+                    g.name
+                ),
+                Node::Leaf(l) if l.path.len() == 2 => {
+                    assert!(find_group(l.path[0]).is_some(), "{:?} has no group", l.path)
+                }
+                Node::Leaf(_) => {}
+            }
+        }
+    }
+
+    fn resolve(args: &[String]) -> Resolution {
+        Invocation {
+            args,
+            env: &std::collections::BTreeMap::new(),
+        }
+        .resolve(&Contract::records())
+    }
+
+    /// The command line that gives a row every word it lists and every flag that takes a value (the
+    /// flags that stand alone may be left out: a constructor reads them all the same).
+    fn full_line(t: &Leaf) -> Vec<String> {
+        let mut args: Vec<String> = t.path.iter().map(|w| w.to_string()).collect();
+        args.extend(t.args.iter().map(|_| "x".to_string()));
+        for k in t.flags {
+            if record(k).arg.is_some_and(|a| a.arity == 1) {
+                args.push(format!("--{}", k.replace('_', "-")));
+                args.push("x".into());
+            }
+        }
+        args
+    }
+
+    /// The first word of what `Debug` prints: the variant's name.
+    fn variant_of(debug: &str) -> &str {
+        debug.split([' ', '(']).next().unwrap_or_default()
+    }
+
+    /// The action enum's variant a command carries, in what `Debug` prints.
+    fn action_of(debug: &str) -> Option<&str> {
+        let (_, rest) = debug
+            .split_once("{ action: ")
+            .or_else(|| debug.split_once("{ event: "))?;
+        Some(variant_of(rest))
+    }
+
+    /// Every variant of `Cmd` and of each action enum is built by some row - so a missing row fails here,
+    /// not only in clippy. The action enums are those the commands carry in `action` (or `event`).
+    #[test]
+    fn every_cmd_variant_is_built_by_some_row() {
+        let built: Vec<String> = leaves()
+            .map(|t| {
+                let resolution = resolve(&full_line(t));
+                let cmd = (t.build)(&Given::new(&resolution)).unwrap_or_else(|e| panic!("{e}"));
+                format!("{cmd:?}")
+            })
+            .collect();
+        let tops: Vec<&str> = built.iter().map(|d| variant_of(d)).collect();
+        for v in Cmd::VARIANTS {
+            assert!(tops.contains(v), "no row builds Cmd::{v}");
+        }
+        let actions: [(&str, &[&str]); 7] = [
+            ("Phone", PhoneCmd::VARIANTS),
+            ("Suite", SuiteCmd::VARIANTS),
+            ("Fastboot", FastbootCmd::VARIANTS),
+            ("Job", JobCmd::VARIANTS),
+            ("Keeper", KeeperCmd::VARIANTS),
+            ("Guard", GuardCmd::VARIANTS),
+            ("Kernel", KernelCmd::VARIANTS),
+        ];
+        for d in &built {
+            let carries = action_of(d).is_some();
+            let top = variant_of(d);
+            assert_eq!(
+                carries,
+                actions.iter().any(|(c, _)| *c == top),
+                "{top} carries an action enum, or not, and the test does not know it"
+            );
+        }
+        for (command, variants) in actions {
+            for v in variants {
+                let said = built
+                    .iter()
+                    .any(|d| variant_of(d) == command && action_of(d) == Some(v));
+                assert!(said, "no row builds {command}'s action {v}");
+            }
+        }
+    }
+
+    /// A row's words sit where the declaration says: its `i`th word is the input at position
+    /// `path.len() - 1 + i` (the command is position 0 of its own), and every input it lists is scoped to
+    /// the row's command (it may be scoped to more, or only that: it may not be left out).
+    #[test]
+    fn each_row_lists_its_inputs_at_their_position_and_scope() {
+        for t in leaves() {
+            for (i, k) in t.args.iter().enumerate() {
+                let r = record(k);
+                assert_eq!(
+                    r.arg.and_then(|a| a.position),
+                    Some((t.path.len() - 1 + i) as u16),
+                    "{:?}: {k} is word {i}",
+                    t.path
+                );
+            }
+            for k in t.args.iter().chain(t.flags) {
+                assert!(
+                    record(k).subcommands.iter().any(|c| c == t.path[0]),
+                    "{:?}: {k} is not scoped to {}",
+                    t.path,
+                    t.path[0]
+                );
+            }
+        }
+    }
+
+    /// The scoping of an input is by the name serde gives the command; the word that says it is the same.
+    #[test]
+    fn each_command_token_is_its_serde_name() {
+        assert_eq!(Command::ALL.len(), Command::TOKENS.len());
+        for (c, token) in Command::ALL.iter().zip(Command::TOKENS) {
+            assert_eq!(serde_json::to_value(c).unwrap(), *token);
+        }
+    }
+
+    /// Which `Cmd` each command line builds, whole - read from the program before its tree was declared
+    /// once (capture-refactor-compare). Distinct words per word, every flag given and left out; a swap of
+    /// variants or fields between rows shows here. tests/parses.txt: `LINE => Debug of the Cmd`.
+    #[test]
+    fn each_command_line_builds_what_it_built_before() {
+        let pinned = include_str!("../tests/parses.txt");
+        assert!(pinned.lines().count() >= 50);
+        for line in pinned.lines() {
+            let (said, built) = line.split_once(" => ").expect(line);
+            let words: Vec<String> = said.split_whitespace().map(str::to_string).collect();
+            let r = resolve(&words);
+            let Found::Leaf(l) = find(r.positionals()) else {
+                panic!("{said}: no row");
+            };
+            let cmd = (l.build)(&Given::new(&r)).unwrap_or_else(|e| panic!("{said}: {e}"));
+            assert_eq!(format!("{cmd:?}"), built, "{said}");
+        }
+    }
+
+    /// Give a row every word and string flag it lists: what its constructor reads must be what it lists.
+    #[test]
+    fn each_row_reads_what_it_lists() {
+        for t in leaves() {
+            let args = full_line(t);
+            let resolution = resolve(&args);
+            let given = Given::new(&resolution);
+            assert!((t.build)(&given).is_ok(), "{:?} with {args:?}", t.path);
+            let read = given.read.borrow();
+            for k in t.args {
+                assert!(
+                    read.contains(k),
+                    "{:?} lists {k} and does not read it",
+                    t.path
+                );
+            }
+            for k in read.iter() {
+                assert!(
+                    t.args.contains(k) || t.flags.contains(k),
+                    "{:?} reads {k} and does not list it",
+                    t.path
+                );
+            }
         }
     }
 }
