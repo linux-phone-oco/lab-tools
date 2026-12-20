@@ -356,14 +356,15 @@ fn a_run_under_test_never_reaches_the_default_notify_file_unless_the_test_names_
     );
 }
 
-/// Cargo, rustup and the cache stay where they are when HOME is a temp dir, or rust-script would start from nothing.
+/// Cargo and rustup stay where they are when HOME is a temp dir, or rust-script would start from nothing; the
+/// cache home is the checks' own, as in every other run.
 fn real_toolchain_homes() -> Vec<(&'static str, PathBuf)> {
     let home = PathBuf::from(std::env::var("HOME").unwrap());
     let of = |var: &str, under: &str| std::env::var_os(var).map_or(home.join(under), PathBuf::from);
     vec![
         ("CARGO_HOME", of("CARGO_HOME", ".cargo")),
         ("RUSTUP_HOME", of("RUSTUP_HOME", ".rustup")),
-        ("XDG_CACHE_HOME", of("XDG_CACHE_HOME", ".cache")),
+        ("XDG_CACHE_HOME", common::checks_cache_home()),
     ]
 }
 

@@ -62,6 +62,30 @@ fn run(dir: &Path, args: &[&str]) -> (Output, String, String) {
     (o, said, log)
 }
 
+/// The example built, before a test starts its clock: rust-script builds a script the first time it runs it (each
+/// test's copy is its own, in a cache every check starts empty), and a bound on what a run waits is no bound on
+/// that build - under load it alone took longer than the 18 s of the tail test (2026-12-14, two checks together).
+/// The build is a dry run with a log of its own: it reaches nothing and leaves the test's files as they were.
+fn built(dir: &Path) {
+    let o = common::quiet("rust-script")
+        .arg(dir.join("groups.rs"))
+        .args([
+            "--dry-run",
+            "--log",
+            dir.join("build.log").to_str().unwrap(),
+        ])
+        .env("LPOCO_ATTENDED_DEVLAB", dir.join("devlab"))
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .output()
+        .expect("rust-script is on the lab machine");
+    assert!(
+        o.status.success(),
+        "the example did not build: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
 fn waybacks(dir: &Path) -> String {
     fs::read_to_string(dir.join("waybacks")).unwrap_or_default()
 }
@@ -439,6 +463,7 @@ fn a_sighup_mid_step_runs_the_way_backs_owed_and_exits_129() {
 fn a_signal_in_a_step_that_tries_again_ends_the_run_at_once_not_after_the_tries() {
     let dir = tmp("retry");
     fs::write(dir.join("retry-here"), "").unwrap();
+    built(&dir);
     let began = std::time::Instant::now();
     ended_by(&dir, "TERM", 143);
     assert!(
@@ -452,6 +477,7 @@ fn a_call_whose_output_never_ends_fails_its_step_after_the_tail_bound_and_the_wa
     // the call exits at once, but a daemon it started holds its output open: the tail of the call never comes
     let dir = tmp("tail");
     fs::write(dir.join("tail-here"), "").unwrap();
+    built(&dir);
     let began = std::time::Instant::now();
     let (o, said, log) = run(&dir, &["--tail-limit", "2"]);
     assert!(
@@ -486,6 +512,7 @@ fn a_tail_limit_that_is_not_a_number_of_seconds_is_refused_before_any_step() {
 fn a_call_in_a_bounded_step_is_cut_at_the_steps_bound_naming_it_and_the_way_backs_run() {
     let dir = tmp("bound");
     fs::write(dir.join("bound-here"), "3\n").unwrap();
+    built(&dir);
     let began = std::time::Instant::now();
     let (o, said, log) = run(&dir, &[]);
     assert!(
