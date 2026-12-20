@@ -2,8 +2,8 @@
 //! Only a commons place (an AGENTS.md at its top) is touched: any other repository is named and left. A clone that is
 //! clean, on main and behind is fast-forwarded; any other is left exactly as it is and named with why.
 
+use crate::declaration::Clones;
 use crate::timer::{under_home, valid_every, Unit};
-use crate::Clones;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

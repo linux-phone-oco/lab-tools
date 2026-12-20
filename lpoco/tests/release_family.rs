@@ -676,13 +676,13 @@ fn a_release_moves_lpoco_manifest_only_when_manifest_changed() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// The programs the lab host installs from release assets: host/src/lib.rs FAMILY.
+/// The programs the lab host installs from release assets: host/src/family.rs FAMILY.
 fn host_family() -> Vec<String> {
-    let lib = read("host/src/lib.rs");
+    let lib = read("host/src/family.rs");
     lib.split("pub const FAMILY: &[&str] = &[")
         .nth(1)
         .and_then(|rest| rest.split("];").next())
-        .expect("host/src/lib.rs has no FAMILY")
+        .expect("host/src/family.rs has no FAMILY")
         .split(',')
         .map(|s| s.trim().trim_matches('"').to_string())
         .filter(|s| !s.is_empty())

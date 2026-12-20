@@ -1777,8 +1777,8 @@ fn token_log_curl(l: &Lab) {
 
 #[test]
 fn a_token_goes_to_the_releases_list_and_never_to_an_asset_fetch() {
-    // source: the asset urls follow builds are github.com/.../releases/download/TAG/FILE (host/src/lib.rs
-    // family_tag, ASSET_TARGET); only api.github.com carries the token (fetch_with)
+    // source: the asset urls follow builds are github.com/.../releases/download/TAG/FILE (host/src/release_assets.rs
+    // ASSET_TARGET, host/src/family.rs family_tag); only api.github.com carries the token (fetch_with)
     let l = gh_lab("assetnotoken", "echo ghp_FROMGH");
     releases(&l, &["0.2.1", "0.2.0"]);
     token_log_curl(&l);
@@ -1969,7 +1969,7 @@ fn publish_member(l: &Lab, member: &str, version: &str) {
 
 #[test]
 fn a_release_that_adds_a_family_member_installs_it_before_the_new_host_judges() {
-    // source: the new host lists its family with `lpoco-host family` (one name per line, FAMILY of host/src/lib.rs) and its
+    // source: the new host lists its family with `lpoco-host family` (one name per line, FAMILY of host/src/family.rs) and its
     // check names a member it lacks as `tool NAME: FAIL, pinned P found not found` (host/src/main.rs); the running
     // follow's own FAMILY does not hold the new member (2026-11-24, lpoco-layer: follow stepped back every round)
     let l = lab("newmember", "");

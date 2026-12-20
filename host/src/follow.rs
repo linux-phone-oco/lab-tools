@@ -2,8 +2,8 @@
 //! what it does so each can be tested alone - which release is newest, whether a phone's keeper holds the lab, the
 //! pin line a landing changes, whether a plan needs root, and the user units that run it.
 
+use crate::declaration::Device;
 use crate::timer::{every_seconds, Unit};
-use crate::Device;
 use std::time::Duration;
 
 /// A keeper that has not renewed its lease for this long has ended (devlab keeper.rs LAPSE, the same number).
@@ -566,7 +566,7 @@ mod without_tests {
     #[test]
     fn only_a_tool_found_off_its_pin_is_ignored_not_one_that_is_not_there_or_fails_otherwise() {
         // source: the lines host/src/main.rs prints: `tool {}: FAIL, pinned {} found {}` where found is the
-        // installed version or ToolPlan::found_text's "not found" (host/src/lib.rs); a tool never installed
+        // installed version or ToolPlan::found_text's "not found" (host/src/plan.rs); a tool never installed
         // is prepare's to bring in (moved_tools), so follow cannot clear it
         let t = ["rhizoid".to_string()];
         for out in [
