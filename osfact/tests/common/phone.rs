@@ -99,6 +99,8 @@ pub struct Faults {
     pub check_fails: bool,
     /// the tool that reaches the bootloader arrives as other bytes
     pub tool_arrives_changed: bool,
+    /// the image's switch_root line loses its answer and hands nothing over: its shell is still the place
+    pub switch_root_answer_is_lost: bool,
     /// the tool runs and the phone stays in the root
     pub tool_does_not_reach_the_bootloader: bool,
 }
@@ -113,8 +115,12 @@ pub struct Stand {
     pub set_actives: u32,
     /// how often Android was asked its slot
     pub slot_asked: u32,
-    /// what was sent into the root over ssh, by its path there
+    /// what was sent into the root over ssh, or to the port a receiver of the image's shell listens on, by its path there
     pub sent: BTreeMap<String, Vec<u8>>,
+    /// where the receiver started in the image's shell writes, and the file its end is noted in
+    receiver: Option<(String, String)>,
+    /// the files the image's shell was told to hold in its RAM, by path (a receiver's end note)
+    notes: BTreeMap<String, String>,
     /// the lease's writes, each by the connection it went over (`shell`, `ssh`)
     pub lease: Arc<Mutex<Vec<&'static str>>>,
 }
@@ -187,6 +193,8 @@ impl Stand {
             set_actives: 0,
             slot_asked: 0,
             sent: BTreeMap::new(),
+            receiver: None,
+            notes: BTreeMap::new(),
             lease: Arc::default(),
         }
     }
@@ -360,6 +368,12 @@ impl Stand {
                 text: text.to_string(),
             });
         }
+        if line.contains("switch_root") && self.faults.switch_root_answer_is_lost {
+            return Err("the shell closed the connection".into());
+        }
+        if let Some(said) = self.receiving_line(line) {
+            return said;
+        }
         if line.contains("switch_root") && self.faults.root_holds_no_init {
             // the shell starts a line that ends in `&` in the background: it ends 0 at once whatever its command
             // comes to, and its words go where the line sends them
@@ -381,6 +395,52 @@ impl Stand {
             }
         }
         ok("")
+    }
+
+    /// What the image's shell does with the lines of a file received on it: the receiver started as a background
+    /// job (where it writes, and the file its end is noted in), the files removed, the end note read, the
+    /// digest of what arrived, the tool made executable and run - which takes the phone to its bootloader and so
+    /// cuts the link. None for any other line.
+    fn receiving_line(&mut self, line: &str) -> Option<Result<Shell, String>> {
+        let started = line.strip_prefix("( ").and_then(|l| {
+            let (_, rest) = l.split_once(" > ")?;
+            let (to, rest) = rest.split_once("; echo $? > ")?;
+            Some((to.to_string(), rest.split_once(" )")?.0.to_string()))
+        });
+        if started.is_some() {
+            self.receiver = started;
+            return Some(ok(""));
+        }
+        if let Some(files) = line.strip_prefix("rm -f ") {
+            for file in files.split_whitespace() {
+                self.sent.remove(file);
+                self.notes.remove(file);
+            }
+            return Some(ok(""));
+        }
+        if let Some(file) = line.strip_prefix("cat ") {
+            return Some(match self.notes.get(file) {
+                Some(note) => ok(&format!("{note}\n")),
+                None => failed(format!(
+                    "cat: can't open '{file}': No such file or directory"
+                )),
+            });
+        }
+        if let Some(file) = line.strip_prefix("sha256sum ") {
+            return Some(match self.sent.get(file) {
+                Some(held) => ok(&format!("{}  {file}\n", hex(held))),
+                None => failed(format!("sha256sum: {file}: No such file or directory")),
+            });
+        }
+        if line.starts_with("chmod +x ") {
+            return Some(ok(""));
+        }
+        if line.ends_with("--command bootloader") && !self.faults.tool_does_not_reach_the_bootloader
+        {
+            self.at = At::Bootloader;
+            return Some(Err("the shell closed the connection".into()));
+        }
+        None
     }
 
     /// A line over ssh in the root: the tool's sha256, the check, and the tool, which takes the phone to its
@@ -483,8 +543,22 @@ impl Device for Stand {
     fn second(&mut self) -> Result<Box<dyn Device + Send>, String> {
         Ok(Box::new(LeaseLine(self.lease.clone())))
     }
-    fn send(&mut self, _port: u16, _file: &str, _wait_s: u32) -> Result<u64, String> {
-        panic!("a plan of slot steps pushes nothing")
+    /// The file to the port of the receiver the image's shell was told to start: its bytes are what the receiver
+    /// writes at its path.
+    fn send(&mut self, port: u16, file: &str, _wait_s: u32) -> Result<u64, String> {
+        self.ops.push(format!("send {port}: {file}"));
+        let receiver = self.receiver.clone().filter(|_| self.at == At::Image);
+        let Some((to, note)) = receiver else {
+            return Err("nothing listens on the image's port".into());
+        };
+        let mut bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+        if self.faults.tool_arrives_changed {
+            bytes[0] ^= 1;
+        }
+        let n = bytes.len() as u64;
+        self.sent.insert(to, bytes);
+        self.notes.insert(note, "0".into());
+        Ok(n)
     }
     fn way_back(&mut self, _back: &WayBack) -> Result<(), String> {
         self.ops.push("way back: fastboot reboot".into());

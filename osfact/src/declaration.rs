@@ -226,8 +226,9 @@ pub struct WayBackCommand {
     /// known good again: the way back is confirmed by it. Needed: a restart that is only sent is never known to have worked.
     pub back_on: Option<Vec<String>>,
     /// Where a declared step starts the device from the slot written: the tool that sends the image it then runs
-    /// to its bootloader (sent over the root's ssh, checked by sha256, run), where the slot is set back before the
-    /// restart - a restart alone would start the slot written again.
+    /// to its bootloader (sent over the root's ssh, or through the image's own shell where it declares a receiver;
+    /// checked by sha256, run), where the slot is set back before the restart - a restart alone would start the slot
+    /// written again.
     pub to_bootloader: Option<ToBootloader>,
 }
 

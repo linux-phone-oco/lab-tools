@@ -89,10 +89,17 @@ Its stages, each a format- or device-neutral step with one adapter per format or
    A restart alone would start the slot written again, so the way back first brings the device to its bootloader: `[install.way_back.to_bootloader]` (`file`, `sha256`, `to`, `command`) is a tool
    of the device's lab (the host's file is held to its sha256 before anything is written, and `command` runs the
    file at `to`), sent over the root's ssh, checked there by sha256 and run, the lease kept until then; then the slot is set back, read
-   back, and the device restarted and confirmed by `back_on`. Where the root has not taken over, the tool cannot be
-   sent or the bootloader does not answer, nothing is restarted and the error says the hand step; `after =
-   "way-back"` is refused without the table. What these tables say belongs to a plan with a `start` and is refused
-   in one without.
+   back, and the device restarted and confirmed by `back_on`. The table may also declare a receiver, `port` and
+   `receive` together (as an `[install.root]` push does: `receive = "nc -l -p 9002"`, its standard output written to
+   `to`): the tool is then sent through the started image's own shell - the receiver started there, the file sent
+   to its port, `sha256sum` read back and held to the declared one, `chmod +x`, the command run - where the root has
+   not taken over (a partition not named, a mount that fails: the device ends in its bootloader, the slot set back
+   and read back, and is restarted), and after the root's ssh did not take where a handover was sent and did not
+   happen (a handover that did not happen leaves the image's shell alive; the error names both failures if both
+   fail). With a receiver the table needs no `[install.partition_root]`. Where no receiver is declared, the root has
+   not taken over, the tool cannot be sent or the bootloader does not answer, nothing is restarted and the error
+   says the hand step; `after = "way-back"` is refused without the table. What these tables say belongs to a plan
+   with a `start` and is refused in one without.
    A start that says `hand_over = false` (in the device's `[[install.step]]`, and so in the plan's
    `[[install.slot_step]]`) starts the device the same way, hears its image answer on `[install.connection]` and
    then leaves it to itself: no lease is kept, no root entered, nothing sent - the dry run lists it as `start from

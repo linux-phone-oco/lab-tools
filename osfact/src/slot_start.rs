@@ -7,8 +7,11 @@
 //! /dev/disk/by-partlabel), mounted read-only under an overlay whose upper layer is a tmpfs - the run writes
 //! nothing to the device beyond the declared writes - and handed over to by switch-root; its check answers over
 //! the root's ssh. The way to the bootloader (`[install.way_back.to_bootloader]`) is a tool of the device's lab, sent
-//! over that ssh into the root's RAM, checked there by sha256 and run; where it cannot be sent or the bootloader
-//! does not answer, nothing is restarted and the error says what a person does by hand.
+//! over that ssh into the root's RAM, checked there by sha256 and run - and, where the table declares a receiver
+//! (`port`, `receive`), through the started image's own shell the same way a push step puts a file on a device
+//! (`install::Receiver`): that is the way where the root has not taken over (a partition not named, a mount that
+//! fails), and the one tried after the ssh where a handover was sent and did not happen. Where it cannot be sent or
+//! the bootloader does not answer, nothing is restarted and the error says what a person does by hand.
 //! Both are a device lab's answers to this module's questions (docs/README.md, "the start from the slot written";
 //! tests/install_slot_start.rs names the research).
 
@@ -60,6 +63,28 @@ pub struct ToBootloader {
     pub to: String,
     /// The command that sends the device to its bootloader, its words as a command line.
     pub command: String,
+    /// With `receive`: the device's port the receiver listens on, in the started image's own shell. Declared where
+    /// the root may not take over (a partition not named, a mount that fails): the tool is then sent there, as an
+    /// `[install.root]` push is, and not over the root's ssh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// With `port`: the receiver the started image's own shell runs, its command line; its standard output is
+    /// written to `to`, as a push step's `receive`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receive: Option<String>,
+}
+
+impl ToBootloader {
+    /// The receiver the started image's own shell runs to take the tool, where the plan declares one.
+    fn receiver(&self) -> Option<install::Receiver<'_>> {
+        let (port, receive) = (self.port?, self.receive.as_deref()?);
+        Some(install::Receiver {
+            port,
+            receive,
+            to: &self.to,
+            wait: SEND_S,
+        })
+    }
 }
 
 impl PartitionRoot {
@@ -125,10 +150,10 @@ pub fn check(i: &Install) -> Result<(), String> {
         Some(root) => check_root(i, root)?,
     }
     if let Some(tool) = tool {
-        if root.is_none() {
-            return Err("[install.way_back.to_bootloader] needs [install.partition_root]: the tool is sent over the root's ssh".into());
-        }
         check_tool(tool)?;
+        if root.is_none() && tool.receiver().is_none() {
+            return Err("[install.way_back.to_bootloader] needs [install.partition_root] (the tool is sent over the root's ssh) or a receiver, port and receive (the tool is sent to the started image's own shell)".into());
+        }
     }
     if i.after == install::After::WayBack && tool.is_none() {
         return Err("after = \"way-back\" with a start from the slot written needs [install.way_back.to_bootloader]: a restart alone starts the slot written again".into());
@@ -184,6 +209,23 @@ fn check_tool(tool: &ToBootloader) -> Result<(), String> {
     slot::sha256_word(&tool.sha256)
         .map_err(|why| format!("{at} sha256 = {:?}: {why}", tool.sha256))?;
     install::path(&tool.to).map_err(|why| format!("{at} to = {:?}: {why}", tool.to))?;
+    match (tool.port, &tool.receive) {
+        (Some(port), None) => {
+            return Err(format!(
+                "{at} port = {port} needs receive: the receiver the started image's own shell runs and the port it listens on are declared together"
+            ))
+        }
+        (None, Some(receive)) => {
+            return Err(format!(
+                "{at} receive = {receive:?} needs port: the receiver the started image's own shell runs and the port it listens on are declared together"
+            ))
+        }
+        (Some(_), Some(receive)) => {
+            install::command_line(receive)
+                .map_err(|why| format!("{at} receive = {receive:?}: {why}"))?;
+        }
+        (None, None) => {}
+    }
     install::command_line(&tool.command)
         .map_err(|why| format!("{at} command = {:?}: {why}", tool.command))?;
     // the command runs the tool that was sent and checked, not another file of the device
@@ -335,17 +377,40 @@ pub(crate) fn way_back_said(i: &Install, fastboot: &[String]) -> String {
     if i.slot_step.contains(&slot::SlotStep::StartAndStay) {
         return "way back once the device was started from {other}: the start hands nothing over (hand_over = false), so nothing is sent to the started image; the device is brought to its bootloader by hand, and nothing is restarted before the slot is set back".to_string();
     }
-    match (&i.way_back.to_bootloader, &i.root_connection) {
-        (Some(tool), Some(rc)) => format!(
-            "way back once the device was started from {{other}}: over ssh to {}, {} sent to {} and its sha256 {} checked there, `{}` run; {then}; where the root has not taken over or the bootloader does not answer nothing is restarted, and the error says the hand step",
+    let Some(tool) = &i.way_back.to_bootloader else {
+        return "way back once the device was started from {other}: no [install.way_back.to_bootloader] is declared, so the device is brought to its bootloader by hand; nothing is restarted before the slot is set back".to_string();
+    };
+    let ssh = i.root_connection.as_ref().map(|rc| {
+        format!(
+            "over ssh to {}, {} sent to {} and its sha256 {} checked there, `{}` run",
             rc.destination(),
             tool.file,
             tool.to,
             tool.sha256,
             tool.command,
+        )
+    });
+    let shell = tool.receiver().map(|r| {
+        format!(
+            "through the started image's own shell, its receiver `{}` listening on port {} and writing {}, {} sent there and its sha256 {} checked on the device, `{}` run",
+            r.receive, r.port, tool.to, tool.file, tool.sha256, tool.command,
+        )
+    });
+    let (ways, stops) = match (ssh, shell) {
+        (Some(ssh), Some(shell)) => (
+            format!("{ssh}; where the root has not taken over or its ssh does not take, {shell}"),
+            "neither way takes or",
         ),
-        _ => "way back once the device was started from {other}: no [install.way_back.to_bootloader] is declared, so the device is brought to its bootloader by hand; nothing is restarted before the slot is set back".to_string(),
-    }
+        (Some(ssh), None) => (ssh, "the root has not taken over or"),
+        (None, Some(shell)) => (shell, "the tool cannot be sent or"),
+        (None, None) => (
+            "no way to send the tool is declared".into(),
+            "the tool cannot be sent or",
+        ),
+    };
+    format!(
+        "way back once the device was started from {{other}}: {ways}; {then}; where {stops} the bootloader does not answer nothing is restarted, and the error says the hand step"
+    )
 }
 
 /// Whether the tool on this host is the one the plan declares, by its sha256; a plan that declares none holds.
@@ -365,8 +430,75 @@ pub(crate) fn tool_is_the_declared_one(i: &Install) -> Result<(), String> {
     }
 }
 
+/// Where the tool is put and run from: the root that took over, over its ssh, or the started image's own shell,
+/// which takes the file through the receiver the plan declares.
+enum Way<'a> {
+    RootSsh,
+    ImageShell(install::Receiver<'a>),
+}
+
+impl<'a> Way<'a> {
+    /// The ways to the bootloader in the order they are tried: the root's ssh first once the root was handed over to
+    /// (and the image's shell if that does not take - a handover that did not happen leaves the image's shell alive,
+    /// as `install::send_back` has it), the image's shell alone where the root has not taken over.
+    fn tried(
+        tool: &'a ToBootloader,
+        handed_over: bool,
+    ) -> Result<(Way<'a>, Option<Way<'a>>), String> {
+        match (handed_over, tool.receiver()) {
+            (true, receiver) => Ok((Way::RootSsh, receiver.map(Way::ImageShell))),
+            (false, Some(receiver)) => Ok((Way::ImageShell(receiver), None)),
+            (false, None) => Err("the root has not taken over, and no receiver (port, receive) is declared for the image's own shell: the tool that reaches the bootloader is sent only over the root's ssh".into()),
+        }
+    }
+
+    /// One line on the device by this way.
+    fn shell(&self, d: &mut dyn Device, line: &str, wait_s: u32) -> Result<install::Shell, String> {
+        match self {
+            Way::RootSsh => d.root_shell(line, wait_s),
+            Way::ImageShell(_) => d.shell(line, wait_s),
+        }
+    }
+
+    /// The tool sent by this way, its sha256 read back on the device and held to the declared one, made executable
+    /// and run. Nothing is run that did not arrive as the declared tool.
+    fn tell(&self, tool: &ToBootloader, d: &mut dyn Device) -> Result<(), String> {
+        let to = install::path(&tool.to)?;
+        let there = match self {
+            Way::RootSsh => {
+                d.root_send(&tool.file, &tool.to, SEND_S)?;
+                let said = self.shell(d, &format!("sha256sum {to}"), LINE_S)?;
+                install::digest_in(&said.text).unwrap_or_default()
+            }
+            Way::ImageShell(receiver) => receiver.take(d, &tool.file)?,
+        };
+        if there != tool.sha256 {
+            return Err(format!(
+                "the tool on the device read back as {there:?}, not {}: it is not run",
+                tool.sha256
+            ));
+        }
+        install::held(d, &format!("chmod +x {to}"), matches!(self, Way::RootSsh))?;
+        // the link is cut by the restart it asks for, so an answer lost or a status of ssh's own says nothing; a shell
+        // that could not run the tool (126, 127) says so, and the bootloader is not waited for
+        if let Ok(said) = self.shell(d, &install::command_line(&tool.command)?, TELL_S) {
+            if [126, 127].contains(&said.status) {
+                return Err(format!(
+                    "`{}` could not be run (status {}): {}",
+                    tool.command,
+                    said.status,
+                    said.text.trim()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The device, started from the slot written, is brought to its bootloader: the declared tool sent over the root's
-/// ssh, checked and run, then the bootloader waited for. Ok with what the report says; Err with why it is not there.
+/// ssh once the root has taken over (and through the started image's own shell where a receiver is declared and the
+/// ssh does not take), through the image's own shell where the root has not taken over - checked by sha256 and run -
+/// then the bootloader waited for. Ok with what the report says; Err with why it is not there.
 pub(crate) fn reach_bootloader(
     i: &Install,
     d: &mut dyn Device,
@@ -381,35 +513,19 @@ pub(crate) fn reach_bootloader(
             true => "the plan's start hands nothing over (hand_over = false), so no tool is sent to the started image",
             false => "the plan declares no [install.way_back.to_bootloader]",
         })?;
-    if !handed_over {
-        return Err(
-            "the root has not taken over, and the tool that reaches the bootloader is sent over its ssh".into(),
-        );
-    }
+    let (first, then) = Way::tried(tool, handed_over)?;
     tool_is_the_declared_one(i)?;
-    let to = install::path(&tool.to)?;
-    d.root_send(&tool.file, &tool.to, SEND_S)?;
-    let said = d.root_shell(&format!("sha256sum {to}"), LINE_S)?;
-    let there = install::digest_in(&said.text).unwrap_or_default();
-    if there != tool.sha256 {
-        return Err(format!(
-            "the tool on the device read back as {there:?}, not {}: it is not run",
-            tool.sha256
-        ));
-    }
-    install::held(d, &format!("chmod +x {to}"), true)?;
-    // the link is cut by the restart it asks for, so an answer lost or a status of ssh's own says nothing; a shell
-    // that could not run the tool (126, 127) says so, and the bootloader is not waited for
-    if let Ok(said) = d.root_shell(&install::command_line(&tool.command)?, TELL_S) {
-        if [126, 127].contains(&said.status) {
-            return Err(format!(
-                "`{}` could not be run (status {}): {}",
-                tool.command,
-                said.status,
-                said.text.trim()
-            ));
+    // the second way is tried only where the first ended before the command was run: once it was, the tool is not sent again
+    let by = match (first.tell(tool, d), then) {
+        (Ok(()), _) => String::new(),
+        (Err(why), None) => return Err(why),
+        (Err(ssh), Some(shell)) => {
+            shell
+                .tell(tool, d)
+                .map_err(|shell| format!("{ssh}; from the image's shell too: {shell}"))?;
+            format!(" (sent through the image's own shell: the root's ssh did not take: {ssh})")
         }
-    }
+    };
     d.host(fastboot, i.way_back.wait).map_err(|why| {
         format!(
             "`{}` was run and the bootloader did not answer within {} s: {why}",
@@ -417,7 +533,7 @@ pub(crate) fn reach_bootloader(
         )
     })?;
     Ok(format!(
-        "the device reached its bootloader by `{}`",
+        "the device reached its bootloader by `{}`{by}",
         tool.command
     ))
 }
