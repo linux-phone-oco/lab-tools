@@ -565,7 +565,7 @@ mod without_tests {
 
     #[test]
     fn only_a_tool_found_off_its_pin_is_ignored_not_one_that_is_not_there_or_fails_otherwise() {
-        // source: the lines host/src/main.rs prints: `tool {}: FAIL, pinned {} found {}` where found is the
+        // source: the lines host/src/verbs/check.rs prints: `tool {}: FAIL, pinned {} found {}` where found is the
         // installed version or ToolPlan::found_text's "not found" (host/src/plan.rs); a tool never installed
         // is prepare's to bring in (moved_tools), so follow cannot clear it
         let t = ["rhizoid".to_string()];

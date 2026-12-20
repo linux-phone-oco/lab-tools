@@ -1379,7 +1379,7 @@ fn a_release_without_its_binaries_is_built_with_cargo() {
 }
 
 /// A tool of another project pinned at `v0.3.8` while `v0.3.6` is installed: the host's check fails on it, and only
-/// a follow can install the moved pin. Source: the check line is the one `lpoco-host check` prints (host/src/main.rs
+/// a follow can install the moved pin. Source: the check line is the one `lpoco-host check` prints (host/src/verbs/check.rs
 /// `tool {}: FAIL, pinned {} found {}`).
 const MOVED_TOOL: &str = "[tools.rhizoid]\nrepository = \"git-rhizoid/rhizoid\"\ntag = \"v0.3.8\"\nasset = \"rhizoid-x86_64-unknown-linux-gnu\"\n";
 const MOVED_TOOL_FAIL: &str = "tool rhizoid: FAIL, pinned v0.3.8 found v0.3.6\n";
@@ -1709,7 +1709,7 @@ fn a_gh_that_fails_or_prints_no_token_leaves_follow_anonymous_and_silent_of_it()
 #[test]
 fn a_401_for_the_token_gh_gave_is_retried_anonymous_and_a_given_token_is_not() {
     // source: GitHub answers 401 "Bad credentials" to a bearer token it does not know, whatever the endpoint;
-    // curl --fail then exits 22 with the code on --write-out (host/src/main.rs fetch_with reads that code)
+    // curl --fail then exits 22 with the code on --write-out (host/src/github.rs fetch_with reads that code)
     let stub = |l: &Lab| {
         exe(
             &l.dir.join("stubs/curl"),
@@ -1889,7 +1889,7 @@ fn a_family_member_whose_release_is_gone_is_reported_and_skipped_and_the_rest_in
 
 #[test]
 fn a_skipped_member_that_the_new_check_names_off_its_pin_does_not_step_the_install_back() {
-    // source: the line the real check prints for a family member behind (host/src/main.rs
+    // source: the line the real check prints for a family member behind (host/src/verbs/check.rs
     // `tool {}: FAIL, pinned {} found {}`); the skipped member is named by follow itself, so that line is not a failure
     let l = gh_lab("gonecheck", "exit 1");
     releases(&l, &["0.2.1", "0.2.0"]);
@@ -1970,7 +1970,7 @@ fn publish_member(l: &Lab, member: &str, version: &str) {
 #[test]
 fn a_release_that_adds_a_family_member_installs_it_before_the_new_host_judges() {
     // source: the new host lists its family with `lpoco-host family` (one name per line, FAMILY of host/src/family.rs) and its
-    // check names a member it lacks as `tool NAME: FAIL, pinned P found not found` (host/src/main.rs); the running
+    // check names a member it lacks as `tool NAME: FAIL, pinned P found not found` (host/src/verbs/check.rs); the running
     // follow's own FAMILY does not hold the new member (2026-11-24, lpoco-layer: follow stepped back every round)
     let l = lab("newmember", "");
     releases(&l, &["0.2.1", "0.2.0"]);

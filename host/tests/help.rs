@@ -31,7 +31,7 @@ fn help_prints_the_usage_and_exits_0() {
 
 #[test]
 fn family_names_the_programs_one_a_line_without_reading_a_lab() {
-    // the answer a follow asks the host it just installed (host/src/main.rs run); no lab.toml is given or needed
+    // the answer a follow asks the host it just installed (host/src/verbs/family.rs run); no lab.toml is given or needed
     let o = std::process::Command::new(env!("CARGO_BIN_EXE_lpoco-host"))
         .arg("family")
         .env_clear()
