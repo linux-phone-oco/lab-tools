@@ -2,12 +2,10 @@
 //! Only a commons place (an AGENTS.md at its top) is touched: any other repository is named and left. A clone that is
 //! clean, on main and behind is fast-forwarded; any other is left exactly as it is and named with why.
 
+use crate::timer::{under_home, valid_every, Unit};
 use crate::Clones;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-pub const TIMER: &str = "lpoco-host-clones.timer";
-pub const SERVICE: &str = "lpoco-host-clones.service";
 
 /// What happened to one clone.
 #[derive(Debug, PartialEq)]
@@ -23,29 +21,25 @@ pub enum Outcome {
     FetchFailed(String),
 }
 
-pub fn timer_text(every: &str) -> String {
-    format!("[Unit]\nDescription=lpoco host clones: fast-forward the shared clones\n\n[Timer]\nOnBootSec=3min\nOnUnitActiveSec={every}\n\n[Install]\nWantedBy=timers.target\n")
-}
-
-pub fn service_text(lab: Option<&str>) -> String {
-    let args = lab
-        .map(|l| format!(" --lab {}", crate::follow::unit_quoted(l)))
-        .unwrap_or_default();
-    format!("[Unit]\nDescription=lpoco host clones: fast-forward each clean main checkout to origin/main, name the others\n\n[Service]\nType=oneshot\nTimeoutStartSec=10min\nExecStart=%h/.local/bin/lpoco-host clones now{args}\n")
-}
+/// The user unit pair the declared `[clones]` becomes.
+pub const UNIT: Unit = Unit {
+    name: "clones",
+    timer_description: "lpoco host clones: fast-forward the shared clones",
+    service_description:
+        "lpoco host clones: fast-forward each clean main checkout to origin/main, name the others",
+    boot: "3min",
+    timeout: Some("10min"),
+    environment: None,
+};
 
 /// A declaration that cannot reach a unit file or leave the lab user's home.
 pub fn valid(c: &Clones) -> Result<(), String> {
-    crate::follow::valid_every("[clones]", &c.every)?;
+    valid_every("[clones]", &c.every)?;
     if c.folders.is_empty() {
         return Err("[clones] folders names no folder".into());
     }
     for f in &c.folders {
-        let ok = f.starts_with("~/")
-            && f.len() > 2
-            && !f.split('/').any(|p| p == "..")
-            && !f.chars().any(|ch| ch.is_control());
-        if !ok {
+        if !under_home(f) {
             return Err(format!(
                 "[clones] folder {f:?} must be under the lab user's home, as ~/Projects"
             ));

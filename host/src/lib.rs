@@ -7,6 +7,7 @@ pub mod follow;
 pub mod lock;
 pub mod releases;
 pub mod share;
+pub mod timer;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -1307,9 +1308,9 @@ fn full_version(v: &str) -> bool {
 
 fn validate_lab(lab: &Lab) -> Result<(), String> {
     if let Some(f) = &lab.follow {
-        follow::valid_every("[follow]", &f.every)?;
+        timer::valid_every("[follow]", &f.every)?;
         if let Some(w) = &f.window {
-            follow::parse_window("[follow]", w)?;
+            timer::parse_window("[follow]", w)?;
         }
     }
     if let Some(r) = &lab.releases {
