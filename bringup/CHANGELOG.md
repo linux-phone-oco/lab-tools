@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.60.10...lpoco-bringup-v0.61.0) - 2026-12-20
+
+### Other
+
+- *(host)* one timer module for the follow, clones and releases units ([#819](https://github.com/linux-phone-oco/lab-tools/pull/819))
+
 ## [0.60.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.60.9...lpoco-bringup-v0.60.10) - 2026-12-20
 
 ### Added
