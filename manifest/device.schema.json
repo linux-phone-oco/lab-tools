@@ -794,6 +794,13 @@
             "null"
           ]
         },
+        "also_left_to_itself": {
+          "description": "With a `start` that hands over, and only `true` says anything: the device has a second install, the same\nsteps with this start left to itself. A pack then makes its plan too (install-steps-left-to-itself.toml,\nbeside install-steps.toml): the start says `hand_over = false`, none of a hand-over's tables is carried\nand its `after` is \"stay\".",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "via": {
           "description": "The transport that carries the step (android-dd, fastboot): the name of a way the lab has to reach the device.",
           "type": "string"

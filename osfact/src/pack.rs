@@ -5,7 +5,7 @@
 //! `--dry-run` says each step and writes nothing.
 
 use crate::boot::{self, Boot};
-use crate::declaration::{self, Arch, InstallTables, Root};
+use crate::declaration::{self, Arch, Identity, InstallTables, Root};
 use crate::install::{
     self, Compression, Connection, Enter, Image, Install, Plan, RootConnection, Step, StepAction,
     Transport, WayBack, WayBackAction,
@@ -229,16 +229,30 @@ fn write_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String
     let text = plan_text_for_image(&d.text, packed, req.image.as_deref())?;
     fs::write(&plan_file, text).map_err(|e| format!("{}: {e}", plan_file.display()))?;
     say(&format!("install: {command}"));
-    write_steps_plan(req, d, packed)
+    write_steps_plans(&req.out, &d.text, packed, req.image.as_deref())
 }
 
-/// install-steps.toml, beside install.toml: the plan of the declaration's `[[install.step]]`, which writes the
-/// images to the device (install.toml boots them from RAM and writes nothing). Where none is made, why is said.
-fn write_steps_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String> {
-    match steps_plan_text_for_image(&d.text, packed, req.image.as_deref())? {
+/// The plans of the declaration's `[[install.step]]`, written into `out` beside install.toml (which boots the
+/// images from RAM and writes nothing): install-steps.toml, and install-steps-left-to-itself.toml where the
+/// declaration's start says the device's second install.
+pub fn write_steps_plans(
+    out: &Path,
+    declaration: &str,
+    packed: &Packed,
+    image_name: Option<&str>,
+) -> Result<(), String> {
+    let steps = steps_plan_text_for_image(declaration, packed, image_name)?;
+    let left_to_itself = left_to_itself_plan_text(declaration, packed)?;
+    write_steps_plan(out, steps)?;
+    write_left_to_itself_plan(out, left_to_itself)
+}
+
+/// install-steps.toml: the plan that writes the images to the device. Where none is made, why is said.
+fn write_steps_plan(out: &Path, plan: StepsPlan) -> Result<(), String> {
+    match plan {
         StepsPlan::NotMade(why) => say(&format!("declared steps plan: none ({why})")),
         StepsPlan::Plan(text) => {
-            let file = req.out.join("install-steps.toml");
+            let file = out.join(STEPS_PLAN);
             fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
             say(&format!("declared steps plan: {}", file.display()));
             say(&format!(
@@ -249,6 +263,29 @@ fn write_steps_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), 
     }
     Ok(())
 }
+
+/// install-steps-left-to-itself.toml, where the declaration's start says the device's second install
+/// (`also_left_to_itself = true`); a declaration that says none is not spoken of.
+fn write_left_to_itself_plan(out: &Path, plan: StepsPlan) -> Result<(), String> {
+    if let StepsPlan::Plan(text) = plan {
+        let file = out.join(LEFT_TO_ITSELF_PLAN);
+        fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+        say(&format!(
+            "declared steps plan, the start left to itself: {}",
+            file.display()
+        ));
+        say(&format!(
+            "start the slot written and leave it: osfact install now --plan {}",
+            file.display()
+        ));
+    }
+    Ok(())
+}
+
+/// The file of the declared steps' plan, in a pack's OUT.
+pub const STEPS_PLAN: &str = "install-steps.toml";
+/// The file of the plan of the declared steps with their start left to itself, in a pack's OUT.
+pub const LEFT_TO_ITSELF_PLAN: &str = "install-steps-left-to-itself.toml";
 
 /// The text of install.toml for one declaration and the images made, of a pack that names no image: refused where
 /// an image of the device declares a lease.
@@ -410,6 +447,37 @@ pub fn steps_plan_text_for_image(
             "the declaration declares no [[install.step]]".into(),
         ));
     };
+    steps_plan_of(declaration, &decl.device, i, packed, image_name)
+}
+
+/// The plan of a device's second install (install-steps-left-to-itself.toml), where the declaration's start step
+/// says one (`also_left_to_itself = true`): the declared steps with that start handing nothing over - no lease,
+/// no root, no way to the bootloader, nothing taken back - so one declaration packs both the hand-over and the
+/// start left to itself (a slot's fall-back by its retry count is shown with the latter). It names no image: a
+/// start that hands nothing over keeps no lease, so an image whose init reads one ends its boot by itself, at
+/// its own limit - which is the boot this plan is for.
+pub fn left_to_itself_plan_text(declaration: &str, packed: &Packed) -> Result<StepsPlan, String> {
+    let decl = declaration::check(declaration)?;
+    match decl
+        .install
+        .as_ref()
+        .and_then(InstallTables::left_to_itself)
+    {
+        Some(i) => steps_plan_of(declaration, &decl.device, &i, packed, None),
+        None => Ok(StepsPlan::NotMade(
+            "no [[install.step]] that starts the device says also_left_to_itself = true".into(),
+        )),
+    }
+}
+
+/// The plan of one install's steps: `i` is the declaration's `[install]`, or its second install's.
+fn steps_plan_of(
+    declaration: &str,
+    device: &Identity,
+    i: &InstallTables,
+    packed: &Packed,
+    image_name: Option<&str>,
+) -> Result<StepsPlan, String> {
     let Some(android) = i.android.clone() else {
         return Ok(StepsPlan::NotMade(
             "the declaration declares [[install.step]] and no [install.android] (where an image is staged, the partitions by name, the waits): the steps are read and not carried out".into(),
@@ -455,12 +523,11 @@ pub fn steps_plan_text_for_image(
     };
     let started = started_tables(i, &slot_step, image_name)?;
     let install = Install {
-        device: decl.device.codename.clone(),
-        serial_env: decl
-            .device
+        device: device.codename.clone(),
+        serial_env: device
             .serial_env
             .clone()
-            .unwrap_or_else(|| serial_env(&decl.device.codename)),
+            .unwrap_or_else(|| serial_env(&device.codename)),
         connection: started.connection,
         root_connection: started.root_connection,
         from_android: i.from_android.clone(),
