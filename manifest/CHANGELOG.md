@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.10...lpoco-manifest-v0.66.0) - 2026-12-20
+
+### Added
+
+- *(osfact)* an image declares its root's sum, and pack holds the packed root to it ([#834](https://github.com/linux-phone-oco/lab-tools/pull/834))
+
 ## [0.65.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.65.9...lpoco-manifest-v0.65.10) - 2026-12-20
 
 ### Added
