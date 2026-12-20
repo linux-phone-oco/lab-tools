@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.61.1...lpoco-v0.61.2) - 2026-12-20
+
+### Added
+
+- *(osfact)* the way back reaches the bootloader through the started image's own shell ([#824](https://github.com/linux-phone-oco/lab-tools/pull/824))
+
 ## [0.61.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.61.0...lpoco-v0.61.1) - 2026-12-20
 
 ### Fixed
