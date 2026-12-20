@@ -4,7 +4,7 @@ name: Assets
 # run, when the commit carries an lpoco-vX.Y.Z tag, the programs are built once at that tag and each is attached to
 # its own release NAME-vX.Y.Z as NAME-x86_64-unknown-linux-gnu with NAME-x86_64-unknown-linux-gnu.sha256 beside it.
 # `lpoco host prepare` fetches them, checks the hash and falls back to `cargo install` when an asset is missing
-# (host/src/main.rs install_release). The family shares one version (release-plz.toml version_group), so one build
+# (host/src/release_install.rs install_release). The family shares one version (release-plz.toml version_group), so one build
 # serves every tag.
 on:
   workflow_run:

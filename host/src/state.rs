@@ -1,0 +1,226 @@
+//! Everything the verbs need, read once: the lab's declaration and each device's `[host]` table (each read from
+//! its clone's origin/main), the places the invocation names, the token.
+
+use crate::cli::Contract;
+use crate::github::token_of;
+use argenv_resolve::{InputResolveExt, Resolution};
+use lpoco_host::{
+    asset_fits, expand_home, find_devices, one_per_codename, parse_device, parse_lab, pin_misses,
+    Device, Devices, Lab, DEFAULT_DEVICES, DEFAULT_ROOT, FAMILY_URL,
+};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command as Proc;
+
+/// Everything the verbs need, read once.
+pub(crate) struct State {
+    pub(crate) home: String,
+    pub(crate) user: Option<String>,
+    pub(crate) path: String,
+    pub(crate) root: Vec<String>,
+    pub(crate) devices: Vec<Device>,
+    /// every manifest found, before one-per-codename: the watchers go by lab repository folder
+    pub(crate) found: Vec<Device>,
+    pub(crate) missed: Vec<String>,
+    pub(crate) reads: Vec<String>,
+    pub(crate) lab_path: String,
+    /// where follow reads the releases list
+    pub(crate) releases_url: String,
+    /// the git remote follow reads the family's tags from (None: only the releases list)
+    pub(crate) tags_url: Option<String>,
+    /// the token follow asks GitHub's API with (GITHUB_TOKEN); None: unauthenticated
+    pub(crate) token: Option<String>,
+    /// the time of day follow judges its window by, HH:MM; None: the system clock
+    pub(crate) clock: Option<String>,
+    pub(crate) lab: Lab,
+    pub(crate) fs_root: String,
+    /// where release assets are fetched from; None when this host fits none (then cargo builds)
+    pub(crate) release_base: Option<String>,
+    /// where other projects' releases are (a tool pinned by repository, tag and asset)
+    pub(crate) github: String,
+}
+
+pub(crate) fn load(r: &Resolution) -> Result<State, String> {
+    let home = Contract::HOME.get_from(r).ok_or("HOME is not set")?;
+    let lab_path = absolute(
+        &Contract::LAB
+            .get_from(r)
+            .unwrap_or_else(|| default_lab(&home)),
+    );
+    let (lab_text, lab_how) = declared_text(Path::new(&lab_path))?;
+    let lab = parse_lab(Path::new(&lab_path), &lab_text)?;
+    let root = Contract::ROOT
+        .get_from(r)
+        .or_else(|| lab.root.clone())
+        .unwrap_or_else(|| DEFAULT_ROOT.to_string());
+    let patterns = lab
+        .devices
+        .as_ref()
+        .map(Devices::patterns)
+        .unwrap_or_else(|| vec![DEFAULT_DEVICES.to_string()]);
+    let mut devices = Vec::new();
+    let mut reads: Vec<String> = lab_how.into_iter().collect();
+    for p in find_devices(&patterns, &home)? {
+        let (text, how) = declared_text(&p)?;
+        reads.extend(how);
+        devices.push(parse_device(&p, &text)?);
+    }
+    let found = devices.clone();
+    let (devices, mut notes) = one_per_codename(devices);
+    let mut devices = devices;
+    let misses = pin_misses(&lab, &devices);
+    let mut missed: Vec<String> = misses.iter().map(|(_, m)| m.clone()).collect();
+    missed.append(&mut notes);
+    let skip: Vec<PathBuf> = misses.iter().map(|(d, _)| d.path.clone()).collect();
+    devices.retain(|d| !skip.contains(&d.path));
+    Ok(State {
+        lab_path: lab_path.clone(),
+        clock: Contract::CLOCK.get_from(r),
+        token: token_of(Contract::TOKEN.get_from(r))?,
+        tags_url: Contract::TAGS.get_from(r).or_else(|| {
+            Contract::RELEASES
+                .get_from(r)
+                .is_none()
+                .then(|| FAMILY_URL.to_string())
+        }),
+        releases_url: Contract::RELEASES.get_from(r).unwrap_or_else(|| {
+            "https://api.github.com/repos/linux-phone-oco/lab-tools/releases?per_page=100"
+                .to_string()
+        }),
+        path: Contract::PATH.get_from(r).unwrap_or_default(),
+        fs_root: Contract::FS_ROOT.get_from(r).unwrap_or_default(),
+        release_base: asset_fits(std::env::consts::OS, std::env::consts::ARCH).then(|| {
+            Contract::RELEASE_BASE
+                .get_from(r)
+                .unwrap_or_else(|| format!("{FAMILY_URL}/releases/download"))
+        }),
+        github: Contract::GITHUB
+            .get_from(r)
+            .unwrap_or_else(|| "https://github.com".to_string()),
+        user: Contract::USER.get_from(r),
+        home,
+        root: root.split_whitespace().map(String::from).collect(),
+        devices,
+        found,
+        missed,
+        reads,
+        lab,
+    })
+}
+
+/// A path as the current folder reaches it: the units run elsewhere, so they are given it whole.
+fn absolute(p: &str) -> String {
+    if p.starts_with('/') {
+        return p.to_string();
+    }
+    match std::env::current_dir() {
+        Ok(d) => d.join(p).display().to_string(),
+        Err(_) => p.to_string(),
+    }
+}
+
+/// Where lab.toml is when none is given.
+pub(crate) fn default_lab(home: &str) -> String {
+    expand_home("~/Projects/grenudi/lab-machine/lab.toml", home)
+}
+
+/// lab.toml as origin's main has it when it is in a clone, else as the file lies.
+pub(crate) fn declared_lab_text(st: &State) -> Result<String, String> {
+    declared_text(Path::new(&st.lab_path)).map(|(t, _)| t)
+}
+
+/// A declaration (`lab.toml`, `device.toml`) as its repository says it: a clone is fetched (never prompting, bounded) and the file is
+/// read from `origin/main`, so a stale checkout cannot hide a `[host]` table. The second part names what was read: the
+/// commit, how far the checkout is behind it, whether the working file differs; or why the file as it lies was read.
+/// A plain file outside any clone has nothing to say.
+fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
+    let file = || fs::read_to_string(p).map_err(|e| format!("cannot read {}: {e}", p.display()));
+    let lie = |why: &str| -> Result<(String, Option<String>), String> {
+        Ok((
+            file()?,
+            Some(format!("{}: the file as it lies ({why})", p.display())),
+        ))
+    };
+    let Some(dir) = p.parent() else {
+        return Ok((file()?, None));
+    };
+    let git = |args: &[&str]| -> Result<String, String> {
+        let o = Proc::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "http.lowSpeedLimit=1000",
+                "-c",
+                "http.lowSpeedTime=15",
+            ])
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env(
+                "GIT_SSH_COMMAND",
+                "ssh -o BatchMode=yes -o ConnectTimeout=10",
+            )
+            .output()
+            .map_err(|e| e.to_string())?;
+        if o.status.success() {
+            Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+        } else {
+            Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+        }
+    };
+    let top = match git(&["rev-parse", "--show-toplevel"]) {
+        Ok(t) if !t.trim().is_empty() => PathBuf::from(t.trim()),
+        Ok(_) => return Ok((file()?, None)),
+        Err(e) if e.contains("not a git repository") => return Ok((file()?, None)),
+        Err(e) => return lie(&format!("git refused: {e}")),
+    };
+    let Some(rel) = p
+        .canonicalize()
+        .ok()
+        .and_then(|c| c.strip_prefix(&top).ok().map(Path::to_path_buf))
+    else {
+        return lie("it lies outside its clone");
+    };
+    let fetch = git(&["fetch", "--quiet", "origin"]);
+    let stale = match &fetch {
+        Ok(_) => String::new(),
+        Err(e) => format!("; fetch failed, origin/main as last fetched: {e}"),
+    };
+    if git(&["rev-parse", "--verify", "--quiet", "origin/main"]).is_err() {
+        return lie(&format!("no origin/main{stale}"));
+    }
+    let Ok(text) = git(&["show", &format!("origin/main:{}", rel.display())]) else {
+        return lie(&format!("not in origin/main{stale}"));
+    };
+    let sha = git(&["rev-parse", "--short", "origin/main"]).unwrap_or_default();
+    let behind = match git(&["rev-list", "--count", "HEAD..origin/main"]) {
+        Ok(n) if !n.trim().is_empty() => n.trim().to_string(),
+        _ => "unknown".to_string(),
+    };
+    let differs = match fs::read_to_string(p) {
+        Ok(w) if w != text => "; the working file differs and is ignored",
+        _ => "",
+    };
+    Ok((
+        text,
+        Some(format!(
+            "{} from origin/main {}, checkout {behind} behind{differs}{stale}",
+            p.display(),
+            sha.trim()
+        )),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_lab;
+
+    /// The lab-machine clone lives under grenudi (grenudi/lab-machine #259): the default lab.toml is there.
+    #[test]
+    fn default_lab_is_the_grenudi_lab_machine_clone() {
+        assert_eq!(
+            default_lab("/home/x"),
+            "/home/x/Projects/grenudi/lab-machine/lab.toml"
+        );
+    }
+}
