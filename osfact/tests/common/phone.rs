@@ -16,6 +16,10 @@ const BOOTLOADER_ON_B: &str = include_str!("../fixtures/slot/fastboot-slots-on-b
 pub const BOOTLOADER_AFTER_SET_ACTIVE_A: &str =
     include_str!("../fixtures/slot/fastboot-slots-after-set-active-a.txt");
 const ANDROID_ON_B: &str = include_str!("../fixtures/slot/android-slot-suffix-on-b.txt");
+/// The command line of an image on the phone's slot b (SOURCES.md): the text the image's shell is asked of.
+const IMAGE_CMDLINE_ON_B: &str = include_str!("../fixtures/slot/started-image-cmdline-on-b.txt");
+/// The word of that command line that names its slot.
+const SLOT_WORD_ON_B: &str = "androidboot.slot_suffix=_b";
 
 pub fn hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -103,6 +107,11 @@ pub struct Faults {
     pub switch_root_answer_is_lost: bool,
     /// the tool runs and the phone stays in the root
     pub tool_does_not_reach_the_bootloader: bool,
+    /// the bootloader started the slot the phone was on before the activation: the image's command line is the
+    /// captured one, of an image on slot b, whatever slot the plan wrote
+    pub image_is_on_the_old_slot: bool,
+    /// the image's command line holds no word that names a slot
+    pub image_names_no_slot: bool,
 }
 
 pub struct Stand {
@@ -353,6 +362,9 @@ impl Stand {
         if line.starts_with("mountpoint -q") {
             return failed(String::new());
         }
+        if line.contains("/proc/cmdline") {
+            return self.asked_of_the_command_line(line);
+        }
         if let Some(named) = line.split("PARTNAME=").nth(1) {
             let partition = named.split([' ', '"']).next().unwrap_or_default();
             let known = self.partitions.contains_key(partition);
@@ -395,6 +407,44 @@ impl Stand {
             }
         }
         ok("")
+    }
+
+    /// A line that reads the image's command line, run for real by this host's `sh` over the text the phone
+    /// printed (the captured line of an image on slot b), with the slot the image is on put in its word: the
+    /// slot the plan wrote once it is the active one, or the captured slot where the phone started the old one.
+    fn asked_of_the_command_line(&mut self, line: &str) -> Result<Shell, String> {
+        static FILES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let text = match (
+            self.faults.image_names_no_slot,
+            self.faults.image_is_on_the_old_slot,
+        ) {
+            (true, _) => IMAGE_CMDLINE_ON_B.replace(&format!(" {SLOT_WORD_ON_B}"), ""),
+            (false, true) => IMAGE_CMDLINE_ON_B.to_string(),
+            (false, false) => IMAGE_CMDLINE_ON_B.replace(
+                SLOT_WORD_ON_B,
+                &format!("androidboot.slot_suffix=_{}", self.active),
+            ),
+        };
+        let n = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let file = std::env::temp_dir().join(format!("osfact-cmdline-{}-{n}", std::process::id()));
+        std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+        let out = std::process::Command::new("sh")
+            .args([
+                "-c",
+                &line.replace("/proc/cmdline", &file.display().to_string()),
+            ])
+            .output()
+            .map_err(|e| format!("sh: {e}"));
+        let _ = std::fs::remove_file(&file);
+        let out = out?;
+        Ok(Shell {
+            status: out.status.code().unwrap_or(-1),
+            text: format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        })
     }
 
     /// What the image's shell does with the lines of a file received on it: the receiver started as a background

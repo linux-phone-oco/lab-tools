@@ -381,7 +381,8 @@ pub fn plan_text_for_image(
             Install {
                 device: decl.device.codename.clone(),
                 serial_env,
-                connection: Some(connection),
+                // a boot from RAM starts no slot: the line that asks a started image its slot is not its own
+                connection: Some(connection.without_started_slot()),
                 root_connection,
                 from_android,
                 lease,
@@ -573,11 +574,17 @@ fn started_tables(
     let to_bootloader = i.way_back.as_ref().and_then(|w| w.to_bootloader.clone());
     let start = slot_step.iter().find(|s| s.starts());
     if start != Some(&SlotStep::Start) {
-        // these two are said only for a start that hands over: a declaration that says one and hands nothing
+        // these are said only for a start that hands over: a declaration that says one and hands nothing
         // over is not packed
         let declared = [
             ("[install.partition_root]", i.partition_root.is_some()),
             ("[install.way_back.to_bootloader]", to_bootloader.is_some()),
+            (
+                "[install.connection] started_slot",
+                i.connection
+                    .as_ref()
+                    .is_some_and(|c| c.started_slot.is_some()),
+            ),
         ];
         return match (declared.iter().find(|(_, is)| *is), start) {
             (Some((key, _)), None) => Err(format!(

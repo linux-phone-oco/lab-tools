@@ -94,7 +94,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    fn letter(self) -> &'static str {
+    pub(crate) fn letter(self) -> &'static str {
         match self {
             Slot::A => "a",
             Slot::B => "b",
@@ -130,17 +130,30 @@ impl Slot {
             })
     }
 
+    /// The slot in a suffix as the device's kernel names it: `_a` or `_b`.
+    fn of_suffix(text: &str) -> Option<Slot> {
+        text.trim().strip_prefix('_').and_then(Slot::of_letter)
+    }
+
     /// The slot in what Android's `getprop ro.boot.slot_suffix` said: `_a` or `_b`. Anything else is a doubt.
     pub fn of_android(text: &str) -> Result<Slot, String> {
-        text.trim()
-            .strip_prefix('_')
-            .and_then(Slot::of_letter)
-            .ok_or_else(|| {
-                format!(
-                    "Android's slot suffix is {:?}, neither _a nor _b",
-                    text.trim()
-                )
-            })
+        Slot::of_suffix(text).ok_or_else(|| {
+            format!(
+                "Android's slot suffix is {:?}, neither _a nor _b",
+                text.trim()
+            )
+        })
+    }
+
+    /// The slot in what the started image said of the slot it started from (the line `[install.connection]
+    /// started_slot` runs): `_a` or `_b`, read as Android's suffix is. Anything else is a doubt.
+    pub fn of_started_image(text: &str) -> Result<Slot, String> {
+        Slot::of_suffix(text).ok_or_else(|| {
+            format!(
+                "the started image said {:?}, which names neither _a nor _b",
+                text.trim()
+            )
+        })
     }
 }
 
@@ -331,6 +344,10 @@ impl SlotStep {
 pub fn check(i: &Install) -> Result<(), String> {
     if i.slot_step.is_empty() {
         let declared = [
+            (
+                "[install.connection] started_slot",
+                crate::slot_start::started_slot(i).is_some(),
+            ),
             ("[install.android]", i.android.is_some()),
             ("[install.partition_root]", i.partition_root.is_some()),
             (
@@ -602,6 +619,7 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                         l.said(c, i.root_connection.as_ref())?
                     ));
                 }
+                out.push(crate::slot_start::started_slot_said(i)?);
                 out.extend(crate::slot_start::root_said(i)?);
             }
         }

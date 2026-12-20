@@ -844,3 +844,268 @@ fn a_pack_that_names_no_image_is_refused_where_the_started_image_reads_a_lease()
     let why = steps_plan_text(&declaration(&work), &work.packed()).expect_err("a plan was made");
     assert!(why.contains("--image"), "{why}");
 }
+
+/// Item osfact-image-proves-its-started-slot: the line walleye's started image's own shell runs to say the slot it
+/// started from - its kernel's command line holds the word the bootloader gives it (tests/fixtures/slot/SOURCES.md).
+const STARTED_SLOT: &str = r"sed -n 's/.*androidboot\.slot_suffix=\([^ ]*\).*/\1/p' /proc/cmdline";
+
+/// The declaration with `[install.connection] started_slot` and the tool's receiver (the image's shell is a way
+/// back where the root is not entered).
+fn declaration_asking(work: &Work) -> String {
+    let declared = declaration_with(work, RECEIVER);
+    let asked = declared.replacen(
+        "[install.connection]\n",
+        &format!("[install.connection]\nstarted_slot = '''{STARTED_SLOT}'''\n"),
+        1,
+    );
+    assert_ne!(asked, declared, "the fixture has no [install.connection]");
+    asked
+}
+
+fn plan_asking(work: &Work) -> String {
+    plan_of(work, &declaration_asking(work))
+}
+
+#[test]
+fn an_image_that_started_the_slot_it_was_on_before_is_not_entered_and_the_way_back_is_taken() {
+    let work = work("old-slot");
+    let text = plan_asking(&work);
+    assert!(
+        text.contains("started_slot") && text.contains("androidboot"),
+        "pack wrote no started_slot into the plan:\n{text}"
+    );
+    let faults = Faults {
+        image_is_on_the_old_slot: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run_text(&text, &mut phone).0.expect_err("the run went on");
+    // both slots are named: the one the image says, and the one the plan wrote and activated
+    assert!(
+        why.contains("the image says it started from slot b")
+            && why.contains("the slot written and activated is slot a"),
+        "{why}"
+    );
+    // nothing of the root's entry was sent: no folder, no partition looked for, no mount, no handover
+    for entry in ["mkdir", "PARTNAME", "mount", "switch_root"] {
+        assert_eq!(phone.count(entry), 0, "{entry} in:\n{}", phone.said());
+    }
+    assert_eq!(phone.count("connect to the root"), 0, "{}", phone.said());
+    // the way back from before the handover: the tool through the image's shell, the slot set back, the restart
+    let order = [
+        phone.pos("/proc/cmdline"),
+        phone.pos("shell: ( nc -l -p 9002 > /tmp/walleye-reboot;"),
+        phone.pos("shell: /tmp/walleye-reboot --command bootloader"),
+        phone.pos("set_active b"),
+        phone.pos("way back: fastboot reboot"),
+        phone.pos("back on:"),
+    ];
+    assert!(order.is_sorted(), "{order:?}\n{}", phone.said());
+    assert!(
+        why.contains("the device reached its bootloader") && why.contains("the device is back"),
+        "{why}"
+    );
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn an_image_that_started_the_slot_written_is_entered_after_it_said_so() {
+    let work = work("slot-written");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let (r, said) = run_text(&plan_asking(&work), &mut phone);
+    r.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    // asked once the image answers, before anything of the root's entry
+    let order = [
+        phone.pos("connect"),
+        phone.pos("shell: sh -c "),
+        phone.pos("shell: mkdir -p /mm.lower /mm.overlay /mm"),
+        phone.pos("shell: switch_root /mm /sbin/init"),
+        phone.pos("connect to the root"),
+    ];
+    assert!(order.is_sorted(), "{order:?}\n{}", phone.said());
+    assert!(
+        phone.ops[order[1]].contains("/proc/cmdline"),
+        "{}",
+        phone.said()
+    );
+    assert_eq!(phone.count("/proc/cmdline"), 1, "{}", phone.said());
+    assert!(
+        said.iter().any(|l| l.contains("slot the started image")),
+        "{said:?}"
+    );
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn an_answer_that_names_no_slot_is_refused_as_another_slot_is() {
+    let work = work("no-slot");
+    let faults = Faults {
+        image_names_no_slot: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run_text(&plan_asking(&work), &mut phone)
+        .0
+        .expect_err("the run went on");
+    assert!(
+        why.contains("the started image said \"\", which names neither _a nor _b")
+            && why.contains("the slot written and activated is slot a"),
+        "{why}"
+    );
+    assert_eq!(phone.count("mkdir"), 0, "{}", phone.said());
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn a_line_that_fails_in_the_image_stops_the_run_before_the_root_with_its_status() {
+    let work = work("line-fails");
+    let text = plan_asking(&work).replace("sed -n", "no-such-command -n");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let why = run_text(&text, &mut phone).0.expect_err("the run went on");
+    assert!(why.contains("ended with status 127"), "{why}");
+    assert_eq!(phone.count("mkdir"), 0, "{}", phone.said());
+}
+
+#[test]
+fn the_slot_the_image_says_is_asked_of_a_start_that_hands_over_and_of_no_other_plan() {
+    let work = work("asked-where");
+    let text = plan_asking(&work);
+    // no start: the key is named
+    let no_start = text.replace(
+        "[[install.slot_step]]\nstart = \"{other}\"\nvia = \"fastboot\"\n",
+        "",
+    );
+    assert_ne!(no_start, text);
+    let why = refused(&no_start);
+    assert!(
+        why.contains("[install.connection] started_slot belongs to a plan that starts the device"),
+        "{why}"
+    );
+    // a start that hands nothing over asks nothing of its image
+    let left = without(&text, "[install.partition_root]");
+    let left = without(&left, "[install.root_connection]");
+    let left = without(&left, "[install.lease]");
+    let left = without(&left, "[install.way_back.to_bootloader]").replace(
+        "start = \"{other}\"\n",
+        "start = \"{other}\"\nhand_over = false\n",
+    );
+    let why = refused(&left.replace("after = \"way-back\"\n", ""));
+    assert!(
+        why.contains(
+            "[install.connection] started_slot belongs to a start that hands the device over"
+        ),
+        "{why}"
+    );
+    // a plan of boots from RAM has no slot to ask of
+    let ram = include_str!("fixtures/plans/walleye-root-in-ram.toml");
+    let asked = ram.replacen(
+        "[install.connection]\n",
+        "[install.connection]\nstarted_slot = \"cat /proc/cmdline\"\n",
+        1,
+    );
+    assert_ne!(asked, ram);
+    let why = refused(&asked);
+    assert!(
+        why.contains("[install.connection] started_slot belongs to a plan with slot steps"),
+        "{why}"
+    );
+    // the declaration of such a start is not packed, naming the key
+    let declared = declaration_asking(&work).replace(
+        "[[install.step]]\nstart = \"{other}\"\nvia = \"fastboot\"\n",
+        "",
+    );
+    let declared = without(
+        &without(&declared, "[install.partition_root]"),
+        "[install.way_back.to_bootloader]",
+    );
+    let why = steps_plan_text(&declared, &work.packed()).expect_err("a plan was made");
+    assert!(
+        why.contains(
+            "[install.connection] started_slot is declared and no [[install.step]] starts"
+        ),
+        "{why}"
+    );
+}
+
+#[test]
+fn the_line_is_one_shell_line_and_nothing_else() {
+    let work = work("line-form");
+    let text = plan_asking(&work);
+    for (bad, said) in [
+        ("started_slot = \"\"", "empty"),
+        ("started_slot = \"echo 'x\"", "quotes"),
+    ] {
+        let declared = text.lines().map(|l| match l.starts_with("started_slot") {
+            true => bad,
+            false => l,
+        });
+        let why = refused(&declared.collect::<Vec<_>>().join("\n"));
+        assert!(why.contains("started_slot") && why.contains(said), "{why}");
+    }
+}
+
+#[test]
+fn the_dry_run_lists_the_line_and_what_it_must_say_or_says_that_the_slot_is_not_asked() {
+    let work = work("dry-asking");
+    let dry = |text: String| {
+        let plan = work.dir.join("install-steps.toml");
+        std::fs::write(&plan, text).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_osfact"))
+            .args(["install", "now", "--dry-run", "--plan"])
+            .arg(&plan)
+            .output()
+            .expect("osfact runs");
+        assert!(
+            out.status.success(),
+            "the dry run failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let said = dry(plan_asking(&work));
+    let lines: Vec<&str> = said.lines().collect();
+    let at = |needle: &str| {
+        lines
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no line with `{needle}` in:\n{said}"))
+    };
+    let asked = at("androidboot");
+    assert!(
+        [
+            at("the lease /run/walleye/lease"),
+            asked,
+            at("enter the root on system_{other}")
+        ]
+        .is_sorted(),
+        "{said}"
+    );
+    assert!(
+        lines[asked].contains("{other}") && lines[asked].contains("/proc/cmdline"),
+        "{}",
+        lines[asked]
+    );
+    // without the key the image's slot is not asked, and the dry run says so
+    let said = dry(plan_text(&work));
+    let line = said
+        .lines()
+        .find(|l| l.contains("not asked"))
+        .unwrap_or_else(|| panic!("the dry run says nothing of the image's slot:\n{said}"));
+    assert!(
+        line.contains("not known") && line.contains("started_slot"),
+        "{line}"
+    );
+}
+
+#[test]
+fn without_the_key_a_plan_asks_nothing_of_the_image_and_enters_as_before() {
+    let work = work("not-asked");
+    let faults = Faults {
+        image_is_on_the_old_slot: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let (r, _) = run(&work, &mut phone);
+    r.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!(phone.count("/proc/cmdline"), 0, "{}", phone.said());
+}

@@ -76,7 +76,17 @@ Its stages, each a format- or device-neutral step with one adapter per format or
 7. **the start from the slot written** (`src/slot_start.rs`): a last declared step `start = "{other}"` (after the
    `activate`, `via = "fastboot"`) sends the device out of its bootloader once the bootloader names the slot
    written; its image must answer on `[install.connection]`, and from that answer the plan keeps the lease of the
-   image packed (`[install.lease.IMAGE]`, `--image`). `[install.partition_root]` (`partition`, a place a step wrote;
+   image packed (`[install.lease.IMAGE]`, `--image`). The answer says nothing of which slot the image started from,
+   and a bootloader that fell back to the other one would have the root entered on the partition written while the
+   old slot's image runs: `[install.connection]` may declare `started_slot`, one shell line (`sh -c`) the started
+   image's own shell runs once it answers, before anything of the root's entry is sent, that prints the slot it
+   started from as a suffix, `_a` or `_b` (read as Android's `ro.boot.slot_suffix` is). It must name the slot
+   written and activated: another slot, an answer that names none or a line that ends with another status than 0
+   ends the run there with both slots (or what was said) in the error, and the way back is the one for any failed
+   entry. How an image says it is the device's own fact (a kernel's command line, a device tree), so the line is
+   declared, never osfact's; where it is not, the dry run says the slot is not asked (not known). A start that
+   hands nothing over (`hand_over = false`), a boot from RAM and a plan without a `start` refuse the key.
+   `[install.partition_root]` (`partition`, a place a step wrote;
    `path`; `overlay_size_mib`; `command`; `check`; `check_wait`) then enters the root on that partition: found by
    the name the kernel says (`PARTNAME=` in `/sys/class/block/*/uevent`: a ramdisk has no udev), mounted read-only
    at `PATH.lower` under an overlay whose upper layer is a tmpfs at `PATH.overlay` - nothing is written to the
