@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.61.3...lpoco-lab-v0.61.4) - 2026-12-20
+
+### Other
+
+- *(devlab)* every lpoco-lab command is declared once; a missing mapping fails the tests ([#830](https://github.com/linux-phone-oco/lab-tools/pull/830))
+
 ## [0.61.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.61.2...lpoco-lab-v0.61.3) - 2026-12-20
 
 ### Other
