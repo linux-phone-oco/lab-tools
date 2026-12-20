@@ -289,6 +289,16 @@ goes when a run proves the part and it enters `[[composition]]` with that run. A
 no lpoco program acts on it yet, and that the part is absent from `[[composition]]` is not checked here (osfact alone
 reads that table). Proof: `manifest/tests/image_unproven_part.rs`.
 
+An image names the sum of its root beside its boot image's: `[images.NAME] sha256` is the boot image's, `root_sha256`
+(64 lowercase hex digits; anything else is refused when the manifest is read) is the sha256 of the root image
+`osfact pack now --image NAME` packs for it - `OUT/rootfs.img`, the raw ext4 image file as it is (uncompressed, not in
+Android's sparse-image format), the file a `[[install.step]] write = "rootfs"` puts on its partition. Not the sum of
+`root.tar.gz` (the root a boot from RAM pushes). The pack refuses a root of another sum, naming the image and both
+sums, and its dry run names the declared sum; where none is declared it says the sum is not declared. A lab's check
+of a packed plan ties the plan's root to this key, not to a file of the lab. Asked through the library
+(`images.named[NAME].root_sha256`) or by osfact (`osfact::declaration::check(..)?.root_sha256(NAME)`: one type,
+`Sha256Word`, for both readers). Proof: `manifest/tests/image_root_sum.rs`, `osfact/tests/pack_root_sum.rs`.
+
 ### lpoco bringup image ensure: an image by its sha256, from a store or a recipe
 
     lpoco bringup image ensure NAME [--device device.toml] [--cache DIR] [--seed DIR] [--source DIR] [--dry-run | --rebuild]

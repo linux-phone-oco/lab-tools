@@ -21,6 +21,13 @@ pub struct Image {
     pub path: String,
     /// lowercase hex, 64 digits
     pub sha256: Option<String>,
+    /// lowercase hex, 64 digits: the sha256 of the root image osfact packs for this image (`osfact pack now --image
+    /// NAME`): OUT/rootfs.img, the raw ext4 image file, its bytes as they are (uncompressed, not in Android's
+    /// sparse-image format), the file a `[[install.step]] write = "rootfs"` puts on its partition. A pack whose root
+    /// differs is refused (osfact reads this key too: `osfact::declaration::DeclaredImage`, one type); a lab's check
+    /// of a packed plan ties its root to this key. Not the sum of the boot image (`sha256`) nor of `root.tar.gz`;
+    /// none says the root's sum is not declared
+    pub root_sha256: Option<osfact::declaration::Sha256Word>,
     /// the int/ tag of the kernel the image was built from (made by `lpoco-bringup kernel assemble`)
     pub kernel_tag: Option<String>,
     /// how the image is made when no store or cache holds it (`lpoco-bringup image ensure`)
