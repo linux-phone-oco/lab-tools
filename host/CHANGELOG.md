@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.60.8...lpoco-host-v0.60.9) - 2026-12-20
+
+### Other
+
+- two checks run together share no cache, no store path and no process match ([#815](https://github.com/linux-phone-oco/lab-tools/pull/815))
+
 ## [0.60.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.60.7...lpoco-host-v0.60.8) - 2026-12-14
 
 ### Added
