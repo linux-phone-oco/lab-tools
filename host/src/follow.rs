@@ -2,14 +2,12 @@
 //! what it does so each can be tested alone - which release is newest, whether a phone's keeper holds the lab, the
 //! pin line a landing changes, whether a plan needs root, and the user units that run it.
 
+use crate::timer::{every_seconds, Unit};
 use crate::Device;
 use std::time::Duration;
 
 /// A keeper that has not renewed its lease for this long has ended (devlab keeper.rs LAPSE, the same number).
 pub const LEASE_LAPSE: Duration = Duration::from_secs(90 * 60);
-/// The user unit pair the declared `[follow]` becomes.
-pub const FOLLOW_TIMER: &str = "lpoco-host-follow.timer";
-pub const FOLLOW_SERVICE: &str = "lpoco-host-follow.service";
 /// Who a landed pin is signed as.
 pub const SIGNER: &str = "lab-host-follow";
 
@@ -116,38 +114,6 @@ pub fn plan_root_commands(plan_out: &str) -> Option<Vec<String>> {
     )
 }
 
-/// `every reaches a unit file: a number and a unit (`15min`, `1h`).
-pub fn valid_every(table: &str, s: &str) -> Result<(), String> {
-    let digits = s.chars().take_while(|c| c.is_ascii_digit()).count();
-    let unit = &s[digits..];
-    if digits > 0
-        && !unit.is_empty()
-        && unit.chars().all(|c| c.is_ascii_lowercase())
-        && every_seconds(s).is_some()
-    {
-        Ok(())
-    } else {
-        Err(format!(
-            "{table} every = {s:?} must be a number and a unit (s, min, h, d, w), as 15min or 1h"
-        ))
-    }
-}
-
-/// `every` in seconds (`15min`, `1h`, `90s`, `1d`); None for a unit systemd reads that this does not.
-pub fn every_seconds(s: &str) -> Option<u64> {
-    let digits = s.chars().take_while(char::is_ascii_digit).count();
-    let n: u64 = s[..digits].parse().ok()?;
-    let unit = match &s[digits..] {
-        "s" | "sec" | "second" | "seconds" => 1,
-        "m" | "min" | "minute" | "minutes" => 60,
-        "h" | "hr" | "hour" | "hours" => 3600,
-        "d" | "day" | "days" => 86_400,
-        "w" | "week" | "weeks" => 604_800,
-        _ => return None,
-    };
-    n.checked_mul(unit)
-}
-
 /// What a failed try leaves: `RELEASE START-SECOND`, the release a follow stepped back from and when its run began.
 pub fn parse_tried(text: &str) -> Option<(String, u64)> {
     let (release, at) = text.trim().split_once(' ')?;
@@ -176,67 +142,15 @@ pub fn retry_wait(
     due.checked_sub(now).filter(|left| *left > 0)
 }
 
-/// A time of day as minutes after midnight: `HH:MM`, two digits each.
-pub fn parse_clock(s: &str) -> Option<u32> {
-    let (h, m) = s.split_once(':')?;
-    let two = |x: &str| x.len() == 2 && x.chars().all(|c| c.is_ascii_digit());
-    if !two(h) || !two(m) {
-        return None;
-    }
-    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
-    (h < 24 && m < 60).then_some(h * 60 + m)
-}
-
-/// `[follow] window`: `HH:MM-HH:MM`, local time, from (included) to (excluded); it may cross midnight. Minutes after
-/// midnight, start and end.
-pub fn parse_window(table: &str, s: &str) -> Result<(u32, u32), String> {
-    let bad = || format!("{table} window = {s:?} must be two clock times, as 02:00-05:00");
-    let (a, b) = s.split_once('-').ok_or_else(bad)?;
-    match (parse_clock(a), parse_clock(b)) {
-        (Some(from), Some(to)) if from != to => Ok((from, to)),
-        _ => Err(bad()),
-    }
-}
-
-/// Whether the minute of the day lies in the window.
-pub fn in_window((from, to): (u32, u32), minute: u32) -> bool {
-    if from < to {
-        (from..to).contains(&minute)
-    } else {
-        minute >= from || minute < to
-    }
-}
-
-pub fn timer_text(every: &str) -> String {
-    format!("[Unit]\nDescription=lpoco host follow: look for a newer family release\n\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec={every}\n\n[Install]\nWantedBy=timers.target\n")
-}
-
-/// The service. `lab` is the lab.toml the host was prepared from when that is not the default one: the service reads
-/// that file, not the default place.
-pub fn service_text(lab: Option<&str>) -> String {
-    let args = lab
-        .map(|l| format!(" --lab {}", unit_quoted(l)))
-        .unwrap_or_default();
-    format!("[Unit]\nDescription=lpoco host follow: install a newer family release in a lease-free window, check it, land the pin\n\n[Service]\nType=oneshot\nExecStart=%h/.local/bin/lpoco-host follow now{args}\n")
-}
-
-/// A word of an ExecStart line in double quotes, with what systemd reads inside them escaped: backslash, quote,
-/// newline, `%` specifiers and `$` variables.
-pub fn unit_quoted(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '%' => out.push_str("%%"),
-            '$' => out.push_str("$$"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
+/// The user unit pair the declared `[follow]` becomes; `[follow] every` is the timer's interval.
+pub const UNIT: Unit = Unit {
+    name: "follow",
+    timer_description: "lpoco host follow: look for a newer family release",
+    service_description: "lpoco host follow: install a newer family release in a lease-free window, check it, land the pin",
+    boot: "5min",
+    timeout: None,
+    environment: None,
+};
 
 /// How many rounds of its timer a follow may miss before `check` calls it stale.
 pub const STALE_ROUNDS: u64 = 3;
@@ -429,27 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn a_word_in_an_exec_line_is_quoted_so_systemd_reads_it_back_whole() {
-        assert_eq!(unit_quoted("/a b/lab.toml"), "\"/a b/lab.toml\"");
-        assert_eq!(unit_quoted("a%h$X\"\\\n"), "\"a%%h$$X\\\"\\\\\\n\"");
-        assert!(service_text(None).ends_with("follow now\n"));
-        assert!(service_text(Some("/x y")).ends_with("follow now --lab \"/x y\"\n"));
-    }
-
-    #[test]
-    fn an_interval_is_a_number_and_a_unit() {
-        assert!(valid_every("[follow]", "15min").is_ok() && valid_every("[follow]", "1h").is_ok());
-        for bad in ["", "min", "15", "15 min", "15min\nExecStart=x", "-1h"] {
-            assert!(valid_every("[follow]", bad).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn an_interval_in_seconds_and_what_a_failed_try_still_waits() {
-        assert_eq!(every_seconds("15min"), Some(900));
-        assert_eq!(every_seconds("1h"), Some(3600));
-        assert_eq!(every_seconds("2days"), Some(172_800));
-        assert_eq!(every_seconds("5fortnights"), None);
+    fn what_a_failed_try_still_waits() {
         let tried = || parse_tried("0.2.1 1000\n");
         assert_eq!(retry_wait(tried(), "0.2.1", 900, 1500), Some(340));
         assert_eq!(
@@ -469,41 +363,8 @@ mod tests {
             None,
             "a stamp from a clock ahead holds nothing"
         );
-        assert!(
-            valid_every("[follow]", "5ms").is_err(),
-            "a unit every_seconds cannot read must not pass quietly"
-        );
         assert_eq!(parse_tried("0.2.1"), None);
         assert_eq!(parse_tried("0.2.1 soon"), None);
-    }
-
-    #[test]
-    fn a_window_is_two_clock_times_and_may_cross_midnight() {
-        let w = parse_window("[follow]", "02:00-05:30").unwrap();
-        assert_eq!(w, (120, 330));
-        assert!(in_window(w, 120) && in_window(w, 329) && !in_window(w, 330) && !in_window(w, 119));
-        let night = parse_window("[follow]", "22:00-04:00").unwrap();
-        assert!(in_window(night, 23 * 60) && in_window(night, 0) && in_window(night, 239));
-        assert!(!in_window(night, 240) && !in_window(night, 12 * 60));
-        for bad in [
-            "",
-            "2:00-5:00",
-            "02:00",
-            "02:00-02:00",
-            "24:00-05:00",
-            "02:60-05:00",
-            "02:00-05:00\nx",
-            "02:00 - 05:00",
-        ] {
-            assert!(parse_window("[follow]", bad).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn a_clock_is_hours_and_minutes() {
-        assert_eq!(parse_clock("07:05"), Some(425));
-        assert_eq!(parse_clock("7:05"), None);
-        assert_eq!(parse_clock("24:00"), None);
     }
 
     const UNMEASURED: &str = "tool x: not measured, its pin is not known yet\n";

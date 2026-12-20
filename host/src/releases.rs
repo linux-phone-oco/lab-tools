@@ -3,37 +3,30 @@
 //! turn on it. The release's bump PRs in the labs are landed by rhizoid's own timer (`bump now --land`); this is the
 //! step before them. Only a commons place whose checkout is clean and on main is touched, as `clones` does.
 
+use crate::timer::{under_home, valid_every, Unit};
 use crate::Releases;
 use std::path::Path;
 use std::process::Command;
 
-pub const TIMER: &str = "lpoco-host-releases.timer";
-pub const SERVICE: &str = "lpoco-host-releases.service";
-
-pub fn timer_text(every: &str) -> String {
-    format!("[Unit]\nDescription=lpoco host releases: land a waiting release PR\n\n[Timer]\nOnBootSec=4min\nOnUnitActiveSec={every}\n\n[Install]\nWantedBy=timers.target\n")
-}
-
-pub fn service_text(lab: Option<&str>) -> String {
-    let args = lab
-        .map(|l| format!(" --lab {}", crate::follow::unit_quoted(l)))
-        .unwrap_or_default();
-    // land waits for the PR's checks (up to its own limits): a long start time, and no second run on top of it
-    format!("[Unit]\nDescription=lpoco host releases: land each declared repository's waiting release PR with land --release\n\n[Service]\nType=oneshot\nEnvironment=AGENT_NAME=lpoco-host-releases\nTimeoutStartSec=30min\nExecStart=%h/.local/bin/lpoco-host releases now{args}\n")
-}
+/// The user unit pair the declared `[releases]` becomes. land waits for the PR's checks (up to its own limits): a
+/// long start time, and no second run on top of it.
+pub const UNIT: Unit = Unit {
+    name: "releases",
+    timer_description: "lpoco host releases: land a waiting release PR",
+    service_description: "lpoco host releases: land each declared repository's waiting release PR with land --release",
+    boot: "4min",
+    timeout: Some("30min"),
+    environment: Some("AGENT_NAME=lpoco-host-releases"),
+};
 
 /// A declaration that cannot reach a unit file or leave the lab user's home.
 pub fn valid(r: &Releases) -> Result<(), String> {
-    crate::follow::valid_every("[releases]", &r.every)?;
+    valid_every("[releases]", &r.every)?;
     if r.repos.is_empty() {
         return Err("[releases] repos names no repository".into());
     }
     for p in &r.repos {
-        let ok = p.starts_with("~/")
-            && p.len() > 2
-            && !p.split('/').any(|s| s == "..")
-            && !p.chars().any(|ch| ch.is_control());
-        if !ok {
+        if !under_home(p) {
             return Err(format!(
                 "[releases] repo {p:?} must be a clone under the lab user's home, as ~/Projects/linux-phone-oco/lab-tools"
             ));

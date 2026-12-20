@@ -2133,7 +2133,7 @@ fn tried_too_lately(st: &State, release: &str, what: &str) -> Result<bool, Strin
     let Some(every) = st.lab.follow.as_ref().map(|f| f.every.as_str()) else {
         return Ok(false);
     };
-    let Some(every_s) = follow::every_seconds(every) else {
+    let Some(every_s) = timer::every_seconds(every) else {
         return Ok(false);
     };
     let tried = fs::read_to_string(tried_file(&st.home))
@@ -2630,13 +2630,7 @@ fn land_pin(st: &State, pinned: &str, newest: &str) -> Result<(), String> {
 /// user commands (no root) that make them known and start the timer.
 fn follow_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<String>>)> {
     let every = &st.lab.follow.as_ref()?.every;
-    Some(timer_units(
-        st,
-        follow::FOLLOW_TIMER,
-        follow::FOLLOW_SERVICE,
-        follow::timer_text(every),
-        follow::service_text(service_lab(st)),
-    ))
+    Some(timer_units(st, &follow::UNIT, every))
 }
 
 /// The lab a user service is told to read: none when it is the default one.
@@ -2647,35 +2641,18 @@ fn service_lab(st: &State) -> Option<&str> {
 /// The user units that run `clones`, when lab.toml declares `[clones]`.
 fn clones_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<String>>)> {
     let every = &st.lab.clones.as_ref()?.every;
-    Some(timer_units(
-        st,
-        clones::TIMER,
-        clones::SERVICE,
-        clones::timer_text(every),
-        clones::service_text(service_lab(st)),
-    ))
+    Some(timer_units(st, &clones::UNIT, every))
 }
 
 /// The user units that run `releases`, when lab.toml declares `[releases]`.
 fn releases_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<String>>)> {
     let every = &st.lab.releases.as_ref()?.every;
-    Some(timer_units(
-        st,
-        releases::TIMER,
-        releases::SERVICE,
-        releases::timer_text(every),
-        releases::service_text(service_lab(st)),
-    ))
+    Some(timer_units(st, &releases::UNIT, every))
 }
 
 /// A user timer and the service it starts, as files to write and the user commands (no root) that make them known.
-fn timer_units(
-    st: &State,
-    timer: &str,
-    service: &str,
-    timer_text: String,
-    service_text: String,
-) -> (Vec<FileChange>, Vec<Vec<String>>) {
+fn timer_units(st: &State, spec: &timer::Unit, every: &str) -> (Vec<FileChange>, Vec<Vec<String>>) {
+    let (timer, service) = (spec.timer_name(), spec.service_name());
     let dir = format!("{}/.config/systemd/user", st.home);
     let unit = |name: &str, content: String| {
         let dst = format!("{dir}/{name}");
@@ -2686,7 +2663,10 @@ fn timer_units(
             dst,
         }
     };
-    let files = vec![unit(timer, timer_text), unit(service, service_text)];
+    let files = vec![
+        unit(&timer, spec.timer_text(every)),
+        unit(&service, spec.service_text(service_lab(st))),
+    ];
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     let mut cmds = Vec::new();
     if files.iter().any(FileChange::changed) {
@@ -2694,7 +2674,7 @@ fn timer_units(
     }
     let wanted = format!("{dir}/timers.target.wants/{timer}");
     if files.iter().any(FileChange::changed) || !Path::new(&wanted).exists() {
-        cmds.push(s(&["systemctl", "--user", "enable", "--now", timer]));
+        cmds.push(s(&["systemctl", "--user", "enable", "--now", &timer]));
     }
     (files, cmds)
 }
@@ -2769,11 +2749,11 @@ fn outside_window(st: &State) -> Result<bool, String> {
     let Some(window) = st.lab.follow.as_ref().and_then(|f| f.window.as_deref()) else {
         return Ok(false);
     };
-    let span = follow::parse_window("[follow]", window)?;
+    let span = timer::parse_window("[follow]", window)?;
     let clock = clock_now(st)?;
-    let minute = follow::parse_clock(&clock)
+    let minute = timer::parse_clock(&clock)
         .ok_or_else(|| format!("the time of day {clock:?} is not HH:MM"))?;
-    if follow::in_window(span, minute) {
+    if timer::in_window(span, minute) {
         return Ok(false);
     }
     println!("waits: it is {clock}, outside the window {window} a release is installed in; the next timer run looks again");
