@@ -3,8 +3,8 @@
 //! turn on it. The release's bump PRs in the labs are landed by rhizoid's own timer (`bump now --land`); this is the
 //! step before them. Only a commons place whose checkout is clean and on main is touched, as `clones` does.
 
+use crate::declaration::Releases;
 use crate::timer::{under_home, valid_every, Unit};
-use crate::Releases;
 use std::path::Path;
 use std::process::Command;
 
