@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.61.0...lpoco-layer-v0.61.1) - 2026-12-20
+
+### Fixed
+
+- *(ci)* e2fsprogs comes from the first of two sources that gives the pinned file ([#825](https://github.com/linux-phone-oco/lab-tools/pull/825))
+
+### Other
+
+- *(host)* lpoco-host's lib.rs is its surface only: thirteen purpose modules ([#822](https://github.com/linux-phone-oco/lab-tools/pull/822))
+
 ## [0.61.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.60.10...lpoco-layer-v0.61.0) - 2026-12-20
 
 ### Other
