@@ -45,6 +45,17 @@
       "items": {
         "$ref": "#/definitions/Composition"
       }
+    },
+    "images": {
+      "description": "The lab's `[images]`, of which osfact reads one key of each image: the sum of its root (`root_sha256`).",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/DeclaredImages"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
@@ -1270,6 +1281,43 @@
     },
     "PartName": {
       "description": "A part's name: its path under `parts/` without `.toml`, plain lower-case words joined by `-` and `/`.",
+      "type": "string"
+    },
+    "DeclaredImages": {
+      "description": "`[images]` as osfact reads it: the lab's table of its images, each `[images.NAME]` one. The rest of the table\n(the lab's `dir`, each image's `path`, `sha256` and the other keys) is the lab's: lpoco-manifest reads and\nrefuses it, and osfact reads here only the key it holds a pack to, leaving every other unread.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "description": "The folder the lab's images live in (the lab's; osfact does not read it).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/DeclaredImage"
+      }
+    },
+    "DeclaredImage": {
+      "description": "`[images.NAME]` as osfact reads it: only what a pack is held to.",
+      "type": "object",
+      "properties": {
+        "root_sha256": {
+          "description": "The sha256 of the root image osfact packs for this image: OUT/rootfs.img, the raw ext4 image file, its bytes as\nthey are (uncompressed, and not in Android's sparse-image format; the host file is a sparse file, whose sum\nis of its whole length), the file a `[[install.step]] write = \"rootfs\"` puts on its partition and reads back\nby sha256. `osfact pack now --image NAME` refuses a root whose sum differs. It is not the sum of\n`root.tar.gz` (the root a boot from RAM pushes) nor of the boot image (`sha256`). None says the sum is not\ndeclared.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Sha256Word"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Sha256Word": {
+      "description": "A sha256, as a word: 64 lowercase hex digits. Read once at the edge, so a value that holds one is one.",
       "type": "string"
     }
   }

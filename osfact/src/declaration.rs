@@ -3,7 +3,9 @@
 //! (`[install.connection]`, `[install.root]`, `[install.way_back]`, `[install.lease.IMAGE]`). These types are the one definition: `pack` reads
 //! them, and a program that validates the rest of the device.toml (lpoco-manifest) keeps them unread and calls
 //! `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of `[device]` no
-//! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse).
+//! longer refuses an unknown key (a later key of osfact's is `check`'s to refuse). One key of the lab's `[images.NAME]`
+//! is read here too, the sum of the image's root (`root_sha256`); its type, `Sha256Word`, is the one lpoco-manifest's
+//! `[images.NAME]` takes for the same key.
 
 use crate::boot::Boot;
 use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
@@ -317,6 +319,79 @@ pub struct Declaration {
     /// The parts each distribution's image takes on this device, each with the run that proved it here.
     #[serde(default)]
     pub composition: Vec<Composition>,
+    /// The lab's `[images]`, of which osfact reads one key of each image: the sum of its root (`root_sha256`).
+    pub images: Option<DeclaredImages>,
+}
+
+/// A sha256, as a word: 64 lowercase hex digits. Read once at the edge, so a value that holds one is one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(try_from = "String")]
+#[schemars(with = "String")]
+pub struct Sha256Word(String);
+
+impl Sha256Word {
+    pub fn new(word: &str) -> Result<Sha256Word, String> {
+        let digit = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        if word.len() == 64 && word.bytes().all(digit) {
+            Ok(Sha256Word(word.to_string()))
+        } else {
+            Err(format!(
+                "{word:?} is not a sha256 (64 lowercase hex digits)"
+            ))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Sha256Word {
+    type Error = String;
+    fn try_from(word: String) -> Result<Sha256Word, String> {
+        Sha256Word::new(&word)
+    }
+}
+
+/// `[images]` as osfact reads it: the lab's table of its images, each `[images.NAME]` one. The rest of the table
+/// (the lab's `dir`, each image's `path`, `sha256` and the other keys) is the lab's: lpoco-manifest reads and
+/// refuses it, and osfact reads here only the key it holds a pack to, leaving every other unread.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
+pub struct DeclaredImages {
+    /// The folder the lab's images live in (the lab's; osfact does not read it).
+    pub dir: Option<String>,
+    #[serde(flatten)]
+    named: BTreeMap<String, DeclaredImage>,
+}
+
+/// `[images.NAME]` as osfact reads it: only what a pack is held to.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
+pub struct DeclaredImage {
+    /// The sha256 of the root image osfact packs for this image: OUT/rootfs.img, the raw ext4 image file, its bytes as
+    /// they are (uncompressed, and not in Android's sparse-image format; the host file is a sparse file, whose sum
+    /// is of its whole length), the file a `[[install.step]] write = "rootfs"` puts on its partition and reads back
+    /// by sha256. `osfact pack now --image NAME` refuses a root whose sum differs. It is not the sum of
+    /// `root.tar.gz` (the root a boot from RAM pushes) nor of the boot image (`sha256`). None says the sum is not
+    /// declared.
+    pub root_sha256: Option<Sha256Word>,
+}
+
+impl Declaration {
+    /// The declared sum of the root packed for `image`, if its `[images.IMAGE]` declares one.
+    pub fn root_sha256(&self, image: &str) -> Option<&Sha256Word> {
+        self.images.as_ref()?.named.get(image)?.root_sha256.as_ref()
+    }
+
+    /// The images that declare a sum for their root, by name.
+    pub fn images_with_a_root_sum(&self) -> Vec<&str> {
+        self.images.as_ref().map_or_else(Vec::new, |i| {
+            i.named
+                .iter()
+                .filter(|(_, image)| image.root_sha256.is_some())
+                .map(|(name, _)| name.as_str())
+                .collect()
+        })
+    }
 }
 
 /// Whether the tables osfact owns in a declaration (device.toml) are ones it reads: every key spelled as osfact

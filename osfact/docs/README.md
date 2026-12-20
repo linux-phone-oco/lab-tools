@@ -16,6 +16,14 @@ Decided in linux-phone-oco/docs, decision `2026-11-27-osfact-own-rust-in-lab-too
     osfact pack now --device DEVICE.toml --distro DISTRIBUTION.toml --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--image NAME] --out OUT
     -> OUT/rootfs.img, OUT/root.tar.gz (the root tree gzipped, what a RAM install pushes), OUT/boot.img (the device's boot format), OUT/install.toml, OUT/packages, and one install command
 
+An image of the device may declare the sum of its root, beside its boot image's: `[images.NAME] root_sha256` of the
+lab's `[images]` (the only key of that table osfact reads), the sha256 of `OUT/rootfs.img` - the raw ext4 image file
+as it is, the file a `[[install.step]] write = "rootfs"` puts on its partition; not `root.tar.gz`'s. `pack --image NAME`
+says the sum before it builds (a dry run too: it names the sum it will hold the root to) and, once the root is built,
+refuses a root of another sum naming the image, the declared sum and the packed one, removing that `rootfs.img` and
+writing no plan. Where no sum is declared for the image, or the pack names no image, it says the root's sum is not
+declared and packs as before. Proof: `tests/pack_root_sum.rs`.
+
 The root says the version of every package it holds: `usr/share/osfact/packages`, one line `package NAME VERSION`,
 read from the format's own database once the install ran, and kept beside the images as `OUT/packages`. Kept with a
 proven root's other inputs and given back (`--pins FILE`), it makes a later pack install exactly those versions: the

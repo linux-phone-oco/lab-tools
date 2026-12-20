@@ -5,7 +5,7 @@
 //! `--dry-run` says each step and writes nothing.
 
 use crate::boot::{self, Boot};
-use crate::declaration::{self, Arch, Identity, InstallTables, Root};
+use crate::declaration::{self, Arch, Identity, InstallTables, Root, Sha256Word};
 use crate::install::{
     self, Compression, Connection, Enter, Image, Install, Plan, RootConnection, Step, StepAction,
     Transport, WayBack, WayBackAction,
@@ -44,6 +44,71 @@ struct Declared {
     boot: Boot,
     /// `[layer.kernel] tag`: the kernel the image was built from, written into the root's composition.
     kernel_tag: Option<String>,
+    /// What the declaration says of the sum of the root packed for the image `--image` names.
+    root_sum: RootSum,
+}
+
+/// What a declaration says of the sum of an image's root (`[images.NAME] root_sha256`): the sum OUT/rootfs.img, the
+/// root a `[[install.step]] write = "rootfs"` writes, is held to - or why none is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RootSum {
+    /// The image's `[images.IMAGE]` declares the sum.
+    Declared { image: String, sum: Sha256Word },
+    /// No sum is held, and why (not declared for the image, or the pack names no image): never a wrong root.
+    NotHeld(String),
+}
+
+impl RootSum {
+    /// The sum the declaration holds the root packed for `image` to, where it declares one.
+    pub fn of(decl: &declaration::Declaration, image: Option<&str>) -> RootSum {
+        let others = decl.images_with_a_root_sum();
+        match image {
+            Some(image) => match decl.root_sha256(image) {
+                Some(sum) => RootSum::Declared {
+                    image: image.to_string(),
+                    sum: sum.clone(),
+                },
+                None => RootSum::NotHeld(format!(
+                    "the root's sum is not declared for image {image} (no [images.{image}] root_sha256)"
+                )),
+            },
+            None if others.is_empty() => RootSum::NotHeld(
+                "the root's sum is not declared (no [images.NAME] has a root_sha256)".into(),
+            ),
+            None => RootSum::NotHeld(format!(
+                "the pack names no image, so the root is held to no sum ([images.NAME] root_sha256 is declared for {}): say --image NAME",
+                others.join(", ")
+            )),
+        }
+    }
+
+    /// Said before anything is built, in a dry run too: what the root will be held to.
+    pub fn said(&self) -> String {
+        match self {
+            RootSum::Declared { image, sum } => format!(
+                "root sum for image {image}: {} declared ([images.{image}] root_sha256): rootfs.img is refused if its sha256 differs",
+                sum.as_str()
+            ),
+            RootSum::NotHeld(why) => format!("root sum: {why}"),
+        }
+    }
+
+    /// Holds the sha256 of the root packed to the declared one: the line that says so, or the refusal naming the
+    /// image, the declared sum and the packed one. Where no sum is declared nothing is held, and that is said.
+    pub fn hold(&self, packed: &str) -> Result<String, String> {
+        match self {
+            RootSum::Declared { image, sum } if sum.as_str() == packed => Ok(format!(
+                "root sum for image {image}: rootfs.img sha256 {packed} is the declared root_sha256"
+            )),
+            RootSum::Declared { image, sum } => Err(format!(
+                "image {image}: the packed root (rootfs.img) has sha256 {packed}, not the {} that [images.{image}] root_sha256 declares",
+                sum.as_str()
+            )),
+            RootSum::NotHeld(why) => Ok(format!(
+                "root sum: rootfs.img sha256 {packed} is not held to a declared one ({why})"
+            )),
+        }
+    }
 }
 
 /// What the pack does, in order; each step is one named call below.
@@ -57,11 +122,13 @@ pub fn make(req: &Request) -> Result<(), String> {
         size_mib: req.size_mib,
         dry_run: req.dry_run,
     })?;
+    let rootfs_sum = rootfs_sum(req)?;
+    hold_root(req, &declared.root_sum, &rootfs_sum)?;
     let (boot_image, boot_sum) = pack_boot(req, &declared)?;
     let (root_image, root_sum) = pack_root(req)?;
     let file = |p: &Path| p.to_string_lossy().into_owned();
     let packed = Packed {
-        rootfs: (file(&req.out.join("rootfs.img")), rootfs_sum(req)?),
+        rootfs: (file(&req.out.join("rootfs.img")), rootfs_sum),
         boot: (file(&boot_image), boot_sum),
         root: (file(&root_image), root_sum),
     };
@@ -79,6 +146,8 @@ fn read_declaration(file: &Path, image: Option<&str>) -> Result<Declared, String
         say(&format!("warning: {}: {}", file.display(), form.warning()));
     }
     say(&lease_said(&decl, image)?);
+    let root_sum = RootSum::of(&decl, image);
+    say(&root_sum.said());
     let kernel_tag = decl.layer.and_then(|l| l.kernel).map(|k| k.tag);
     Ok(Declared {
         file: file.to_path_buf(),
@@ -86,7 +155,31 @@ fn read_declaration(file: &Path, image: Option<&str>) -> Result<Declared, String
         arch,
         boot,
         kernel_tag,
+        root_sum,
     })
+}
+
+/// The root image, once built, held to the sum the declaration names for the image (a dry run builds nothing and
+/// holds nothing: it has said the sum). A root that differs is removed, so that no OUT with a root of another sum
+/// stands for the image's pack; no plan is written, as every stage after this one is not run.
+fn hold_root(req: &Request, root_sum: &RootSum, packed: &str) -> Result<(), String> {
+    if req.dry_run {
+        return Ok(());
+    }
+    match root_sum.hold(packed) {
+        Ok(said) => {
+            say(&said);
+            Ok(())
+        }
+        Err(refusal) => {
+            let image = req.out.join("rootfs.img");
+            let removed = match fs::remove_file(&image) {
+                Ok(()) => format!("{} removed", image.display()),
+                Err(e) => format!("{} not removed: {e}", image.display()),
+            };
+            Err(format!("{refusal}: {removed}"))
+        }
+    }
 }
 
 /// Which lease the plan carries, said before anything is built: an image named with a slip packs a plan without one.

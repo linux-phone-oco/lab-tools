@@ -2278,6 +2278,17 @@
             "null"
           ]
         },
+        "root_sha256": {
+          "description": "lowercase hex, 64 digits: the sha256 of the root image osfact packs for this image (`osfact pack now --image\nNAME`): OUT/rootfs.img, the raw ext4 image file, its bytes as they are (uncompressed, not in Android's\nsparse-image format), the file a `[[install.step]] write = \"rootfs\"` puts on its partition. A pack whose root\ndiffers is refused (osfact reads this key too: `osfact::declaration::DeclaredImage`, one type); a lab's check\nof a packed plan ties its root to this key. Not the sum of the boot image (`sha256`) nor of `root.tar.gz`;\nnone says the root's sum is not declared",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Sha256Word"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "kernel_tag": {
           "description": "the int/ tag of the kernel the image was built from (made by `lpoco-bringup kernel assemble`)",
           "type": [
@@ -2337,6 +2348,10 @@
       "required": [
         "path"
       ]
+    },
+    "Sha256Word": {
+      "description": "A sha256, as a word: 64 lowercase hex digits. Read once at the edge, so a value that holds one is one.",
+      "type": "string"
     },
     "Recipe": {
       "description": "`[images.NAME.recipe]`: the image is another image of this manifest (`control`) with parts swapped in, each part\nnamed by the sha256 of its file, never by a path on one host (decision 2026-11-23-image-recipes-on-nix-fixed-output-paths).",
