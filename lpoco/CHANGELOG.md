@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.61.2...lpoco-v0.61.3) - 2026-12-20
+
+### Other
+
+- *(host)* lpoco-host's main.rs is the dispatcher: one module per verb ([#827](https://github.com/linux-phone-oco/lab-tools/pull/827))
+
 ## [0.61.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.61.1...lpoco-v0.61.2) - 2026-12-20
 
 ### Added
