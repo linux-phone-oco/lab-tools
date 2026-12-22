@@ -4,7 +4,8 @@
 //! the fixture's header).
 
 use osfact::boot::Boot;
-use osfact::declaration::{check, InstallStep};
+use osfact::declaration;
+use osfact::install_tables::{check, InstallStep};
 use osfact::layer::{BootMethod, FirmwareMethod, Layer};
 use serde::Deserialize;
 
@@ -67,6 +68,7 @@ fn a_misspelled_step_key_or_a_step_that_is_neither_a_write_nor_an_activation_is_
 
 #[test]
 fn a_boot_key_that_is_not_declared_is_refused_naming_it() {
-    let e = check(&FIXTURE.replace("pagesize = 4096", "pagesize = 4096\nbogus = 1")).unwrap_err();
+    let e = declaration::check(&FIXTURE.replace("pagesize = 4096", "pagesize = 4096\nbogus = 1"))
+        .unwrap_err();
     assert!(e.contains("bogus"), "{e}");
 }

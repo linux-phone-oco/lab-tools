@@ -1,20 +1,14 @@
 //! What each file refers to exists. The types refuse a misspelled key and a value of the wrong kind; this module
 //! checks the relations between files and tables - a profile's package format has an adapter, a declaration's boot
-//! format has one and its device tree is among the parts, a plan's images are the files whose sha256 it names.
+//! format has one and its device tree is among the parts. (A plan's images are the plan's to check: `plan`.)
 //! Every refusal names the file and the field: `FILE: field.path: why`.
 
-use crate::{boot, declaration, distro, install, pkgformat, rootfs};
+use crate::digest::is_digest;
+use crate::{boot, declaration, distro, pkgformat};
 use std::path::Path;
 
-fn refusal(file: &str, field: &str, why: String) -> String {
+pub(crate) fn refusal(file: &str, field: &str, why: String) -> String {
     format!("{file}: {field}: {why}")
-}
-
-fn is_digest(word: &str) -> bool {
-    word.len() == 64
-        && word
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// A distro profile: read, its package format an adapter osfact has, its pins' digests digests, each emulator's package pinned.
@@ -48,8 +42,8 @@ pub fn profile(file: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A device declaration: its osfact tables read, what pack needs of it (`packable`), its boot format an adapter osfact has and, when the parts are
-/// given, its device tree one of them.
+/// A device declaration: the making side's tables read, what pack needs of them (`packable`), its boot format an
+/// adapter osfact has and, when the parts are given, its device tree one of them. [install] is read by the caller.
 pub fn declaration(file: &str, text: &str, parts: Option<&Path>) -> Result<(), String> {
     let (_, b) = packable(file, text)?;
     boot::format(&b.format).map_err(|e| refusal(file, "boot.format", e))?;
@@ -100,47 +94,9 @@ pub fn composed_distributions(file: &str, text: &str, given: Option<&str>) -> Re
     }
 }
 
-/// An install.toml: read, each image a file (the path as `install` resolves it, from the current folder) whose sha256 is the one the plan names.
-pub fn plan(file: &str, text: &str) -> Result<(), String> {
-    let p = install::read(text).map_err(|e| format!("{file}: {e}"))?;
-    for image in &p.install.image {
-        let field = format!("install.image[{}].sha256", image.name);
-        let at = Path::new(&image.file);
-        if !is_digest(&image.sha256) {
-            return Err(refusal(
-                file,
-                &field,
-                format!(
-                    "'{}' is not a 64-character lowercase hex digest",
-                    image.sha256
-                ),
-            ));
-        }
-        let have = rootfs::sha256(at).map_err(|e| {
-            refusal(
-                file,
-                &format!("install.image[{}].file", image.name),
-                format!("{}: {e}", at.display()),
-            )
-        })?;
-        if have != image.sha256 {
-            return Err(refusal(
-                file,
-                &field,
-                format!(
-                    "{} has sha256 {have}, the plan says {}",
-                    at.display(),
-                    image.sha256
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// What `pack` needs of a declaration, the one place it is said: the osfact tables read, `[device] arch`, a `[boot]`
-/// with `back_wait`, and `partition_size` where `avb_footer` is set. `osfact check --device` and `osfact pack` both
-/// call it, so check passes nothing pack refuses.
+/// What `pack` needs of a declaration to make images, the one place it is said: the making side's tables read,
+/// `[device] arch`, a `[boot]` with `back_wait`, and `partition_size` where `avb_footer` is set. `osfact check
+/// --device` and `osfact pack` both call it, so check passes nothing pack refuses; both read [install] besides.
 pub fn packable(file: &str, text: &str) -> Result<(declaration::Arch, boot::Boot), String> {
     let d = declaration::check(text).map_err(|e| format!("{file}: {e}"))?;
     let arch = d.device.arch.ok_or_else(|| {

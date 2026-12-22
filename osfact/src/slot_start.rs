@@ -485,7 +485,7 @@ pub(crate) fn tool_is_the_declared_one(i: &Install) -> Result<(), String> {
     let Some(tool) = &i.way_back.to_bootloader else {
         return Ok(());
     };
-    let here = crate::rootfs::sha256(std::path::Path::new(&tool.file))?;
+    let here = crate::digest::sha256(std::path::Path::new(&tool.file))?;
     if here == tool.sha256 {
         Ok(())
     } else {

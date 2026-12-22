@@ -11,7 +11,7 @@ mod common;
 
 use common::phone::{At, Faults, Stand, Work, BOOTLOADER_AFTER_SET_ACTIVE_A};
 use osfact::install;
-use osfact::pack::{steps_plan_text, StepsPlan};
+use osfact::plan::{steps_plan_text, StepsPlan};
 use std::process::Command;
 
 const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");

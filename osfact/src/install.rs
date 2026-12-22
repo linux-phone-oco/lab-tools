@@ -14,8 +14,8 @@
 //! The device is reached through the `Device` trait: `device::Live` is the real one (fastboot, a root shell over
 //! TCP, a pushed stream), a test brings a stand-in.
 
+use crate::digest;
 use crate::lease::{HandedOver, Keeper, Lease};
-use crate::rootfs;
 use crate::slot::{self, Android, SlotStep};
 use crate::slot_start::{self, PartitionRoot, ToBootloader};
 use serde::{Deserialize, Serialize};
@@ -1261,7 +1261,7 @@ fn push(s: &Step, m: &Image, d: &mut dyn Device) -> Result<(), String> {
         s.to.as_deref().expect("read checked"),
         s.wait.expect("read checked"),
     );
-    let here = rootfs::sha256(std::path::Path::new(&m.file))?;
+    let here = digest::sha256(std::path::Path::new(&m.file))?;
     if here != m.sha256 {
         return Err(format!(
             "{} is not the packed image: its sha256 is {here}, the plan says {}",

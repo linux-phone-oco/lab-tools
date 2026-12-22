@@ -213,8 +213,10 @@ impl Device {
             )
         };
         Device::parse(&text).map_err(|e| refused(format!("{e:#}")))?;
-        // the tables osfact owns are unread above: osfact alone reads and refuses them
-        let declared = osfact::declaration::check(&text).map_err(refused)?;
+        // the tables osfact owns are unread above: osfact alone reads and refuses them, [install] by one reader and
+        // those its images are made from by another
+        let declared = osfact::install_tables::check(&text).map_err(refused)?;
+        osfact::declaration::check(&text).map_err(refused)?;
         // where the two meet: a boot lease (osfact's table) is of one image (the manifest's)
         // (a lease of the whole device, the previous form, is no image's: it is read as it was, without this check)
         if let Some(install) = &declared.install {

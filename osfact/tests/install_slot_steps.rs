@@ -10,7 +10,7 @@ mod common;
 
 use common::phone::{hex, At, Faults, Stand, Work};
 use osfact::install;
-use osfact::pack::{steps_plan_text, StepsPlan};
+use osfact::plan::{steps_plan_text, StepsPlan};
 use std::process::Command;
 
 const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");

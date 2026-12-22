@@ -11,7 +11,7 @@ mod common;
 
 use common::phone::{hex, At, Faults, Stand, Work};
 use osfact::install;
-use osfact::pack::{
+use osfact::plan::{
     left_to_itself_plan_text, steps_plan_text_for_image, write_steps_plans, StepsPlan,
     LEFT_TO_ITSELF_PLAN, STEPS_PLAN,
 };

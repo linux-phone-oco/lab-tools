@@ -321,7 +321,7 @@ fn files_named(boot_sum: &str, root_sum: &str) -> osfact::pack::Packed {
 fn the_declaration_makes_the_plan_that_boots_pushes_and_enters_in_order() {
     let declaration = fs::read_to_string(device()).expect("fixture");
     let made =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect("the plan");
     let want = fs::read_to_string(fixtures().join("plans/walleye-root-in-ram.toml")).expect("plan");
     assert_eq!(
@@ -373,7 +373,7 @@ fn a_declaration_with_a_connection_and_no_root_is_refused_naming_the_table() {
     let declaration = fs::read_to_string(device()).expect("fixture");
     let declaration = without_table(&declaration, "[install.root]");
     let said =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect_err("refused");
     assert!(said.contains("[install.root]"), "{said}");
 }
@@ -383,7 +383,7 @@ fn the_plan_is_the_walleye_plan_value_for_value() {
     // Source: plans/walleye-root-in-ram.toml; commands() leaves out waits, checks and ways, so the values are compared.
     let declaration = fs::read_to_string(device()).expect("fixture");
     let made =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect("the plan");
     let want = fs::read_to_string(fixtures().join("plans/walleye-root-in-ram.toml")).expect("plan");
     let (made, want): (toml::Value, toml::Value) = (
@@ -401,7 +401,7 @@ fn a_declaration_without_the_install_tables_makes_the_boot_only_plan() {
         .find("\n# Proposed (item osfact-pack-writes")
         .expect("the install tables");
     let made =
-        osfact::pack::plan_text(&text[..cut], &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&text[..cut], &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect("the plan");
     let plan = osfact::install::read(&made).expect("read");
     assert!(plan.install.connection.is_none());
@@ -418,7 +418,7 @@ fn a_root_declared_without_a_connection_is_refused_naming_both_tables() {
     let declaration = fs::read_to_string(device()).expect("fixture");
     let declaration = without_table(&declaration, "[install.connection]");
     let said =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect_err("refused");
     assert!(
         said.contains("[install.root]") && said.contains("[install.connection]"),
@@ -439,7 +439,7 @@ fn the_binds_a_declaration_makes_reach_the_enter_step_in_order() {
         &format!("{check}\nbinds = [\"proc\", \"sys\", \"dev\"]"),
     );
     let made =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect("the plan");
     let plan = osfact::install::read(&made).expect("read");
     let enter = plan.install.step.last().expect("a step");
@@ -477,7 +477,7 @@ fn switch_root_declaration() -> String {
 }
 
 fn made_from(declaration: &str) -> Result<String, String> {
-    osfact::pack::plan_text(declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+    osfact::plan::plan_text(declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
 }
 
 #[test]
@@ -650,7 +650,7 @@ fn a_boot_only_declaration_with_a_back_on_makes_a_fastboot_way_back_that_is_conf
         &text[..cut]
     );
     let made =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect("the plan");
     let plan = osfact::install::read(&made).expect("read");
     assert!(plan.install.connection.is_none());
@@ -679,7 +679,7 @@ fn a_boot_only_way_back_that_names_a_command_is_refused_naming_it() {
         &text[..cut]
     );
     let said =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect_err("refused");
     assert!(
         said.contains("command") && said.contains("[install.connection]"),
@@ -695,7 +695,7 @@ fn a_boot_only_way_back_without_back_on_is_refused_naming_it() {
         .expect("the install tables");
     let declaration = format!("{}\n[install.way_back]\n", &text[..cut]);
     let said =
-        osfact::pack::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
+        osfact::plan::plan_text(&declaration, &files_named(&"0".repeat(64), &"1".repeat(64)))
             .expect_err("refused");
     assert!(said.contains("back_on"), "{said}");
 }
@@ -707,7 +707,7 @@ fn a_way_back_with_a_connection_and_no_command_is_refused_naming_it() {
         .lines()
         .find(|l| l.starts_with("command = \"sync"))
         .expect("the way back's command");
-    let said = osfact::pack::plan_text(
+    let said = osfact::plan::plan_text(
         &declaration.replace(line, ""),
         &files_named(&"0".repeat(64), &"1".repeat(64)),
     )

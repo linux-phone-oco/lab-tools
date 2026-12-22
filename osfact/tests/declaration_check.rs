@@ -1,10 +1,17 @@
-//! `osfact::declaration::check`: osfact alone reads and checks the tables it owns in a device.toml (decision
-//! 2026-11-28-osfact-s-tables-in-device-toml-are-read-and). The text is osfact's own fixture, a walleye declaration
-//! whose lab tables are not osfact's and are not read.
+//! `osfact::declaration::check` and `osfact::install_tables::check`: osfact alone reads and checks the tables it owns
+//! in a device.toml (decision 2026-11-28-osfact-s-tables-in-device-toml-are-read-and). The text is osfact's own
+//! fixture, a walleye declaration whose lab tables are not osfact's and are not read.
 
-use osfact::declaration::check;
+use osfact::{declaration, install_tables};
 
 const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");
+
+/// Both readers, as what refuses a declaration whole calls them: the making side's, then the device side's.
+fn check(text: &str) -> Result<(), String> {
+    declaration::check(text)?;
+    install_tables::check(text)?;
+    Ok(())
+}
 
 #[test]
 fn the_fixture_declaration_passes() {

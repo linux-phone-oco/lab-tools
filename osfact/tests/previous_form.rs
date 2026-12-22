@@ -13,7 +13,8 @@
 //!   "one breaking release more");
 //! - the rest of the declaration: tests/fixtures/google-walleye/device.toml.
 
-use osfact::pack::{plan_text, plan_text_for_image, Packed};
+use osfact::pack::Packed;
+use osfact::plan::{plan_text, plan_text_for_image};
 use osfact::previous_form::LEASE_OF_THE_DEVICE;
 
 const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");
@@ -58,7 +59,7 @@ fn its_warning_names_the_form_what_replaced_it_and_the_release_that_refuses_it()
 /// test follows the crate's own version, so the release that ends the form needs no hand here.
 #[test]
 fn the_lease_of_the_whole_device_is_read_as_it_was_or_refused_naming_the_new_form() {
-    let checked = osfact::declaration::check(&declaration());
+    let checked = osfact::install_tables::check(&declaration());
     if !LEASE_OF_THE_DEVICE.is_read() {
         let refusal = checked.expect_err("the form's release has come");
         assert!(refusal.contains("[install.lease.IMAGE]"), "{refusal}");
@@ -88,7 +89,7 @@ fn the_lease_of_the_whole_device_is_read_as_it_was_or_refused_naming_the_new_for
 fn a_declaration_in_the_form_of_today_has_no_previous_form() {
     let today = PREVIOUS_LEASE.replace("[install.lease]", "[install.lease.proven-4-lease]");
     assert_ne!(today, PREVIOUS_LEASE, "the fixture's table line moved");
-    let declared = osfact::declaration::check(&format!("{FIXTURE}\n{today}")).expect("read");
+    let declared = osfact::install_tables::check(&format!("{FIXTURE}\n{today}")).expect("read");
     assert!(declared.previous_forms().is_empty());
 }
 
@@ -100,7 +101,7 @@ fn a_previous_form_with_a_value_that_cannot_be_kept_is_still_refused() {
     }
     let wrong = PREVIOUS_LEASE.replace("/run/walleye/lease", "run/lease");
     assert_ne!(wrong, PREVIOUS_LEASE, "the fixture's path line moved");
-    osfact::declaration::check(&format!("{FIXTURE}\n{wrong}"))
+    osfact::install_tables::check(&format!("{FIXTURE}\n{wrong}"))
         .expect_err("a path that is not absolute");
 }
 
@@ -110,6 +111,6 @@ fn a_previous_form_with_a_value_that_cannot_be_kept_is_still_refused() {
 fn a_table_of_both_forms_is_refused_naming_the_form_of_today() {
     let both = format!("{PREVIOUS_LEASE}\n[install.lease.proven-4-lease]\npath = \"/run/walleye/lease\"\nreach = 90\nperiod = 30\nhard_limit = 900\n");
     let refusal =
-        osfact::declaration::check(&format!("{FIXTURE}\n{both}")).expect_err("neither form");
+        osfact::install_tables::check(&format!("{FIXTURE}\n{both}")).expect_err("neither form");
     assert!(refusal.contains("[install.lease.IMAGE]"), "{refusal}");
 }

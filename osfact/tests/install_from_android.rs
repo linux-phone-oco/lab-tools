@@ -12,9 +12,10 @@
 //!
 //! The device is a stand-in that is in Android or in fastboot and moves between them as the host commands say.
 
-use osfact::declaration::check;
 use osfact::install::{self, Device, Shell, WayBack};
-use osfact::pack::{plan_text, Packed};
+use osfact::install_tables::check;
+use osfact::pack::Packed;
+use osfact::plan::plan_text;
 
 const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");
 

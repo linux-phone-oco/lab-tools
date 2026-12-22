@@ -216,12 +216,14 @@ struct Declaration {
     boot: Option<Boot>,
 }
 
+/// The refusal of a declaration that says no `[boot]`.
+pub(crate) const NO_BOOT: &str = "the declaration has no [boot] table";
+
 impl Boot {
     /// The `[boot]` table of a declaration's text.
     pub fn from_declaration(text: &str) -> Result<Boot, String> {
         let d: Declaration = toml::from_str(text).map_err(|e| format!("the declaration: {e}"))?;
-        d.boot
-            .ok_or_else(|| "the declaration has no [boot] table".to_string())
+        d.boot.ok_or_else(|| NO_BOOT.to_string())
     }
 
     /// The os words as the header holds them: version << 11 | patch level (0 when none is asked).

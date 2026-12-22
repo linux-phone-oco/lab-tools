@@ -2,10 +2,10 @@
 //! root of a user namespace of the build, its packages' install scripts run (under the profile's user-mode emulator
 //! when the root is of another machine kind), an ext4 image of its tar (mke2fs -d), built twice and compared. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
+use crate::digest::sha256;
 use crate::distro::{self, PerMachineForm, Profile};
 use crate::pkgformat::{self, Archive, InstallStep, PackageFormat, Tools};
 use crate::{after_scripts, initsys, namespace, pinned, root_links};
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -715,14 +715,6 @@ fn say(line: &str) {
 
 fn path(p: &Path) -> &str {
     p.to_str().unwrap_or("")
-}
-
-pub(crate) fn sha256(file: &Path) -> Result<String, String> {
-    let bytes = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    Ok(Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
 }
 
 /// The root tree's tar that the ext4 image of the first build was made from: kept in OUT/work, it is what a device
