@@ -27,6 +27,9 @@ on:
       ffs_acm_tag:
         description: lpoco-ffs-acm tag to attach restart2 to (default - the lpoco-ffs-acm-v tag on main's head)
         required: false
+      health_tag:
+        description: lpoco-health tag to attach the arm64 .debs to (default - the lpoco-health-v tag on main's head; a release older than this job cannot be given them)
+        required: false
 
 permissions:
   contents: write
@@ -327,3 +330,74 @@ jobs:
           # the hash first: a host that fetches between the two sees a missing hash, never a stale one
           gh release upload "lpoco-ffs-acm-v$V" "dist/$f.sha256"
           gh release upload "lpoco-ffs-acm-v$V" "dist/$f"
+
+  # The arm64 .debs of lpoco-health and lpoco-console-scale, which a phone's Debian root names by file and sha256
+  # ([package_files]; health/README.md): when the commit carries an lpoco-health-vX.Y.Z tag, they are packed and
+  # installed in an arm64 trixie under qemu-user by the very target of CI's osfact-deb-arm64 job, which leaves them in
+  # OSFACT_DEBS_KEPT, and attached to that release with NAME.deb.sha256 beside each (proof: health/tests/release.rs).
+  # console-scale's goes there too, not to the lpoco-ffs-acm release of its crate: one release for a lab to read.
+  # neard, which the same run packs and installs, is not attached. It is upstream's (Intel, linux-nfc), built here from
+  # its unchanged source; GPL-2.0-only lets a binary be passed on only with that source beside it (section 3), which
+  # this release does not carry, so no lab can be told may_be_passed_on = true of it from here.
+  # As the petter's job above: no asset is ever replaced (a run again on a release that has them fails and changes
+  # nothing; assets left of a failed attach are deleted by a person first), and the attach step alone has the token.
+  debs:
+    name: arm64 debs pack, install and attach
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: which lpoco-health release?
+        id: tag
+        env:
+          TAG_IN: ${{ inputs.health_tag }}
+        run: |
+          tag="$TAG_IN"
+          if [ -z "$tag" ]; then
+            tag=$(git tag --points-at HEAD --list 'lpoco-health-v*' | head -n 1)
+          fi
+          if [ -z "$tag" ]; then
+            echo "no lpoco-health-v tag on this commit: nothing released, nothing to attach"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! printf '%s\n' "$tag" | grep -Eqx 'lpoco-health-v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "not an lpoco-health tag: $tag"
+            exit 1
+          fi
+          git checkout --quiet "$tag"
+          echo "version=${tag#lpoco-health-v}" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.tag.outputs.version != ''
+      - uses: docker/setup-qemu-action@v3
+        if: steps.tag.outputs.version != ''
+        with:
+          platforms: arm64
+      - name: pack and install
+        if: steps.tag.outputs.version != ''
+        env:
+          LAND_CHECK_PART: osfact-deb-arm64
+          OSFACT_DEBS_KEPT: ${{ runner.temp }}/debs
+        run: make land-check
+      - name: attach
+        if: steps.tag.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.tag.outputs.version }}
+        run: |
+          mkdir -p dist
+          h="lpoco-health_${V}_arm64.deb"
+          c="lpoco-console-scale_${V}_arm64.deb"
+          # both are there before the first upload: a release gets the two or neither
+          cp "$RUNNER_TEMP/debs/$h" "$RUNNER_TEMP/debs/$c" dist/
+          for f in "$h" "$c"; do
+            (cd dist && sha256sum "$f" > "$f.sha256")
+            # the hash first: a host that fetches between the two sees a missing hash, never a stale one
+            gh release upload "lpoco-health-v$V" "dist/$f.sha256"
+            gh release upload "lpoco-health-v$V" "dist/$f"
+          done
