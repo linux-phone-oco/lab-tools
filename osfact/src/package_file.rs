@@ -138,6 +138,15 @@ impl GivenPackage {
     }
 }
 
+/// The sha256 of each file of GIVEN that may not be passed on: what a kept folder marks beside the file.
+pub fn sums_not_passed_on(given: &[GivenPackage]) -> crate::kept::NotPassedOn {
+    given
+        .iter()
+        .filter(|package| !package.may_be_passed_on)
+        .map(|package| package.sha256.as_str().to_string())
+        .collect()
+}
+
 /// The names of the packages of GIVEN that may not be passed on: what an image set says of an image that holds them.
 pub fn may_not_be_passed_on(given: &[GivenPackage]) -> Vec<String> {
     given

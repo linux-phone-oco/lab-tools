@@ -19,11 +19,13 @@ use osfact::composition;
 use osfact::deb::Deb;
 use osfact::declaration;
 use osfact::distro;
+use osfact::kept;
 use osfact::pack::{self, ImageRequest, RootRequest};
 use osfact::package_file::{self, PackageName};
 use osfact::pinned;
 use osfact::pkgformat::{InstallStep, PackageFormat, Source};
 use osfact::relations;
+use osfact::rootfs;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -511,4 +513,78 @@ fn an_image_set_names_the_packages_that_may_not_be_passed_on() {
     };
     let taken = [given("a", false), given("b", true), given("c", false)];
     assert_eq!(package_file::may_not_be_passed_on(&taken), ["a", "c"]);
+}
+
+/// The keeping step of a pack, on an OUT as the builds leave it: every download, index and package file is a stand-in of
+/// its name, since only names and sums are looked at.
+#[test]
+fn a_pack_marks_the_lab_s_file_it_keeps_unless_it_may_be_passed_on() {
+    for (test, more, marked) in [
+        ("files-kept-marked", "", true),
+        ("files-kept-unmarked", "may_be_passed_on = true\n", false),
+    ] {
+        let lab = Lab::new(test, "\"osfact-lab-proof\"", more);
+        let profile = lab.composed().expect("composes");
+        let out = lab.dir.join("out");
+        let (downloads, held) = (out.join("work/dl"), out.join("work/held"));
+        fs::create_dir_all(&downloads).expect("downloads");
+        fs::create_dir_all(&held).expect("held");
+        let composed = out.join("distribution.toml");
+        fs::write(&composed, distro::write(&profile).expect("text")).expect("composed");
+        fs::write(
+            out.join("packages"),
+            format!("package {NAME} 1\npackage other 2\n"),
+        )
+        .expect("packages");
+        for fetch in Deb
+            .fetches(&profile, std::env::consts::ARCH, "aarch64")
+            .expect("fetches")
+        {
+            fs::write(downloads.join(&fetch.file), &fetch.file).expect("a download");
+        }
+        let indexes =
+            Deb.kept()
+                .expect("deb keeps")
+                .files(&profile, "aarch64", &[], &Default::default());
+        for index in indexes {
+            fs::write(held.join(&index), &index).expect("an index");
+        }
+        let own = format!("{NAME}_1_all.deb");
+        fs::copy(lab.dir.join("packages/proof.deb"), held.join(&own)).expect("the lab's file");
+        fs::write(held.join("other_2_arm64.deb"), "the archive's\n").expect("another");
+
+        rootfs::keep(&rootfs::Request {
+            distro_file: composed,
+            arch: "aarch64".into(),
+            out: out.clone(),
+            size_mib: 2048,
+            dry_run: false,
+            kept: None,
+            kept_tools: false,
+        })
+        .expect("kept");
+        let marks: Vec<String> = fs::read_dir(out.join("kept"))
+            .expect("OUT/kept")
+            .map(|e| e.expect("entry").file_name().into_string().expect("text"))
+            .filter(|name| name.ends_with(kept::MARK))
+            .collect();
+        let expected: Vec<String> = marked
+            .then(|| format!("{own}{}", kept::MARK))
+            .into_iter()
+            .collect();
+        assert_eq!(marks, expected, "{test}");
+
+        // the same pack again finds its own marks there; one whose declaration changed its word is refused, before a build
+        let mut again = profile;
+        let said = fs::read_to_string(out.join("packages")).expect("packages");
+        again.pinned = pinned::read(&said).expect("pins");
+        let stands = |p: &distro::Profile| rootfs::kept_stands(&Deb, p, "aarch64", &out, None);
+        stands(&again).expect("it stands");
+        again.package_file[0].may_be_passed_on = marked;
+        let err = stands(&again).expect_err("other marks");
+        assert!(
+            err.contains("other marks than it would write") && err.contains("--kept"),
+            "{err}"
+        );
+    }
 }

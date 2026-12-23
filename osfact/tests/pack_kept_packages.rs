@@ -25,7 +25,7 @@ mod common;
 use common::packing::{device, fixtures, pack_now, scratch, sha256};
 use osfact::apk::Apk;
 use osfact::image_set;
-use osfact::kept;
+use osfact::kept::{self, NotPassedOn};
 use osfact::pinned;
 use osfact::pkgformat::{FetchKept, InstallStep, PackageFormat, Source, Tools};
 use std::collections::{BTreeMap, BTreeSet};
@@ -207,16 +207,18 @@ fn what_a_pack_keeps_is_exactly_the_root_s_files_and_sha256sum_accepts_it() {
     let folder = dir.join("kept");
     let both = found(&["a-1-r0.apk", "b-2-r0.apk"]);
     let tools = found(&["tool-1-r0.apk"]);
+    let write = |found: &BTreeMap<String, PathBuf>| {
+        kept::write(&folder, &wanted, found, &tools, &NotPassedOn::new())
+    };
 
-    let err =
-        kept::write(&folder, &wanted, &found(&["a-1-r0.apk"]), &tools).expect_err("one missing");
+    let err = write(&found(&["a-1-r0.apk"])).expect_err("one missing");
     assert!(err.contains("b-2-r0.apk"), "{err}");
     let more = found(&["a-1-r0.apk", "b-2-r0.apk", "c-3-r0.apk"]);
-    let err = kept::write(&folder, &wanted, &more, &tools).expect_err("one extra");
+    let err = write(&more).expect_err("one extra");
     assert!(err.contains("c-3-r0.apk"), "{err}");
     assert!(!folder.exists(), "a refused write left a folder");
 
-    assert!(kept::write(&folder, &wanted, &both, &tools).expect("written"));
+    assert!(write(&both).expect("written"));
     for at in [folder.clone(), folder.join(kept::TOOLS)] {
         let check = Command::new("sha256sum")
             .current_dir(&at)
@@ -245,24 +247,112 @@ fn an_older_kept_folder_is_never_changed() {
     };
     let wanted: BTreeSet<String> = ["a-1-r0.apk".to_string()].into();
     let none = BTreeMap::new();
-    assert!(kept::write(&folder, &wanted, &files("boot/ramdisk"), &none).expect("written"));
+    type Files = BTreeMap<String, PathBuf>;
+    let write = |wanted: &BTreeSet<String>, found: &Files, tools: &Files| {
+        kept::write(&folder, wanted, found, tools, &NotPassedOn::new())
+    };
+    assert!(write(&wanted, &files("boot/ramdisk"), &none).expect("written"));
     let was = snapshot(&folder);
 
     // the same files again, tools or none: left as it is
     let tools = files("boot/kernel");
-    assert!(!kept::write(&folder, &wanted, &files("boot/ramdisk"), &tools).expect("the same"));
+    assert!(!write(&wanted, &files("boot/ramdisk"), &tools).expect("the same"));
     assert_eq!(snapshot(&folder), was);
     // other bytes, or other names: refused naming the folder, and left as it is
     let other: BTreeSet<String> = ["b-1-r0.apk".to_string()].into();
     let renamed = [("b-1-r0.apk".to_string(), fixtures().join("boot/ramdisk"))].into();
     for err in [
-        kept::write(&folder, &wanted, &files("boot/kernel"), &none).expect_err("other bytes"),
-        kept::write(&folder, &other, &renamed, &none).expect_err("other names"),
+        write(&wanted, &files("boot/kernel"), &none).expect_err("other bytes"),
+        write(&other, &renamed, &none).expect_err("other names"),
     ] {
         assert!(err.contains(&folder.display().to_string()), "{err}");
     }
     assert_eq!(snapshot(&folder), was);
     assert_eq!(fs::read_dir(&dir).expect("dir").count(), 1);
+}
+
+/// Item osfact-kept-file-says-not-passed-on: the mark is a file beside the file, `sha256sum -c` misses it when a copy
+/// lost it, and nothing is installed from it.
+#[test]
+fn a_file_that_may_not_be_passed_on_says_so_beside_itself_in_a_kept_folder() {
+    let dir = scratch("kept-marked");
+    let folder = dir.join("kept");
+    let (own, other) = ("own_1_all.deb", "other_1_all.deb");
+    let mark = folder.join(format!("{own}{}", kept::MARK));
+    let found: BTreeMap<String, PathBuf> = [
+        (own.to_string(), fixtures().join("boot/ramdisk")),
+        (other.to_string(), fixtures().join("boot/kernel")),
+    ]
+    .into();
+    let wanted: BTreeSet<String> = found.keys().cloned().collect();
+    let may_not: NotPassedOn = [sha256(&found[own])].into();
+    let tools = BTreeMap::new();
+    let write = |may_not| kept::write(&folder, &wanted, &found, &tools, may_not);
+    let stands = |may_not| kept::stands(&folder, Some(&wanted), None, may_not);
+
+    assert!(write(&may_not).expect("written"));
+    let said = fs::read_to_string(&mark).expect("its mark");
+    assert!(
+        said.starts_with(&format!("{own} may not be passed on")),
+        "{said}"
+    );
+    // the two files, the one mark and SHA256SUMS
+    assert_eq!(fs::read_dir(&folder).expect("folder").count(), 4);
+    assert_eq!(kept::files(&folder).expect("its files"), wanted);
+    let source = dir.join("source");
+    kept::take(&folder, &wanted, &source).expect("a later pack takes it");
+    assert_eq!(
+        fs::read_dir(&source).expect("source").count(),
+        2,
+        "the files alone"
+    );
+
+    // the same pack again leaves it; one that marks other files is refused, since the folder is never changed
+    assert!(!write(&may_not).expect("the same"));
+    let was = snapshot(&folder);
+    let err = stands(&NotPassedOn::new()).expect_err("it may be passed on now");
+    assert!(err.contains("marked as if it may not"), "{err}");
+    let both: NotPassedOn = found.values().map(|file| sha256(file)).collect();
+    let err = write(&both).expect_err("the other may not either");
+    assert!(
+        err.contains("not marked so") && err.contains(other),
+        "{err}"
+    );
+    assert_eq!(snapshot(&folder), was);
+
+    // a copy that lost the mark is refused by sha256sum and by osfact, which names it
+    fs::remove_file(&mark).expect("lost");
+    let check = Command::new("sha256sum")
+        .current_dir(&folder)
+        .args(["-c", "--strict", kept::SUMS])
+        .output()
+        .expect("sha256sum runs");
+    assert!(!check.status.success());
+    let err = kept::check(&folder, &wanted).expect_err("no mark");
+    assert!(err.contains(&format!("{own}{}", kept::MARK)), "{err}");
+    // a mark of no file of the folder is refused too
+    fs::write(folder.join(format!("gone_1_all.deb{}", kept::MARK)), "").expect("a stray mark");
+    let err = kept::check(&folder, &wanted).expect_err("a stray mark");
+    assert!(err.contains("marks of no pinned package's file"), "{err}");
+}
+
+/// A folder kept before there were marks is still installed from: the one the pack writes has them.
+#[test]
+fn a_kept_folder_without_marks_is_taken_and_the_one_written_from_it_has_them() {
+    let dir = scratch("kept-unmarked");
+    let (old, new) = (dir.join("old"), dir.join("new"));
+    let name = "own_1_all.deb".to_string();
+    let found: BTreeMap<String, PathBuf> = [(name.clone(), fixtures().join("boot/ramdisk"))].into();
+    let wanted: BTreeSet<String> = [name].into();
+    let may_not: NotPassedOn = found.values().map(|file| sha256(file)).collect();
+    let tools = BTreeMap::new();
+    kept::write(&old, &wanted, &found, &tools, &NotPassedOn::new()).expect("as it was before");
+    kept::check(&old, &wanted).expect("still taken");
+    kept::write(&new, &wanted, &found, &tools, &may_not).expect("marked");
+    // OUT/kept of a pack made from the old one: the same files, so it stands
+    kept::stands(&new, Some(&wanted), Some(&old), &may_not).expect("stands");
+    let err = kept::stands(&old, Some(&wanted), None, &may_not).expect_err("an OUT without marks");
+    assert!(err.contains("not marked so"), "{err}");
 }
 
 /// Every file of a folder with its content.
