@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.53.1...osfact-v0.54.0) - 2026-12-23
+
+### Fixed
+
+- *(osfact)* a Debian root makes its ssh host keys at its first start ([#862](https://github.com/linux-phone-oco/lab-tools/pull/862))
+
 ## [0.53.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.53.0...osfact-v0.53.1) - 2026-12-23
 
 ### Added
