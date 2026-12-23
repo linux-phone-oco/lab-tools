@@ -311,8 +311,16 @@ fn outside_links(build: &Path, root: &Path, dir: &Path) -> Result<(), String> {
 ///
 /// The device tree is appended to the kernel (as `Image.gz-dtb` is) and mkbootimg packs the header the manifest
 /// declares; the image is written beside its target and moved in, so a failure leaves the old one. Its values are
-/// in single quotes, so a cmdline holding a quote, `$`, a backtick, a backslash or a newline is refused.
+/// in single quotes, so a cmdline holding a quote, `$`, a backtick, a backslash or a newline is refused. mkbootimg
+/// packs the parts as given, so a `[boot]` that asks for kernel_compression or avb_footer is refused: the script
+/// would write an image the device does not take ([`crate::android_bootimg`] makes those).
 pub fn bootimg_script(layer: &Layer, b: &Boot) -> Result<String, String> {
+    if b.avb_footer || b.kernel_compression.is_some() {
+        return Err(
+            "[boot] asks for avb_footer or kernel_compression, which the boot image script (mkbootimg) does not make: it would write an image the device does not take"
+                .into(),
+        );
+    }
     if let Some(c) = b.cmdline.chars().find(|c| "'$`\\\n".contains(*c)) {
         return Err(format!(
             "[boot] cmdline holds {c:?}: the boot image script is read by shell, which would run or mangle it"

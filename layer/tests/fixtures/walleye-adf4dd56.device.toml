@@ -1,0 +1,45 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/lpoco-lab-v0.62.8/manifest/device.schema.json
+# Captured from linux-phone-oco/google-walleye-lab, device.toml at adf4dd56a6523755da4f2ab8952b6344c8e1196b:
+# its [layer], [layer.kernel], [layer.boot], [layer.firmware] and [boot] tables, lines as written there.
+# Left out: [boot.gadget] and every other table.
+[layer]
+name = "google-walleye"            # the packages' stem: google-walleye-config, google-walleye-boot, linux-google-walleye
+needs = []                         # none yet: no userland of ours runs on walleye (it has only the bring-up init); not invented
+
+[layer.kernel]
+tree = "https://github.com/linux-phone-oco/linux"
+tag = "int/walleye/proven/v7.3/4"   # walleye's one kernel: the tag of the newest proven image ([images.proven-N] kernel_tag), which osfact writes into the root's composition (lpoco-health's 96-composed-base.sh reads it); moves with each proven tag (tests/host/layer-kernel-tag-is-proven.sh). Was a topic branch (item walleye-proven-1-root-names-the-wrong-kernel-topic)
+config = "build/walleye.config"          # over the arm64 defconfig; build/build-kernel.sh merges it
+dtbs = ["qcom/msm8998-google-walleye.dtb"]   # from dt/msm8998-google-walleye.dts (UFS off, by decision 2026-11-19-walleye-ufs-off-by-a-gate)
+
+[layer.boot]
+method = "android-bootimg"         # an Android boot.img rewritten per kernel, the addresses from [boot] below; AVB footer, algorithm NONE
+
+[layer.firmware]
+# The Pixel 2's own firmware is read from its vendor partitions (modem, adsp, slpi, venus, wifi), never packaged and
+# never put in a repository: they are named here as sources only. Nothing reads them yet (walleye-wifi-wcn3990 will).
+method = "extract-from-partitions"
+
+# No UCM files and no udev files yet: walleye has no sound card and no udev userland of ours. Not invented.
+
+# The boot glue for [layer.boot]: header v0 as the recorded boot images carry it (z21; its diagnostic dyndbg words left out of the cmdline).
+[boot]
+header_version = 0
+base = 0x0
+kernel_offset = 0x8000
+ramdisk_offset = 0x1000000
+second_offset = 0x0
+tags_offset = 0x100
+pagesize = 4096
+os_version = "15.0.0"
+os_patch_level = "2026-11"
+cmdline = "clk_ignore_unused ignore_loglevel panic=5 androidboot.hardware=walleye androidboot.console=ttyMSM0 androidboot.dtbo_idx=3"
+partition_size = 33554432          # the boot partition, 32 MiB: an image with its AVB footer must fit
+msm_id = [0x124, 0x20001]          # qcom,msm-id of dt/msm8998-google-walleye.dts
+dtb = "qcom/msm8998-google-walleye.dtb"   # appended to the kernel
+kernel_compression = "gzip"
+ramdisk_compression = "xz"
+avb_footer = true
+device_wait = 170                   # seconds to wait for a test image's device nodes after its shell answers (attended tries)
+back_wait = 240                     # seconds to wait for the phone to be back on Android after a try
+

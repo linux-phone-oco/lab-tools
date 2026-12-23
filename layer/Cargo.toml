@@ -19,3 +19,5 @@ serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 toml = "0.8"
+# the image's gzipped kernel read back
+flate2 = "1"

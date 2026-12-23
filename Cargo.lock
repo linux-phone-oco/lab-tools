@@ -902,6 +902,7 @@ name = "lpoco-layer"
 version = "0.65.1"
 dependencies = [
  "argenv-resolve",
+ "flate2",
  "lpoco-manifest 0.71.1",
  "osfact 0.61.0",
  "serde",
@@ -1061,6 +1062,7 @@ version = "0.61.0"
 dependencies = [
  "abootimg-oxide",
  "argenv-resolve",
+ "flate2",
  "image-set 0.1.0",
  "jsonschema",
  "rustix",

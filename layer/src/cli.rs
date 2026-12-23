@@ -1,7 +1,7 @@
 //! lpoco-layer's invocation surface, declared once with argenv: its command, its arguments and the environment
 //! variables it reads. Run as `lpoco layer ...`.
 //!
-//!   lpoco-layer pack --manifest FILE --format apk|deb|rpm|archlinux --out DIR [--kernel-build DIR]   one package per piece of the layer
+//!   lpoco-layer pack --manifest FILE --format apk|deb|rpm|archlinux --out DIR [--kernel-build DIR [--ramdisk FILE]]   one package per piece of the layer
 //!   lpoco-layer export --manifest FILE --out DIR [--pkg-version V]              NAME-V.tar.gz: the layer's tree and a Makefile of install targets
 //!   lpoco-layer --version                                                       this program's version (the family's)
 
@@ -79,6 +79,15 @@ contract! {
         arg: Some(Arg { value_name: "DIR", ..Arg::long("kernel-build") }),
         env: Some(Env::new("LPOCO_KERNEL_BUILD")),
         summary: "A finished kernel build (Image, kernel.release, dtbs/, optionally modules/): also packs it as linux-NAME for arm64 (none given: no kernel package).",
+        ..Input::EMPTY
+    };
+
+    RAMDISK: String = Input {
+        key: "ramdisk",
+        ty: Type::String,
+        arg: Some(Arg { value_name: "FILE", ..Arg::long("ramdisk") }),
+        env: Some(Env::new("LPOCO_RAMDISK")),
+        summary: "The ramdisk of an android-bootimg phone, compressed as it boots: with --kernel-build, also packs the boot image its [boot] declares as NAME-bootimg for arm64 (none given: no boot image).",
         ..Input::EMPTY
     };
 

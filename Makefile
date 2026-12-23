@@ -100,8 +100,10 @@ land-check-osfact-deb: runner-userns $(TOOLS)/bin/mke2fs
 # CI job "our .deb packed and installed for arm64 (qemu-user)": lpoco-health, console-scale and neard as .deb for
 # arm64; the binaries are cross-built static, neard is built in an arm64 trixie container and every .deb is installed
 # in one, both under qemu-user (CI's docker/setup-qemu-action registers it). Proof: osfact/tests/packaged_deb.rs.
+# A device layer's .debs (kernel, boot image, config) are installed the same way: layer/tests/packages_in_containers.rs.
 land-check-osfact-deb-arm64: cross-aarch64 $(TOOLS)/bin/nfpm
 	cargo test -p osfact --test packaged_deb -- --ignored --nocapture each_deb_installs_in_an_arm64_trixie_under_qemu
+	cargo test -p lpoco-layer --test packages_in_containers -- --ignored --nocapture the_devices_debs_install_in_an_arm64_trixie_under_qemu
 
 # CI job "lpoco-health's after-boot service on OpenRC (Alpine container)": the script as the package installs it and
 # lpoco-health built static for the runner's machine (musl, as the phone's is). Proof: health/tests/openrc_after_boot_state.rs.

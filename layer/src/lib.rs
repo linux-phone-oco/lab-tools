@@ -2,7 +2,12 @@
 //! declared files, and kernel-install's devicetree file, go into `NAME-config`, the same in every format; the glue a format's base needs - the
 //! systemd preset, the initramfs module list in the initramfs tool's own form - goes into
 //! `NAME-boot` (for apk only the mkinitfs module list and the scriptlet that enables it). Each package is an nfpm
-//! config; nfpm packs it. The dependency token map is `[layer.names.FORMAT]`; the kernel package (`linux-NAME`) is not here yet.
+//! config; nfpm packs it. The dependency token map is `[layer.names.FORMAT]`. A finished kernel build adds `linux-NAME`
+//! (osfact's `kernel_package`), and a ramdisk with it `NAME-bootimg`, the boot image made here (`boot_image`).
+
+mod boot_image;
+
+pub use boot_image::{boot_image, boot_image_package, script_can_make};
 
 use lpoco_manifest::{Boot, BootMethod, FileKind, Layer};
 use osfact::distro::{FirmwareKind, InitramfsTool};
@@ -380,8 +385,11 @@ pub fn stale(
     if with_kernel {
         made.push(format!("linux-{}", layer.name));
     }
-    let arm = |n: &str| (n.starts_with("linux-").then_some("arm64"), n.to_string());
-    ["config", "boot", "firmware"]
+    let arm = |n: &str| {
+        let built_for_one = n.starts_with("linux-") || n.ends_with("-bootimg");
+        (built_for_one.then_some("arm64"), n.to_string())
+    };
+    ["config", "boot", "bootimg", "firmware"]
         .iter()
         .map(|s| format!("{}-{s}", layer.name))
         .chain([format!("linux-{}", layer.name)])
@@ -390,6 +398,43 @@ pub fn stale(
         .map(|(a, n)| out.join(format.file_name_for(&n, version, a)))
         .filter(|p| p.exists())
         .collect()
+}
+
+/// What this run does not pack that a phone's root may miss, each with the reason and what would change it.
+/// `packages` are the run's.
+pub fn left_out(layer: &Layer, boot: Option<&Boot>, packages: &[Package]) -> Vec<String> {
+    let name = &layer.name;
+    let found = |n: String| packages.iter().find(|p| p.name == n);
+    let mut notes = Vec::new();
+    if found(format!("{name}-config")).is_none() {
+        notes.push(format!(
+            "no {name}-config: [layer] declares nothing it would hold (no [[layer.file]], no needs)"
+        ));
+    }
+    if let Some(kernel) = found(format!("linux-{name}")) {
+        if !kernel
+            .items
+            .iter()
+            .any(|i| matches!(i.source, Source::Dir(_)))
+        {
+            notes.push(format!(
+                "linux-{name} holds no modules: the kernel build has no modules/ folder (the tree for /usr/lib/modules/RELEASE)"
+            ));
+        }
+    }
+    let on_android = layer.boot.as_ref().map(|b| b.method) == Some(BootMethod::AndroidBootimg);
+    if on_android && boot.is_some_and(|b| !script_can_make(b)) {
+        let why = "[boot] declares avb_footer or kernel_compression, which the on-phone script (mkbootimg) does not make";
+        notes.push(match found(format!("{name}-bootimg")) {
+            Some(_) => format!(
+                "no on-phone boot image script: {why}; {name}-bootimg holds the image made here"
+            ),
+            None => format!(
+                "no boot image: {why}; give --kernel-build and --ramdisk for {name}-bootimg"
+            ),
+        });
+    }
+    notes
 }
 
 /// Writes the package's post-install script under `stage` and says where; none when the package has none.
@@ -505,14 +550,16 @@ pub fn export_tree(layer: &Layer, manifest_dir: &Path, root: &Path) -> Result<()
 /// kernel install, in the form of the mechanism the distribution's `[package.boot_trigger]` names (osfact's
 /// `mechanism`; plain Alpine's is a kernel-hooks.d script, since nfpm writes no apk trigger: decision
 /// 2026-11-24-plain-alpine-not-nura, no deviceinfo, no boot-deploy). A layer that does not boot by `android-bootimg`
-/// gets none anywhere.
+/// gets none anywhere, and neither does one whose `[boot]` the script cannot make (`script_can_make`).
 pub fn add_boot_trigger(
     pkgs: &mut Vec<Package>,
     layer: &Layer,
     b: &Boot,
     format: Format,
 ) -> Result<(), String> {
-    if layer.boot.as_ref().map(|l| l.method) != Some(BootMethod::AndroidBootimg) {
+    if layer.boot.as_ref().map(|l| l.method) != Some(BootMethod::AndroidBootimg)
+        || !script_can_make(b)
+    {
         return Ok(());
     }
     let name = &layer.name;

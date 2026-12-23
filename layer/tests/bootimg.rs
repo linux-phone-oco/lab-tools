@@ -2,7 +2,9 @@
 //! boot.img when a kernel is installed, and each base gets the trigger it has - a kernel-install plugin (deb, rpm),
 //! a libalpm hook (archlinux), a kernel-hooks.d script on Alpine (plain Alpine: no boot-deploy).
 
-use lpoco_layer::{add_boot_trigger, bootimg_script, materialize, packages, Format};
+use lpoco_layer::{
+    add_boot_trigger, bootimg_script, materialize, packages, script_can_make, Format,
+};
 use lpoco_manifest::Manifest;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -182,6 +184,34 @@ fn a_cmdline_a_shell_would_run_is_refused_in_the_script() {
         let m = Manifest::parse(&toml).unwrap();
         let e = bootimg_script(m.layer.as_ref().unwrap(), m.boot.as_ref().unwrap()).unwrap_err();
         assert!(e.contains("cmdline"), "{bad:?}: {e}");
+    }
+}
+
+#[test]
+fn the_layer_leaves_out_the_script_for_exactly_the_boot_tables_the_script_is_refused_for() {
+    // the two say one rule: osfact's refusal (nfpm.rs) and the layer's `script_can_make`
+    let m = Manifest::parse(WALLEYE).unwrap();
+    let layer = m.layer.as_ref().unwrap();
+    for (avb_footer, kernel_compression) in [
+        (false, None),
+        (true, None),
+        (false, Some("gzip")),
+        (true, Some("gzip")),
+    ] {
+        let mut boot = m.boot.clone().unwrap();
+        boot.avb_footer = avb_footer;
+        boot.kernel_compression = kernel_compression.map(str::to_string);
+        assert_eq!(
+            bootimg_script(layer, &boot).is_ok(),
+            script_can_make(&boot),
+            "{avb_footer} {kernel_compression:?}"
+        );
+        let mut pkgs = packages(layer, Format::Deb);
+        add_boot_trigger(&mut pkgs, layer, &boot, Format::Deb).unwrap();
+        assert_eq!(
+            pkgs.iter().any(|p| p.name == "google-walleye-boot"),
+            script_can_make(&boot)
+        );
     }
 }
 

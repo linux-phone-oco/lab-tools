@@ -11,7 +11,7 @@ use crate::{avb, fdt};
 use abootimg_oxide::{Header, HeaderV0, HeaderV0Versioned, OsVersionPatch};
 use sha1::{Digest, Sha1};
 use sha2::Digest as _;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 
 pub const MAGIC: &[u8; 8] = b"ANDROID!";
 const CMDLINE_MAX: usize = 1535;
@@ -20,6 +20,26 @@ pub fn pad_to(out: &mut Vec<u8>, page: usize) {
     let r = out.len() % page;
     if r != 0 {
         out.resize(out.len() + page - r, 0);
+    }
+}
+
+/// The kernel as `[boot]` kernel_compression (`declared`) says it goes into the image, before a device tree is
+/// appended: `gzip` compresses it with no name and no time, so equal kernels give equal bytes; a kernel that is
+/// already gzipped (RFC 1952's magic) and a declaration with no word are left as they are. [`pack`] takes the
+/// parts as they are: this is for a caller that holds an uncompressed kernel.
+pub fn compress_kernel(kernel: &[u8], declared: Option<&str>) -> Result<Vec<u8>, String> {
+    match declared {
+        None => Ok(kernel.to_vec()),
+        Some("gzip") if kernel.starts_with(&[0x1f, 0x8b]) => Ok(kernel.to_vec()),
+        Some("gzip") => {
+            let mut e =
+                flate2::GzBuilder::new().write(Vec::new(), flate2::Compression::new(9));
+            e.write_all(kernel).map_err(|e| e.to_string())?;
+            e.finish().map_err(|e| e.to_string())
+        }
+        Some(other) => Err(format!(
+            "[boot] kernel_compression {other:?} is not one this tool compresses a kernel with (gzip)"
+        )),
     }
 }
 

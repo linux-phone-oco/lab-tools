@@ -3,8 +3,10 @@
 //! against the declaration. Inputs: tests/fixtures/google-walleye/device.toml (the declaration, copied from the
 //! lab) and tests/fixtures/boot/ (the kernel, ramdisk and appended device tree lpoco-bringup's tests used).
 
+use osfact::android_bootimg::compress_kernel;
 use osfact::boot::{self, Boot, Verdict};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 fn fixtures() -> PathBuf {
@@ -56,6 +58,35 @@ fn the_named_format_packs_and_counts_its_own_image() {
     assert!(findings
         .iter()
         .any(|f| f.name == "qcom,msm-id" && matches!(f.verdict, Verdict::Ok(_))));
+}
+
+#[test]
+fn a_kernel_declared_gzip_is_gzipped_with_no_name_and_no_time_and_the_same_way_every_time() {
+    let kernel = fs::read(fixtures().join("boot/kernel")).unwrap();
+    let z = compress_kernel(&kernel, Some("gzip")).unwrap();
+    // RFC 1952 2.3: ID1 1f, ID2 8b, CM 8 (deflate), FLG 0 (no name, extra or comment), MTIME 0 (no time);
+    // XFL 2 (2.3.1: the compressor used maximum compression)
+    assert_eq!(z[..9], [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2]);
+    let mut back = Vec::new();
+    flate2::read::GzDecoder::new(&z[..])
+        .read_to_end(&mut back)
+        .unwrap();
+    assert_eq!(back, kernel);
+    assert_eq!(z, compress_kernel(&kernel, Some("gzip")).unwrap());
+}
+
+#[test]
+fn a_kernel_already_gzipped_or_with_no_declared_compression_is_left_as_it_is() {
+    // already compressed is read from the bytes: RFC 1952 2.3.1, the magic 1f 8b
+    let already = [0x1f, 0x8b, 8, 0, 1, 2, 3];
+    assert_eq!(compress_kernel(&already, Some("gzip")).unwrap(), already);
+    assert_eq!(compress_kernel(b"plain", None).unwrap(), b"plain");
+}
+
+#[test]
+fn a_kernel_compression_this_tool_does_not_make_is_refused_by_name() {
+    let e = compress_kernel(b"k", Some("lz4")).unwrap_err();
+    assert!(e.contains("kernel_compression") && e.contains("lz4"), "{e}");
 }
 
 #[test]
