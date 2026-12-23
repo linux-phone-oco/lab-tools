@@ -560,8 +560,7 @@ fn a_pack_that_names_no_image_is_refused_where_images_declare_leases() {
     assert!(said.contains("--image") && said.contains(HELD), "{said}");
 }
 
-// The table of one lease for the whole device is the previous form: read until its release, refused from it
-// (tests/previous_form.rs holds both).
+// The table of one lease for the whole device is refused (tests/previous_form.rs).
 
 #[test]
 fn a_lease_of_an_image_whose_name_is_not_one_word_is_refused() {
