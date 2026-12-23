@@ -14,6 +14,7 @@ pub mod bisect;
 pub mod boot;
 pub mod dt_check;
 pub mod ensure;
+mod handover;
 pub mod hooks;
 pub mod image;
 pub mod init;

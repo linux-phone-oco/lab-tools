@@ -30,12 +30,13 @@ pub(crate) struct Lines {
 }
 
 /// The lines for these entries; `label` starts the init's log lines. With no entry the init is as without them.
-pub(crate) fn lines(start: &[Start], label: &str) -> Result<Lines, String> {
+/// With `hand_over` a restart's line also works after the init has handed over.
+pub(crate) fn lines(start: &[Start], label: &str, hand_over: bool) -> Result<Lines, String> {
     let mut functions = String::new();
     let mut cases = String::new();
     let mut after_modules = String::new();
     for (n, entry) in (1..).zip(start) {
-        let run = run_lines(n, entry, label)?;
+        let run = run_lines(n, entry, label, hand_over)?;
         match &entry.after {
             None => after_modules.push_str(&format!("{}\n", run.join("\n"))),
             Some(module) => {
@@ -83,7 +84,7 @@ pub(crate) fn lines(start: &[Start], label: &str) -> Result<Lines, String> {
 /// a second, sysrq b, then reboot(2), here `reboot -f` 5 s on. No device shutdown comes first: a `reboot -f` on
 /// walleye never ended, its device shutdown hanging in the IPA driver (google-walleye-lab's research
 /// walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa).
-fn run_lines(n: i32, entry: &Start, label: &str) -> Result<[String; 3], String> {
+fn run_lines(n: i32, entry: &Start, label: &str, hand_over: bool) -> Result<[String; 3], String> {
     let word = |w: &str| {
         shlex::try_quote(w)
             .map(|q| q.into_owned())
@@ -97,11 +98,17 @@ fn run_lines(n: i32, entry: &Start, label: &str) -> Result<[String; 3], String> 
         .map(|w| word(w))
         .collect::<Result<Vec<_>, _>>()?
         .join(" ");
+    let ended = format!("echo \"{label}:\" {program} \"ended ($?): self-reboot now\"");
     let background = match entry.on_exit {
         OnExit::Nothing => format!("{command} &"),
         // said on the kernel log, then the fall back above; reboot -f is for a kernel without sysrq
+        OnExit::Restart if !hand_over => format!(
+            "( {command}; {ended} > /dev/kmsg 2>/dev/null; echo s > /proc/sysrq-trigger; sleep 1; echo b > /proc/sysrq-trigger; sleep 5; reboot -f ) &"
+        ),
+        // where the init hands over, this wrapper may end in the emptied ramdisk, without /proc and /dev: the kernel
+        // log and the sysrq trigger are held open from before, and the program does not inherit them
         OnExit::Restart => format!(
-            "( {command}; echo \"{label}:\" {program} \"ended ($?): self-reboot now\" > /dev/kmsg 2>/dev/null; echo s > /proc/sysrq-trigger; sleep 1; echo b > /proc/sysrq-trigger; sleep 5; reboot -f ) &"
+            "( command exec 8>/dev/kmsg; command exec 9>/proc/sysrq-trigger; {command} 8>&- 9>&-; {ended} >&8; echo s >&9; sleep 1; echo b >&9; sleep 5; reboot -f ) &"
         ),
     };
     Ok([

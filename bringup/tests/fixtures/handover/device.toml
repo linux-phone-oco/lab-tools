@@ -1,0 +1,29 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/manifest/device.schema.json
+# surya-lab's device.toml at dac261c: its [device], [connection], [boot], [boot.gadget] and [[boot.start]], copied as
+# they are (comments left out). Its packed small image (boot-surya-small.img, sha256 1bff0dfc...) holds the /init these
+# tables make at --net 44: tests/handover.rs holds that.
+[device]
+codename = "xiaomi-surya"
+arch = "aarch64"
+[connection]
+user = "user"
+addresses = ["172.16.42.1"]
+[boot]
+header_version = 0
+base = 0x0
+kernel_offset = 0x8000
+ramdisk_offset = 0x1000000
+tags_offset = 0x100
+pagesize = 4096
+cmdline = "clk_ignore_unused panic=5 sysctl.kernel.panic_on_rcu_stall=1 ignore_loglevel"
+partition_size = 134217728
+msm_id = [0x16d, 0x0]
+[boot.gadget]
+serial = "surya-small-image"
+product = "POCO X3 NFC surya small image from memory"
+label = "surya-small"
+rndis = false
+[[boot.start]]
+after = "qcom-wdt"
+run = ["/bin/lpoco-lease-petter", "--window", "180", "--hard-limit", "900", "--lease-ahead", "120", "--lease", "/run/surya/lease", "--watchdog", "/dev/watchdog0", "--watchdog-driver", "qcom_wdt"]
+on_exit = "restart"

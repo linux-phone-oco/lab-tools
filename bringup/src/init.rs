@@ -3,6 +3,7 @@
 //! gadget address. Replaces the init files each phone's lab kept for itself (walleye carried about twenty variants).
 
 use crate::boot::Start;
+use crate::handover;
 use crate::initramfs::{rewrite_net, DEFAULT_NET};
 use crate::start;
 use lpoco_manifest::{BootGadget, Console};
@@ -81,10 +82,10 @@ const SHELL_ACM: &str = "if [ -c /dev/ttyGS0 ]; then
 fi
 ";
 
-/// The init text for this gadget at 172.16.`net`.1, starting the `[[boot.start]]` programs. The address is
-/// rewritten in the template first, the device's own words after, so a serial that looks like an address comes out
-/// as written.
-pub fn make(g: &BootGadget, start: &[Start], net: u8) -> Result<String, String> {
+/// The init text for this gadget at 172.16.`net`.1, starting the `[[boot.start]]` programs and, with `hand_over`,
+/// handing over to a root when its shell asks (handover.rs). The address is rewritten in the template first, the
+/// device's own words after, so a serial that looks like an address comes out as written.
+pub fn make(g: &BootGadget, start: &[Start], hand_over: bool, net: u8) -> Result<String, String> {
     let template = if net == DEFAULT_NET {
         TEMPLATE.to_string()
     } else {
@@ -92,9 +93,22 @@ pub fn make(g: &BootGadget, start: &[Start], net: u8) -> Result<String, String> 
         String::from_utf8(bytes).map_err(|e| e.to_string())?
     };
     let ffs = g.console == Console::Ffs;
+    let handover = handover::texts(hand_over);
+    let shell = if ffs {
+        String::new()
+    } else {
+        SHELL_ACM.replace("\nfi\n", &format!("\n{}fi\n", handover.shell_loop))
+    };
+    let window_loop = if g.window {
+        format!("{WINDOW_LOOP}{}", handover.window_loop)
+    } else {
+        String::new()
+    };
     let text = template
+        .replace("@HANDOVER@\n", &handover.setup)
         .replace("@BIND@\n", if ffs { BIND_FFS } else { BIND_ACM })
-        .replace("@SHELL@\n", if ffs { "" } else { SHELL_ACM })
+        .replace("@SHELL@\n", &shell)
+        .replace("@WAIT@\n", handover.end)
         .replace("@RNDIS@\n", if g.rndis { RNDIS } else { "" });
     let (func, name) = if ffs {
         ("ffs.acm", "FFS-ACM")
@@ -103,14 +117,14 @@ pub fn make(g: &BootGadget, start: &[Start], net: u8) -> Result<String, String> 
     };
     let text = text
         .replace("@WINDOW@\n", if g.window { WINDOW } else { "" })
-        .replace("@WINDOWLOOP@\n", if g.window { WINDOW_LOOP } else { "" })
+        .replace("@WINDOWLOOP@\n", &window_loop)
         .replace("@CONSOLE@", func)
         .replace("@CONSOLENAME@", name)
         .replace("@LABEL@", g.label.as_str())
         .replace("@SERIAL@", g.serial.as_str())
         .replace("@MANUFACTURER@", g.manufacturer.as_str())
         .replace("@PRODUCT@", g.product.as_str());
-    let lines = start::lines(start, g.label.as_str())?;
+    let lines = start::lines(start, g.label.as_str(), hand_over)?;
     fill(
         &text,
         [

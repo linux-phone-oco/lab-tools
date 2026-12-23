@@ -119,3 +119,31 @@ fn the_files_the_init_reads_pass() {
         }
     }
 }
+
+#[test]
+fn the_init_with_a_hand_over_passes_and_so_do_the_scripts_it_writes_out() {
+    let d = tmp("handover");
+    for console in ["acm", "ffs"] {
+        for window in [false, true] {
+            let text = init_text(
+                &d,
+                &format!("{console}-{window}"),
+                &format!("hand_over = true\n[boot.gadget]\nserial = \"s\"\nproduct = \"P\"\nconsole = \"{console}\"\nwindow = {window}\n[[boot.start]]\nrun = [\"/bin/a\"]\non_exit = \"restart\"\n"),
+            );
+            if let Err(e) = shellcheck(&text) {
+                panic!("init with a hand-over, console={console} window={window}:\n{e}\n{text}");
+            }
+            // shellcheck reads nothing inside a heredoc: each script the init writes out on its own
+            for word in ["HANDOVER_ASK", "HANDOVER_PROBE"] {
+                let script = text
+                    .split_once(&format!("<<'{word}'\n"))
+                    .and_then(|(_, after)| after.split_once(&format!("\n{word}\n")))
+                    .unwrap_or_else(|| panic!("no script under {word}"))
+                    .0;
+                if let Err(e) = shellcheck(script) {
+                    panic!("{word}:\n{e}");
+                }
+            }
+        }
+    }
+}

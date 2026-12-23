@@ -21,6 +21,7 @@ mount -t configfs none /sys/kernel/config
 mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 exec > /dev/console 2>&1 < /dev/console
 say "up, kernel $(uname -r)"
+@HANDOVER@
 
 SELFTEST=0
 grep -q 'bringup.selftest=1' /proc/cmdline && SELFTEST=1
@@ -75,5 +76,4 @@ if [ $SELFTEST = 1 ]; then
 fi
 
 @SHELL@
-say "ready"
-while :; do sleep 3600; done
+@WAIT@

@@ -5,13 +5,13 @@
 //! the machine. The host kernel's dummy_hcd gives the gadget a controller, so the init runs to its end; with
 //! `bringup.selftest=1` it then runs /selftest.sh (here a stand-in that says the init went on) and powers off.
 //!
-//! Needs qemu-system-x86_64, modprobe, zstd, the host's kernel with its modules and a static busybox built for the
-//! host (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one it says so and is not known yet -
-//! BRINGUP_INIT_QEMU=required makes that a failure.
+//! The harness, and what it needs from the host, is tests/common.
 
+mod common;
+
+use common::{lpoco, Parts, Seen};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
 
 const DEVICE: &str = include_str!("fixtures/start/device.toml");
 
@@ -42,18 +42,6 @@ sleep 12
 echo INIT-WENT-ON > /dev/console
 ";
 
-struct Parts {
-    kernel: PathBuf,
-    busybox: PathBuf,
-    /// The host's module files the list names, in the order they are loaded.
-    modules: Vec<PathBuf>,
-}
-
-struct Seen {
-    console: String,
-    ended_by_itself: bool,
-}
-
 impl Seen {
     /// What the init's own `say` wrote, in order, as the kernel log has it: a record there is printed whole, while
     /// the line `say` writes to the console beside it can be cut in by one. So is what the probe tells.
@@ -70,84 +58,9 @@ impl Seen {
     }
 }
 
-/// What the run needs from the host, or none (said) when a part is not there.
 fn parts() -> Option<Parts> {
-    let missing = |what: &str| -> Option<Parts> {
-        let line = format!("skip bringup-init-qemu host {what}: not known yet");
-        assert!(
-            std::env::var("BRINGUP_INIT_QEMU").as_deref() != Ok("required"),
-            "{line}"
-        );
-        eprintln!("{line}");
-        None
-    };
-    for tool in ["qemu-system-x86_64", "modprobe", "zstd", "timeout"] {
-        if Command::new("sh")
-            .args(["-c", "command -v \"$1\" > /dev/null", "sh", tool])
-            .status()
-            .map_or(true, |s| !s.success())
-        {
-            return missing(&format!("no {tool}"));
-        }
-    }
-    let busybox = std::env::var_os("BUSYBOX_X86_64")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join("Projects/walleye-build/busybox-x86_64")
-        });
-    if !busybox.is_file() {
-        return missing(&format!("no {}", busybox.display()));
-    }
-    let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|d| d.path())
-        .filter(|d| d.join("vmlinuz").is_file())
-        .collect();
-    kernels.sort();
-    let Some(folder) = kernels.pop() else {
-        return missing("no host kernel under /usr/lib/modules");
-    };
-    let version = folder.file_name().unwrap().to_string_lossy().into_owned();
-    let mut modules: Vec<PathBuf> = Vec::new();
-    for name in [LATE_FOR].into_iter().chain(GADGET_MODULES) {
-        let o = Command::new("modprobe")
-            .args(["--set-version", &version, "--show-depends", name])
-            .output()
-            .unwrap();
-        if !o.status.success() {
-            return missing(&format!("no module {name} for {version}"));
-        }
-        for line in String::from_utf8_lossy(&o.stdout).lines() {
-            let mut words = line.split_whitespace();
-            if words.next() == Some("insmod") {
-                let file = PathBuf::from(words.next().unwrap());
-                if !modules.contains(&file) {
-                    modules.push(file);
-                }
-            }
-        }
-    }
-    Some(Parts {
-        kernel: folder.join("vmlinuz"),
-        busybox,
-        modules,
-    })
-}
-
-fn lpoco(args: &[&str], folder: &Path) {
-    let o = Command::new(env!("CARGO_BIN_EXE_lpoco-bringup"))
-        .args(args)
-        .current_dir(folder)
-        .output()
-        .unwrap();
-    assert!(
-        o.status.success(),
-        "lpoco-bringup {args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
+    let wanted: Vec<&str> = [LATE_FOR].into_iter().chain(GADGET_MODULES).collect();
+    common::parts(&wanted)
 }
 
 /// The image of the fixture's device with these `[[boot.start]]` entries, booted until it ends.
@@ -175,21 +88,8 @@ fn boot(parts: &Parts, name: &str, entries: &str) -> Seen {
          file /etc/udhcpd.conf files/udhcpd.conf 644 0 0\n\
          file /modules.list modules.list 644 0 0\n",
     );
-    let mut list = Vec::new();
-    for module in &parts.modules {
-        let file = module.file_name().unwrap().to_string_lossy().into_owned();
-        let plain = file.split_once(".ko").expect("a module file").0.to_string() + ".ko";
-        // busybox's insmod reads a plain module on every host: unpacked here
-        let done = Command::new("zstd")
-            .args(["-d", "-q", "-f", "-o"])
-            .arg(folder.join(&plain))
-            .arg(module)
-            .status()
-            .unwrap();
-        assert!(done.success(), "zstd -d {}", module.display());
-        spec.push_str(&format!("file /lib/modules/{plain} {plain} 644 0 0\n"));
-        list.push(format!("/lib/modules/{plain}"));
-    }
+    let (lines, mut list) = common::modules(parts, &folder);
+    spec.push_str(&lines);
     // the module the late program waits for is first, the one that is not there follows it
     list.insert(1, NOT_THERE.to_string());
     fs::write(folder.join("modules.list"), list.join("\n") + "\n").unwrap();
@@ -198,45 +98,7 @@ fn boot(parts: &Parts, name: &str, entries: &str) -> Seen {
         &["initramfs", "build", "--spec", "spec", "--out", "ramdisk"],
         &folder,
     );
-
-    let console = folder.join("console.txt");
-    let accel = if Path::new("/dev/kvm")
-        .metadata()
-        .is_ok_and(|m| !m.permissions().readonly())
-    {
-        "kvm"
-    } else {
-        "tcg"
-    };
-    let status = Command::new("timeout")
-        .args(["180", "qemu-system-x86_64", "-machine"])
-        .arg(format!("accel={accel}"))
-        .args([
-            "-cpu",
-            "max",
-            "-m",
-            "512",
-            "-display",
-            "none",
-            "-no-reboot",
-            "-kernel",
-        ])
-        .arg(&parts.kernel)
-        .arg("-initrd")
-        .arg(folder.join("ramdisk"))
-        .arg("-serial")
-        .arg(format!("file:{}", console.display()))
-        .args([
-            "-append",
-            "console=ttyS0 loglevel=5 panic=-1 bringup.selftest=1",
-        ])
-        .stdin(Stdio::null())
-        .status()
-        .unwrap();
-    Seen {
-        console: String::from_utf8_lossy(&fs::read(&console).unwrap_or_default()).replace('\r', ""),
-        ended_by_itself: status.success(),
-    }
+    common::run(parts, &folder, "bringup.selftest=1", &[])
 }
 
 #[test]
