@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.57.0...osfact-v0.58.0) - 2026-12-23
+
+### Added
+
+- *(osfact)* a kept file that may not be passed on says so beside itself ([#879](https://github.com/linux-phone-oco/lab-tools/pull/879))
+
 ## [0.57.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.56.0...osfact-v0.57.0) - 2026-12-23
 
 ### Fixed
