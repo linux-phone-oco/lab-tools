@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.62.1...lpoco-layer-v0.62.2) - 2026-12-23
+
+### Added
+
+- *(osfact)* [**breaking**] a Debian root is built by a Debian of osfact's own, pinned by date ([#847](https://github.com/linux-phone-oco/lab-tools/pull/847))
+
 ## [0.62.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.62.0...lpoco-layer-v0.62.1) - 2026-12-23
 
 ### Added
