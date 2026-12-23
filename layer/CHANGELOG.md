@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.62.4...lpoco-layer-v0.62.5) - 2026-12-23
+
+### Added
+
+- *(osfact)* a part says which service a package brings must stay off ([#855](https://github.com/linux-phone-oco/lab-tools/pull/855))
+
 ## [0.62.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.62.3...lpoco-layer-v0.62.4) - 2026-12-23
 
 ### Added
