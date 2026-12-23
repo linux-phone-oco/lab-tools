@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.63.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.63.1...lpoco-health-v0.63.2) - 2026-12-23
+
+### Added
+
+- *(osfact)* a kept file that may not be passed on says so beside itself ([#879](https://github.com/linux-phone-oco/lab-tools/pull/879))
+
 ## [0.63.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.63.0...lpoco-health-v0.63.1) - 2026-12-23
 
 ### Fixed
