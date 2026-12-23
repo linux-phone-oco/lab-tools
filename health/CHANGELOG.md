@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.65.0...lpoco-health-v0.65.1) - 2026-12-23
+
+### Fixed
+
+- *(osfact)* [**breaking**] switch a timed service on by its timer and stop a build on a unit left off ([#900](https://github.com/linux-phone-oco/lab-tools/pull/900))
+
 ## [0.65.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.64.2...lpoco-health-v0.65.0) - 2026-12-23
 
 ### Added
