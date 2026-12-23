@@ -368,6 +368,88 @@ fn a_real_aarch64_build_runs_the_scripts_under_the_emulator_and_is_the_same_byte
     names_no_machine(&out);
 }
 
+/// The real build (item osfact-systemd-part-names-a-timer), on a service a timer carries that the archive itself has:
+/// util-linux's fstrim.service has no `[Install]`, fstrim.timer is `WantedBy=timers.target`
+/// (packages.debian.org/trixie/amd64/util-linux/filelist and systemd.unit(5)). A part's `fstrim` stops the build before
+/// an image is written; the distribution naming the timer for it builds a root that `verify --root` passes. Not shown
+/// here: that the build's own preset switched the timer on, where the package's script did too
+/// (tests/systemd_timer_unit.rs shows it).
+#[test]
+#[ignore = "builds for real: needs the network and user namespaces"]
+fn a_real_build_stops_on_a_unit_with_no_install_and_switches_on_the_timer_named_for_it() {
+    let dir = scratch("rootfs-deb-timer");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("parts")).expect("the device's parts");
+    std::fs::write(
+        dir.join("parts/trim.toml"),
+        "for = \"trimming the file system\"\npackages = [\"util-linux\"]\nservices = [\"fstrim\"]\n",
+    )
+    .expect("the part");
+    let device = dir.join("device.toml");
+    std::fs::write(
+        &device,
+        format!(
+            "[device]\ncodename = \"lab-phone\"\narch = \"{}\"\n",
+            std::env::consts::ARCH
+        ),
+    )
+    .expect("the declaration");
+    let device = device.to_str().expect("a UTF-8 path");
+    let osfact = |verb: &[&str], distro: &Path, more: &[&str], at: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_osfact"))
+            .args(verb)
+            .args(["--device", device, "--with", "trim", "--distro"])
+            .arg(distro)
+            .args(more)
+            .arg(at)
+            .output()
+            .expect("osfact runs")
+    };
+    let said = |out: &Output| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+
+    let shipped = common::distribution_file("debian");
+    let out = dir.join("refused");
+    let run = osfact(&["rootfs", "now"], &shipped, &["--out"], &out);
+    let all = said(&run);
+    assert!(!run.status.success(), "{all}");
+    for want in [
+        "fstrim.service says 'static'",
+        "[Install]",
+        "[names.services]",
+    ] {
+        assert!(all.contains(want), "{want}: {all}");
+    }
+    assert!(!out.join("rootfs.img").exists(), "no image is written");
+
+    let named = dir.join("distribution.toml");
+    let text = std::fs::read_to_string(&shipped).expect("distribution");
+    let with = text.replacen(
+        "[names.services]\n",
+        "[names.services]\nfstrim = \"fstrim.timer\"\n",
+        1,
+    );
+    assert_ne!(with, text, "the table was found");
+    std::fs::write(&named, with).expect("the distribution naming the timer");
+    let out = dir.join("built");
+    let run = osfact(&["rootfs", "now"], &named, &["--out"], &out);
+    assert!(run.status.success(), "{}", said(&run));
+    let run = osfact(
+        &["verify"],
+        &named,
+        &["--root"],
+        &osfact::rootfs::root_tar(&out),
+    );
+    let all = said(&run);
+    assert!(run.status.success(), "{all}");
+    assert!(all.contains("pass root-service fstrim.timer "), "{all}");
+}
+
 /// The shipped distribution file with NAMES among its packages.
 fn with_names(names: &[&str]) -> String {
     let shipped =

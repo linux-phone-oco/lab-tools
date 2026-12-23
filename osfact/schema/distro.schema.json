@@ -278,7 +278,7 @@
           }
         },
         "services": {
-          "description": "A neutral service name to the name its init knows it by: `modemmanager = \"ModemManager\"`.",
+          "description": "A neutral service name to the name its init knows it by: `modemmanager = \"ModemManager\"`. systemd reads a name\nending in .timer, .socket or .path as that unit (`lpoco-health = \"lpoco-health.timer\"`, where a timer carries\nthe service) and any other as NAME.service, which is therefore never written.",
           "type": "object",
           "additionalProperties": {
             "type": "string"

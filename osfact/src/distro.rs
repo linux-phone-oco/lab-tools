@@ -889,7 +889,9 @@ pub struct Names {
     /// A neutral package name to the distribution's packages (one or more): `qrtr = ["qrtr-tools"]`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, Vec<String>>,
-    /// A neutral service name to the name its init knows it by: `modemmanager = "ModemManager"`.
+    /// A neutral service name to the name its init knows it by: `modemmanager = "ModemManager"`. systemd reads a name
+    /// ending in .timer, .socket or .path as that unit (`lpoco-health = "lpoco-health.timer"`, where a timer carries
+    /// the service) and any other as NAME.service, which is therefore never written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, String>,
 }
