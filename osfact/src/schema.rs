@@ -1,4 +1,4 @@
-//! The JSON Schema of each kind of file osfact reads, and of the composition it prints, projected from the Rust
+//! The JSON Schema of each kind of file osfact reads, of the composition it prints and of the image set it writes, projected from the Rust
 //! types that read or print it - the one source, never written by hand. It is committed in `schema/` (a test holds it
 //! byte-equal to this projection), printed by `osfact schema`, and pinned by each file's `#:schema` header so an editor completes a key and marks an unknown one.
 
@@ -6,6 +6,7 @@ use crate::boot::Boot;
 use crate::composition::Composed;
 use crate::declaration::{Declaration, Identity};
 use crate::distro::Profile;
+use crate::image_set::ImageSet;
 use crate::install::Plan;
 use crate::install_tables::InstallTables;
 use crate::layer::Layer;
@@ -26,15 +27,18 @@ pub enum Kind {
     Part,
     /// a resolved composition, as `osfact compose --format json` prints it
     Composition,
+    /// the files a run made, as `osfact pack` writes them down (image-set.json)
+    ImageSet,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Declaration,
         Kind::Distro,
         Kind::Install,
         Kind::Part,
         Kind::Composition,
+        Kind::ImageSet,
     ];
 
     /// The word the command line uses.
@@ -45,6 +49,7 @@ impl Kind {
             Kind::Install => "install",
             Kind::Part => "part",
             Kind::Composition => "composition",
+            Kind::ImageSet => "image-set",
         }
     }
 
@@ -100,6 +105,7 @@ pub fn of(kind: Kind) -> String {
         Kind::Install => generator.into_root_schema_for::<Plan>(),
         Kind::Part => generator.into_root_schema_for::<Part>(),
         Kind::Composition => generator.into_root_schema_for::<Composed>(),
+        Kind::ImageSet => generator.into_root_schema_for::<ImageSet>(),
     };
     let mut text = serde_json::to_string_pretty(&schema).expect("a schema is JSON");
     text.push('\n');

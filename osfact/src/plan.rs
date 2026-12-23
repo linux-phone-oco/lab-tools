@@ -21,20 +21,38 @@ use std::path::Path;
 /// Before anything is built: a declaration no plan can be made from is refused, then what it says of the install is
 /// said - the previous forms it is written in and the lease the plan carries.
 pub fn before_pack(req: &Request, d: &Declared) -> Result<(), String> {
-    let image = req.image.as_deref();
+    let (file, text) = (&d.device.file, &d.device.text);
+    let image = req.root.image.as_deref();
+    let decl = install_tables::check(text)?;
+    if says_no_install(&decl) {
+        return Ok(());
+    }
     // the plan is made once before any build, only to refuse a declaration it cannot plan from
-    plan_text_for_image(&d.text, &Packed::unmeasured(), image)
-        .map_err(|e| format!("{}: {e}", d.file.display()))?;
-    let decl = install_tables::check(&d.text)?;
+    plan_text_for_image(text, &Packed::unmeasured(), image)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     for form in decl.previous_forms() {
-        say(&format!(
-            "warning: {}: {}",
-            d.file.display(),
-            form.warning()
-        ));
+        say(&format!("warning: {}: {}", file.display(), form.warning()));
     }
     say(&lease_said(&decl, image)?);
     Ok(())
+}
+
+/// Whether a declaration says nothing of how an image reaches the device: no `[install]`, and no `[boot] back_wait`.
+/// Its images are made and no plan of them is. One that says either is planned from, or refused.
+fn says_no_install(decl: &DeclaredInstall) -> bool {
+    decl.install.is_none() && decl.back_wait().is_err()
+}
+
+/// Refuses a declaration that has `[install]` and does not say how long the way back waits, which every plan carries.
+/// `osfact check --device` asks it, so that check passes nothing a pack's plan refuses for it.
+pub fn way_back_waits(file: &str, declaration: &str) -> Result<(), String> {
+    let decl = install_tables::check(declaration).map_err(|e| format!("{file}: {e}"))?;
+    if says_no_install(&decl) {
+        return Ok(());
+    }
+    decl.back_wait()
+        .map(drop)
+        .map_err(|e| refusal(file, "boot.back_wait", e))
 }
 
 /// Which lease the plan carries, said before anything is built: an image named with a slip packs a plan without one.
@@ -70,17 +88,23 @@ fn declared_install(declaration: &str) -> Result<DeclaredInstall, String> {
 /// install.toml: the images with the sha256 the pack measured, and the steps the declaration's [install] allows -
 /// the boot from RAM alone, or with [install.connection] the push of the root image and its entry too.
 pub fn write_plan(req: &Request, d: &Declared, packed: &Packed) -> Result<(), String> {
-    let plan_file = req.out.join("install.toml");
+    let (out, declaration) = (&req.root.out, &d.device.text);
+    let image = req.root.image.as_deref();
+    if says_no_install(&install_tables::check(declaration)?) {
+        say("install plan: none (the declaration has no [install], and its [boot] no back_wait)");
+        return Ok(());
+    }
+    let plan_file = out.join("install.toml");
     let command = format!("osfact install now --plan {}", plan_file.display());
     say(&format!("install plan: {}", plan_file.display()));
-    if req.dry_run {
+    if req.root.dry_run {
         say(&format!("install: {command}"));
         return Ok(());
     }
-    let text = plan_text_for_image(&d.text, packed, req.image.as_deref())?;
+    let text = plan_text_for_image(declaration, packed, image)?;
     fs::write(&plan_file, text).map_err(|e| format!("{}: {e}", plan_file.display()))?;
     say(&format!("install: {command}"));
-    write_steps_plans(&req.out, &d.text, packed, req.image.as_deref())
+    write_steps_plans(out, declaration, packed, image)
 }
 
 /// The plans of the declaration's `[[install.step]]`, written into `out` beside install.toml (which boots the

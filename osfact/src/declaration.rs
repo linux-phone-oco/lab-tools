@@ -8,6 +8,7 @@
 //! (`[install]`) are the device side's, with their own reader (`install_tables`): nothing here reads them.
 
 use crate::boot::Boot;
+pub use crate::digest::Sha256Word;
 use crate::layer::Layer;
 use crate::part::PartName;
 use schemars::JsonSchema;
@@ -126,36 +127,6 @@ pub struct Declaration {
     pub composition: Vec<Composition>,
     /// The lab's `[images]`, of which osfact reads one key of each image: the sum of its root (`root_sha256`).
     pub images: Option<DeclaredImages>,
-}
-
-/// A sha256, as a word: 64 lowercase hex digits. Read once at the edge, so a value that holds one is one.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(try_from = "String")]
-#[schemars(with = "String")]
-pub struct Sha256Word(String);
-
-impl Sha256Word {
-    pub fn new(word: &str) -> Result<Sha256Word, String> {
-        let digit = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-        if word.len() == 64 && word.bytes().all(digit) {
-            Ok(Sha256Word(word.to_string()))
-        } else {
-            Err(format!(
-                "{word:?} is not a sha256 (64 lowercase hex digits)"
-            ))
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for Sha256Word {
-    type Error = String;
-    fn try_from(word: String) -> Result<Sha256Word, String> {
-        Sha256Word::new(&word)
-    }
 }
 
 /// `[images]` as osfact reads it: the lab's table of its images, each `[images.NAME]` one. The rest of the table

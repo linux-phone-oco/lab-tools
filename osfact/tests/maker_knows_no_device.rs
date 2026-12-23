@@ -32,6 +32,7 @@ const MAKING_SIDE: &[&str] = &[
     "digest",
     "distro",
     "fdt",
+    "image_set",
     "init",
     "initsys",
     "kept",

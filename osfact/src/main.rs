@@ -14,7 +14,7 @@ fn main() {
             "{}",
             cli::usage(
                 "osfact",
-                "os-factory: a device's installable image. Commands: compose --device FILE --distro FILE --format json; verify --root DIR|TARBALL --composition FILE; install now --plan FILE --dry-run; rootfs now --distro FILE --arch ARCH --out DIR; pack now --device FILE --distro FILE --built DIR --out DIR [--commons DIR] [--with PARTS]; init now --device NAME --out DIR."
+                "os-factory: a device's installable image. Commands: compose --device FILE --distro FILE --format json; verify --root DIR|TARBALL --composition FILE; install now --plan FILE --dry-run; rootfs now --device FILE --distro FILE --out DIR; boot now --device FILE --built DIR --out DIR; pack now --device FILE --distro FILE --built DIR --out DIR [--commons DIR] [--with PARTS]; init now --device NAME --out DIR."
             )
         );
         return;
@@ -31,7 +31,7 @@ fn main() {
 
 fn run(r: &Resolution) -> Result<(), String> {
     let command = Contract::COMMAND.get_from(r).ok_or(
-        "osfact needs a command: install, rootfs, pack, ramdisk, init, schema, check, compose or verify (see --help)",
+        "osfact needs a command: install, rootfs, boot, pack, ramdisk, init, schema, check, compose or verify (see --help)",
     )?;
     match command {
         Command::Schema => return schema(r),
@@ -46,6 +46,7 @@ fn run(r: &Resolution) -> Result<(), String> {
     match command {
         Command::Install => install(r),
         Command::Rootfs => rootfs(r),
+        Command::Boot => boot(r),
         Command::Tree => tree(r),
         Command::Pack => pack(r),
         Command::Init => init(r),
@@ -57,9 +58,9 @@ fn run(r: &Resolution) -> Result<(), String> {
 }
 
 fn schema(r: &Resolution) -> Result<(), String> {
-    let kind = Contract::KIND
-        .get_from(r)
-        .ok_or("schema needs --kind KIND (declaration, distro, install, part or composition)")?;
+    let kind = Contract::KIND.get_from(r).ok_or(
+        "schema needs --kind KIND (declaration, distro, install, part, composition or image-set)",
+    )?;
     print!(
         "{}",
         osfact::schema::of(osfact::schema::Kind::parse(&kind)?)
@@ -188,6 +189,7 @@ fn check(r: &Resolution) -> Result<(), String> {
                     &t,
                     built.as_deref().map(std::path::Path::new),
                 )?;
+                osfact::plan::way_back_waits(&file, &t)?;
                 match &given {
                     // a --distro file that does not read is refused as itself; which distribution it is, is not known
                     Some(None) => Ok(()),
@@ -373,12 +375,12 @@ fn install(r: &Resolution) -> Result<(), String> {
     osfact::install::run_logged(&plan, &mut device, &log, &mut |line| println!("{line}"))
 }
 
-fn pack(r: &Resolution) -> Result<(), String> {
-    let need = |v: Option<String>, flag: &str| v.ok_or(format!("pack needs {flag}"));
-    let request = osfact::pack::Request {
+/// The root of one distribution for one device, as COMMAND was asked for it.
+fn root_request(r: &Resolution, command: &str) -> Result<osfact::pack::RootRequest, String> {
+    let need = |v: Option<String>, flag: &str| v.ok_or(format!("{command} needs {flag}"));
+    Ok(osfact::pack::RootRequest {
         device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
-        built: need(Contract::BUILT.get_from(r), "--built DIR")?.into(),
         commons: Contract::COMMONS.get_from(r).map(Into::into),
         with: with_list(Contract::WITH.get_from(r)),
         pins: Contract::PINS.get_from(r).map(Into::into),
@@ -386,13 +388,24 @@ fn pack(r: &Resolution) -> Result<(), String> {
         kept_tools: Contract::KEPT_TOOLS.get_from(r).unwrap_or(false),
         image: Contract::IMAGE.get_from(r),
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
-        size_mib: Contract::SIZE_MIB
-            .get_from(r)
-            .ok_or("pack needs --size-mib (declared with a default)")?,
+        size_mib: Contract::SIZE_MIB.get_from(r).ok_or(format!(
+            "{command} needs --size-mib (declared with a default)"
+        ))?,
         dry_run: Contract::DRY_RUN.get_from(r).unwrap_or(false),
+    })
+}
+
+fn pack(r: &Resolution) -> Result<(), String> {
+    let request = osfact::pack::Request {
+        root: root_request(r, "pack")?,
+        built: Contract::BUILT
+            .get_from(r)
+            .ok_or("pack needs --built DIR")?
+            .into(),
     };
-    install_reads(&request.device_file)?;
-    let declared = osfact::pack::read_declaration(&request.device_file, request.image.as_deref())?;
+    let (device_file, image) = (&request.root.device_file, request.root.image.as_deref());
+    install_reads(device_file)?;
+    let declared = osfact::pack::read_declaration(device_file, image)?;
     osfact::plan::before_pack(&request, &declared)?;
     let packed = osfact::pack::make(&request, &declared)?;
     osfact::plan::write_plan(&request, &declared, &packed)
@@ -411,11 +424,43 @@ fn tree(r: &Resolution) -> Result<(), String> {
     })
 }
 
+/// The root image alone: of a device, composed as a pack composes it, or of a distribution file as it is.
 fn rootfs(r: &Resolution) -> Result<(), String> {
+    if Contract::DEVICE.get_from(r).is_none() {
+        return rootfs_of_a_distribution(r);
+    }
+    if Contract::ARCH.get_from(r).is_some() {
+        return Err("rootfs: --arch is the device's to say ([device] arch): give --device or --arch, not both".into());
+    }
+    let request = root_request(r, "rootfs")?;
+    install_reads(&request.device_file)?;
+    let device = osfact::pack::read_device(&request.device_file, request.image.as_deref())?;
+    osfact::pack::make_root(&request, &device)
+}
+
+/// The root image of a distribution file as it is. It is for no device, so no image set says which: one an earlier run
+/// left in OUT names another root, and goes.
+fn rootfs_of_a_distribution(r: &Resolution) -> Result<(), String> {
     let need = |v: Option<String>, flag: &str| v.ok_or(format!("rootfs needs {flag}"));
+    let composes = [
+        (Contract::COMMONS.get_from(r).is_some(), "--commons"),
+        (Contract::WITH.get_from(r).is_some(), "--with"),
+        (Contract::PINS.get_from(r).is_some(), "--pins"),
+        (Contract::KEPT.get_from(r).is_some(), "--kept"),
+        (
+            Contract::KEPT_TOOLS.get_from(r).unwrap_or(false),
+            "--kept-tools",
+        ),
+        (Contract::IMAGE.get_from(r).is_some(), "--image"),
+    ];
+    if let Some((_, flag)) = composes.iter().find(|(given, _)| *given) {
+        return Err(format!(
+            "rootfs {flag} is of a device's root: it needs --device FILE"
+        ));
+    }
     let request = osfact::rootfs::Request {
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
-        arch: need(Contract::ARCH.get_from(r), "--arch ARCH")?,
+        arch: need(Contract::ARCH.get_from(r), "--device FILE or --arch ARCH")?,
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
         size_mib: Contract::SIZE_MIB
             .get_from(r)
@@ -424,8 +469,26 @@ fn rootfs(r: &Resolution) -> Result<(), String> {
         kept: None,
         kept_tools: false,
     };
+    if !request.dry_run {
+        osfact::pack::withdraw_set(&request.out)?;
+    }
     osfact::rootfs::make(&request)?;
     osfact::rootfs::keep(&request)
+}
+
+/// The boot image alone, of the device and the built files.
+fn boot(r: &Resolution) -> Result<(), String> {
+    let need = |v: Option<String>, flag: &str| v.ok_or(format!("boot needs {flag}"));
+    let request = osfact::pack::BootRequest {
+        device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
+        built: need(Contract::BUILT.get_from(r), "--built DIR")?.into(),
+        image: Contract::IMAGE.get_from(r),
+        out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
+        dry_run: Contract::DRY_RUN.get_from(r).unwrap_or(false),
+    };
+    install_reads(&request.device_file)?;
+    let declared = osfact::pack::read_declaration(&request.device_file, request.image.as_deref())?;
+    osfact::pack::make_boot(&request, &declared)
 }
 
 /// The out directory as an absolute path: apk reads its keys directory after it enters the root tree, so a

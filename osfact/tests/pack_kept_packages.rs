@@ -22,8 +22,9 @@
 
 mod common;
 
-use common::packing::{fixtures, pack_now, scratch, sha256};
+use common::packing::{device, fixtures, pack_now, scratch, sha256};
 use osfact::apk::Apk;
+use osfact::image_set;
 use osfact::kept;
 use osfact::pinned;
 use osfact::pkgformat::{FetchKept, InstallStep, PackageFormat, Source, Tools};
@@ -610,6 +611,25 @@ fn apk_takes_a_kept_file_only_when_a_trusted_key_signed_it_and_it_is_of_the_root
     );
 }
 
+/// OUT's image set lists FILES in order, each with its format, and the length and sum the file has (item
+/// osfact-writes-its-image-set).
+fn set_lists(out: &Path, files: &[(&str, &str)]) {
+    let text = fs::read_to_string(out.join(image_set::FILE)).expect("an image set");
+    let set = image_set::ImageSet::read(&text).expect("it reads");
+    assert_eq!(set.compatible, "google-walleye");
+    let listed: Vec<_> = set
+        .files
+        .iter()
+        .map(|f| (f.filename.as_str(), f.format.as_str()))
+        .collect();
+    assert_eq!(listed, files);
+    for file in &set.files {
+        let at = out.join(file.filename.as_str());
+        assert_eq!(file.size, fs::metadata(&at).expect("a file").len());
+        assert_eq!(file.sha256.as_str(), sha256(&at));
+    }
+}
+
 /// The first test of the need: the archive no longer serves what a proven root holds, and the root is packed again to
 /// the same bytes from what the first pack kept.
 #[test]
@@ -684,6 +704,39 @@ fn a_pack_from_a_kept_folder_is_the_same_bytes_while_no_repository_answers() {
             "{file} of the pack from the kept folder is not the first pack's"
         );
     }
+    set_lists(
+        &second,
+        &[
+            ("rootfs.img", "ext4"),
+            ("boot.img", "android-bootimg"),
+            ("root.tar.gz", "tar+gzip"),
+        ],
+    );
+
+    // the root alone, from the same folder: a pack's root, and a set that lists nothing else
+    let alone = dir.join("alone");
+    let run = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["rootfs", "now", "--device"])
+        .arg(device())
+        .arg("--distro")
+        .arg(&gone)
+        .arg("--pins")
+        .arg(&packages)
+        .arg("--kept")
+        .arg(&folder)
+        .arg("--out")
+        .arg(&alone)
+        .output()
+        .expect("osfact runs");
+    ok(&run);
+    for file in ["rootfs.img", "packages", "kept/SHA256SUMS"] {
+        assert_eq!(
+            sha256(&first.join(file)),
+            sha256(&alone.join(file)),
+            "{file} of the root made alone is not a pack's"
+        );
+    }
+    set_lists(&alone, &[("rootfs.img", "ext4")]);
 
     // altered data, a file no key signed and a file of another architecture are each refused for apk's own reason,
     // whatever SHA256SUMS says of them
