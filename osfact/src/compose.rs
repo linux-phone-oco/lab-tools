@@ -121,6 +121,7 @@ pub fn image_declared(
         add_part(&mut image, &mut files, &mut wires, l, &mut refused);
     }
     preset_file(&mut image.profile, &wires, &mut refused);
+    services_off(&mut image.profile, &wires, &mut refused);
     image.wired = wires.wired;
     declared_runs(&mut image, declared, &index, &mut refused);
     // the names are spent: the written profile holds the packages, links and files they resolved to
@@ -315,6 +316,20 @@ fn add_part(
             .services
             .extend(service(image, wires, &who, &l.file, s, refused));
     }
+    for s in &l.part.services_off {
+        let name = image.profile.names.service_of(s);
+        if plain_name(s) && plain_name(name) {
+            wires
+                .off
+                .entry(name.to_string())
+                .or_insert_with(|| format!("{who} ({})", l.file));
+        } else {
+            refused.push(format!(
+                "{who} ({}) keeps service '{s}' off, which {dist} names '{name}': not a plain name",
+                l.file
+            ));
+        }
+    }
     // an init osfact has no adapter for is refused once, here: its files cannot be judged
     let reads = initsys::Reads::of(&image.profile.distro.init)
         .map_err(|e| refused.push(format!("{dist}: {e}")))
@@ -383,6 +398,8 @@ struct Wires {
     /// The init's name of a service to who wired it and where (a distribution may wire one at several levels).
     by_service: BTreeMap<String, Vec<(String, String)>>,
     presets: BTreeSet<String>,
+    /// The init's name of each service a part keeps off, to the first part that says so.
+    off: BTreeMap<String, String>,
     /// Each service at each place it is wired, in the order composing met them.
     wired: Vec<Service>,
 }
@@ -503,6 +520,19 @@ fn add_wiring(profile: &mut Profile, wires: &mut Wires, w: Wiring) {
     if let Some(p) = w.package {
         push_once(&mut profile.distro.packages, &p);
     }
+}
+
+/// The services the parts keep off, by the init's names, into the profile the root build reads. One that is switched on
+/// too is refused naming both: a service is on or off, whichever part is composed first.
+fn services_off(profile: &mut Profile, wires: &Wires, refused: &mut Vec<String>) {
+    for (name, who) in &wires.off {
+        if let Some((other, place)) = wires.by_service.get(name).and_then(|on| on.first()) {
+            refused.push(format!(
+                "service {name} is set two ways: {other} runs it at {place} and {who} keeps it off"
+            ));
+        }
+    }
+    profile.service_off = wires.off.keys().cloned().collect();
 }
 
 /// The preset file of the image: one line per service, in name order, as the init's own file. A part that places

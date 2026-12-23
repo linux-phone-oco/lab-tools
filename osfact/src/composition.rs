@@ -30,6 +30,9 @@ pub struct Composed {
     pub packages: Vec<String>,
     /// Every service switched on, by the name the init knows it by: the distribution's own, then the parts'.
     pub services: Vec<Service>,
+    /// Every service a package brings that is kept from starting, by the name the init knows it by. Left out when none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services_off: Vec<String>,
     /// Every file osfact places in the root that no package ships.
     pub files: Vec<File>,
     pub ramdisk: Ramdisk,
@@ -172,6 +175,7 @@ fn project(device: String, kernel_tag: Option<String>, image: Image) -> Composed
         parts,
         packages: distro.packages,
         services: image.wired,
+        services_off: image.profile.service_off,
         files: image
             .profile
             .file

@@ -75,6 +75,7 @@ contract per thing asked, `pass|fail TEST COMPONENT detail`, and ends with statu
 | `root-os-release` | the distribution's name | the root's os-release (`etc/os-release`, else `usr/lib/os-release`) says `ID=` that name |
 | `root-package` | each package, in the distribution's name | the format's own database lists it as installed: apk's `lib/apk/db/installed` (`P:NAME`), dpkg's `var/lib/dpkg/status` (`Status: install ok installed`); each adapter of `pkgformat` reads its own |
 | `root-service` | each service, by the init's name | it is switched on in the init's own shape (`initsys`): for OpenRC the runlevel link is in the root, points where the composition says and its init script is there; for systemd the preset file has the line, the unit is in the root's unit path, and - when the host has `systemctl` - `systemctl --root is-enabled` says it is enabled, or disabled in a root whose next boot is its first (no `etc/machine-id`, or `uninitialized`: only then is a preset applied). A unit that is masked, has no `[Install]` section, or is disabled in a root past its first boot fails |
+| `root-service-off` | each service kept off (`services_off`), by the init's name | its package brought it and the init does not start it: on systemd its unit is masked, on OpenRC it is in no runlevel (another service that needs it still starts it) |
 | `root-file` | each file's path | the file is in the root with the composition's text |
 
 Links are followed inside the root, never into the host. From Rust: `osfact::verify::root(&composed, &RootTree::open(path)?)`

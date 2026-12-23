@@ -3,6 +3,13 @@
   "title": "Profile",
   "type": "object",
   "properties": {
+    "service_off": {
+      "description": "Services that must not start, by the name the init knows each by, from the parts' `services_off`: written by a\npack into the composed distribution, never kept in a distribution's own file.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "distro": {
       "$ref": "#/definitions/Distro"
     },

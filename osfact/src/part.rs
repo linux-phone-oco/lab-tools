@@ -84,6 +84,11 @@ pub struct Part {
     /// Services by neutral name; the distribution's init enables each (and installs what the init needs for it).
     #[serde(default)]
     pub services: Vec<String>,
+    /// Services a package of the image brings and switches on that must stay off here, by neutral name, in the shape of
+    /// the distribution's init (systemd: the unit masked; OpenRC: in no runlevel, though a service that needs it starts
+    /// it). One that no package brings is refused when the root is built.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services_off: Vec<String>,
     /// Health checks of lab-tools' suite, by id, run after the install: the part's proof.
     #[serde(default)]
     pub health: Vec<String>,

@@ -161,6 +161,26 @@ config = ["build/walleye-nfc.config"]         # NFC, NCI, nxp-nci, its i2c part:
 overlays = ["dt/msm8998-google-walleye-nfc.dtso"]
 ```
 
+### What a package brings and must not act
+
+A part adds; what a package brings on top of what was wanted, a part switches off by name:
+
+```toml
+for = "the phone's sound and modem helpers"
+packages = ["qcom-phone-utils"]
+services_off = ["qbootctl"]                   # marks an A/B slot good: this phone has none, and the package switches it on
+```
+
+- **A service** (`services_off`, by neutral name, mapped by `[names.services]` like `services`) is kept from starting in the
+  init's own shape: on systemd its unit is masked, so neither its own install, another unit nor an upgrade of its package
+  starts it (`systemctl unmask` undoes it on the device); on OpenRC it is in no runlevel, and another service that needs
+  it still starts it. One that no package of the root brings stops the build; one a part or the distribution switches on
+  too is refused when composing, naming both. `osfact verify --root` asks for each (`root-service-off`).
+- **A file** needs no word of its own: a part's `[[file]]` at the same path takes its place. For a script that a folder
+  runs (`etc/kernel/postinst.d/NAME`), a file that only says why, with the default mode 0644, is not run: `run-parts` runs
+  executables only. dpkg keeps such a changed file under `/etc` when the package is upgraded, and asks first where it can;
+  a file outside `/etc` comes back with the next upgrade.
+
 The same parts in each distribution (only what concerns them shown):
 
 ```toml

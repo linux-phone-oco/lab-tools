@@ -39,6 +39,13 @@
         "$ref": "#/definitions/Service"
       }
     },
+    "services_off": {
+      "description": "Every service a package brings that is kept from starting, by the name the init knows it by. Left out when none is.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "files": {
       "description": "Every file osfact places in the root that no package ships.",
       "type": "array",

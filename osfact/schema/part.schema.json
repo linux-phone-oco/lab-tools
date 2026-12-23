@@ -31,6 +31,13 @@
       },
       "default": []
     },
+    "services_off": {
+      "description": "Services a package of the image brings and switches on that must stay off here, by neutral name, in the shape of\nthe distribution's init (systemd: the unit masked; OpenRC: in no runlevel, though a service that needs it starts\nit). One that no package brings is refused when the root is built.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "health": {
       "description": "Health checks of lab-tools' suite, by id, run after the install: the part's proof.",
       "type": "array",
