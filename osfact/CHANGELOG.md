@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.48.0...osfact-v0.49.0) - 2026-12-23
+
+### Added
+
+- *(osfact)* [**breaking**] a Debian root is built by a Debian of osfact's own, pinned by date ([#847](https://github.com/linux-phone-oco/lab-tools/pull/847))
+
 ## [0.48.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.47.0...osfact-v0.48.0) - 2026-12-23
 
 ### Added
