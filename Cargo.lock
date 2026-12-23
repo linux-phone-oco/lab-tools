@@ -857,6 +857,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lpoco-lease-petter"
+version = "0.1.0"
+dependencies = [
+ "argenv-resolve",
+ "libc",
+]
+
+[[package]]
 name = "lpoco-manifest"
 version = "0.67.4"
 source = "git+https://github.com/linux-phone-oco/lab-tools?tag=lpoco-manifest-v0.67.4#13e414f04e1da1580ffd0ec621bf36bdde19193a"

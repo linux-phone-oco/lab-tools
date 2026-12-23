@@ -7,7 +7,12 @@ use std::fs;
 use std::path::PathBuf;
 
 /// The packages released on their own, outside the family (release-plz.toml).
-const OWN: &[&str] = &["lpoco-attended", "lpoco-manifest", "osfact"];
+const OWN: &[&str] = &[
+    "lpoco-attended",
+    "lpoco-lease-petter",
+    "lpoco-manifest",
+    "osfact",
+];
 /// Of those, the ones whose commits move the family (lpoco-manifest by path, osfact through it): their changelogs list them.
 const IN_CHANGELOGS: &[&str] = &["lpoco-manifest", "osfact"];
 

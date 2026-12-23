@@ -10,7 +10,7 @@ git_release_enable = false
 # them) does not, except chore(deps): a dependency bump (rhizoid moves a pin so) releases the crate it moves. Proof: release_plz_ignores_its_own_release_commits.
 release_commits = '^((feat|fix|perf|refactor|docs|test|build|ci)(\([^)]*\))?|chore\(deps\))!?:'
 
-# the lpoco family is released together: one version for the dispatcher and every lpoco-* program (except lpoco-manifest and lpoco-attended, below)
+# the lpoco family is released together: one version for the dispatcher and every lpoco-* program (except lpoco-manifest, lpoco-attended and lpoco-lease-petter, below)
 # (version_group), so `lpoco NAME` can refuse a program of another version. Tags stay per package:
 # the conveyor reads lpoco-health-v* for the phone package; the dispatcher is lab-side only.
 # every member lists the others in changelog_include: a package changed only by the family bump gets
@@ -112,4 +112,13 @@ git_release_enable = true
 name = "osfact"
 changelog_include = []
 git_tag_name = "osfact-v{{ version }}"
+git_release_enable = true
+
+# lpoco-lease-petter: the watchdog petter a phone's ramdisk runs, pinned by the sha256 of its static aarch64 binary,
+# which .github/workflows/assets.yml attaches to its release (proof: lease-petter/tests/release.rs).
+# Not in the family: a version of its own, so it is tagged only when its own files change and a pinned hash moves only then.
+[[package]]
+name = "lpoco-lease-petter"
+changelog_include = []
+git_tag_name = "lpoco-lease-petter-v{{ version }}"
 git_release_enable = true

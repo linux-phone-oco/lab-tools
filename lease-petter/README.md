@@ -1,0 +1,155 @@
+# lease-petter - lpoco-lease-petter: the watchdog petter held by the host's lease
+
+A Rust crate of this repository, released on its own tag (`lpoco-lease-petter-vVERSION`); its changes are in
+CHANGELOG.md. It does one job and knows no device: it keeps a boot lease, pets the hardware watchdog while the lease
+holds, and restarts the phone when the host goes quiet. A phone's ramdisk runs it, from the static aarch64 binary.
+
+## What it models
+
+A boot is held for its **window** with no lease, then for as long as a watchdog is held and the host keeps a lease
+ahead, and never past the **hard limit** (all in seconds of uptime). Each beat it pets the watchdog; when the rule says
+no, it restarts the phone. A lease further ahead than `--lease-ahead` is refused, so a quiet host is followed by the
+fall back within that reach and one beat, whatever it last wrote.
+
+## The lease's file
+
+The contract its writer and the petter share: **one line, a deadline in whole seconds of CLOCK_BOOTTIME uptime** (the
+first field of `/proc/uptime`). The writer's side is osfact's lease writer (`osfact/src/lease.rs`, a declaration's
+`[install.lease.IMAGE]`): the host keeps the lease, and the deadline is worked out on the device from its own
+`/proc/uptime`, so the host's clock and the link's delay are not in it. Its line:
+
+    mkdir -p FOLDER && echo $(( $(cut -d. -f1 /proc/uptime) + N )) > FILE
+
+`N` (its `reach`) short of `--lease-ahead`, `FOLDER` the folder of `FILE`: the root's `/run` is new when its init
+mounts it, so the write's own command makes the folder.
+
+The petter reads it only while it holds a watchdog, and only as a **regular file**: opening a watchdog's node arms it,
+even to read, so what `--lease` names is asked its kind before any open, a link is not followed, and anything else is
+no lease, said once.
+
+## How to ask it
+
+    lpoco-lease-petter --window SECONDS --hard-limit SECONDS --lease-ahead SECONDS \
+        --lease FILE --watchdog DEVICE --watchdog-driver NAME [--root FOLDER] [--beat SECONDS]
+
+`--window`, `--hard-limit`, `--lease-ahead`, `--lease`, `--watchdog` and `--watchdog-driver` have no default: a line
+without one is refused (exit 2, naming what is missing) before anything is opened or armed. `--beat` defaults to 2.
+`--root` is where an install mounts the pushed root; the petter enters it once mounted and reads the lease there too.
+With no `--root` it stays where it started. Each option also has an environment variable, `LEASE_PETTER_` and its name
+(`LEASE_PETTER_WATCHDOG_DRIVER`). `--help` prints the rest, `--version` the version.
+
+The init mounts `/proc`, `/sys` and `/dev` before it starts the petter: the watchdog is asked of sysfs before it is
+opened, and opened through `/proc`.
+
+A petter that ends without the restart must be followed by the init's own, on the same line, so no boot is left with no
+deadman:
+
+    ( /bin/lpoco-lease-petter ... ; reboot -f; sleep 5; echo b > /proc/sysrq-trigger ) &
+
+## Which watchdog it opens
+
+Only the `--watchdog` device, and only when sysfs names `--watchdog-driver` for it. Opening a watchdog arms it, and
+arming the wrong one cannot be undone: on surya, with a kernel that has `pm8916_wdt`, `/dev/watchdog0` was the PMIC's
+("armed /dev/watchdog0 (PMIC wdt here; qcom_wdt is watchdog1"), and after that watchdog had fired, the phone reset
+every ~35 s on a kernel without the driver (surya-lab research `2026-11-18-surya-pmic-bite-restarts`). So the petter
+asks sysfs first:
+
+- **What is compared:** `NAME` with the driver bound to the watchdog's parent device, where the link
+  `/sys/class/watchdog/watchdogN/device/driver` ends, whole and exactly (no prefix, case or hyphen folding):
+  `qcom_wdt`, with an underscore; `pm8916-wdt`, with a hyphen, though its module is `pm8916_wdt`. `device` itself is
+  the node's name (`17c10000.watchdog`), printed and not compared.
+- **Never `identity`:** `identity`, `state` and `timeout` exist only with `CONFIG_WATCHDOG_SYSFS`, which surya's kernel
+  is built without. Nothing the petter decides reads them; the links and `dev` are there without it.
+- **Which `watchdogN`:** the one whose `dev` is the node's device number, so what is checked is what an open reaches,
+  whatever the node is called; the legacy `/dev/watchdog` is `watchdog0`. The node that was checked is the one opened:
+  it is held by a handle that opens no device (`O_PATH`) and opened through `/proc/self/fd`, so a name that leads
+  elsewhere by then changes nothing.
+- A watchdog with no driver bound in sysfs cannot be asked for, so it is never opened. No driver is guessed from the
+  device's name or the identity text: walleye's earlier init took an unnamed `*.watchdog` device for `qcom_wdt`; the
+  petter does not.
+
+It says on the kernel log which watchdog it found before it opens it, and that it holds it after; where there is no
+`identity` file it says so:
+
+    lpoco-lease-petter: found the watchdog /dev/watchdog0: watchdog0, driver qcom_wdt, device 17c10000.watchdog, identity not known - opening it
+    lpoco-lease-petter: holding the watchdog /dev/watchdog0
+
+**The petter has not read any of this on a phone yet**: the shape above is the kernel's source and the tests' tree.
+
+## When it holds none
+
+Another driver, a device sysfs cannot speak for, a device that is not there, or an open that fails: nothing is opened,
+every beat asks again, and **the lease is not read**: the boot ends at `--window`, by the same fall back, whatever the
+host renews. An unguarded boot has no last way back (no watchdog bites if the petter dies or the kernel stalls), so it
+gets no extension, and a wrong `--watchdog-driver` shows within one window. To look at a phone whose watchdog line is
+wrong, start it with a line that names its driver right, not by holding an unguarded boot.
+
+**This is where the shared petter differs from walleye-petter today:** walleye-petter reads the lease then.
+
+The kernel log then says `UNGUARDED` (below), which also says that `the lease is not read`, so a host whose renewals
+then do nothing is not blamed and the watchdog is named as the cause of the end at the window. A watchdog that turns up
+before the window ends (its module loaded after the petter started) is taken on the next beat: `GUARDED` follows, and
+the lease is read from then on, so the usual rule applies. After the window there is nothing left to take.
+
+## Kernel-log lines
+
+**A contract:** a run reads these two lines to know whether the boot is guarded. Each is one record written to
+`/dev/kmsg`, byte for byte as here and then a newline (the values are the boot's):
+
+    <4>lpoco-lease-petter: GUARDED: /dev/watchdog0 qcom_wdt 17c10000.watchdog
+    <4>lpoco-lease-petter: UNGUARDED: no watchdog at /dev/watchdog0: there is no such device - no watchdog guards the boot and the lease is not read: it ends at the window unless a watchdog is taken first; asked again every beat
+
+- `<4>` is the priority (a warning); the kernel takes it off the text, so `dmesg` shows `lpoco-lease-petter: ...`
+  after its time stamp. Every record the petter writes starts with these same bytes.
+- `GUARDED:` is followed by exactly three fields with single spaces and nothing after: the `--watchdog` path as given,
+  the driver (where `device/driver` ends) and the node (where `device` ends). A `--watchdog` or `--watchdog-driver`
+  with white space is refused.
+- `UNGUARDED: ` is followed by why (what sysfs said and what was asked), which differs from boot to boot; the start is
+  fixed.
+- One is written at every change (of the reason, or from none held to held) and again every 60 s of uptime while it
+  stays (at the first beat past it: with a `--beat` over 60, once a beat). A watchdog once held is never let go, so no
+  `UNGUARDED` follows a `GUARDED`.
+- **The last of the two in the log is the truth.**
+- Search from the program's name, `lpoco-lease-petter: GUARDED: `: a bare `GUARDED` is inside `UNGUARDED` too.
+- No other line of the petter's starts with either word.
+- `/proc`, `/sys` and `/dev` are mounted before the petter starts.
+- The kernel limits what a program writes to its log (10 records in 5 s by default, `printk.devkmsg`); the petter
+  writes far fewer, and the repeat brings back a line that was dropped. With no `/dev/kmsg` the lines go to standard
+  error, without the `<4>`.
+
+## The driver's name on surya and walleye
+
+Both phones' SoC watchdog is bound by the same driver, `qcom_wdt` (walleye's is `qcom,kpss-wdt` at
+`/soc@0/watchdog@17817000`). For both, the name is read from the kernel's source (`drivers/watchdog/qcom-wdt.c`), **not
+known yet from a phone**: walleye reads its phone's sysfs before its init line changes.
+
+surya's image will pass `--watchdog /dev/watchdog0 --watchdog-driver qcom_wdt`. On a kernel that numbers the PMIC's
+watchdog first, that line opens nothing and says so.
+
+## The fall back
+
+sysrq `s`, a second, sysrq `b`, then reboot(2). No device shutdown: the reason is walleye's, where a `reboot -f` never
+ended because its device shutdown hung in the IPA driver (google-walleye-lab's research
+`walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa`).
+
+On surya the watchdog's bite is the last way back and the petter's own restart the main one: one half-alive hang there
+saw the watchdog warn and not reset (surya-lab research `2026-11-18-probe-drop-1358-read`).
+
+## What has run on a phone
+
+The petter ran on walleye as `walleye-petter`, static for arm64: in run 36 it took the lease at 5 s, entered the root
+at 7.9 s and held the boot past the 180 s window, then restarted the phone by itself after the renewals stopped
+(google-walleye-lab's research `walleye-proven-4-lease-run-36-the-lease-holds-and-lapses`); runs 38 and 39 booted the
+same image. The hard limit was not reached there. What ran was walleye's build of the source this crate was moved
+from, **not this binary**, and nothing has run **on surya** yet. The tests here hold the rule, and the hand-over in
+QEMU on the host's build where the host has QEMU.
+
+walleye's move to this crate adds `--lease`, `--watchdog` and `--watchdog-driver` to its init's line: its
+`walleye-petter` had a default for the first two and no third.
+
+## The release
+
+The release `lpoco-lease-petter-vVERSION` carries `lpoco-lease-petter-aarch64-unknown-linux-gnu` and its `.sha256`.
+`packaging/build-static.sh lpoco-lease-petter lpoco-lease-petter OUT_DIR` builds the same from a checkout:
+`OUT_DIR/lpoco-lease-petter` and `OUT_DIR/lpoco-lease-petter.sha256`, the tests first; one source and toolchain give the
+same bytes. It needs cargo, rust-src and `aarch64-linux-gnu-gcc` with its static libc.

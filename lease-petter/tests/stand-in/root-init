@@ -1,0 +1,7 @@
+#!/bin/sh
+# A stand-in for the pushed root's init and for the host in tests/handover.rs: /run becomes a tmpfs as OpenRC and systemd make it, and
+# the lease is renewed the way the host does over ssh (lpoco-lease-petter --help), by the scenario's line.
+mount -t tmpfs tmpfs /run
+echo ROOT-UP > /dev/console
+@RENEW@
+while :; do sleep 1; done

@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
+
+### Added
+
+- *(lease-petter)* google-walleye-lab's walleye-petter as a part every phone shares: no default lease, watchdog or driver; a watchdog opened only when sysfs names the asked driver for it, else the lease is not read and the boot ends at the window; `GUARDED: DEVICE DRIVER NODE` or `UNGUARDED: WHY` on the kernel log at every change and once a minute; a static aarch64 binary with its sha256

@@ -1,0 +1,32 @@
+#!/bin/busybox sh
+# A stand-in for a phone's ramdisk init in tests/handover.rs: the petter started as an image's init starts it (what follows its end restarts
+# the phone, so a petter that could not start leaves no boot without a deadman; the shape of google-walleye-lab's
+# build/initramfs-osfact-lease/init at b9c3b999), the install's part (a tmpfs, the root unpacked into it, the scenario's doing meanwhile,
+# then the ask to enter it) and PID 1's loop, which on that ask moves proc, sys and dev and hands over with switch_root.
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /tmp /run
+# a stand-in watchdog: /dev/watchdog0 has the second serial port's device number (4:65), so every pet is a byte the host counts, and sysfs
+# shows that number as a watchdog whose device is bound to stand_in_wdt, linked as the kernel links one
+w=/sys/class/watchdog
+rm -f /dev/watchdog0
+mknod /dev/watchdog0 c 4 65
+mount -t tmpfs tmpfs $w
+mkdir -p $w/watchdog0 $w/.devices/stand-in.watchdog $w/.drivers/stand_in_wdt
+echo 4:65 > $w/watchdog0/dev
+echo stand-in > $w/watchdog0/identity
+ln -s ../.devices/stand-in.watchdog $w/watchdog0/device
+ln -s ../../.drivers/stand_in_wdt $w/.devices/stand-in.watchdog/driver
+@SYSFS@
+( /bin/lpoco-lease-petter @PETTER_ARGS@; echo "stand-in: the petter ended ($?): self-reboot now" > /dev/kmsg 2>/dev/null; reboot -f; sleep 5; echo b > /proc/sysrq-trigger ) &
+( sleep 1; mkdir -p /mm; mount -t tmpfs tmpfs /mm; cp -a /root-pushed/. /mm/; @INSTALL@; echo > /tmp/handover.req ) &
+while :; do
+  if [ -e /tmp/handover.req ]; then
+    for m in proc sys dev; do mount --move "/$m" "/mm/$m"; done
+    exec busybox switch_root /mm /sbin/init
+  fi
+  sleep 1
+done
