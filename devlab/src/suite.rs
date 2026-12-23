@@ -112,6 +112,11 @@ const FILES: &[(&str, &str, &str)] = &[
         "644",
     ),
     (
+        "usr/lib/lpoco-health/conditions/05-declaration.sh",
+        include_str!("../../health/suite/conditions/05-declaration.sh"),
+        "644",
+    ),
+    (
         "usr/lib/lpoco-health/conditions/10-modem.sh",
         include_str!("../../health/suite/conditions/10-modem.sh"),
         "644",
@@ -635,6 +640,15 @@ mod tests {
         assert_eq!(
             on_disk, built_in,
             "a check on disk that devlab does not carry"
+        );
+        let conditions = concat!(env!("CARGO_MANIFEST_DIR"), "/../health/suite/conditions");
+        assert_eq!(
+            std::fs::read_dir(conditions).map_or(0, |d| d.count()),
+            FILES
+                .iter()
+                .filter(|(p, _, _)| p.contains("/conditions/"))
+                .count(),
+            "a condition on disk that devlab does not carry"
         );
     }
 }

@@ -1,5 +1,6 @@
 # display and input: a panel connected and lit, a touchscreen, a vibration motor
 . /usr/lib/lpoco-health/lib.sh
+skip_on no-declaration panel-connected display-panel && { skip_on no-declaration touch-device touchscreen; skip_on no-declaration vibrator haptics; exit 0; }
 if absent display; then say panel-connected display-panel skip "the manifest says this phone has no panel"; else
 	conn=$(cat /sys/class/drm/card*-DSI*/status /sys/class/drm/card*-eDP*/status 2>/dev/null | head -n1)
 	check panel-connected display-panel "$([ "$conn" = connected ] && echo true)" "panel: ${conn:-none}"

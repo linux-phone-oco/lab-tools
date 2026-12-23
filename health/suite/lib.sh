@@ -41,7 +41,7 @@ once_a_day() {
 # lpoco-health's own subcommands print it: lpoco-health tone find ... | json_field level_dbfs
 json_field() { printf '%s' "$2" | sed -n "s/.*\"$1\": *\"\{0,1\}\([^,\"}]*\).*/\1/p"; }
 
-# condition NAME - succeeds when the phone found out, at the start of this run, that NAME holds (no-sim,
+# condition NAME - succeeds when the phone found out, at the start of this run, that NAME holds (no-declaration, no-sim,
 # no-modem, no-network: conditions/*.sh print "NAME detail" lines, the runner passes them in LPOCO_CONDITIONS).
 # What needs it says "skip: detail" - unknown, not broken - and nothing is written down: the next run finds out again.
 condition() { printf '%s\n' "${LPOCO_CONDITIONS:-}" | grep -q "^$1 "; }

@@ -1,6 +1,7 @@
 # the modem: seen by ModemManager; with a SIM, registered (without one, calls, messages and data
 # cannot be shown - unknown, not broken)
 . /usr/lib/lpoco-health/lib.sh
+skip_on no-declaration modem-seen modem-data && exit 0
 absent modem && { say modem-seen modem-data skip "the manifest says this phone has no modem"; exit 0; }
 command -v mmcli >/dev/null || { say modem-seen modem-data skip "no ModemManager on the phone"; exit 0; }
 m=""; i=0
