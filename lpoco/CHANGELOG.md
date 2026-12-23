@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.62.2...lpoco-v0.62.3) - 2026-12-23
+
+### Other
+
+- *(osfact)* the lease of the whole device, refused since 0.40, leaves the reader ([#849](https://github.com/linux-phone-oco/lab-tools/pull/849))
+
 ## [0.62.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.62.1...lpoco-v0.62.2) - 2026-12-23
 
 ### Added
