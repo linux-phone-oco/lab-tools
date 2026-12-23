@@ -6,6 +6,10 @@
 //! missing, what is extra, what is not the file listed and what is no regular file are each named, all at once. What it
 //! holds may be the only copy of a version its archive dropped, so a folder that is there is never changed. Which files
 //! those are, what each is named, and whether a key signed it, is its format's to say (pkgformat.rs).
+//!
+//! A kept folder is what gets copied, so a file in it that may not be passed on (`[package_files]`, package_file.rs) says
+//! so beside itself: its mark, `FILE.may-not-be-passed-on`, listed in SHA256SUMS, so a copy that lost it is refused. It
+//! is for whoever has the folder; whether a pack marks a file is what its device.toml says.
 
 use crate::digest::sha256;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,15 +26,22 @@ pub const TOOLS: &str = "tools";
 pub const TOOL_LIST: &str = "tools.toml";
 /// What a kept folder is written through, beside it: renamed to it once it is whole.
 const PARTIAL: &str = ".partial";
+/// What the name of a file's mark adds to the file's: the file may not be passed on.
+pub const MARK: &str = ".may-not-be-passed-on";
 
-/// Writes FOLDER: the file FOUND gives each name of WANTED, under that name, with their SHA256SUMS, and TOOLS' files
-/// in its tools folder. A name wanted and not found, or found and not wanted, writes nothing. A FOLDER that is there is
-/// left as it is: `false` when it holds these package files, refused when it holds others.
+/// The sha256 of each file that may not be passed on, wherever it is kept and whatever its name there.
+pub type NotPassedOn = BTreeSet<String>;
+
+/// Writes FOLDER: the file FOUND gives each name of WANTED, under that name, with its mark where it is one of MAY_NOT,
+/// their SHA256SUMS, and TOOLS' files in its tools folder. A name wanted and not found, or found and not wanted, writes
+/// nothing. A FOLDER that is there is left as it is: `false` when it holds these package files, refused when it holds
+/// others or marks others.
 pub fn write(
     folder: &Path,
     wanted: &BTreeSet<String>,
     found: &BTreeMap<String, PathBuf>,
     tools: &BTreeMap<String, PathBuf>,
+    may_not: &NotPassedOn,
 ) -> Result<bool, String> {
     let have: BTreeSet<String> = found.keys().cloned().collect();
     none(exactly(
@@ -40,7 +51,7 @@ pub fn write(
         "files of no package of the root",
     ))?;
     if there(folder)? {
-        stands(folder, Some(wanted), None)?;
+        stands(folder, Some(wanted), None, may_not)?;
         let sums = read_sums(folder)?;
         let mut other = Vec::new();
         for (name, file) in found {
@@ -63,9 +74,10 @@ pub fn write(
     if there(&partial)? {
         fs::remove_dir_all(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
     }
-    fill(&partial, found)?;
+    fill(&partial, found, may_not)?;
     if !tools.is_empty() {
-        fill(&partial.join(TOOLS), tools)?;
+        // pinned downloads of the distribution, none of them a file of the lab
+        fill(&partial.join(TOOLS), tools, &NotPassedOn::new())?;
     }
     fs::rename(&partial, folder)
         .map_err(|e| format!("{} to {}: {e}", partial.display(), folder.display()))?;
@@ -73,12 +85,13 @@ pub fn write(
 }
 
 /// Whether FOLDER, where a pack is to keep its files, may stay as it is: absent, or holding the files this pack is bound
-/// to keep. WANTED is the files of the pack's pins, none for a pack that pins nothing; GIVEN is the kept folder it
-/// installs from. Asked before anything is built.
+/// to keep, those of MAY_NOT marked and no other. WANTED is the files of the pack's pins, none for a pack that pins
+/// nothing; GIVEN is the kept folder it installs from, whose marks are not asked for. Asked before anything is built.
 pub fn stands(
     folder: &Path,
     wanted: Option<&BTreeSet<String>>,
     given: Option<&Path>,
+    may_not: &NotPassedOn,
 ) -> Result<(), String> {
     if !there(folder)? {
         return Ok(());
@@ -90,15 +103,31 @@ pub fn stands(
         ));
     };
     check(folder, wanted).map_err(|why| left(folder, &why))?;
+    let (files, marks) = files_and_marks(read_sums(folder)?);
     if let Some(given) = given {
-        if read_sums(given)? != read_sums(folder)? {
+        if files_and_marks(read_sums(given)?).0 != files {
             return Err(left(
                 folder,
                 &format!("its {SUMS} is not that of {}", given.display()),
             ));
         }
     }
-    Ok(())
+    let to_mark = files
+        .iter()
+        .filter(|(_, sum)| may_not.contains(*sum))
+        .map(|(name, _)| mark_of(name))
+        .collect();
+    none(exactly(
+        &to_mark,
+        &marks,
+        "what may not be passed on is not marked so",
+        "what may be passed on is marked as if it may not",
+    ))
+    .map_err(|why| {
+        format!(
+            "{at} holds this pack's files and other marks than it would write, and is left as it is: {why}. Move it aside and give it as --kept, or give another --out and --kept {at}: the kept folder written then has the right marks"
+        )
+    })
 }
 
 fn left(folder: &Path, why: &str) -> String {
@@ -108,17 +137,31 @@ fn left(folder: &Path, why: &str) -> String {
     )
 }
 
-/// FOLDER holds exactly the files WANTED, each a regular file and the one its SHA256SUMS lists, and its tools folder,
-/// if it has one, the files its own SHA256SUMS lists; every other case is named, all at once.
+/// FOLDER holds exactly the files WANTED, each a regular file and the one its SHA256SUMS lists, with marks beside files
+/// of it and beside nothing else, and its tools folder, if it has one, the files its own SHA256SUMS lists; every other
+/// case is named, all at once.
 pub fn check(folder: &Path, wanted: &BTreeSet<String>) -> Result<(), String> {
     let (present, mut problems) = listing(folder, Some(TOOLS))?;
     let at = folder.display();
+    let marks = present.iter().filter(|name| name.ends_with(MARK)).cloned();
+    let marks: BTreeSet<String> = marks.collect();
     problems.extend(exactly(
         wanted,
-        &present,
+        &present.difference(&marks).cloned().collect(),
         &format!("{at} lacks the files of pinned packages"),
         &format!("{at} holds files of no pinned package"),
     ));
+    let of_none: Vec<&str> = marks
+        .iter()
+        .filter(|mark| !wanted.iter().any(|name| mark_of(name) == **mark))
+        .map(String::as_str)
+        .collect();
+    if !of_none.is_empty() {
+        problems.push(format!(
+            "{at} holds marks of no pinned package's file: {}",
+            of_none.join(", ")
+        ));
+    }
     against_sums(folder, &present, wanted, &mut problems);
     let tools = folder.join(TOOLS);
     if tools.symlink_metadata().is_ok_and(|m| m.is_dir()) {
@@ -130,16 +173,37 @@ pub fn check(folder: &Path, wanted: &BTreeSet<String>) -> Result<(), String> {
 }
 
 /// The files WANTED of a kept folder copied into INTO, each copy held to the folder's SHA256SUMS before anything reads
-/// it. The folder is only read.
+/// it; their marks are not, since nothing is installed from one. The folder is only read.
 pub fn take(folder: &Path, wanted: &BTreeSet<String>, into: &Path) -> Result<(), String> {
     check(folder, wanted)?;
     fs::create_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
-    for (name, sum) in &read_sums(folder)? {
+    for (name, sum) in &files_and_marks(read_sums(folder)?).0 {
         let taken = into.join(name);
         copy(&folder.join(name), &taken)?;
         held(&taken, sum)?;
     }
     Ok(())
+}
+
+/// The name of the mark of the file NAME.
+fn mark_of(name: &str) -> String {
+    format!("{name}{MARK}")
+}
+
+/// What the mark of the file NAME says to whoever opens it.
+fn mark_text(name: &str) -> String {
+    format!(
+        "{name} may not be passed on: it is a file of the lab that made this folder, whose device.toml does not say it may\n\
+         be ([package_files], may_be_passed_on). Nor may an image that holds the package. Before this folder goes to\n\
+         anyone else, take the file out of it; osfact then installs from the folder only once the file is back.\n"
+    )
+}
+
+/// The files a SHA256SUMS lists, and the names of the marks among them.
+fn files_and_marks(sums: BTreeMap<String, String>) -> (BTreeMap<String, String>, BTreeSet<String>) {
+    let (marks, files): (BTreeMap<_, _>, BTreeMap<_, _>) =
+        sums.into_iter().partition(|(name, _)| name.ends_with(MARK));
+    (files, marks.into_keys().collect())
 }
 
 /// The build tool's file NAME in a kept folder, when its tools folder holds it.
@@ -150,9 +214,11 @@ pub fn tool(folder: &Path, name: &str) -> Option<PathBuf> {
         .then_some(file)
 }
 
-/// The names of the folder's regular files, SHA256SUMS aside.
+/// The names of the folder's regular files, SHA256SUMS and the marks aside.
 pub fn files(folder: &Path) -> Result<BTreeSet<String>, String> {
-    Ok(listing(folder, None)?.0)
+    let (mut names, _) = listing(folder, None)?;
+    names.retain(|name| !name.ends_with(MARK));
+    Ok(names)
 }
 
 /// The regular files of FOLDER, SHA256SUMS aside, and a line for each thing in it that is none (a link, a folder; the
@@ -220,14 +286,25 @@ fn against_sums(
     }
 }
 
-/// FOLDER, new, with the files of FILES under their names and their SHA256SUMS, written last: one with it is whole.
-fn fill(folder: &Path, files: &BTreeMap<String, PathBuf>) -> Result<(), String> {
+/// FOLDER, new, with the files of FILES under their names, the mark of each that is one of MAY_NOT, and their SHA256SUMS,
+/// written last: one with it is whole.
+fn fill(
+    folder: &Path,
+    files: &BTreeMap<String, PathBuf>,
+    may_not: &NotPassedOn,
+) -> Result<(), String> {
     fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let mut sums = String::new();
     for (name, file) in files {
         let kept = folder.join(name);
         copy(file, &kept)?;
-        sums.push_str(&format!("{}  {name}\n", sha256(&kept)?));
+        let sum = sha256(&kept)?;
+        sums.push_str(&format!("{sum}  {name}\n"));
+        if may_not.contains(&sum) {
+            let mark = folder.join(mark_of(name));
+            fs::write(&mark, mark_text(name)).map_err(|e| format!("{}: {e}", mark.display()))?;
+            sums.push_str(&format!("{}  {}\n", sha256(&mark)?, mark_of(name)));
+        }
     }
     let list = folder.join(SUMS);
     fs::write(&list, sums).map_err(|e| format!("{}: {e}", list.display()))

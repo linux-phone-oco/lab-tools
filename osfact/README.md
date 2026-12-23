@@ -64,13 +64,15 @@ serves it from a source of its own that only the build sees (`copy:///srv/lab`),
 repository that would give the package in its place stops the build. No source of the finished root names that source,
 this machine or a folder. The file is kept with the others in `OUT/kept`, so `--kept` needs the lab's folder no more.
 
-What may not be passed on is said in two places, for whatever publishes an image to refuse it: the root's packages file
-(`file NAME SHA256 may-not-be-passed-on`) and `image-set.json` (`may_not_be_passed_on`, the names). A given file whose
+What may not be passed on is said in three places. For whatever publishes an image to refuse it: the root's packages file
+(`file NAME SHA256 may-not-be-passed-on`) and `image-set.json` (`may_not_be_passed_on`, the names). For whoever copies
+the kept files: a mark beside the file, `OUT/kept/FILE.may-not-be-passed-on`, listed in `SHA256SUMS`, so a copy that lost
+it is refused; a kept folder of an osfact from before the marks is still installed from. A given file whose
 package the image does not name is not taken, which the pack says; a package that needs it as a dependency stops the
 build rather than take a repository's, so name it in a part. A table of a distribution osfact does not know is
 refused, as are pins that have the package from a repository. `check --index` asks no index for a given package. Only a
 deb root takes files yet. A root that goes where the file may not (a CI's) is a composition without the part that names
-the package. Proof: `tests/package_files.rs`.
+the package. Proof: `tests/package_files.rs`, and of the marks `tests/pack_kept_packages.rs`.
 
 ## Asking osfact what an image holds
 

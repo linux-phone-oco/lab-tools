@@ -6,7 +6,7 @@
 
 use crate::digest::sha256;
 use crate::distro::{self, PerMachineForm, Profile};
-use crate::package_file::GivenPackage;
+use crate::package_file::{self, GivenPackage};
 use crate::pkgformat::{
     self, AfterBuild, Archive, Get, GivenSource, Indexed, InstallStep, Listed, OfFiles,
     PackageFormat, Place, Source, Tools, FILE_EPOCH,
@@ -126,7 +126,8 @@ pub fn kept_stands(
     let present = kept::files(&folder).unwrap_or_default();
     let wanted =
         (!profile.pinned.is_empty()).then(|| keeps.files(profile, arch, &profile.pinned, &present));
-    kept::stands(&folder, wanted.as_ref(), given)
+    let may_not = package_file::sums_not_passed_on(&profile.package_file);
+    kept::stands(&folder, wanted.as_ref(), given, &may_not)
 }
 
 /// The profile whose tool folder the root is made with, and what is said of it. A kept folder that lists a tool folder
@@ -941,7 +942,8 @@ pub fn keep(req: &Request) -> Result<(), String> {
                     &fetch.checksums(&sh.output(&print, &[])?)?,
                 )?;
             }
-            if !kept::write(&folder, &wanted, &found, &build_tools)? {
+            let may_not = package_file::sums_not_passed_on(&profile.package_file);
+            if !kept::write(&folder, &wanted, &found, &build_tools, &may_not)? {
                 say(&format!(
                     "{} holds these package files already: left as it is",
                     folder.display()
