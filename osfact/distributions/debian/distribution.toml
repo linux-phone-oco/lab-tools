@@ -24,13 +24,16 @@ keys_package = "debian-archive-keyring"
 # Sources: os-release(5); dpkg(1) status file.
 required_paths = ["etc/os-release", "var/lib/dpkg/status"]
 per_machine = ["etc/machine-id"]
-# openssh-server's postinst makes the host keys, random per build; the trees carry sshd-keygen.service in ssh.service.wants, which should make them again at the first boot (the lab's first boot proves it)
-# (measured: CI run 46806743674, the only files two builds differed in)
+# openssh-server's postinst makes the host keys, random per build (measured: CI run 46806743674, the only files two builds
+# differed in), so they are taken out of every root. sshd-keygen.service, which ssh.service wants, makes them again. Its unit
+# asks for a first boot, and the empty machine id is none (machine-id(5)): seen 2026-12-23 in the first start of a root in a
+# virtual machine, where ssh failed for want of a key. So the init is told to run it where none is there.
 made_at_first_boot = [
   "etc/ssh/ssh_host_ecdsa_key", "etc/ssh/ssh_host_ecdsa_key.pub",
   "etc/ssh/ssh_host_ed25519_key", "etc/ssh/ssh_host_ed25519_key.pub",
   "etc/ssh/ssh_host_rsa_key", "etc/ssh/ssh_host_rsa_key.pub",
 ]
+made_at_first_boot_by = "sshd-keygen"
 
 # Where a root's packages come from: the archive as it stood at one moment, which snapshot.debian.org keeps for every
 # day. The one place the date is said: the root says it too (usr/share/osfact/packages), and a pack given that file

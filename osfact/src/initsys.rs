@@ -93,6 +93,10 @@ pub trait InitSystem {
 
     /// Whether SERVICE is in a built ROOT and kept from starting: how, or what still starts it.
     fn kept_off(&self, root: &RootTree, service: &str) -> Result<String, String>;
+
+    /// The file that has SERVICE run at a boot that finds none of FILES (relative to the root), where this init needs
+    /// one for that. One of them taken away on purpose stays away.
+    fn runs_without(&self, service: &str, files: &[String]) -> Option<File>;
 }
 
 /// The wiring is not one this init makes.
@@ -190,6 +194,11 @@ impl InitSystem for Openrc {
             )),
         }
     }
+
+    /// A service's script asks by itself whether its files are there.
+    fn runs_without(&self, _service: &str, _files: &[String]) -> Option<File> {
+        None
+    }
 }
 
 /// Units switched on by a preset (systemd.preset(5)): no levels, the unit comes with the package.
@@ -286,6 +295,21 @@ impl InitSystem for Systemd {
                 mask.path, mask.target
             )),
         }
+    }
+
+    /// A drop-in of the service's unit (systemd.unit(5)): its own conditions are taken back, a first boot among them,
+    /// and it runs where none of FILES is there. The empty machine id a root is left with makes no first boot
+    /// (machine-id(5)), so a unit that waits for one never runs.
+    fn runs_without(&self, service: &str, files: &[String]) -> Option<File> {
+        let conditions: String = files
+            .iter()
+            .map(|file| format!("ConditionPathExists=!/{file}\n"))
+            .collect();
+        Some(File {
+            path: format!("{}/{service}.service.d/50-osfact.conf", UNIT_PATHS[0]),
+            content: format!("[Unit]\nConditionFirstBoot=\n{conditions}"),
+            mode: 0o644,
+        })
     }
 
     /// The image's preset applied to the units it names, by systemctl on the tree, then each asked to be on

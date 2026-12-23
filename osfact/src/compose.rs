@@ -122,6 +122,7 @@ pub fn image_declared(
         add_part(&mut image, &mut files, &mut wires, l, &mut refused);
     }
     network(&mut image, &mut files, &mut wires, &order, &mut refused);
+    first_boot_files(&mut image.profile, &mut files, &mut refused);
     preset_file(&mut image.profile, &wires, &mut refused);
     services_off(&mut image.profile, &wires, &mut refused);
     image.wired = wires.wired;
@@ -293,6 +294,22 @@ fn place(
             profile.file.push(file.clone());
             true
         }
+    }
+}
+
+/// What has the distribution's service make the files a root is packed without (ssh host keys): they are taken out of
+/// every root, so a device that does not make them has none.
+fn first_boot_files(profile: &mut Profile, files: &mut Files, refused: &mut Vec<String>) {
+    let Some(service) = profile.distro.made_at_first_boot_by.clone() else {
+        return;
+    };
+    let init = match initsys::for_init(&profile.distro.init) {
+        Ok(init) => init,
+        Err(e) => return refused.push(format!("{}: {e}", profile.distro.name)),
+    };
+    let file = init.runs_without(&service, &profile.distro.made_at_first_boot);
+    if let Some(file) = file {
+        place(profile, files, "the distribution", &file, refused);
     }
 }
 

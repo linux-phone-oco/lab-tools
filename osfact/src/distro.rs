@@ -666,6 +666,10 @@ pub struct Distro {
     /// after the scripts, whatever `per_machine_form` says, so two builds are the same bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub made_at_first_boot: Vec<String>,
+    /// The service that makes them, by the init's name for it: it is made to run at a boot that finds none of them.
+    /// Left out where the service that needs them makes them itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_at_first_boot_by: Option<String>,
     /// Names a part may want that this distribution has no package for yet (not in its index, not mapped): a part that
     /// wants one is refused naming the part and the distribution, before any build.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -750,6 +754,14 @@ pub fn read(text: &str) -> Result<Profile, String> {
     if let Some(network) = &profile.distro.network {
         crate::netsys::for_network(network)
             .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    }
+    if let (Some(service), []) = (
+        &profile.distro.made_at_first_boot_by,
+        &profile.distro.made_at_first_boot[..],
+    ) {
+        return Err(format!(
+            "osfact refuses this distro profile: made_at_first_boot_by names {service} and made_at_first_boot no file: it would run at every boot"
+        ));
     }
     Ok(profile)
 }
