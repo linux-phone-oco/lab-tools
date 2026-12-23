@@ -18,7 +18,8 @@
 //!   with `BusName=org.neard`, systemd.service(5);
 //! the packages' names, their licences and neard's: the APKBUILDs beside them (packaging/alpine, console-scale, neard);
 //! Debian's package names for the dependencies (`kbd`, `dbus`, `libdrm-tests`): Debian trixie's Packages index,
-//!   packages.debian.org, read 2026-12-02.
+//!   packages.debian.org, read 2026-12-02;
+//! a .deb's version: the crate's as `cargo pkgid` says it (`cargo help pkgid`), neard's the APKBUILD's `pkgver`.
 
 mod common;
 
@@ -177,7 +178,19 @@ fn each_deb_installs_in_an_arm64_trixie_under_qemu() {
     pack_and_install(&ARM64);
 }
 
+/// Packs the three .debs and installs each in a clean container of `arch`. With `OSFACT_DEBS_KEPT` set to an absolute
+/// folder, every .deb is copied there after all of them installed (the assets workflow attaches from it); a run that
+/// fails keeps none.
 fn pack_and_install(arch: &Arch) {
+    let kept = std::env::var_os("OSFACT_DEBS_KEPT").map(PathBuf::from);
+    // said before the long build: a relative folder would be under the package's folder, not the caller's
+    if let Some(folder) = &kept {
+        assert!(
+            folder.is_absolute(),
+            "OSFACT_DEBS_KEPT is not an absolute folder: {}",
+            folder.display()
+        );
+    }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let out = std::env::temp_dir().join(format!("osfact-packaged-deb-{}", std::process::id()));
     let _ = fs::remove_dir_all(&out);
@@ -217,7 +230,7 @@ fn pack_and_install(arch: &Arch) {
         let mut nfpm = Command::new("nfpm");
         nfpm.current_dir(lab_tools())
             .env("ARCH", arch.nfpm)
-            .env("VERSION", "0.0.1")
+            .env("VERSION", version_of(name))
             .args(["package", "--packager", "deb", "--config"])
             .arg(format!("packaging/deb/{name}.nfpm.yaml"))
             .arg("--target")
@@ -248,9 +261,44 @@ fn pack_and_install(arch: &Arch) {
             );
         }
     }
+    if let Some(folder) = &kept {
+        keep(&out, folder);
+    }
     remove_made_by_a_container(&out.join("src"));
     remove_made_by_a_container(&neard);
     let _ = fs::remove_dir_all(&out);
+}
+
+/// Copies every .deb of `made` into `folder`, made when absent.
+fn keep(made: &Path, folder: &Path) {
+    fs::create_dir_all(folder).unwrap();
+    for entry in fs::read_dir(made).unwrap() {
+        let file = entry.unwrap().path();
+        if file.extension().is_some_and(|e| e == "deb") {
+            fs::copy(&file, folder.join(file.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
+/// The version a package's .deb is packed as: neard is upstream's (its APKBUILD's pkgver), the other two are that of
+/// the crate each is built of, asked of cargo.
+fn version_of(package: &str) -> String {
+    let built_of = match package {
+        "neard" => {
+            return packaging("neard/APKBUILD")
+                .lines()
+                .find_map(|l| l.strip_prefix("pkgver="))
+                .expect("the APKBUILD's pkgver")
+                .to_string()
+        }
+        "lpoco-console-scale" => "lpoco-ffs-acm",
+        crate_of_its_name => crate_of_its_name,
+    };
+    let id = run(Command::new("cargo")
+        .current_dir(lab_tools())
+        .args(["pkgid", "-p", built_of]));
+    // `...#NAME@VERSION`, or `...#VERSION` where the folder has the crate's name (`cargo help pkgid`)
+    id.trim().rsplit(['#', '@']).next().unwrap().to_string()
 }
 
 /// neard's tree of `make install`, built in trixie for the machine kind from the tarball the APKBUILD names (its sha512 is
@@ -311,6 +359,62 @@ fn remove_made_by_a_container(dir: &Path) {
                 .arg(format!("/w/{}", name.to_string_lossy())));
         }
     }
+}
+
+/// The release's job attaches what is kept, so only .debs are kept and each as it was installed. The folder is made.
+#[test]
+fn the_debs_are_kept_in_the_folder_named_and_nothing_else_is() {
+    let dir = std::env::temp_dir().join(format!("osfact-debs-kept-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let (made, kept) = (dir.join("made"), dir.join("not/there/yet"));
+    fs::create_dir_all(made.join("src")).unwrap();
+    fs::write(made.join("a_1_arm64.deb"), "a").unwrap();
+    fs::write(made.join("neard-0.20.tar.gz"), "a tarball").unwrap();
+    keep(&made, &kept);
+    let names: Vec<_> = fs::read_dir(&kept)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["a_1_arm64.deb"]);
+    assert_eq!(fs::read_to_string(kept.join("a_1_arm64.deb")).unwrap(), "a");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A released .deb says which release it is: dpkg, a root's pins and the file's name go by its version. The two of the
+/// family carry the family's one version (release-plz.toml version_group), neard upstream's (its APKBUILD's pkgver).
+#[test]
+fn each_deb_carries_the_version_of_what_it_packs() {
+    let health = version_of("lpoco-health");
+    assert_eq!(version_of("lpoco-console-scale"), health);
+    assert!(
+        health.split('.').count() == 3 && health != "0.0.1",
+        "{health}"
+    );
+    assert_eq!(version_of("neard"), "0.20");
+}
+
+/// health/README.md gives a lab the `[package_files]` lines of the release's .debs: osfact reads them as written, a
+/// sha256 and the version filled in.
+#[test]
+fn the_health_readmes_package_files_lines_are_a_declaration_osfact_reads() {
+    let path = lab_tools().join("health/README.md");
+    let readme = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let lines = readme
+        .split("\n```toml\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n```").next())
+        .expect("a toml block in health/README.md");
+    for name in ["lpoco-health", "lpoco-console-scale"] {
+        assert!(
+            lines.contains(&format!("[package_files.debian.{name}]")),
+            "{name}:\n{lines}"
+        );
+    }
+    let declared = format!(
+        "[device]\ncodename = \"lab-phone\"\narch = \"aarch64\"\n{}\n",
+        lines.replace("...", &"0".repeat(64))
+    );
+    osfact::declaration::check(&declared).unwrap_or_else(|e| panic!("{e}\n{declared}"));
 }
 
 fn ci() -> String {
