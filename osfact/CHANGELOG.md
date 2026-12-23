@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.46.0...osfact-v0.47.0) - 2026-12-23
+
+### Other
+
+- *(osfact)* [**breaking**] making an image names nothing that reaches a device ([#839](https://github.com/linux-phone-oco/lab-tools/pull/839))
+
 ## [0.46.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.45.0...osfact-v0.46.0) - 2026-12-20
 
 ### Added

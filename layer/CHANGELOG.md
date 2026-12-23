@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.61.6...lpoco-layer-v0.62.0) - 2026-12-23
+
+### Other
+
+- *(osfact)* [**breaking**] making an image names nothing that reaches a device ([#839](https://github.com/linux-phone-oco/lab-tools/pull/839))
+
 ## [0.61.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.61.5...lpoco-layer-v0.61.6) - 2026-12-20
 
 ### Added
