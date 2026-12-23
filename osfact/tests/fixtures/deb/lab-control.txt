@@ -1,0 +1,7 @@
+Package: osfact-lab-proof
+Version: 1:1.0-1
+Architecture: all
+Maintainer: lab <lab@invalid>
+Depends: libqrtr1
+Description: a package that is only a file of a lab
+ For the proof of osfact.

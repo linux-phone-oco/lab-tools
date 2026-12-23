@@ -408,7 +408,7 @@ fn apts_list_gives_each_file_of_the_root_with_its_version_and_sha256() {
 #[test]
 fn a_packages_file_says_its_date_and_a_pack_given_it_takes_the_archive_of_that_date() {
     let versions = BTreeMap::from([("base-files".to_string(), "13.8+deb13u8".to_string())]);
-    let said = pinned::dated(Some(DATE), &versions);
+    let said = pinned::root_text(Some(DATE), &[], &versions);
     assert_eq!(
         said,
         format!("date {DATE}\npackage base-files 13.8+deb13u8\n")
@@ -421,7 +421,7 @@ fn a_packages_file_says_its_date_and_a_pack_given_it_takes_the_archive_of_that_d
     let dir = common::packing::scratch("deb-date");
     let pins = dir.join("packages");
     let earlier = "20261101T000000Z";
-    fs::write(&pins, pinned::dated(Some(earlier), &versions)).expect("pins");
+    fs::write(&pins, pinned::root_text(Some(earlier), &[], &versions)).expect("pins");
     let image = pack::distribution_of(&pack::RootRequest {
         device_file: common::packing::device(),
         distro_file: common::distribution_file("debian"),

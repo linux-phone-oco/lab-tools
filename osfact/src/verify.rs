@@ -13,6 +13,7 @@
 use crate::compose::Service;
 use crate::composition::{Composed, File};
 use crate::initsys::{self, InitSystem};
+use crate::pinned::{self, FromFile, PACKAGES_PATH};
 use crate::pkgformat;
 use crate::root_tree::RootTree;
 use std::collections::BTreeSet;
@@ -22,6 +23,7 @@ use std::os::unix::fs::PermissionsExt;
 /// The test each kind of line belongs to (the health contract's TEST).
 pub const TEST_OS_RELEASE: &str = "root-os-release";
 pub const TEST_PACKAGE: &str = "root-package";
+pub const TEST_PACKAGE_FILE: &str = "root-package-file";
 pub const TEST_SERVICE: &str = "root-service";
 pub const TEST_SERVICE_OFF: &str = "root-service-off";
 pub const TEST_FILE: &str = "root-file";
@@ -72,13 +74,14 @@ fn line(test: &'static str, component: &str, found: Result<String, String>) -> L
     }
 }
 
-/// Every answer of ROOT to COMPOSED, in the composition's order: the distribution, each package, each service on and
-/// off, each file. An error is a composition osfact cannot ask a root about (a format or an init it has no adapter for).
+/// Every answer of ROOT to COMPOSED, in the composition's order: the distribution, each package, each package of a
+/// file of the lab, each service on and off, each file. An error is a composition osfact cannot ask a root about (a format or an init it has no adapter for).
 pub fn root(composed: &Composed, root: &RootTree) -> Result<Vec<Line>, String> {
     let format = pkgformat::for_format(&composed.distribution.format)?;
     let init = initsys::for_init(&composed.distribution.init)?;
     let mut lines = vec![os_release(&composed.distribution.name, root)];
     lines.extend(packages(&composed.packages, format.as_ref(), root));
+    lines.extend(package_files(&composed.package_files, root));
     lines.extend(services(&composed.services, init.as_ref(), root));
     lines.extend(services_off(&composed.services_off, init.as_ref(), root));
     lines.extend(composed.files.iter().map(|f| file(f, root)));
@@ -129,6 +132,36 @@ fn packages(
                 Ok(_) => Err(format!("not installed, by {database}")),
             };
             line(TEST_PACKAGE, name, found)
+        })
+        .collect()
+}
+
+/// Each package the composition takes from a file of the lab is said so in the root's packages file, with that file's
+/// sum and the same word on passing it on.
+fn package_files(wanted: &[FromFile], root: &RootTree) -> Vec<Line> {
+    let said = root
+        .read(PACKAGES_PATH)
+        .and_then(|text| pinned::from_files(&text));
+    let word = |may: bool| if may { "may" } else { "may not" };
+    wanted
+        .iter()
+        .map(|file| {
+            let found = match &said {
+                Err(e) => Err(format!("{PACKAGES_PATH}: {e}")),
+                Ok(said) => match said.iter().find(|s| s.name == file.name) {
+                    None => Err(format!("{PACKAGES_PATH} names no file for it")),
+                    Some(s) if s.sha256 != file.sha256 => Err(format!(
+                        "installed from the file with sha256 {}, by {PACKAGES_PATH}",
+                        s.sha256.as_str()
+                    )),
+                    Some(s) if s.may_be_passed_on != file.may_be_passed_on => Err(format!(
+                        "{PACKAGES_PATH} says it {} be passed on",
+                        word(s.may_be_passed_on)
+                    )),
+                    Some(_) => Ok(format!("from the file, by {PACKAGES_PATH}")),
+                },
+            };
+            line(TEST_PACKAGE_FILE, file.name.as_str(), found)
         })
         .collect()
 }

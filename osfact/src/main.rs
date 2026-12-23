@@ -272,8 +272,12 @@ fn parts_tree(
         .err()
         .unwrap_or_default();
     if let (Some(profile), false) = (&profile, index.is_empty()) {
+        let of_files = device.map(|d| given_as_files(d, &profile.distro.name));
         // an index that does not read is one more refusal, beside what composing found
-        refused.extend(not_in_index(profile, &loaded, index).unwrap_or_else(|e| vec![e]));
+        refused.extend(
+            not_in_index(profile, &loaded, index, of_files.unwrap_or_default())
+                .unwrap_or_else(|e| vec![e]),
+        );
     }
     if refused.is_empty() {
         Ok(())
@@ -282,15 +286,31 @@ fn parts_tree(
     }
 }
 
-/// The packages the distribution and each part install that the index files given do not hold.
+/// The packages the device gives DISTRIBUTION as files of the lab (`[package_files]`): no index holds them. A
+/// declaration that does not read gives none; check says that of the declaration itself.
+fn given_as_files(device: &str, distribution: &str) -> Vec<String> {
+    let declared = read(device)
+        .ok()
+        .and_then(|text| osfact::declaration::check(&text).ok());
+    let files = declared.and_then(|d| d.package_files);
+    files
+        .iter()
+        .flat_map(|f| f.names(distribution))
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// The packages the distribution and each part install that neither the index files given nor a file of the lab
+/// (`of_files`) holds.
 fn not_in_index(
     profile: &osfact::distro::Profile,
     loaded: &[osfact::tree::Loaded],
     files: &[String],
+    of_files: Vec<String>,
 ) -> Result<Vec<String>, String> {
     let format = osfact::pkgformat::for_format(&profile.distro.format)?;
     let files: Vec<std::path::PathBuf> = files.iter().map(Into::into).collect();
-    let index = osfact::pkgformat::Index::read(format.as_ref(), &files)?;
+    let index = osfact::pkgformat::Index::read(format.as_ref(), &files)?.and_holds(of_files);
     Ok(osfact::compose::not_in_index(profile, loaded, &index))
 }
 

@@ -267,10 +267,11 @@ fn a_device_that_says_no_install_is_packed_without_a_plan() {
 }
 
 const SET: &str = r#"{
-  "version": 1,
+  "version": 2,
   "compatible": "vendor-model",
   "arch": "aarch64",
   "made_by": "a maker",
+  "may_not_be_passed_on": ["firmware-a"],
   "files": [
     { "name": "boot", "filename": "boot.img", "format": "android-bootimg", "size": 4, "sha256": "SUM" },
     { "name": "rootfs", "filename": "rootfs.img", "format": "ext4", "size": 4, "sha256": "SUM" }
@@ -289,11 +290,28 @@ fn a_set_that_cannot_be_trusted_whole_is_refused_saying_why() {
     for (from, to, why) in [
         // another version is refused as that, whatever else it says
         (
-            "\"version\": 1,",
-            "\"version\": 2, \"new\": 1,",
-            "version 2",
+            "\"version\": 2,",
+            "\"version\": 3, \"new\": 1,",
+            "version 3",
         ),
-        ("\"version\": 1,", "", "says no version"),
+        ("\"version\": 2,", "\"version\": 1,", "version 1"),
+        ("\"version\": 2,", "", "says no version"),
+        // a set that does not say which packages may not be passed on is not one
+        (
+            "\"may_not_be_passed_on\": [\"firmware-a\"],",
+            "",
+            "missing field `may_not_be_passed_on`",
+        ),
+        (
+            "\"firmware-a\"",
+            "\"firmware a\"",
+            "may_not_be_passed_on \"firmware a\" is not one word",
+        ),
+        (
+            "\"firmware-a\"",
+            "\"firmware-a\", \"firmware-a\"",
+            "firmware-a is listed twice",
+        ),
         // two devices in one set: neither is the one meant
         (
             "\"compatible\"",

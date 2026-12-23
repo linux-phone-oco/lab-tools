@@ -24,8 +24,9 @@ The root and the boot image can each be made alone, byte for byte as a pack make
     -> OUT/boot.img, OUT/image-set.json
 
 `image-set.json` is what a run hands to whatever puts its files on a device: each file's name, format, size and sha256,
-and the one device they are for (`compatible`, its codename). Nothing else of osfact is needed to install them, and it
-says nothing of where a file goes. It is written last, and an earlier one is removed before a file it lists is written
+the one device they are for (`compatible`, its codename), and the packages in them that may not be passed on
+(`may_not_be_passed_on`, the set's version 2; `../README.md`, "A package that is only a file of the lab"). Nothing else
+of osfact is needed to install them, and it says nothing of where a file goes. It is written last, and an earlier one is removed before a file it lists is written
 again, so a set that is there is whole; it lists what its own run made and no other file of the folder, and two runs at once into one folder are not provided for. Its form is
 `schema/image-set.schema.json` (`src/image_set.rs`); a reader refuses a version it does not know. Proof:
 `tests/image_set.rs`, `tests/pack_kept_packages.rs` (a real build).
@@ -42,7 +43,9 @@ writing no plan. Where no sum is declared for the image, or the pack names no im
 declared and packs as before. Proof: `tests/pack_root_sum.rs`.
 
 The root says the version of every package it holds: `usr/share/osfact/packages`, one line `package NAME VERSION`,
-read from the format's own database once the install ran, and kept beside the images as `OUT/packages`. Kept with a
+read from the format's own database once the install ran, and kept beside the images as `OUT/packages`. Of a package
+installed from a file of the lab it says `file NAME SHA256 may-be-passed-on|may-not-be-passed-on` besides, and given
+back as pins it holds the pack to that file. Kept with a
 proven root's other inputs and given back (`--pins FILE`), it makes a later pack install exactly those versions: the
 same inputs pack to the same bytes whatever the repositories gained since, and a version no repository holds any more
 stops the pack naming it. A pack without `--pins` takes each package's newest, as before. A deb root is pinned by date

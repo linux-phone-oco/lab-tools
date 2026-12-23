@@ -3,6 +3,7 @@
 //! second format (deb) is one more adapter and one more line in `for_format`, and nothing else changes.
 
 use crate::distro::Profile;
+use crate::package_file::{GivenPackage, PackageName};
 use crate::pinned::PackageVersion;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -64,8 +65,8 @@ pub enum InstallStep {
     Get(Get),
     /// What the install needs, asked before anything is installed: each of `names` some source gives (`indexes`), and
     /// `command` with those names lists the files to install (`PackageFormat::listed`); all that is missing is said at
-    /// once. The files listed are held to `pins` when there are any, then each is got, into `held` under its name, and
-    /// into its place.
+    /// once. The files listed are held to `pins` when there are any, and to what `files` says of the lab's; then each is
+    /// got, into `held` under its name, and into its place.
     Needed {
         command: Vec<String>,
         names: Vec<String>,
@@ -74,7 +75,36 @@ pub enum InstallStep {
         held: PathBuf,
         once: PathBuf,
         pins: Vec<PackageVersion>,
+        files: OfFiles,
     },
+    /// The packages that are files of the lab, made a source the install reads.
+    GivenSource(GivenSource),
+}
+
+/// What `[package_files]` says of the packages an install lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OfFiles {
+    /// Each is listed from its file.
+    pub given: Vec<GivenPackage>,
+    /// Given a file that no part names: none of these is listed.
+    pub not_named: Vec<PackageName>,
+}
+
+/// The source of the lab's files: each file is the lab's (`GivenPackage::file`) or, in a build from a kept folder, the
+/// folder's of the same sum. It is held to that sum, asked what it is (`print` with its path as the tool folder names it,
+/// below `inside`), put into `dir` under the name `PackageFormat::file_stanza` gives it, with the index of them all
+/// written to `index`, and into `held`, where the files of the root's sources are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenSource {
+    pub files: Vec<GivenPackage>,
+    pub kept: Option<PathBuf>,
+    pub print: Vec<String>,
+    pub dir: PathBuf,
+    pub inside: String,
+    pub index: PathBuf,
+    pub held: PathBuf,
+    /// The format's word for the root's machine kind.
+    pub arch: String,
 }
 
 /// The package indexes of one source.
@@ -263,6 +293,27 @@ pub trait PackageFormat {
     /// Every name the TEXT of one unpacked repository index of the format holds: each package and each name a package
     /// provides, without versions. A stanza that names no package is refused: the text is not an index.
     fn index_names(&self, text: &str) -> Result<BTreeSet<String>, String>;
+    /// Whether the format installs a package from a file of the lab (`[package_files]`): else NAME is refused.
+    fn takes_package_files(&self, name: &str) -> Result<(), String> {
+        Err(format!(
+            "package {name}: [package_files] gives it as a file, and osfact installs a file into a deb root only yet"
+        ))
+    }
+    /// The name a source serves the file of package NAME under and its entry in that source's index, of what the file
+    /// says of itself (CONTROL), its SIZE and SHA256, in a root of ARCH (the format's own word): refused when the file is
+    /// another package's or of another machine kind.
+    fn file_stanza(
+        &self,
+        name: &str,
+        _control: &str,
+        _arch: &str,
+        _size: u64,
+        _sha256: &str,
+    ) -> Result<(String, String), String> {
+        Err(format!(
+            "package {name}: this package format writes no index entry of a file"
+        ))
+    }
 }
 
 /// The names the indexes of a distribution's repositories hold, read from the files given: what `osfact check --index`
@@ -296,6 +347,12 @@ impl Index {
             index.files.push(at.to_string());
         }
         Ok(index)
+    }
+
+    /// The index with NAMES held as well: packages given from elsewhere than a repository.
+    pub fn and_holds(mut self, names: Vec<String>) -> Index {
+        self.names.extend(names);
+        self
     }
 
     /// Whether a package of this name, or one that provides it, is in the files read. A name several packages provide

@@ -12,7 +12,7 @@ use serde_json::Value;
 /// The set's name, in the folder of the files it lists.
 pub const FILE: &str = "image-set.json";
 /// The one version of the format this osfact writes and reads.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The schema a set names, at the release that wrote it, so that an editor or another program finds what each key says.
 pub const SCHEMA: &str = concat!(
     "https://raw.githubusercontent.com/linux-phone-oco/lab-tools/osfact-v",
@@ -43,6 +43,10 @@ pub struct ImageSet {
     pub image: Option<String>,
     /// The program that made the files, and its version.
     pub made_by: String,
+    /// The packages in the image that may not be passed on, by name: those the device's `[package_files]` does not say
+    /// `may_be_passed_on` of. Whoever publishes an image refuses it where this names one; empty, it names none.
+    #[schemars(inner(regex(pattern = "^\\S+$")), extend("uniqueItems" = true))]
+    pub may_not_be_passed_on: Vec<String>,
     /// Each file once: a device may have several, or one.
     #[schemars(length(min = 1))]
     pub files: Vec<ImageFile>,
@@ -138,6 +142,16 @@ impl ImageSet {
         }
         if set.files.is_empty() {
             return Err(format!("{FILE}: it lists no file"));
+        }
+        for (n, name) in set.may_not_be_passed_on.iter().enumerate() {
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                return Err(format!(
+                    "{FILE}: may_not_be_passed_on {name:?} is not one word"
+                ));
+            }
+            if set.may_not_be_passed_on[..n].contains(name) {
+                return Err(format!("{FILE}: {name} is listed twice"));
+            }
         }
         for (n, file) in set.files.iter().enumerate() {
             let earlier = &set.files[..n];

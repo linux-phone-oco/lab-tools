@@ -37,6 +37,10 @@ pub struct Manifest {
     #[schemars(with = "Vec<osfact::declaration::Composition>")]
     #[serde(default)]
     pub composition: Vec<toml::Value>,
+    /// The packages that are files of the lab, never in a repository. osfact alone reads and checks it
+    /// (`osfact::declaration::check`): kept here unread, its schema from osfact's own types
+    #[schemars(with = "Option<osfact::package_file::PackageFiles>")]
+    pub package_files: Option<toml::Value>,
     pub connection: Option<Connection>,
     /// The other ways in, by name, for a phone that boots more than one system ([connection] stays the default)
     #[serde(default)]

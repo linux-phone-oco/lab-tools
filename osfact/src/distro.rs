@@ -50,6 +50,14 @@ pub struct Profile {
     /// kept in a distribution's own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<crate::pinned::PackageVersion>,
+    /// The packages installed from files of the lab, as the device's `[package_files]` gives them: written by the pack
+    /// into the composed distribution, never kept in a distribution's own file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub package_file: Vec<crate::package_file::GivenPackage>,
+    /// The packages `[package_files]` gives a file for that no part and no list names: an install that would take one
+    /// from a repository is refused. Written by the pack beside `package_file`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub package_file_not_named: Vec<crate::package_file::PackageName>,
     /// deb: the archive as it stood at one date, which a root is built from and pinned to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<Snapshot>,
@@ -135,19 +143,6 @@ impl Snapshot {
     pub fn archive(&self) -> String {
         format!("{}/{}", self.url, self.date)
     }
-}
-
-/// Whether TEXT is a date as `[snapshot]` and a packages file say it (`YYYYMMDDTHHMMSSZ`).
-pub fn check_date(text: &str) -> Result<(), String> {
-    let formed = text.len() == 16
-        && text.bytes().enumerate().all(|(at, byte)| match at {
-            8 => byte == b'T',
-            15 => byte == b'Z',
-            _ => byte.is_ascii_digit(),
-        });
-    formed
-        .then_some(())
-        .ok_or_else(|| format!("{text:?} is not a date as YYYYMMDDTHHMMSSZ"))
 }
 
 /// `[tools]`: a base system and the packages added to it, each file pinned by its sha256.
@@ -784,7 +779,7 @@ fn check_dated(profile: &Profile) -> Result<(), String> {
         });
     }
     if let Some(snapshot) = &profile.snapshot {
-        check_date(&snapshot.date).map_err(|e| format!("[snapshot] date: {e}"))?;
+        crate::pinned::check_date(&snapshot.date).map_err(|e| format!("[snapshot] date: {e}"))?;
     }
     let suites = profile.release_suite.iter();
     let snapshots = suites.filter_map(|s| s.snapshot.as_ref());
@@ -868,7 +863,22 @@ pub fn only_the_distro(profile: &Profile) -> Vec<String> {
             profile.pinned.len()
         )
     });
-    files.chain(links).chain(off).chain(pins).collect()
+    let given = profile
+        .package_file
+        .iter()
+        .map(|p| &p.name)
+        .chain(&profile.package_file_not_named)
+        .map(|name| {
+            format!(
+                "[[package_file]] {name}: a file of the lab is the device's to say ([package_files]), never the distribution's"
+            )
+        });
+    files
+        .chain(links)
+        .chain(off)
+        .chain(pins)
+        .chain(given)
+        .collect()
 }
 
 /// A distribution's words for the neutral names parts use (design.md section 4); a name with no entry is the

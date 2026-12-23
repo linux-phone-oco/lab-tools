@@ -4,6 +4,7 @@
 //! Every refusal names the file and the field: `FILE: field.path: why`.
 
 use crate::digest::is_digest;
+use crate::package_file::PackageFiles;
 use crate::{boot, declaration, distro, pkgformat};
 use std::path::Path;
 
@@ -59,11 +60,37 @@ pub fn declaration(file: &str, text: &str, parts: Option<&Path>) -> Result<(), S
     Ok(())
 }
 
-/// A declaration's compositions: each is of a distribution osfact knows - one it carries or the one given beside it
-/// (`given`, the name of --distro's distribution). A table of any other is never an image's (pack keeps the table of
-/// the image's distribution), so a misspelled name would drop its parts and their runs without a word.
+/// A declaration's compositions and package files: each is of a distribution osfact knows - one it carries or the one
+/// given beside it (`given`, the name of --distro's distribution). A table of any other is never an image's (pack keeps
+/// the table of the image's distribution), so a misspelled name would drop its parts, their runs or its files without a
+/// word.
 pub fn composed_distributions(file: &str, text: &str, given: Option<&str>) -> Result<(), String> {
     let d = declaration::check(text).map_err(|e| format!("{file}: {e}"))?;
+    let composed = d
+        .composition
+        .iter()
+        .map(|c| ("composition.distribution", c.distribution.as_str()));
+    let with_files = d
+        .package_files
+        .iter()
+        .flat_map(PackageFiles::distributions)
+        .map(|name| ("package_files", name));
+    known(file, composed.chain(with_files), given)
+}
+
+/// `composed_distributions` of the package files alone, which a pack asks: a misspelled table would else leave a
+/// repository's package in the file's place.
+pub fn file_distributions(file: &str, files: &PackageFiles, given: &str) -> Result<(), String> {
+    let named = files.distributions().map(|name| ("package_files", name));
+    known(file, named, Some(given))
+}
+
+/// Each distribution NAMED (the field naming it, and the name) is one osfact carries or GIVEN.
+fn known<'a>(
+    file: &str,
+    named: impl Iterator<Item = (&'a str, &'a str)>,
+    given: Option<&str>,
+) -> Result<(), String> {
     let mut known: Vec<&str> = distro::carried()
         .iter()
         .map(|p| p.distro.name.as_str())
@@ -71,17 +98,14 @@ pub fn composed_distributions(file: &str, text: &str, given: Option<&str>) -> Re
         .collect();
     known.sort_unstable();
     known.dedup();
-    let refused: Vec<String> = d
-        .composition
-        .iter()
-        .filter(|c| !known.contains(&c.distribution.as_str()))
-        .map(|c| {
+    let refused: Vec<String> = named
+        .filter(|(_, distribution)| !known.contains(distribution))
+        .map(|(field, distribution)| {
             refusal(
                 file,
-                "composition.distribution",
+                field,
                 format!(
-                    "{} is no distribution osfact knows ({}; one of your own is known when given with --distro)",
-                    c.distribution,
+                    "{distribution} is no distribution osfact knows ({}; one of your own is known when given with --distro)",
                     known.join(", ")
                 ),
             )

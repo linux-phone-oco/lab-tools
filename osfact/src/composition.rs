@@ -9,8 +9,10 @@
 //! (docs items osfact-check-sees-a-distribution-gap and osfact-file-names-its-reader add it, each with its field here).
 
 use crate::compose::{Image, PackageNames, Service, ServiceName};
+use crate::declaration::Declaration;
 use crate::pack::{self, ImageRequest};
 use crate::part::KernelNeeds;
+use crate::pinned::FromFile;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -28,6 +30,10 @@ pub struct Composed {
     pub parts: Vec<Part>,
     /// Every package the root build installs, in the distribution's names: its base set, then the parts'.
     pub packages: Vec<String>,
+    /// Those of them the declaration gives as files of the lab (`[package_files]`), each by the sum of its file and
+    /// whether it may be passed on. Left out when none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub package_files: Vec<FromFile>,
     /// Every service switched on, by the name the init knows it by: the distribution's own, then the parts'.
     pub services: Vec<Service>,
     /// Every service a package brings that is kept from starting, by the name the init knows it by. Left out when none is.
@@ -109,12 +115,28 @@ pub struct RamdiskFile {
     pub mode: String,
 }
 
-/// The composition of the request, or every refusal composing finds.
+/// The composition of the request, or every refusal composing finds. It reads no file of the lab: which one a package
+/// is, the declaration says.
 pub fn of(req: &ImageRequest) -> Result<Composed, String> {
-    let (device, kernel_tag) = declared(req)?;
+    let declaration = declared(req)?;
+    let kernel_tag = declaration.layer.and_then(|l| l.kernel).map(|k| k.tag);
     let mut image = pack::compose_image(req)?;
     pack::add_composition(&mut image, kernel_tag.as_deref())?;
-    Ok(project(device, kernel_tag, image))
+    let distro = &image.profile.distro;
+    let package_files = declaration
+        .package_files
+        .iter()
+        .flat_map(|files| files.named(&distro.name, &distro.packages))
+        .map(|(name, file)| FromFile {
+            name: name.clone(),
+            sha256: file.sha256.clone(),
+            may_be_passed_on: file.may_be_passed_on,
+        })
+        .collect();
+    Ok(Composed {
+        package_files,
+        ..project(declaration.device.codename, kernel_tag, image)
+    })
 }
 
 /// The composition as the command prints it: pretty JSON with a closing newline.
@@ -130,13 +152,11 @@ pub fn read(text: &str) -> Result<Composed, String> {
         .map_err(|e| format!("not a composition (osfact compose --format json): {e}"))
 }
 
-/// The device's codename and its kernel tag, from its declaration.
-fn declared(req: &ImageRequest) -> Result<(String, Option<String>), String> {
+/// The device's declaration.
+fn declared(req: &ImageRequest) -> Result<Declaration, String> {
     let file = req.device_file.display();
     let text = fs::read_to_string(&req.device_file).map_err(|e| format!("{file}: {e}"))?;
-    let declaration = crate::declaration::check(&text).map_err(|e| format!("{file}: {e}"))?;
-    let tag = declaration.layer.and_then(|l| l.kernel).map(|k| k.tag);
-    Ok((declaration.device.codename, tag))
+    crate::declaration::check(&text).map_err(|e| format!("{file}: {e}"))
 }
 
 fn octal(mode: u32) -> String {
@@ -174,6 +194,7 @@ fn project(device: String, kernel_tag: Option<String>, image: Image) -> Composed
         kernel_tag,
         parts,
         packages: distro.packages,
+        package_files: Vec::new(),
         services: image.wired,
         services_off: image.profile.service_off,
         files: image

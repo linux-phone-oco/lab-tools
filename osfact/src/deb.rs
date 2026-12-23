@@ -14,8 +14,8 @@
 use crate::distro::{Profile, Snapshot, ToolFolder};
 use crate::pinned::PackageVersion;
 use crate::pkgformat::{
-    self, AfterBuild, Archive, Fetch, Get, Indexed, InstallStep, KeptPackages, Listed,
-    PackageFormat, Place, Source, Tools, EMULATOR_DIR, FILE_EPOCH,
+    self, AfterBuild, Archive, Fetch, Get, GivenSource, Indexed, InstallStep, KeptPackages, Listed,
+    OfFiles, PackageFormat, Place, Source, Tools, EMULATOR_DIR, FILE_EPOCH,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -47,6 +47,9 @@ const KEYS: &str = "srv/keys";
 const MIRROR: &str = "srv/mirror";
 const APT_SOURCES: &str = "srv/sources.list";
 const PREFERENCES: &str = "srv/preferences";
+/// The source of the lab's files, and its index.
+const LAB: &str = "srv/lab";
+const PACKAGES: &str = "Packages";
 const APT_STATUS: &str = "srv/state/status";
 const TREE: &str = "srv/tree";
 /// In the root: the preferences that keep a suite to its named packages, and its sources.
@@ -228,6 +231,62 @@ impl PackageFormat for Deb {
             return Err(format!("apt listed no file to install:\n{text}"));
         }
         Ok(files)
+    }
+
+    fn takes_package_files(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn file_stanza(
+        &self,
+        name: &str,
+        control: &str,
+        arch: &str,
+        size: u64,
+        sha256: &str,
+    ) -> Result<(String, String), String> {
+        let field = |of: &str| {
+            control
+                .lines()
+                .find_map(|l| l.strip_prefix(of)?.strip_prefix(':'))
+                .map(str::trim)
+                .ok_or_else(|| format!("package {name}: the file says no {of}"))
+        };
+        if control
+            .trim_end()
+            .lines()
+            .any(|line| line.trim().is_empty())
+        {
+            return Err(format!(
+                "package {name}: the file's control holds an empty line, which would start another entry of the index"
+            ));
+        }
+        let (package, version, built_for) =
+            (field("Package")?, field("Version")?, field("Architecture")?);
+        if package != name {
+            return Err(format!(
+                "package {name}: the file [package_files] gives for it is of package {package}"
+            ));
+        }
+        if built_for != arch && built_for != ARCH_ALL {
+            return Err(format!(
+                "package {name}: the file is built for {built_for}, and the root is {arch}'s"
+            ));
+        }
+        // the version's characters (deb-version(7)), so that the name stays one name in a folder
+        let plain = |c: char| c.is_ascii_alphanumeric() || ".+-:~".contains(c);
+        if version.is_empty() || !version.chars().all(plain) {
+            return Err(format!(
+                "package {name}: the file's version {version:?} is none"
+            ));
+        }
+        // the name an archive serves it under (deb policy 5.6.12: no epoch)
+        let file = format!("{name}_{}_{built_for}.deb", without_epoch(version));
+        let stanza = format!(
+            "{}\nFilename: {file}\nSize: {size}\nSHA256: {sha256}\n",
+            control.trim_end()
+        );
+        Ok((file, stanza))
     }
 
     fn database(&self) -> &'static str {
@@ -556,21 +615,27 @@ impl Build<'_> {
     }
 
     /// The line of each source as apt in the tool folder reads it. A dated or a kept index is past its `Valid-Until`;
-    /// a repository's own is held to it.
+    /// a repository's own is held to it. The lab's files, where the image takes any, are a source of their own with no
+    /// signature: each file is held to the sum the device's declaration says before apt reads it.
     fn source_lines(&self) -> impl Iterator<Item = String> + '_ {
         let kept = matches!(self.from, Source::Kept(_));
-        (0..).zip(&self.feeds).map(move |(n, feed)| {
-            let frozen = if feed.dated || kept {
-                "[check-valid-until=no] "
-            } else {
-                ""
-            };
-            format!(
-                "deb {frozen}copy:///{MIRROR}/{n} {} {}",
-                feed.suite,
-                feed.components.join(" ")
-            )
-        })
+        let lab = (!self.profile.package_file.is_empty())
+            .then(|| format!("deb [trusted=yes] copy:///{LAB} ./"));
+        (0..)
+            .zip(&self.feeds)
+            .map(move |(n, feed)| {
+                let frozen = if feed.dated || kept {
+                    "[check-valid-until=no] "
+                } else {
+                    ""
+                };
+                format!(
+                    "deb {frozen}copy:///{MIRROR}/{n} {} {}",
+                    feed.suite,
+                    feed.components.join(" ")
+                )
+            })
+            .chain(lab)
     }
 
     /// The indexes of every source, held to the archive's signature by apt, with the suites that take only named
@@ -595,6 +660,7 @@ impl Build<'_> {
         if let Some(text) = preferences(&self.feeds) {
             steps.push(write(self.root.join(PREFERENCES), text));
         }
+        steps.extend(self.given_source());
         let lines: String = self.source_lines().map(|line| line + "\n").collect();
         steps.push(write(self.root.join(APT_SOURCES), lines));
         steps.push(write(self.root.join(APT_STATUS), String::new()));
@@ -619,6 +685,16 @@ impl Build<'_> {
             unreachable!("apt is run")
         };
         let (held, once) = self.held();
+        let lab = (!self.profile.package_file.is_empty()).then(|| Indexed {
+            suite: "the lab's files".to_string(),
+            print: vec!["cat".to_string(), self.at(&format!("{LAB}/{PACKAGES}"))],
+            only: None,
+        });
+        let lab_place = (!self.profile.package_file.is_empty()).then(|| Place {
+            prefix: format!("copy:/{LAB}/"),
+            url: None,
+            dir: self.root.join(LAB),
+        });
         InstallStep::Needed {
             command,
             names: std::iter::once("apt".to_string())
@@ -629,6 +705,7 @@ impl Build<'_> {
                 .iter()
                 .enumerate()
                 .map(|(n, feed)| self.indexed(n, feed))
+                .chain(lab)
                 .collect(),
             places: (0..)
                 .zip(&self.feeds)
@@ -637,10 +714,15 @@ impl Build<'_> {
                     url: self.address(feed),
                     dir: self.mirror(n),
                 })
+                .chain(lab_place)
                 .collect(),
             held,
             once,
             pins: self.profile.pinned.clone(),
+            files: OfFiles {
+                given: self.profile.package_file.clone(),
+                not_named: self.profile.package_file_not_named.clone(),
+            },
         }
     }
 
@@ -658,6 +740,30 @@ impl Build<'_> {
             print,
             only: (!feed.only.is_empty()).then(|| feed.only.to_vec()),
         }
+    }
+
+    /// The lab's files made a source (`InstallStep::GivenSource`) in the tool folder, where the image takes any.
+    fn given_source(&self) -> Option<InstallStep> {
+        let files = &self.profile.package_file;
+        if files.is_empty() {
+            return None;
+        }
+        let InstallStep::Run(print) = self.inside(&["dpkg-deb", "--field"]) else {
+            unreachable!("a command in the tool folder is run")
+        };
+        Some(InstallStep::GivenSource(GivenSource {
+            files: files.clone(),
+            kept: match self.from {
+                Source::Archive => None,
+                Source::Kept(folder) => Some(folder.to_path_buf()),
+            },
+            print,
+            dir: self.root.join(LAB),
+            inside: format!("/{LAB}"),
+            index: self.root.join(LAB).join(PACKAGES),
+            held: self.held().0,
+            arch: self.arch.to_string(),
+        }))
     }
 
     /// mmdebstrap, from the files got and no others, into the tree.

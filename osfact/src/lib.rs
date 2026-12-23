@@ -32,6 +32,7 @@ pub mod namespace;
 pub mod netsys;
 pub mod nfpm;
 pub mod pack;
+pub mod package_file;
 pub mod part;
 pub mod pinned;
 pub mod pkgformat;

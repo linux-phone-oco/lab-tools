@@ -101,6 +101,9 @@ impl PackageFormat for Apk {
         arch: &str,
         from: Source,
     ) -> Result<Vec<InstallStep>, String> {
+        if let Some(given) = p.package_file.first() {
+            self.takes_package_files(given.name.as_str())?;
+        }
         let apk = |first: bool, verb: &[&str], names: Vec<String>| {
             let mut cmd = on_tree(p, tools, tree, arch, from, first);
             cmd.extend(verb.iter().map(|w| w.to_string()));
