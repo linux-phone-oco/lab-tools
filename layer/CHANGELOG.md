@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.65.3...lpoco-layer-v0.65.4) - 2026-12-23
+
+### Fixed
+
+- *(health)* the storage check reads df -Pk, which busybox answers, and says not known for no number ([#909](https://github.com/linux-phone-oco/lab-tools/pull/909))
+
 ## [0.65.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.65.2...lpoco-layer-v0.65.3) - 2026-12-23
 
 ### Fixed
