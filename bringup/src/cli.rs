@@ -23,7 +23,8 @@
 //!   lpoco-bringup initramfs build --spec FILE --out FILE [--root DIR] [--net N] [--codec gzip|xz]
 //!                                                a reproducible newc cpio from a gen_init_cpio spec, compressed (replaces build-initramfs.sh)
 //!   lpoco-bringup initramfs init [--device device.toml] [--out FILE] [--net N]
-//!                                                the bring-up /init made from the device's [boot.gadget] (configfs gadget, DHCP, telnet, ACM shell)
+//!                                                the bring-up /init made from the device's [boot.gadget] (configfs gadget, DHCP, telnet, ACM shell),
+//!                                                starting its [[boot.start]] programs
 //!   lpoco-bringup initramfs files --out DIR [--net N]
 //!                                                the files the init reads beside itself: udhcpd.conf, udhcpc.script, selftest.sh
 //!   lpoco-bringup reference capture --via COMMAND --out DIR
@@ -159,7 +160,7 @@ contract! {
         subcommands: &[Command::Image, Command::Initramfs, Command::Kernel],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
         env: Some(Env::new("LPOCO_DEVICE")),
-        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget]) (device.toml in the current folder when none is given).",
+        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget] and [[boot.start]]) (device.toml in the current folder when none is given).",
         ..Input::EMPTY
     };
 

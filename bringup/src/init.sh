@@ -28,9 +28,11 @@ grep -q 'bringup.selftest=1' /proc/cmdline && SELFTEST=1
 # what the last boot left in pstore (a crash, a warm reset): name it, the shell can read it
 for f in /sys/fs/pstore/*; do [ -f "$f" ] && say "pstore: $f"; done
 
+@STARTFN@
 if [ -f /modules.list ]; then      # the self-test kernel has the gadget stack as modules
-    while read -r m; do insmod "$m" || say "insmod $m failed"; done < /modules.list
+    while read -r m; do @INSMOD@; done < /modules.list
 fi
+@START@
 
 G=/sys/kernel/config/usb_gadget/g1
 mkdir -p $G

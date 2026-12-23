@@ -230,7 +230,7 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
             let gadget = boot.gadget.ok_or_else(|| {
                 format!("{device}: no [boot.gadget] table (serial and product say how the phone names itself on the cable)")
             })?;
-            let text = lpoco_bringup::init::make(&gadget, net)?;
+            let text = lpoco_bringup::init::make(&gadget, &boot.start, net)?;
             match Contract::OUT.get_from(r) {
                 None => print!("{text}"),
                 Some(out) => {

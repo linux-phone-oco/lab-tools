@@ -1,8 +1,10 @@
 //! The bring-up init: the shell script the phone's initramfs runs as /init, made from the device's
-//! `[boot.gadget]` (serial, product, label, whether RNDIS is offered) and the gadget address. Replaces the
-//! init files each phone's lab kept for itself (walleye carried about twenty variants).
+//! `[boot.gadget]` (serial, product, label, whether RNDIS is offered), its `[[boot.start]]` programs and the
+//! gadget address. Replaces the init files each phone's lab kept for itself (walleye carried about twenty variants).
 
+use crate::boot::Start;
 use crate::initramfs::{rewrite_net, DEFAULT_NET};
+use crate::start;
 use lpoco_manifest::{BootGadget, Console};
 
 /// The self-test's check of the console function, by console (`console_check` in files/selftest.sh).
@@ -79,9 +81,10 @@ const SHELL_ACM: &str = "if [ -c /dev/ttyGS0 ]; then
 fi
 ";
 
-/// The init text for this gadget at 172.16.`net`.1. The address is rewritten in the template first, the
-/// device's own words after, so a serial that looks like an address comes out as written.
-pub fn make(g: &BootGadget, net: u8) -> Result<String, String> {
+/// The init text for this gadget at 172.16.`net`.1, starting the `[[boot.start]]` programs. The address is
+/// rewritten in the template first, the device's own words after, so a serial that looks like an address comes out
+/// as written.
+pub fn make(g: &BootGadget, start: &[Start], net: u8) -> Result<String, String> {
     let template = if net == DEFAULT_NET {
         TEMPLATE.to_string()
     } else {
@@ -98,7 +101,7 @@ pub fn make(g: &BootGadget, net: u8) -> Result<String, String> {
     } else {
         ("acm.usb0", "ACM")
     };
-    Ok(text
+    let text = text
         .replace("@WINDOW@\n", if g.window { WINDOW } else { "" })
         .replace("@WINDOWLOOP@\n", if g.window { WINDOW_LOOP } else { "" })
         .replace("@CONSOLE@", func)
@@ -106,7 +109,33 @@ pub fn make(g: &BootGadget, net: u8) -> Result<String, String> {
         .replace("@LABEL@", g.label.as_str())
         .replace("@SERIAL@", g.serial.as_str())
         .replace("@MANUFACTURER@", g.manufacturer.as_str())
-        .replace("@PRODUCT@", g.product.as_str()))
+        .replace("@PRODUCT@", g.product.as_str());
+    let lines = start::lines(start, g.label.as_str())?;
+    fill(
+        &text,
+        [
+            ("@STARTFN@\n", &lines.before_modules),
+            ("@INSMOD@", lines.insmod),
+            ("@START@\n", &lines.after_modules),
+        ],
+    )
+}
+
+/// The template's marks filled in one pass down the text, in the order they stand: what goes in is never read
+/// again, so a program's argument that looks like a mark comes out as written.
+fn fill(template: &str, marks: [(&str, &str); 3]) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = template;
+    for (mark, value) in marks {
+        let (before, after) = rest
+            .split_once(mark)
+            .ok_or_else(|| format!("the init's template has no {}", mark.trim()))?;
+        out.push_str(before);
+        out.push_str(value);
+        rest = after;
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// The files the init reads beside itself: the DHCP server's one lease, the client script and the self-test,

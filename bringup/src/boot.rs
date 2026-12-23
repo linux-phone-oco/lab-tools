@@ -1,6 +1,8 @@
 //! The `[boot]` table of a device's manifest: declared once in osfact, read by lpoco-manifest, checked here.
 
-pub use lpoco_manifest::boot::{Boot, BootGadget, Console, ShellWord, ToBootloader};
+pub use lpoco_manifest::boot::{
+    Argv, Boot, BootGadget, Console, ModuleName, OnExit, ShellWord, Start, ToBootloader,
+};
 
 /// The `[boot]` table of the device manifest at a path, the whole manifest read and checked first, and the boot
 /// format it names one osfact has (this crate packs android-bootimg only).

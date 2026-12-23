@@ -5,6 +5,8 @@
 //! bringup-cpio-matches-gen-init-cpio, tests/initramfs.rs): inode numbers from 721 in spec order, every
 //! time 0, the trailer padded to 512. The spec lines are gen_init_cpio's own: dir, nod, file, slink.
 
+use crate::start;
+use std::collections::VecDeque;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -203,9 +205,72 @@ fn header(
     );
 }
 
+/// The entry `path` leads to in the ramdisk, its links followed as the kernel follows them; none where nothing is,
+/// where a folder on the way is not declared, or where the links go round.
+fn resolve<'a>(items: &'a [Item], path: &str) -> Option<&'a Entry> {
+    let mut rest: VecDeque<&str> = path.split('/').collect();
+    let mut at: Vec<&str> = Vec::new();
+    let mut found = None;
+    let mut links = 0;
+    while let Some(part) = rest.pop_front() {
+        match part {
+            "" | "." => continue,
+            ".." => {
+                at.pop();
+                continue;
+            }
+            _ => {}
+        }
+        at.push(part);
+        let name = at.join("/");
+        // the last line of a name is what the unpacked ramdisk holds
+        found = items
+            .iter()
+            .rev()
+            .find(|i| i.name == name)
+            .map(|i| &i.entry);
+        match found? {
+            Entry::Slink { target, .. } => {
+                links += 1;
+                if links > 40 {
+                    return None;
+                }
+                at.pop();
+                if target.starts_with('/') {
+                    at.clear();
+                }
+                for part in target.split('/').rev() {
+                    rest.push_front(part);
+                }
+            }
+            Entry::Dir { .. } => {}
+            _ if rest.is_empty() => {}
+            _ => return None,
+        }
+    }
+    found
+}
+
+/// The /init of `initramfs init` names each `[[boot.start]]` program it starts: a ramdisk that does not hold one as
+/// a file that can be run is refused. With `on_exit = "restart"` its phone would restart at once, again and again.
+fn holds_the_declared_programs(items: &[Item]) -> Result<(), String> {
+    let Some(Entry::File { data, .. }) = resolve(items, "/init") else {
+        return Ok(());
+    };
+    for (entry, program) in start::programs(&String::from_utf8_lossy(data)) {
+        if !matches!(resolve(items, program), Some(Entry::File { mode, .. }) if mode & 0o111 != 0) {
+            return Err(format!(
+                "[[boot.start]] entry {entry} runs {program}, which is not a file that can be run in this ramdisk (a file line with an execute bit in a declared folder, or a slink that leads to one)"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The newc archive of the spec, as gen_init_cpio -t 0 writes it.
 pub fn cpio(spec: &str, root: &Path, net: u8) -> Result<Vec<u8>, String> {
     let items = parse(spec, root, net)?;
+    holds_the_declared_programs(&items)?;
     let mut out = Vec::new();
     for (ino, it) in (721u32..).zip(&items) {
         let namesize = it.name.len() + 1;
