@@ -8,7 +8,9 @@
 //! one more file among the keys apt is given (tests/deb_pins_keyring_repository.rs).
 
 use crate::distro::Profile;
-use crate::pkgformat::{self, Archive, Fetch, InstallStep, PackageFormat, Tools, EMULATOR_DIR};
+use crate::pkgformat::{
+    self, Archive, Fetch, InstallStep, KeptPackages, PackageFormat, Source, Tools, EMULATOR_DIR,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -85,7 +87,12 @@ impl PackageFormat for Deb {
         tools: &Tools,
         tree: &Path,
         arch: &str,
+        from: Source,
     ) -> Result<Vec<InstallStep>, String> {
+        // never installed from the archive in place of a folder that was given
+        if let Source::Kept(_) = from {
+            self.kept()?;
+        }
         if !p.pinned.is_empty() {
             // an archive keeps only a package's current version, so a pinned deb root needs the archive as it was (a
             // snapshot), not NAME=VERSION arguments: not built yet, and never installed unpinned instead
@@ -128,6 +135,14 @@ impl PackageFormat for Deb {
             ));
         }
         Ok(vec![InstallStep::Run(cmd)])
+    }
+
+    fn kept(&self) -> Result<&dyn KeptPackages, String> {
+        // a .deb has no signature of its own: the archive signs the index that names it, so keeping a root's packages
+        // is keeping that index too, and nothing here has an apt to prove it with
+        Err(format!(
+            "the deb adapter keeps no package files and installs from none yet (docs item {PINS_ITEM})"
+        ))
     }
 
     fn build_records(&self) -> &'static [&'static str] {

@@ -77,8 +77,12 @@ land-check-osfact-scripts: runner-userns $(TOOLS)/bin/mke2fs
 	id
 	grep "^$$(id -un):" /etc/subuid /etc/subgid || echo "no subordinate ids for $$(id -un)"
 	unshare --version
-	command -v newuidmap debugfs sha256sum
+	command -v newuidmap debugfs sha256sum openssl
 	cargo test -p osfact --test root_scripts -- --ignored --nocapture
+	@# a pack's pinned versions and its kept package files: the same root from them, while no repository answers too
+	@# (osfact/tests/pack_pins_versions.rs, osfact/tests/pack_kept_packages.rs)
+	cargo test -p osfact --test pack_pins_versions -- --ignored --nocapture
+	cargo test -p osfact --test pack_kept_packages -- --ignored --nocapture
 
 # CI job "osfact builds a Debian root (mmdebstrap in a user namespace)". The lab host has no mmdebstrap, apt or dpkg
 # and stays clean; the runner gets them by apt. The archive keys are not the runner's: osfact takes them from the
