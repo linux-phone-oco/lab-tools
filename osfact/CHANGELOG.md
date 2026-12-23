@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.52.0...osfact-v0.53.0) - 2026-12-23
+
+### Added
+
+- *(osfact)* a part says an interface's address; the distribution says what sets it ([#858](https://github.com/linux-phone-oco/lab-tools/pull/858))
+
 ## [0.52.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.51.0...osfact-v0.52.0) - 2026-12-23
 
 ### Added
