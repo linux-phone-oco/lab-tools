@@ -7,7 +7,7 @@ pub mod images;
 pub mod kernel_build;
 pub mod static_build;
 
-use osfact::lease::Lease;
+use image_install::lease::Lease;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -28,9 +28,9 @@ pub use static_build::{StaticBuild, StaticSource};
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub device: Option<Identity>,
-    /// How osfact's packed root image reaches the booted image's RAM. osfact alone reads and checks it
-    /// (`osfact::install_tables::check`): kept here unread, its schema from osfact's own types
-    #[schemars(with = "Option<osfact::install_tables::InstallTables>")]
+    /// How the device's image files reach it. image-install alone reads and checks it
+    /// (`image_install::install_tables::check`): kept here unread, its schema from image-install's own types
+    #[schemars(with = "Option<image_install::install_tables::InstallTables>")]
     pub install: Option<toml::Value>,
     /// The parts each distribution's image takes on this device, each with the run that proved it here. osfact alone
     /// reads and checks it (`osfact::declaration::check`): kept here unread, its schema from osfact's own types

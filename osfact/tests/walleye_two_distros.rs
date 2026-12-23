@@ -1,6 +1,7 @@
 //! The failing test of osfact (item image-factory-any-distro-any-phone, decision 2026-11-27-osfact-own-rust-in-lab-tools):
 //! the same google-walleye declaration packs an installable walleye image for Alpine and for Debian, each with its
-//! install command. It fails until osfact packs (item osfact-walleye-two-distros), and it needs what a build needs:
+//! image set (the plan of it is image-install's). It fails until osfact packs (item osfact-walleye-two-distros), and
+//! it needs what a build needs:
 //! the network (each distro's mirror), apk.static and mmdebstrap, fakeroot, e2fsprogs' debugfs and sha256sum, and
 //! the proven parts of walleye in OSFACT_WALLEYE_PARTS (its kernel and its device layer packed for apk and deb).
 //!     OSFACT_WALLEYE_PARTS=DIR cargo test -p osfact --test walleye_two_distros -- --ignored
@@ -116,29 +117,17 @@ fn packs_walleye_for(distro: &str, package_db: &str, layer_entry: &str) {
         "boot.img has no AVB footer"
     );
 
-    // the install: the declaration's [install] steps, each with the sha256 of what it writes, and one command
-    let plan = fs::read_to_string(out.join("install.toml")).expect("OUT/install.toml");
-    for want in ["system_{other}", "boot_{other}", "android-dd", "fastboot"] {
-        assert!(plan.contains(want), "{distro}: install.toml lacks {want}");
-    }
+    // the image set: what image-install makes its plans of, each file with its sha256
+    let text = fs::read_to_string(out.join("image-set.json")).expect("OUT/image-set.json");
+    let set = image_set::ImageSet::read(&text).expect("the set reads");
     for written in [&rootfs, &boot] {
         let sum = sha256(written);
         assert!(
-            plan.contains(&sum),
-            "{distro}: install.toml lacks {}'s sha256",
+            set.files.iter().any(|f| f.sha256.as_str() == sum),
+            "{distro}: the set lacks {}'s sha256",
             written.display()
         );
     }
-    let said = String::from_utf8_lossy(&run.stdout);
-    let command = said
-        .lines()
-        .rev()
-        .find_map(|l| l.strip_prefix("install: "))
-        .unwrap_or_else(|| panic!("{distro}: no 'install: COMMAND' line:\n{said}"));
-    assert!(
-        command.starts_with("osfact install now ") && command.contains(&*out.to_string_lossy()),
-        "{distro}: the install command is not osfact's for this image: {command}"
-    );
 }
 
 #[test]

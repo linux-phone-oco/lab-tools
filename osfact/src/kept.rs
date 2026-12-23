@@ -11,7 +11,7 @@
 //! so beside itself: its mark, `FILE.may-not-be-passed-on`, listed in SHA256SUMS, so a copy that lost it is refused. It
 //! is for whoever has the folder; whether a pack marks a file is what its device.toml says.
 
-use crate::digest::sha256;
+use image_set::digest::sha256;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};

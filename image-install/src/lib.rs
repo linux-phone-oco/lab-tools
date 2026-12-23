@@ -1,0 +1,20 @@
+//! image-install: a device's image files put on the device, from the two things it reads - the image set the files
+//! came with (`image-set.json`, the crate `image-set`) and the `[install]` of the device's declaration (device.toml) -
+//! and the way back run when a step fails. What made the images is not asked and not named (decision
+//! 2026-12-23-osfact-makes-images-image-install-installs-them, in the project docs): tests/sides holds that no crate
+//! of osfact's side is in this one's tree, and tests/boundary.rs that no lpoco crate is.
+//!
+//! `plan` makes install.toml and the plans of the declared steps from a set and a declaration (`install_tables`);
+//! `install` reads such a plan, lists its commands and runs it (boot from RAM, push the root compressed, enter it;
+//! or write to the slot the device is not on, `slot` and `slot_start`), keeping the boot's `lease` and writing the
+//! run's `log`; `device` is the real device it runs on.
+pub mod device;
+pub mod install;
+pub mod install_tables;
+pub mod lease;
+pub mod log;
+pub mod plan;
+pub mod previous_form;
+pub mod schema;
+pub mod slot;
+pub mod slot_start;

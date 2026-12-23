@@ -1,0 +1,4 @@
+status 2
+--- stdout
+--- stderr
+osfact: osfact refuses this install.toml: it has no boot step first

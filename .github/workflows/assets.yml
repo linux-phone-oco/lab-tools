@@ -15,6 +15,9 @@ on:
       tag:
         description: Family tag to attach assets to (default - the lpoco-v tag on main's head)
         required: false
+      image_install_tag:
+        description: image-install tag to attach its binary to (default - the image-install-v tag on main's head)
+        required: false
       osfact_tag:
         description: osfact tag to attach its binary to (default - the osfact-v tag on main's head)
         required: false
@@ -141,6 +144,62 @@ jobs:
           # the hash first: a host that fetches between the two sees a missing hash, never a stale one
           gh release upload "osfact-v$V" dist/osfact-x86_64.sha256 --clobber
           gh release upload "osfact-v$V" dist/osfact-x86_64 --clobber
+
+  # image-install is released on its own, as osfact: its binary is attached to its release image-install-vX.Y.Z as
+  # image-install-x86_64 with image-install-x86_64.sha256 beside it (install: image-install/README.md).
+  # A keeper holds the binary that writes a phone to that sha256, so, as the petter's job below: no asset is ever
+  # replaced (a run again on a release that has them fails and changes nothing; a hash left alone is deleted by a
+  # person first), the attach step alone has the token and the checkout does not keep it.
+  image-install:
+    name: image-install build and attach
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: which image-install release?
+        id: tag
+        env:
+          TAG_IN: ${{ inputs.image_install_tag }}
+        run: |
+          tag="$TAG_IN"
+          if [ -z "$tag" ]; then
+            tag=$(git tag --points-at HEAD --list 'image-install-v*' | head -n 1)
+          fi
+          if [ -z "$tag" ]; then
+            echo "no image-install-v tag on this commit: nothing released, nothing to attach"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! printf '%s\n' "$tag" | grep -Eqx 'image-install-v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "not an image-install tag: $tag"
+            exit 1
+          fi
+          git checkout --quiet "$tag"
+          echo "version=${tag#image-install-v}" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.tag.outputs.version != ''
+      - name: build
+        if: steps.tag.outputs.version != ''
+        run: cargo build --release --locked --target "$TARGET" -p image-install
+      - name: attach
+        if: steps.tag.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.tag.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp "target/$TARGET/release/image-install" dist/image-install-x86_64
+          (cd dist && sha256sum image-install-x86_64 > image-install-x86_64.sha256)
+          # the hash first: a host that fetches between the two sees a missing hash, never a stale one
+          gh release upload "image-install-v$V" dist/image-install-x86_64.sha256
+          gh release upload "image-install-v$V" dist/image-install-x86_64
 
   # lpoco-lease-petter is released on its own (release-plz.toml): when the commit carries its tag, the static aarch64
   # binary a phone's ramdisk runs is built by packaging/build-static.sh (its tests first) and attached to that release as

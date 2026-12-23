@@ -24,7 +24,6 @@ mod common;
 
 use common::packing::{device, fixtures, pack_now, scratch, sha256};
 use osfact::apk::Apk;
-use osfact::image_set;
 use osfact::kept::{self, NotPassedOn};
 use osfact::pinned;
 use osfact::pkgformat::{FetchKept, InstallStep, PackageFormat, Source, Tools};

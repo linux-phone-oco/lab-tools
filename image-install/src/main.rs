@@ -1,0 +1,146 @@
+//! image-install: the command. See cli.rs for the invocation surface.
+
+mod cli;
+
+use argenv_resolve::{InputResolveExt, OnProblems, Resolution};
+use cli::{Command, Contract};
+use image_install::{install, install_tables, plan};
+use image_set::ImageSet;
+use std::path::Path;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn main() {
+    let r = Contract::parse_and_lint(OnProblems::FailOnError);
+    if Contract::HELP.get_from(&r).unwrap_or(false) {
+        print!(
+            "{}",
+            cli::usage(
+                "image-install",
+                "Puts a device's image files on the device. Commands: plan now --device FILE --set FILE; run now --plan FILE --dry-run; check --device FILE [--image NAME]; schema --kind install."
+            )
+        );
+        return;
+    }
+    if Contract::VERSION.get_from(&r).unwrap_or(false) {
+        println!("image-install {VERSION}");
+        return;
+    }
+    if let Err(e) = run(&r) {
+        eprintln!("image-install: {e}");
+        std::process::exit(2);
+    }
+}
+
+fn run(r: &Resolution) -> Result<(), String> {
+    let command = Contract::COMMAND
+        .get_from(r)
+        .ok_or("image-install needs a command: plan, run, check or schema (see --help)")?;
+    match command {
+        Command::Check => return check(r),
+        Command::Schema => return schema(r),
+        Command::Plan | Command::Run => {}
+    }
+    Contract::VERB
+        .get_from(r)
+        .ok_or("a command that acts needs the verb now: image-install COMMAND now ...")?;
+    match command {
+        Command::Plan => plan_images(r),
+        Command::Run => run_plan(r),
+        Command::Check | Command::Schema => unreachable!("answered above"),
+    }
+}
+
+/// The plans of an image set, written beside it: the set is read, the declaration's [install] is asked whether a plan
+/// of these images can be made, then the plans are written.
+fn plan_images(r: &Resolution) -> Result<(), String> {
+    let device = Contract::DEVICE
+        .get_from(r)
+        .ok_or("plan needs --device FILE")?;
+    let set_file = Contract::SET.get_from(r).ok_or("plan needs --set FILE")?;
+    let declaration = read(&device)?;
+    let set = ImageSet::read(&read(&set_file)?).map_err(|e| format!("{set_file}: {e}"))?;
+    let codename = install_tables::check(&declaration)
+        .map_err(|e| format!("{device}: {e}"))?
+        .device
+        .codename;
+    let images = plan::images_of(&codename, Path::new(&set_file), &set)?;
+    let image = set.image.as_deref();
+    plan::rehearse(&device, &declaration, image)?;
+    let beside = std::path::absolute(&set_file).map_err(|e| format!("{set_file}: {e}"))?;
+    plan::write_plan(
+        beside.parent().unwrap_or(Path::new(".")),
+        &declaration,
+        &images,
+        image,
+        Contract::DRY_RUN.get_from(r).unwrap_or(false),
+    )
+}
+
+fn run_plan(r: &Resolution) -> Result<(), String> {
+    let plan_file = Contract::PLAN.get_from(r).ok_or("run needs --plan FILE")?;
+    let plan = install::read(&read(&plan_file)?)?;
+    for line in install::commands(&plan)? {
+        println!("{line}");
+    }
+    if Contract::DRY_RUN.get_from(r).unwrap_or(false) {
+        return Ok(());
+    }
+    plan::check_images(&plan_file, &plan)?;
+    let i = &plan.install;
+    let serial = std::env::var(&i.serial_env)
+        .map_err(|_| format!("run now needs the device's serial in ${}", i.serial_env))?;
+    let mut device = image_install::device::Live::new(serial, i.connection.clone())
+        .with_root(i.root_connection.clone());
+    // the run's log lies beside its plan: what the device said is read there when a step fails
+    let log = Path::new(&plan_file).with_file_name("install.log");
+    println!("the run's log: {}", log.display());
+    install::run_logged(&plan, &mut device, &log, &mut |line| println!("{line}"))
+}
+
+/// Checks each file given, both of them, and fails once with every refusal.
+fn check(r: &Resolution) -> Result<(), String> {
+    let device = Contract::DEVICE.get_from(r);
+    let plan_file = Contract::PLAN.get_from(r);
+    let image = Contract::IMAGE.get_from(r);
+    if device.is_none() && plan_file.is_none() {
+        return Err("check needs a file: --device or --plan".into());
+    }
+    if image.is_some() && device.is_none() {
+        return Err("check --image is of a declaration's plan: it needs --device".into());
+    }
+    let mut refused = Vec::new();
+    let mut note = |what: &str, result: Result<(), String>| match result {
+        Ok(()) => println!("ok: {what}"),
+        Err(e) => refused.push(e),
+    };
+    if let Some(file) = device {
+        note(
+            &file,
+            read(&file).and_then(|t| plan::check_declaration(&file, &t, image.as_deref())),
+        );
+    }
+    if let Some(file) = plan_file {
+        note(&file, read(&file).and_then(|t| plan::check_plan(&file, &t)));
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused.join("\n"))
+    }
+}
+
+fn schema(r: &Resolution) -> Result<(), String> {
+    let kind = Contract::KIND
+        .get_from(r)
+        .ok_or("schema needs --kind KIND (install)")?;
+    print!(
+        "{}",
+        image_install::schema::of(image_install::schema::Kind::parse(&kind)?)
+    );
+    Ok(())
+}
+
+fn read(file: &str) -> Result<String, String> {
+    std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))
+}

@@ -4,8 +4,8 @@
 //! the file, and no source of the finished root names it. Whether it may be passed on is said per package, and nothing
 //! said counts as may not: the root and its image set say which may not.
 
-use crate::digest::{sha256, Sha256Word};
 use crate::pinned::FromFile;
+use image_set::digest::{sha256, Sha256Word};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

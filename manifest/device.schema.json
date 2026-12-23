@@ -15,7 +15,7 @@
       ]
     },
     "install": {
-      "description": "How osfact's packed root image reaches the booted image's RAM. osfact alone reads and checks it\n(`osfact::install_tables::check`): kept here unread, its schema from osfact's own types",
+      "description": "How the device's image files reach it. image-install alone reads and checks it\n(`image_install::install_tables::check`): kept here unread, its schema from image-install's own types",
       "anyOf": [
         {
           "$ref": "#/definitions/InstallTables"
@@ -242,7 +242,7 @@
       ]
     },
     "InstallTables": {
-      "description": "How the packed root image reaches the booted image's RAM and is entered (nothing is written to the device).\nA key osfact does not know is refused, naming it.",
+      "description": "How the packed root image reaches the booted image's RAM and is entered (nothing is written to the device).\nA key image-install does not know is refused, naming it.",
       "type": "object",
       "properties": {
         "after": {
@@ -628,7 +628,7 @@
       ]
     },
     "Bind": {
-      "description": "A kernel filesystem a root needs inside it (services such as a device manager, a bus or udev read them), named\nby the place it takes in the root. The device's data declares which; osfact knows how each is mounted.",
+      "description": "A kernel filesystem a root needs inside it (services such as a device manager, a bus or udev read them), named\nby the place it takes in the root. The device's data declares which; image-install knows how each is mounted.",
       "oneOf": [
         {
           "description": "/proc, a `proc` filesystem.",

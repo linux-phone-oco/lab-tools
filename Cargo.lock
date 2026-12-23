@@ -639,6 +639,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
+name = "image-install"
+version = "0.1.0"
+dependencies = [
+ "argenv-resolve",
+ "image-set",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shlex",
+ "socket2",
+ "toml",
+]
+
+[[package]]
+name = "image-set"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -835,6 +860,7 @@ dependencies = [
  "argenv-resolve",
  "hound",
  "ideal-agent",
+ "image-install",
  "lpoco-host",
  "lpoco-manifest 0.69.3",
  "lpoco-tone",
@@ -883,6 +909,7 @@ name = "lpoco-manifest"
 version = "0.69.3"
 dependencies = [
  "argenv-resolve",
+ "image-install",
  "osfact 0.58.1",
  "schemars",
  "serde",
@@ -1008,6 +1035,7 @@ version = "0.58.1"
 dependencies = [
  "abootimg-oxide",
  "argenv-resolve",
+ "image-set",
  "jsonschema",
  "rustix",
  "schemars",
@@ -1015,8 +1043,6 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
- "shlex",
- "socket2",
  "toml",
 ]
 

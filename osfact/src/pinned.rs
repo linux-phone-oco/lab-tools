@@ -11,8 +11,8 @@
 //! The file is beside the root's composition, not in it: the composition's text is known before the build (`osfact
 //! compose` gives it, `osfact verify` compares it), the versions only after the first install.
 
-use crate::digest::Sha256Word;
 use crate::package_file::PackageName;
+use image_set::digest::Sha256Word;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

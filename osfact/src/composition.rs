@@ -2,7 +2,7 @@
 //! another tool asks osfact for instead of reading the parts' TOML (docs decision
 //! 2026-12-02-system-relations-are-osfact-s-typed-model, point 2). `of` composes as `pack` does - the same
 //! parts, the same refusals of composing, the file the pack writes in the root - and builds nothing; what `pack` asks of
-//! a declaration beyond composing (a boot it can pack, an install it can plan) is `osfact check`'s to say.
+//! a declaration beyond composing (a boot it can pack) is `osfact check`'s to say.
 //! `osfact compose --format json` prints it; its JSON Schema is `schema/composition.schema.json`, projected from these types like the others.
 //!
 //! What it does not say yet: which init or program reads each file. That relation is not typed anywhere in osfact

@@ -26,6 +26,8 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `layer/` | `lpoco layer`: a phone's device layer packed as distribution packages |
 | `tone/` | `lpoco tone`: a test tone made, and found in a recording |
 | `osfact/` | osfact (os-factory): one distribution built for one device from parts - the device's declaration, the distribution file and the parts composed into the image; depends on no lpoco crate, extractable (its own docs/) |
+| `image-set/` | `image-set.json`, the files one run of osfact made for one device: what crosses from the making of images to their installing |
+| `image-install/` | `image-install`: a device's image files put on the device from their set and `[install]`, and the way back; depends on neither osfact nor any lpoco crate |
 | `parts/` | osfact parts shared by many phones (data, not a crate): one file is one part, its name its path (`qcom/modem-userland`); a device's own parts are in its lab's `parts/` |
 | `ffs-acm/` | phone-side helpers: a serial console through FunctionFS (`ffs-acm`), `restart2`, which restarts the phone into its bootloader (released as a static aarch64 binary with its sha256), and `console-scale`, which sets the console font from the panel's own size |
 | `lease-petter/` | `lpoco-lease-petter`, run by a phone's ramdisk: pets the hardware watchdog of the named driver while the boot's window or the host's lease holds, then restarts the phone; released on its own tag as a static aarch64 binary with its sha256 |
@@ -296,7 +298,7 @@ An image names the sum of its root beside its boot image's: `[images.NAME] sha25
 Android's sparse-image format), the file a `[[install.step]] write = "rootfs"` puts on its partition. Not the sum of
 `root.tar.gz` (the root a boot from RAM pushes). The pack refuses a root of another sum, naming the image and both
 sums, and its dry run names the declared sum; where none is declared it says the sum is not declared. A lab's check
-of a packed plan ties the plan's root to this key, not to a file of the lab. Asked through the library
+of a plan ties the plan's root to this key, not to a file of the lab. Asked through the library
 (`images.named[NAME].root_sha256`) or by osfact (`osfact::declaration::check(..)?.root_sha256(NAME)`: one type,
 `Sha256Word`, for both readers). Proof: `manifest/tests/image_root_sum.rs`, `osfact/tests/pack_root_sum.rs`.
 

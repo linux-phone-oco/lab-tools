@@ -1,0 +1,18 @@
+=== lease-image OUT=OUT
+lease for image proven-4-lease: /run/walleye/lease every 30 s, 90 s ahead, never past 900 s of uptime
+--- after the build
+install plan: OUT/install.toml
+install: osfact install now --plan OUT/install.toml
+declared steps plan: OUT/install-steps.toml
+install the declared steps: osfact install now --plan OUT/install-steps.toml
+declared steps plan, the start left to itself: OUT/install-steps-left-to-itself.toml
+start the slot written and leave it: osfact install now --plan OUT/install-steps-left-to-itself.toml
+=== other-image OUT=OUT
+lease for image proven-1: none (declared for proven-4-lease): the boot ends at the image's own window
+--- after the build
+install plan: OUT/install.toml
+install: osfact install now --plan OUT/install.toml
+declared steps plan: OUT/install-steps.toml
+install the declared steps: osfact install now --plan OUT/install-steps.toml
+declared steps plan, the start left to itself: OUT/install-steps-left-to-itself.toml
+start the slot written and leave it: osfact install now --plan OUT/install-steps-left-to-itself.toml

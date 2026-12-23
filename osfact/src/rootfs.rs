@@ -4,7 +4,6 @@
 //! files it was installed from are kept beside it (`kept`); given such a folder, it installs from that and nothing
 //! else. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
-use crate::digest::sha256;
 use crate::distro::{self, PerMachineForm, Profile};
 use crate::package_file::{self, GivenPackage};
 use crate::pkgformat::{
@@ -13,6 +12,7 @@ use crate::pkgformat::{
 };
 use crate::root_tree::RootTree;
 use crate::{after_scripts, initsys, kept, namespace, pinned, root_links};
+use image_set::digest::sha256;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1496,8 +1496,8 @@ pub fn root_tar(out: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::digest::Sha256Word;
     use crate::package_file::PackageName;
+    use image_set::digest::Sha256Word;
     use std::process::Command;
 
     #[test]

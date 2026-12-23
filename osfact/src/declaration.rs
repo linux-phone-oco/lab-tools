@@ -6,13 +6,13 @@
 //! which file of the lab a package is (`package_file`). One key of the lab's
 //! `[images.NAME]` is read here too, the sum of the image's root (`root_sha256`); its type, `Sha256Word`, is the one
 //! lpoco-manifest's `[images.NAME]` takes for the same key. The tables that say how an image reaches the device
-//! (`[install]`) are the device side's, with their own reader (`install_tables`): nothing here reads them.
+//! (`[install]`) are `image-install`'s, with their own reader there: nothing here reads them.
 
 use crate::boot::Boot;
-pub use crate::digest::Sha256Word;
 use crate::layer::Layer;
 use crate::package_file::PackageFiles;
 use crate::part::PartName;
+pub use image_set::digest::Sha256Word;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -177,7 +177,7 @@ impl Declaration {
 /// Whether the tables of a declaration (device.toml) that make its images are ones osfact reads: every key spelled as
 /// osfact spells it, every value of its kind. The one reader of these tables - a program that reads the rest of the
 /// file can read them again with this (decision 2026-11-28-osfact-s-tables-in-device-toml-are-read-and). [install] is
-/// not among them and is left unread: `install_tables::check` reads it, and what refuses a declaration whole calls both.
+/// not among them and is left unread: `image-install` reads it, and what refuses a declaration whole calls both.
 pub fn check(text: &str) -> Result<Declaration, String> {
     let d: Declaration = toml::from_str(text).map_err(|e| format!("the declaration: {e}"))?;
     if let Some(l) = &d.layer {

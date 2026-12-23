@@ -1,0 +1,1 @@
+REFUSED: [install.lease] declares a lease for proven-4-lease and the pack names no image: say --image NAME (an image that declares none packs a plan without a lease)

@@ -202,7 +202,7 @@ impl Device {
 
     /// `lpoco-lab manifest check`: whether this version reads the manifest as every command does (`Device::parse`) -
     /// parse and validate only, nothing written. An error names the file, the version and the reason; a form a
-    /// breaking release replaced is read one release more and comes back as a warning (`osfact::previous_form`).
+    /// breaking release replaced is read one release more and comes back as a warning (`image_install::previous_form`).
     pub fn check(path: &Path, version: &str) -> Result<Checked> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -213,9 +213,9 @@ impl Device {
             )
         };
         Device::parse(&text).map_err(|e| refused(format!("{e:#}")))?;
-        // the tables osfact owns are unread above: osfact alone reads and refuses them, [install] by one reader and
-        // those its images are made from by another
-        let declared = osfact::install_tables::check(&text).map_err(refused)?;
+        // the tables of [install] and of the images are unread above: their owners alone read and refuse them,
+        // image-install the first and osfact those its images are made from
+        let declared = image_install::install_tables::check(&text).map_err(refused)?;
         osfact::declaration::check(&text).map_err(refused)?;
         // where the two meet: a boot lease (osfact's table) is of one image (the manifest's)
         if let Some(install) = &declared.install {
