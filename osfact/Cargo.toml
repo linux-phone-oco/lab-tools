@@ -21,10 +21,12 @@ toml = "0.8"
 serde_json = { version = "1", features = ["preserve_order"] }
 # the command line is declared once (argenv), not parsed by hand
 argenv-resolve = "0.4"
-# the android-bootimg adapter: the header layer (parse and write), the image id and the AVB digests
+# the android-bootimg adapter: the header layer (parse and write), the image id and the AVB digests, and the
+# gzip of a kernel whose [boot] asks for it
 abootimg-oxide = "0.5"
 sha1 = "0.10"
 sha2 = "0.11"
+flate2 = "1"
 # the umask of the namespace's build (safe wrapper, no unsafe here)
 rustix = { version = "1", features = ["process", "fs"] }
 

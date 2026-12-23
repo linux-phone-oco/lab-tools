@@ -5,8 +5,9 @@ mod cli;
 use argenv_resolve::{InputResolveExt, OnProblems};
 use cli::Contract;
 use lpoco_layer::{
-    add_boot_trigger, check, export_tree, kernel_package, materialize, nfpm_yaml, packages,
-    post_install, refuse_overlaps, source_date_epoch, stale, Format,
+    add_boot_trigger, boot_image_package, check, export_tree, kernel_package, left_out,
+    materialize, nfpm_yaml, packages, post_install, refuse_overlaps, source_date_epoch, stale,
+    Format,
 };
 use lpoco_manifest::Manifest;
 use std::fs;
@@ -72,12 +73,33 @@ fn pack(r: &argenv_resolve::Resolution) -> Result<(), String> {
         add_boot_trigger(&mut pkgs, layer, b, format)
             .map_err(|e| format!("{}: {e}", manifest.display()))?;
     }
-    let kernel_build = Contract::KERNEL_BUILD.get_from(r);
+    let stage = out.join("stage");
+    let kernel_build = Contract::KERNEL_BUILD
+        .get_from(r)
+        .map(|b| std::path::absolute(&b).map_err(|e| format!("{b}: {e}")))
+        .transpose()?;
     if let Some(b) = &kernel_build {
-        let b = std::path::absolute(b).map_err(|e| format!("{b}: {e}"))?;
-        pkgs.push(kernel_package(layer, &b).map_err(|e| format!("{}: {e}", manifest.display()))?);
+        pkgs.push(kernel_package(layer, b).map_err(|e| format!("{}: {e}", manifest.display()))?);
+    }
+    if let Some(ramdisk) = Contract::RAMDISK.get_from(r) {
+        let b = kernel_build
+            .as_ref()
+            .ok_or("--ramdisk needs --kernel-build: the boot image is made of that kernel")?;
+        let boot = m.boot.as_ref().ok_or_else(|| {
+            format!(
+                "--ramdisk is given but {} has no [boot]",
+                manifest.display()
+            )
+        })?;
+        pkgs.push(
+            boot_image_package(layer, boot, b, Path::new(&ramdisk), &stage)
+                .map_err(|e| format!("{}: {e}", manifest.display()))?,
+        );
     }
     refuse_overlaps(&pkgs).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    for note in left_out(layer, m.boot.as_ref(), &pkgs) {
+        eprintln!("lpoco-layer: {note}");
+    }
     if pkgs.is_empty() {
         return Err("the layer holds no file to pack".into());
     }
@@ -86,11 +108,16 @@ fn pack(r: &argenv_resolve::Resolution) -> Result<(), String> {
     if epoch.is_none() {
         eprintln!("lpoco-layer: not reproducible: no SOURCE_DATE_EPOCH and no commit time of the layer could be read, so nfpm stamps the time now");
     }
-    for old in stale(layer, format, &version, &out, kernel_build.is_some()) {
+    let target_of =
+        |p: &lpoco_layer::Package| out.join(format.file_name_for(&p.name, &version, p.arch));
+    let written: Vec<PathBuf> = pkgs.iter().map(target_of).collect();
+    for old in stale(layer, format, &version, &out, kernel_build.is_some())
+        .into_iter()
+        .filter(|old| !written.contains(old))
+    {
         fs::remove_file(&old).map_err(|e| format!("{}: {e}", old.display()))?;
         eprintln!("lpoco-layer: removed the stale {}", old.display());
     }
-    let stage = out.join("stage");
     for p in &pkgs {
         let entries = materialize(p, &dir, &stage)?;
         let conf = out.join(format!("{}.nfpm.yaml", p.name));
@@ -100,7 +127,7 @@ fn pack(r: &argenv_resolve::Resolution) -> Result<(), String> {
             nfpm_yaml(p, format, &version, &entries, script.as_deref())?,
         )
         .map_err(|e| format!("{}: {e}", conf.display()))?;
-        let target = out.join(format.file_name_for(&p.name, &version, p.arch));
+        let target = target_of(p);
         let mut run = Command::new(&nfpm);
         run.args([
             "package",

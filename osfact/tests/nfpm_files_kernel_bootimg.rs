@@ -36,6 +36,14 @@ fn boot() -> Boot {
     Boot::from_declaration(DECLARATION).expect("the fixture's [boot] is read")
 }
 
+/// The fixture's [boot] without the two keys the script cannot honour (the fixture declares both).
+fn script_boot() -> Boot {
+    let mut b = boot();
+    b.avb_footer = false;
+    b.kernel_compression = None;
+    b
+}
+
 /// A fresh folder of this test's own.
 fn dir(tag: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("nfpm-{tag}"));
@@ -270,9 +278,23 @@ fn a_link_that_climbs_out_through_another_link_or_a_linked_modules_folder_is_ref
 
 // ---- bootimg_script
 
+/// mkbootimg packs the parts as it is given them: it neither compresses the kernel nor writes an AVB footer
+/// (both are android_bootimg's, pack and compress_kernel), so a script for such a [boot] would write a wrong image.
+#[test]
+fn a_boot_table_the_script_cannot_honour_is_refused_naming_the_key() {
+    let mut b = script_boot();
+    b.avb_footer = true;
+    let e = nfpm::bootimg_script(&layer(), &b).unwrap_err();
+    assert!(e.contains("avb_footer"), "{e}");
+    let mut b = script_boot();
+    b.kernel_compression = Some("gzip".into());
+    let e = nfpm::bootimg_script(&layer(), &b).unwrap_err();
+    assert!(e.contains("kernel_compression"), "{e}");
+}
+
 #[test]
 fn the_script_holds_the_declarations_header_words_and_first_dtb() {
-    let s = nfpm::bootimg_script(&layer(), &boot()).unwrap();
+    let s = nfpm::bootimg_script(&layer(), &script_boot()).unwrap();
     for want in [
         "--base 0x00000000 --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 --second_offset 0x00000000 --tags_offset 0x00000100 --pagesize 4096 --header_version 0",
         "--os_version 15.0.0 --os_patch_level 2026-11",
@@ -282,7 +304,7 @@ fn the_script_holds_the_declarations_header_words_and_first_dtb() {
         assert!(s.contains(want), "{want:?} missing from:\n{s}");
     }
     // no os words in [boot]: none in the script
-    let mut b = boot();
+    let mut b = script_boot();
     b.os_version = None;
     b.os_patch_level = None;
     let s = nfpm::bootimg_script(&layer(), &b).unwrap();
@@ -296,7 +318,7 @@ fn the_script_holds_the_declarations_header_words_and_first_dtb() {
 fn a_value_a_shell_would_run_or_mangle_is_refused_in_the_script() {
     // layer/tests/bootimg.rs a_cmdline_a_shell_would_run_is_refused_in_the_script
     for bad in ["a'b", "a$(id)", "a`id`", "a\\b", "a\nb"] {
-        let mut b = boot();
+        let mut b = script_boot();
         b.cmdline = bad.into();
         let e = nfpm::bootimg_script(&layer(), &b).unwrap_err();
         assert!(e.contains("cmdline"), "{bad:?}: {e}");
@@ -304,10 +326,10 @@ fn a_value_a_shell_would_run_or_mangle_is_refused_in_the_script() {
     for bad in ["../x.dtb", "-x.dtb", "a b.dtb", ""] {
         let mut l = layer();
         l.kernel.as_mut().unwrap().dtbs = vec![bad.into()];
-        let e = nfpm::bootimg_script(&l, &boot()).unwrap_err();
+        let e = nfpm::bootimg_script(&l, &script_boot()).unwrap_err();
         assert!(e.contains("dtb"), "{bad:?}: {e}");
     }
-    let mut b = boot();
+    let mut b = script_boot();
     b.os_version = Some("1 2".into());
     assert!(nfpm::bootimg_script(&layer(), &b)
         .unwrap_err()
@@ -315,7 +337,7 @@ fn a_value_a_shell_would_run_or_mangle_is_refused_in_the_script() {
     // no dtb declared: nothing to append
     let mut l = layer();
     l.kernel.as_mut().unwrap().dtbs.clear();
-    assert!(nfpm::bootimg_script(&l, &boot())
+    assert!(nfpm::bootimg_script(&l, &script_boot())
         .unwrap_err()
         .contains("dtb"));
 }
@@ -341,7 +363,11 @@ fn run_script(tag: &str, dtb_at: Option<&str>) -> (PathBuf, std::process::Output
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let d = dir(tag);
     let script = d.join("script");
-    fs::write(&script, nfpm::bootimg_script(&layer(), &boot()).unwrap()).unwrap();
+    fs::write(
+        &script,
+        nfpm::bootimg_script(&layer(), &script_boot()).unwrap(),
+    )
+    .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(d.join("Image.gz"), "KERNEL").unwrap();
     fs::write(d.join("initrd"), "RAMDISK").unwrap();

@@ -7,7 +7,8 @@
 //!
 //!   cargo test -p lpoco-layer --test packages_in_containers -- --ignored
 //!
-//! Ignored by CI: run by hand on the lab. Not covered: a real kernel package's scriptlets, the boot.img trigger
+//! Ignored by CI but one: the device debs' install in an arm64 trixie runs in the job osfact-deb-arm64; the rest
+//! are run by hand on the lab. Not covered: a real kernel package's scriptlets, the boot.img trigger
 //! running after these installs (bootimg_containers.rs runs it on the same files copied in).
 
 use std::fs;
@@ -186,6 +187,88 @@ fn the_kernel_package_carries_arm64_in_each_formats_own_word() {
         dir.join("k-apk/linux-test-phone-0.1.0-r0.apk").display()
     )));
     assert!(pkginfo.contains("arch = aarch64"), "{pkginfo}");
+}
+
+/// Walleye's [layer] and [boot] (tests/fixtures/walleye-adf4dd56.device.toml), with one declared file added so a
+/// config package is made too: walleye itself declares none.
+const WALLEYE: &str = include_str!("fixtures/walleye-adf4dd56.device.toml");
+const WALLEYE_FILE: &str = "\n[[layer.file]]\nfrom = \"modules.conf\"\nto = \"/usr/lib/modules-load.d/walleye.conf\"\nkind = \"config\"\n";
+
+/// A kernel build of walleye's layer with a module tree, a ramdisk and the three .debs packed of them (kernel,
+/// boot image, config), from osfact's boot fixtures (the tree carries walleye's qcom,msm-id); the release is
+/// google-walleye-lab's research 2026-12-23-deb-parts.
+fn walleye_debs() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("lpoco-pkg-ct-walleye-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let fixture = |n: &str| {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../osfact/tests/fixtures/boot/{n}"))
+    };
+    let build = dir.join("kbuild");
+    fs::create_dir_all(build.join("dtbs/qcom")).unwrap();
+    fs::create_dir_all(build.join("modules/kernel")).unwrap();
+    fs::copy(fixture("kernel"), build.join("Image")).unwrap();
+    fs::write(build.join("kernel.release"), "7.3.0-proven-4\n").unwrap();
+    fs::copy(
+        fixture("appended.dtb"),
+        build.join("dtbs/qcom/msm8998-google-walleye.dtb"),
+    )
+    .unwrap();
+    fs::write(build.join("modules/modules.order"), "").unwrap();
+    fs::write(dir.join("modules.conf"), "usb_f_ncm\n").unwrap();
+    fs::write(dir.join("device.toml"), format!("{WALLEYE}{WALLEYE_FILE}")).unwrap();
+    run(Command::new(env!("CARGO_BIN_EXE_lpoco-layer"))
+        .args(["pack", "--format", "deb", "--manifest"])
+        .arg(dir.join("device.toml"))
+        .arg("--out")
+        .arg(dir.join("out"))
+        .arg("--kernel-build")
+        .arg(&build)
+        .arg("--ramdisk")
+        .arg(fixture("ramdisk"))
+        .env("SOURCE_DATE_EPOCH", "1700000000"));
+    dir
+}
+
+#[test]
+#[ignore = "needs nfpm, docker with qemu-user registered (docker/setup-qemu-action) and the network"]
+fn the_devices_debs_install_in_an_arm64_trixie_under_qemu() {
+    let dir = walleye_debs();
+    // the image's size is walleye's [boot] partition_size: an AVB footer fills the partition
+    run(Command::new("docker")
+        .args(["run", "--rm", "--init", "--platform", "linux/arm64", "-v"])
+        .arg(format!("{}:/w:ro", dir.display()))
+        .args([
+            "debian:trixie",
+            "sh",
+            "-ec",
+            "test \"$(dpkg --print-architecture)\" = arm64\n\
+             apt-get update -qq >/dev/null && apt-get install -y -qq /w/out/*.deb >/dev/null\n\
+             test -f /usr/lib/modules/7.3.0-proven-4/vmlinuz\n\
+             test -f /usr/lib/modules/7.3.0-proven-4/modules.order\n\
+             test -f /usr/lib/modules-load.d/walleye.conf\n\
+             test \"$(stat -c %s /boot/google-walleye.img)\" = 33554432\n",
+        ]));
+}
+
+/// The job osfact-deb-arm64 runs the install above (its Makefile target holds the steps).
+#[test]
+fn ci_installs_the_devices_debs_in_an_arm64_trixie() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../Makefile");
+    let make = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let target = make
+        .split("\nland-check-osfact-deb-arm64:")
+        .nth(1)
+        .and_then(|t| t.split("\n\n").next())
+        .expect("a Makefile target land-check-osfact-deb-arm64");
+    assert!(
+        target.contains("-p lpoco-layer --test packages_in_containers")
+            && target.contains("the_devices_debs_install_in_an_arm64_trixie_under_qemu"),
+        "{target}"
+    );
+    // cargo passes a filter that names no test: the named one is a test of this file (a real line break before
+    // `fn`, which only the definition has)
+    assert!(include_str!("packages_in_containers.rs")
+        .contains("\nfn the_devices_debs_install_in_an_arm64_trixie_under_qemu()"));
 }
 
 #[test]
