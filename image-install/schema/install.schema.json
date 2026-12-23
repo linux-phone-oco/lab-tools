@@ -22,6 +22,17 @@
           "description": "The environment variable that holds the device's serial; every fastboot call names it.",
           "type": "string"
         },
+        "declaration": {
+          "description": "The declaration the plan was made from: `run` refuses the plan while that file reads differently. A plan that\nnames none (made by hand, or before a plan named one) is run unchecked, and the run says so.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallDeclaration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "connection": {
           "description": "How the host reaches the booted image (a root shell and a port to push to); needed by `push` and `enter`.",
           "anyOf": [
@@ -126,6 +137,26 @@
         "serial_env",
         "image",
         "way_back"
+      ]
+    },
+    "InstallDeclaration": {
+      "description": "`[install.declaration]` of a plan: the declaration (device.toml) the plan was made from.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The declaration's file on the host, absolute, as `plan` was given it (a link is kept, and followed at the run).",
+          "type": "string"
+        },
+        "values_sha256": {
+          "description": "The sha256 of the values image-install reads of it - `[device]`, `[boot] back_wait` and `[install]` - as JSON\nwith each table's keys in order: a comment, the order of keys and what others read of the file change nothing.\nNot the sha256 of the file.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "values_sha256"
       ]
     },
     "InstallConnection": {

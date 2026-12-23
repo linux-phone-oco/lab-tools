@@ -4,10 +4,12 @@
 //! 2026-12-23-osfact-makes-images-image-install-installs-them, in the project docs): tests/sides holds that no crate
 //! of osfact's side is in this one's tree, and tests/boundary.rs that no lpoco crate is.
 //!
-//! `plan` makes install.toml and the plans of the declared steps from a set and a declaration (`install_tables`);
+//! `plan` makes install.toml and the plans of the declared steps from a set and a declaration (`install_tables`), and
+//! each names that `declaration`, so it is run only while the declaration reads as it did;
 //! `install` reads such a plan, lists its commands and runs it (boot from RAM, push the root compressed, enter it;
 //! or write to the slot the device is not on, `slot` and `slot_start`), keeping the boot's `lease` and writing the
 //! run's `log`; `device` is the real device it runs on.
+pub mod declaration;
 pub mod device;
 pub mod install;
 pub mod install_tables;

@@ -4,7 +4,7 @@ mod cli;
 
 use argenv_resolve::{InputResolveExt, OnProblems, Resolution};
 use cli::{Command, Contract};
-use image_install::{install, install_tables, plan};
+use image_install::{declaration, install, install_tables, plan};
 use image_set::ImageSet;
 use std::path::Path;
 
@@ -70,6 +70,7 @@ fn plan_images(r: &Resolution) -> Result<(), String> {
     let beside = std::path::absolute(&set_file).map_err(|e| format!("{set_file}: {e}"))?;
     plan::write_plan(
         beside.parent().unwrap_or(Path::new(".")),
+        Path::new(&device),
         &declaration,
         &images,
         image,
@@ -83,6 +84,9 @@ fn run_plan(r: &Resolution) -> Result<(), String> {
     for line in install::commands(&plan)? {
         println!("{line}");
     }
+    // the plan holds the declaration's values as they were when it was made: asked before the device is touched
+    let declared = declaration::still_reads(&plan_file, plan.install.declaration.as_ref())?;
+    println!("{declared}");
     if Contract::DRY_RUN.get_from(r).unwrap_or(false) {
         return Ok(());
     }

@@ -14,6 +14,7 @@
 //! The device is reached through the `Device` trait: `device::Live` is the real one (fastboot, a root shell over
 //! TCP, a pushed stream), a test brings a stand-in.
 
+use crate::declaration::Declaration;
 use crate::lease::{HandedOver, Keeper, Lease};
 use crate::slot::{self, Android, SlotStep};
 use crate::slot_start::{self, PartitionRoot, ToBootloader};
@@ -36,6 +37,10 @@ pub struct Install {
     pub device: String,
     /// The environment variable that holds the device's serial; every fastboot call names it.
     pub serial_env: String,
+    /// The declaration the plan was made from: `run` refuses the plan while that file reads differently. A plan that
+    /// names none (made by hand, or before a plan named one) is run unchecked, and the run says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaration: Option<Declaration>,
     /// How the host reaches the booted image (a root shell and a port to push to); needed by `push` and `enter`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<Connection>,
@@ -379,6 +384,15 @@ pub fn read(text: &str) -> Result<Plan, String> {
         .map_err(|e| format!("image-install refuses this install.toml: {e}"))?;
     let refuse = |why: String| Err(format!("image-install refuses this install.toml: {why}"));
     let i = &plan.install;
+    if let Some(d) = &i.declaration {
+        // a relative path would be looked for from wherever a run stands, not found, and the plan run unchecked
+        if !std::path::Path::new(&d.path).is_absolute() {
+            return refuse(format!(
+                "[install.declaration] path = {:?}: it is absolute",
+                d.path
+            ));
+        }
+    }
     if let Err(why) = slot::check(i) {
         return refuse(why);
     }

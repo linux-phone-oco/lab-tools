@@ -314,6 +314,27 @@ impl DeclaredInstall {
     }
 }
 
+/// The values of a declaration that `DeclaredInstall` takes - `[device]`, `[boot] back_wait` and `[install]` - as the
+/// file writes them, and nothing of the rest of it. A plan names their sum (`crate::declaration`). Refused as `check`
+/// refuses.
+pub(crate) fn values_read(text: &str) -> Result<toml::Table, String> {
+    // every field the reader takes is kept below: a new one, of either type, stops the build here until it is
+    let DeclaredInstall {
+        device: _,
+        boot: None | Some(BootWait { back_wait: _ }),
+        install: _,
+    } = check(text)?;
+    let mut file: toml::Table =
+        toml::from_str(text).map_err(|e| format!("the declaration: {e}"))?;
+    let back_wait = file.get("boot").and_then(|b| b.get("back_wait")).cloned();
+    file.retain(|key, _| key == "device" || key == "install");
+    if let Some(back_wait) = back_wait {
+        let boot = toml::Table::from_iter([("back_wait".to_string(), back_wait)]);
+        file.insert("boot".to_string(), boot.into());
+    }
+    Ok(file)
+}
+
 /// Whether the [install] of a declaration (device.toml) is one image-install reads: every key spelled as it spells
 /// it, every value of its kind. The one reader of these tables; the refusal is worded as osfact's of the rest of the
 /// file ("the declaration: ...").
