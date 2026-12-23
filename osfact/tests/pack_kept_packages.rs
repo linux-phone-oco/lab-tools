@@ -24,10 +24,9 @@ mod common;
 
 use common::packing::{fixtures, pack_now, scratch, sha256};
 use osfact::apk::Apk;
-use osfact::deb::Deb;
 use osfact::kept;
 use osfact::pinned;
-use osfact::pkgformat::{InstallStep, PackageFormat, Source, Tools};
+use osfact::pkgformat::{FetchKept, InstallStep, PackageFormat, Source, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -455,8 +454,6 @@ fn apk_fetches_every_package_of_a_root_at_its_version_from_the_repositories_the_
         .expect("a package of size 0");
     assert!(empty.lines().any(|l| l == "P:alpine-base"), "{empty}");
     let fetch = Apk
-        .kept()
-        .expect("apk keeps")
         .fetch(
             &p,
             &tools(),
@@ -494,11 +491,7 @@ fn apk_fetches_every_package_of_a_root_at_its_version_from_the_repositories_the_
 
 #[test]
 fn apk_reads_the_checksum_a_root_records_for_each_package_s_file() {
-    let sums = Apk
-        .kept()
-        .expect("apk keeps")
-        .checksums(INSTALLED)
-        .expect("the database");
+    let sums = Apk.checksums(INSTALLED).expect("the database");
     assert_eq!(
         sums.len(),
         Apk.installed_versions(INSTALLED).expect("read").len()
@@ -510,8 +503,6 @@ fn apk_reads_the_checksum_a_root_records_for_each_package_s_file() {
     let line = base.lines().find_map(|l| l.strip_prefix("C:")).expect("C:");
     assert_eq!(sums.get("alpine-base").map(String::as_str), Some(line));
     let err = Apk
-        .kept()
-        .expect("apk keeps")
         .checksums("P:musl\nV:1\n")
         .expect_err("a package without its checksum");
     assert!(err.contains("musl"), "{err}");
@@ -521,6 +512,7 @@ fn tools() -> Tools {
     Tools {
         installer: "/w/apk.static".into(),
         keys: "/w/keys".into(),
+        work: "/w".into(),
     }
 }
 
@@ -537,6 +529,7 @@ fn commands(steps: &[InstallStep]) -> Vec<String> {
                 Some(command.join(" "))
             }
             InstallStep::Write { .. } | InstallStep::Join { .. } => None,
+            other => panic!("apk asks for no such step: {other:?}"),
         })
         .collect()
 }
@@ -615,29 +608,6 @@ fn apk_takes_a_kept_file_only_when_a_trusted_key_signed_it_and_it_is_of_the_root
             .is_some_and(|c| c.starts_with("rm ") && c.ends_with("/w/source/sign.key")),
         "{said:?}"
     );
-}
-
-#[test]
-fn a_deb_distribution_says_it_keeps_nothing_and_refuses_a_kept_folder() {
-    let item = "osfact-deb-pack-installs-pinned-versions";
-    let Err(why) = Deb.kept() else {
-        panic!("deb keeps nothing yet")
-    };
-    assert!(why.contains(item), "{why}");
-    let p = osfact::distro::read(
-        &fs::read_to_string(common::distribution_file("debian")).expect("debian"),
-    )
-    .expect("debian reads");
-    let err = Deb
-        .root_tree(
-            &p,
-            &tools(),
-            Path::new("/t"),
-            "aarch64",
-            Source::Kept(Path::new("/w/source")),
-        )
-        .expect_err("never installed from the archive instead");
-    assert!(err.contains(item), "{err}");
 }
 
 /// The first test of the need: the archive no longer serves what a proven root holds, and the root is packed again to

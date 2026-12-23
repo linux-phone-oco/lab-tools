@@ -44,6 +44,7 @@ fn request(distro: PathBuf, pins: Option<PathBuf>, out: &Path) -> pack::Request 
         with: Vec::new(),
         pins,
         kept: None,
+        kept_tools: false,
         image: None,
         out: out.join("out"),
         size_mib: 256,
@@ -55,6 +56,7 @@ fn tools() -> Tools {
     Tools {
         installer: "/w/apk.static".into(),
         keys: "/w/keys".into(),
+        work: "/w".into(),
     }
 }
 
@@ -250,32 +252,6 @@ fn without_pins_the_install_is_the_one_command_it_was() {
     let one = common::install_command(&Apk, &image.profile, &tools(), "/t", "aarch64");
     assert!(one.contains(&"--initdb".to_string()));
     assert!(!one.iter().any(|a| a.contains('=') || a == "--virtual"));
-}
-
-#[test]
-fn a_deb_distribution_refuses_pins_until_its_adapter_installs_them() {
-    let dir = scratch("pins-deb");
-    let pins = dir.join("packages");
-    fs::write(&pins, "package base-files 13.8+deb13u1\n").expect("pins");
-    let image = pack::distribution_of(&request(
-        common::distribution_file("debian"),
-        Some(pins),
-        &dir,
-    ))
-    .expect("composing does not depend on the format");
-    let err = Deb
-        .root_tree(
-            &image.profile,
-            &tools(),
-            Path::new("/t"),
-            "aarch64",
-            common::archive(),
-        )
-        .expect_err("pins are not installed by guessing");
-    assert!(
-        err.contains("osfact-deb-pack-installs-pinned-versions"),
-        "{err}"
-    );
 }
 
 #[test]

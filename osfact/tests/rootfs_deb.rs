@@ -1,13 +1,14 @@
 //! The proof (first half) of item osfact-root-deb: a distro profile whose package format is deb becomes a rootless root
-//! tree by mmdebstrap, run as the root of the build's user namespace, and the same rootfs steps follow (tidy, tar, ext4,
-//! built twice and compared). The second half - a real build and its sha256 twice - needs mmdebstrap, apt, dpkg and
-//! the network: `cargo test -p osfact --test rootfs_deb -- --ignored`.
+//! tree by mmdebstrap, run in a tool folder of its own as the root of the build's user namespace, and the same rootfs
+//! steps follow (tidy, tar, ext4, built twice and compared). The second half - a real build and its sha256 twice -
+//! needs the network: `cargo test -p osfact --test rootfs_deb -- --ignored`. The dated archive and the tool folder are
+//! tests/deb_dated_root.rs's.
 //!
 //! Where each expected value comes from (a check names its source):
-//! mmdebstrap's arguments (`--mode=root`, `--variant`, `--architectures`, `--components`, `--include`, SUITE TARGET MIRROR):
+//! mmdebstrap's arguments (`--mode=root`, `--variant`, `--architectures`, `--include`, SUITE TARGET SOURCES):
 //!   mmdebstrap(1), https://manpages.debian.org/trixie/mmdebstrap/mmdebstrap.1.en.html, read 2026-12-02 (docs source mmdebstrap-manual);
 //!   `root` mode "requires CAP_SYS_ADMIN", which the build's user namespace gives its root (rootfs.rs enters it first);
-//! the suite, mirror, components and packages: distributions/debian/distribution.toml;
+//! the suite, mirror, components, packages and date: distributions/debian/distribution.toml;
 //! deb's names for machine kinds (arm64, amd64): Debian policy 5.6.8 (Architecture) and dpkg-architecture(1).
 
 mod common;
@@ -27,7 +28,7 @@ fn profile() -> distro::Profile {
 fn the_deb_install_is_one_mmdebstrap_run_as_root_of_the_namespace() {
     let p = profile();
     let tools = Deb.tools(Path::new("/w"));
-    let cmd = common::install_command(&Deb, &p, &tools, "/t", "aarch64");
+    let cmd = common::installer_command(&Deb, &p, &tools, "/t", "aarch64");
     // a root of another machine kind than the host's also skips mmdebstrap's arch-test (mmdebstrap(1))
     let skip = if std::env::consts::ARCH == "aarch64" {
         ""
@@ -37,13 +38,15 @@ fn the_deb_install_is_one_mmdebstrap_run_as_root_of_the_namespace() {
     assert_eq!(
         cmd.join(" "),
         format!(
-            "mmdebstrap --mode=root --variant=minbase --keyring=/w/keys-pkg/etc/apt/trusted.gpg.d --architectures=arm64 {skip}\
-             --components=main,non-free-firmware \
-             --include=systemd-sysv,openssh-server,e2fsprogs trixie /t https://deb.debian.org/debian"
+            "mmdebstrap --mode=root --variant=minbase --keyring=/srv/keys --architectures=arm64 {skip}\
+             --include=systemd-sysv,openssh-server,e2fsprogs trixie /srv/tree \
+             deb [check-valid-until=no] copy:///srv/mirror/0 trixie main non-free-firmware \
+             deb [check-valid-until=no] copy:///srv/mirror/1 trixie-updates main non-free-firmware \
+             deb [check-valid-until=no] copy:///srv/mirror/2 trixie-security main non-free-firmware"
         )
     );
     assert_eq!(
-        common::install_command(&Deb, &p, &tools, "/t", "x86_64")
+        common::installer_command(&Deb, &p, &tools, "/t", "x86_64")
             .iter()
             .find(|a| a.starts_with("--architectures")),
         Some(&"--architectures=amd64".to_string())
@@ -96,7 +99,7 @@ fn a_dry_run_lists_the_mmdebstrap_install_and_the_deb_checks_and_runs_none() {
     let said = String::from_utf8_lossy(&run.stdout);
     for want in [
         "unshare --map-auto --map-root-user --mount",
-        "SOURCE_DATE_EPOCH=1767225600 TZ=UTC LC_ALL=C mmdebstrap --mode=root --variant=minbase",
+        "LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1767225600 mmdebstrap --mode=root --variant=minbase",
         "trixie",
         "empty the files that name one machine: etc/machine-id",
         // source: CI run 46806743674, diff of the two kept trees - the six ssh_host_* files were the only differing files; sshd-keygen.service (in the wants links of the same trees) makes them at first boot
@@ -109,11 +112,12 @@ fn a_dry_run_lists_the_mmdebstrap_install_and_the_deb_checks_and_runs_none() {
     assert!(!out.exists(), "a dry run made {}", out.display());
 }
 
-/// The real build: needs mmdebstrap, apt, dpkg and tar on the host, its keyring package (pinned, fetched),
-/// the network, mke2fs and debugfs. Proof of item osfact-root-deb: the root says it is Debian, its dpkg status lists
-/// the profile's packages, and the same sha256 comes out of two builds.
+/// The real build: needs the network, user namespaces, ar, tar, xz, curl, mke2fs and debugfs on the host, and no apt,
+/// dpkg or mmdebstrap. Proof of items osfact-root-deb and osfact-deb-pack-installs-pinned-versions: the root says it is
+/// Debian, the date it was taken at and the profile's packages, its own sources name no build folder, and the same
+/// sha256 comes out of two builds.
 #[test]
-#[ignore = "needs mmdebstrap, apt, dpkg and the network on the host"]
+#[ignore = "builds for real: needs the network and user namespaces"]
 fn a_real_build_leaves_a_debian_root_the_same_bytes_twice() {
     let out = scratch("rootfs-deb-real");
     let _ = std::fs::remove_dir_all(&out);
@@ -134,17 +138,46 @@ fn a_real_build_leaves_a_debian_root_the_same_bytes_twice() {
         // debugfs cat does not follow links: /etc/os-release is a link to ../usr/lib/os-release (os-release(5); CI run 46807935667, which failed on the link)
         ("/usr/lib/os-release", "ID=debian"),
         ("/var/lib/dpkg/status", "Package: openssh-server"),
+        ("/usr/share/osfact/packages", "date 20261218T000000Z\n"),
+        (
+            "/etc/apt/sources.list",
+            "deb http://deb.debian.org/debian trixie main non-free-firmware\n",
+        ),
     ] {
-        let said = Command::new("debugfs")
-            .args(["-R", &format!("cat {file}")])
-            .arg(out.join("rootfs.img"))
-            .output()
-            .expect("debugfs runs");
-        assert!(
-            String::from_utf8_lossy(&said.stdout).contains(want),
-            "{file}"
-        );
+        assert!(in_image(&out, file).contains(want), "{file}");
     }
+    assert!(!in_image(&out, "/etc/apt/sources.list").contains("copy:"));
+    names_no_machine(&out);
+}
+
+/// openssh-server's postinst makes host keys for the machine it runs on, and the install a machine id: the root holds
+/// neither, so each device makes its own at its first boot (`made_at_first_boot`, `per_machine`).
+fn names_no_machine(out: &Path) {
+    let ssh = debugfs(out, "ls -p /etc/ssh");
+    assert!(
+        ssh.contains("/sshd_config/") && !ssh.contains("ssh_host_"),
+        "{ssh}"
+    );
+    // the inode's own size, on the line that says its owner; a file that is not there has none
+    let id = debugfs(out, "stat /etc/machine-id");
+    assert!(
+        id.lines()
+            .any(|l| l.starts_with("User:") && l.trim_end().ends_with("Size: 0")),
+        "{id}"
+    );
+}
+
+fn in_image(out: &Path, file: &str) -> String {
+    debugfs(out, &format!("cat {file}"))
+}
+
+fn debugfs(out: &Path, request: &str) -> String {
+    let said = Command::new("debugfs")
+        .args(["-R", request])
+        .arg(out.join("rootfs.img"))
+        .output()
+        .expect("debugfs runs");
+    String::from_utf8_lossy(&said.stdout).into_owned()
 }
 
 #[test]
@@ -159,8 +192,8 @@ fn what_the_deb_adapter_cannot_do_is_refused_by_name() {
     let p = profile();
     assert_eq!(
         Deb.fetches(&p, host, host).unwrap().len(),
-        1,
-        "only the keyring"
+        22,
+        "the keyring and the tool folder"
     );
     // a profile with no emulator for the other machine kind: refused naming both
     let mut bare = profile();
@@ -192,13 +225,18 @@ fn what_the_deb_adapter_cannot_do_is_refused_by_name() {
 fn a_foreign_root_fetches_the_emulator_deb_from_the_pool_and_unpacks_it_as_a_deb() {
     let p = profile();
     let got = Deb.fetches(&p, "x86_64", "aarch64").expect("fetches");
-    assert_eq!(got.len(), 2, "the keyring and the emulator");
+    assert_eq!(
+        got.len(),
+        23,
+        "the keyring, the emulator and the tool folder"
+    );
     let f = &got[1];
     assert_eq!(f.package, "qemu-user");
     assert_eq!(f.file, "qemu-user_10.0.13+ds-0+deb13u1_amd64.deb");
+    // from the tools' dated archive, where the pinned file stays
     assert_eq!(
         f.url,
-        "https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_amd64.deb"
+        "https://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_amd64.deb"
     );
     assert_eq!(f.into, "emulator");
     assert_eq!(f.archive, osfact::pkgformat::Archive::Deb);
@@ -214,20 +252,22 @@ fn a_foreign_root_fetches_the_emulator_deb_from_the_pool_and_unpacks_it_as_a_deb
 }
 
 #[test]
-fn a_native_root_fetches_only_the_keyring_and_a_foreign_one_skips_the_hosts_qemu_check() {
+fn a_native_root_fetches_no_emulator_and_a_foreign_one_skips_the_hosts_qemu_check() {
     let p = profile();
-    assert_eq!(
-        Deb.fetches(&p, "x86_64", "x86_64").unwrap().len(),
-        1,
-        "a native root fetches the keyring only"
+    assert!(
+        Deb.fetches(&p, "x86_64", "x86_64")
+            .unwrap()
+            .iter()
+            .all(|f| f.package != "qemu-user"),
+        "a native root needs no emulator"
     );
     let tools = Deb.tools(Path::new("/w"));
-    let foreign = common::install_command(&Deb, &p, &tools, "/t", "aarch64");
+    let foreign = common::installer_command(&Deb, &p, &tools, "/t", "aarch64");
     assert!(
         foreign.contains(&"--skip=check/qemu".to_string()),
         "{foreign:?}"
     );
-    let native = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
+    let native = common::installer_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
     assert!(
         !native.iter().any(|a| a.starts_with("--skip")),
         "{native:?}"
@@ -264,38 +304,143 @@ fn a_dry_run_of_a_foreign_deb_root_downloads_unpacks_and_registers_the_emulator(
     }
 }
 
-/// The real foreign build (item osfact-root-deb, the walleye machine kind on any host): mmdebstrap's second stage runs
-/// the arm64 packages' scripts under the pinned emulator registered in the build's namespace. Needs what the native
-/// real build needs and a kernel whose namespaces mount binfmt_misc (Linux 6.7 or later); CI job osfact-deb.
+/// The real foreign build (item osfact-root-deb, the walleye machine kind on any host), with named packages of another
+/// suite: mmdebstrap's second stage runs the arm64 packages' scripts under the pinned emulator registered in the
+/// build's namespace (Linux 6.7 or later); forky is forbidden but for the four names, at the same date, and the root
+/// keeps the preferences that say so. The versions say where each came from: forky's four at the versions forky held
+/// at 20261218T000000Z (its Packages of that date), libc6 the release's 2.41, not forky's 2.43. CI job osfact-deb.
 #[test]
-#[ignore = "needs mmdebstrap, apt, dpkg, the network and a kernel with binfmt_misc in namespaces"]
+#[ignore = "builds for real: needs the network, user namespaces and binfmt_misc in them"]
 fn a_real_aarch64_build_runs_the_scripts_under_the_emulator_and_is_the_same_bytes_twice() {
     let out = scratch("rootfs-deb-real-aarch64");
     let _ = std::fs::remove_dir_all(&out);
-    let run = Command::new(env!("CARGO_BIN_EXE_osfact"))
-        .args(["rootfs", "now", "--distro"])
-        .arg(common::distribution_file("debian"))
-        .args(["--arch", "aarch64", "--out"])
-        .arg(&out)
-        .output()
-        .expect("osfact runs");
+    let distro = scratch("rootfs-deb-forky.toml");
+    std::fs::write(
+        &distro,
+        with_names(&["rmtfs", "tqftpserv", "iio-sensor-proxy"])
+            + "\n[[from_suite]]\nsuite = \"forky\"\ncomponents = [\"main\"]\nonly = [\"rmtfs\", \"tqftpserv\", \"iio-sensor-proxy\", \"libssc2\"]\n",
+    )
+    .expect("the distribution with forky's packages");
+    let run = rootfs_now(&distro, "aarch64", &out);
+    let _ = std::fs::remove_file(&distro);
     assert!(
         run.status.success(),
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
     assert!(String::from_utf8_lossy(&run.stdout).contains("built twice: equal"));
-    let said = Command::new("debugfs")
-        .args(["-R", "cat /var/lib/dpkg/status"])
-        .arg(out.join("rootfs.img"))
-        .output()
-        .expect("debugfs runs");
-    let status = String::from_utf8_lossy(&said.stdout);
-    assert!(status.contains("Package: openssh-server"), "dpkg status");
+    let held = in_image(&out, "/usr/share/osfact/packages");
+    for version in [
+        "package rmtfs 1.3-1\n",
+        "package tqftpserv 1.3-1\n",
+        "package iio-sensor-proxy 3.9-1\n",
+        "package libssc2 0.4.4-2.1\n",
+        "package libc6 2.41-",
+        "package openssh-server ",
+    ] {
+        assert!(held.contains(version), "{version}: {held}");
+    }
     assert!(
-        status.contains("Architecture: arm64"),
+        in_image(&out, "/var/lib/dpkg/status").contains("Architecture: arm64"),
         "the packages are arm64"
     );
+    assert!(in_image(&out, "/etc/apt/preferences.d/osfact-suites").contains("Pin-Priority: -1"));
+    names_no_machine(&out);
+}
+
+/// The shipped distribution file with NAMES among its packages.
+fn with_names(names: &[&str]) -> String {
+    let shipped =
+        std::fs::read_to_string(common::distribution_file("debian")).expect("distribution");
+    let names: String = names.iter().map(|n| format!(", \"{n}\"")).collect();
+    let with = shipped.replacen("\"e2fsprogs\"]", &format!("\"e2fsprogs\"{names}]"), 1);
+    assert_ne!(with, shipped, "the package list was found");
+    with
+}
+
+fn rootfs_now(distro: &Path, arch: &str, out: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(["rootfs", "now", "--distro"])
+        .arg(distro)
+        .args(["--arch", arch, "--out"])
+        .arg(out)
+        .output()
+        .expect("osfact runs")
+}
+
+/// A build that fails says why and leaves no folder of the namespace's ids: the caller removes its OUT.
+#[test]
+#[ignore = "builds the tool folder for real: needs the network and user namespaces"]
+fn a_real_build_that_fails_leaves_nothing_its_caller_cannot_remove() {
+    let out = scratch("rootfs-deb-real-failed");
+    let _ = std::fs::remove_dir_all(&out);
+    let distro = scratch("rootfs-deb-failed.toml");
+    std::fs::write(&distro, with_names(&["no-such-package-of-osfact"])).expect("written");
+    let run = rootfs_now(&distro, std::env::consts::ARCH, &out);
+    let _ = std::fs::remove_file(&distro);
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        !run.status.success() && said.contains("no source gives no-such-package-of-osfact"),
+        "{said}"
+    );
+    for left in ["work/tool-root", "work/tree-1"] {
+        assert!(!out.join(left).exists(), "{left} is left");
+    }
+    std::fs::remove_dir_all(&out).expect("the caller removes its OUT");
+}
+
+/// A deb pack made again from its own packages file and kept folder, every address refused: the same root. The device
+/// is google-walleye's declaration with no parts beside it.
+#[test]
+#[ignore = "builds for real: the first pack needs the network; user namespaces, binfmt_misc, mke2fs, gzip"]
+fn a_real_pack_from_a_kept_folder_is_the_same_bytes_with_no_network() {
+    let dir = common::packing::scratch("deb-kept-real");
+    let device = dir.join("device.toml");
+    std::fs::copy(common::packing::device(), &device).expect("the declaration alone");
+    let built = common::packing::built(&dir);
+    let pack = |out: &str, extra: &[&std::ffi::OsStr], proxy: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_osfact"));
+        command
+            .args(["pack", "now", "--device"])
+            .arg(&device)
+            .arg("--distro")
+            .arg(common::distribution_file("debian"))
+            .arg("--built")
+            .arg(&built)
+            .arg("--out")
+            .arg(dir.join(out))
+            .args(extra);
+        if let Some(proxy) = proxy {
+            command.env("https_proxy", proxy).env("http_proxy", proxy);
+        }
+        let run = command.output().expect("osfact runs");
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    };
+    pack("one", &[], None);
+    let (packages, folder) = (dir.join("one/packages"), dir.join("one/kept"));
+    pack(
+        "two",
+        &[
+            "--pins".as_ref(),
+            packages.as_os_str(),
+            "--kept".as_ref(),
+            folder.as_os_str(),
+        ],
+        // a proxy that answers nothing: whatever asked for a file would fail
+        Some("http://127.0.0.1:9"),
+    );
+    for image in ["rootfs.img", "root.tar.gz", "packages"] {
+        assert_eq!(
+            common::packing::sha256(&dir.join("one").join(image)),
+            common::packing::sha256(&dir.join("two").join(image)),
+            "{image}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // Item osfact-systemd-root-first-boot-applies-presets: after the profile's files are written, the build applies the

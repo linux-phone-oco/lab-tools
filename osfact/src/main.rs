@@ -383,6 +383,7 @@ fn pack(r: &Resolution) -> Result<(), String> {
         with: with_list(Contract::WITH.get_from(r)),
         pins: Contract::PINS.get_from(r).map(Into::into),
         kept: Contract::KEPT.get_from(r).map(Into::into),
+        kept_tools: Contract::KEPT_TOOLS.get_from(r).unwrap_or(false),
         image: Contract::IMAGE.get_from(r),
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
         size_mib: Contract::SIZE_MIB
@@ -421,6 +422,7 @@ fn rootfs(r: &Resolution) -> Result<(), String> {
             .ok_or("rootfs needs --size-mib (declared with a default)")?,
         dry_run: Contract::DRY_RUN.get_from(r).unwrap_or(false),
         kept: None,
+        kept_tools: false,
     };
     osfact::rootfs::make(&request)?;
     osfact::rootfs::keep(&request)

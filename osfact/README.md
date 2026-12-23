@@ -13,6 +13,36 @@ and its own docs folder (`docs/`). Why it is so, and when it leaves for its own 
 | `tests/fixtures/` | google-walleye's declaration and its `parts/`, the commons' part, the distribution files the root-build tests read (alpine, debian, alpine-scripts; walleye's profile of today, the one that carries a device's and a lab's values), and `plans/` (install.toml cases, each refused one named so), the tests' inputs |
 | `docs/` | osfact's own docs: its shape, boundary and way out, and the design of what it reads |
 
+## A deb root
+
+A deb root is made by `mmdebstrap`, which needs apt, dpkg and Perl, so osfact brings a small system of the
+distribution's own and runs it in there, in the user namespace every root is built in. The host needs user namespaces,
+`ar`, `tar`, `xz`, `curl` and `mke2fs`, and no apt, dpkg, mmdebstrap or docker. A distribution file says (the
+reference, `distributions/debian/distribution.toml`, is one that does):
+
+| key | what it says | renewed by |
+|---|---|---|
+| `[snapshot]` `url`, `date` | the archive as it stood at one moment: where the root's packages are taken from. The one place the date is said | writing a newer date |
+| `[tools]` `arch`, `mirror`, `base`, `packages` | the tool folder: a base system and the packages added to it, one line a file with its sha256; `mirror` is the tools' own dated archive (the keys package and the emulator come from it too) | a newer date in `mirror`, then for each line the `Filename:` and `SHA256:` of the package's stanza in that archive's `Packages` (the security archive's where it holds a newer one); a missing dependency is named by the build (`apt-get check`) |
+| `[distro]` `mirror` | the distribution's real server: what the finished root's own `sources.list` names | - |
+| `[[release_suite]]` `suffix`, `mirror`, `snapshot` | the release's other suites (`trixie-updates`, `trixie-security`), taken whole beside it at the same date, and named in the root's sources. Without one for `security` the build says so at its end | - |
+| `[[from_suite]]` `suite`, `components`, `only` | another suite of the same archive at the same date, forbidden but for the names in `only`, at the build and on the device (the root keeps the preferences file). `only` cannot be left out. A dependency only that suite can meet stops the build | - |
+
+Name another suite by its codename (`forky`), not by `testing`, which moves on to the next release. On the device,
+`apt upgrade` takes the named packages from forky alone, whatever trixie holds: a fix that trixie or its security suite
+makes for one of them is not taken, and forky's own comes when forky has it. One that needs forky's libc is held back.
+Everything else follows trixie.
+
+A `[[repository]]` is one of our own, with its own key, never a suite of the distribution's archive (that is refused,
+at the archive's dated addresses too). Its index is read as `dists/SUITE/COMPONENT/binary-ARCH/Packages.xz`, which
+`InRelease` must list: a repository that publishes only `Packages.gz` cannot be used.
+
+Before anything is installed, apt lists the whole root (the essential set, apt, the required set and the composition's
+packages) from the signed indexes: every name no source gives and every dependency none can meet are named at once.
+Each file is fetched once for the pack's two builds, held to the sha256 the signed index says, and kept (`OUT/kept`,
+`docs/README.md`), so the root can be made again with no network. Proof: `tests/deb_dated_root.rs`,
+`tests/rootfs_deb.rs` (its ignored builds are the real ones).
+
 ## Asking osfact what an image holds
 
 osfact models the composition of one device, one distribution and parts: which parts are taken (needs first), each

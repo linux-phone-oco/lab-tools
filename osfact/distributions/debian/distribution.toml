@@ -1,13 +1,16 @@
 #:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
 # Debian as a distribution file. Its [distro] is the second distro's profile of tests/fixtures/distros/debian.toml
-# (the deb adapter, src/deb.rs, makes its root tree by mmdebstrap: item osfact-root-deb). What lpoco-layer reads from it is [package]: how a deb writes a dependency bound, the
+# (the deb adapter, src/deb.rs, makes its root tree by mmdebstrap in the small system [tools] pins, from the archive as
+# of [snapshot] date). What lpoco-layer reads from it is [package]: how a deb writes a dependency bound, the
 # packages whose tools write a phone's boot image, its export target (decision
 # 2026-12-01-osfact-package-format-differences-are-data; sources: layer/tests/pack.rs, the dependency forms of a deb).
 [distro]
 name = "debian"
 format = "deb"
 release = "trixie"
-mirror = "https://deb.debian.org/debian"
+# Debian's real server: what a finished root's own sources.list names. http, as Debian's own images name it: apt holds
+# every index to the archive's signature, and a minbase root has no ca-certificates to read https with.
+mirror = "http://deb.debian.org/debian"
 repositories = ["main", "non-free-firmware"]
 init = "systemd"
 packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
@@ -26,6 +29,36 @@ made_at_first_boot = [
   "etc/ssh/ssh_host_ed25519_key", "etc/ssh/ssh_host_ed25519_key.pub",
   "etc/ssh/ssh_host_rsa_key", "etc/ssh/ssh_host_rsa_key.pub",
 ]
+
+# Where a root's packages come from: the archive as it stood at one moment, which snapshot.debian.org keeps for every
+# day. The one place the date is said: the root says it too (usr/share/osfact/packages), and a pack given that file
+# takes its date and its versions. To renew the root, write a newer date.
+[snapshot]
+url = "https://snapshot.debian.org/archive/debian"
+date = "20261218T000000Z"
+
+# The release's other suites, each named by what follows the release and its hyphen, taken whole beside it: by the
+# build at the date above, and by the root's own apt. A root holds its security fixes and updates as of that date.
+[[release_suite]]
+suffix = "updates"
+
+[[release_suite]]
+suffix = "security"
+mirror = "http://security.debian.org/debian-security"
+snapshot = "https://snapshot.debian.org/archive/debian-security"
+
+# Packages of another suite of the archive, at the same date: everything in the suite is forbidden but the names in
+# `only`, at the build and on the device, so a dependency only it can meet stops the build. Name it by its codename:
+# `testing` moves on to the next release. For example:
+#
+#   [[from_suite]]
+#   suite = "forky"
+#   components = ["main"]
+#   only = ["rmtfs", "tqftpserv", "iio-sensor-proxy", "libssc2"]
+#
+# `apt upgrade` on the device then takes those names from forky alone, whatever the release holds: a fix the release or
+# its security suite makes for one of them is not taken. One that needs forky's libc is held back. Everything else
+# follows the release.
 
 # deb's bare < and > mean <= and >=: its strict forms are << and >> (Debian policy 7.1)
 [package]
@@ -75,7 +108,7 @@ sha256 = "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac"
 # The user-mode emulator the scripts of an aarch64 root run under on another machine kind: Debian's qemu-user, static
 # binaries (usr/bin/qemu-aarch64), a .deb of the pool for the host's machine kind. Version and sha256: the stanza of
 # dists/trixie/main/binary-amd64/Packages.xz, read 2026-12-02; the epoch (1:) is left out of the file name.
-# (a mirror's pool keeps the current revision: a moved one is a failed download, caught by the pin)
+# (fetched, as the keys package is, from [tools] mirror, a dated archive, where the pinned file stays)
 [[pin]]
 name = "qemu-user"
 version = "1:10.0.13+ds-0+deb13u1"
@@ -87,3 +120,37 @@ package = "qemu-user"
 repository = "main"
 program = "usr/bin/qemu-aarch64"
 source = "qemu"
+
+# The small system mmdebstrap runs in, unpacked under the build's own folder: the host needs no apt, dpkg,
+# mmdebstrap or docker. The base is the official trixie-slim amd64 layer (debuerreotype/docker-debian-artifacts);
+# the packages are what mmdebstrap, its Perl and the Python it needs add to it. To renew, raise the date of
+# `mirror` (the keys package and the emulator above come from it too) and, for each line, take `Filename:` and
+# `SHA256:` of the package's stanza in dists/trixie/main/binary-amd64/Packages.xz there, or of the security archive's
+# trixie-security where it holds a newer one (the base of that date and these packages did, at 20261218T000000Z);
+# the build's `apt-get check` names a dependency the list is missing.
+[tools]
+arch = "x86_64"
+mirror = "https://snapshot.debian.org/archive/debian/20261218T000000Z"
+base = { url = "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/487d9833dca11a746bb161bf9c7d7277a17c41b3/trixie/slim/oci/blobs/rootfs.tar.gz", sha256 = "95e67d9a68c49a4851abf3fb57c4ce47e2062edebb16dd0a4bd711b40f37a13b" }
+packages = [
+  { file = "pool/main/e/expat/libexpat1_2.9.0-1~deb13u1_amd64.deb", sha256 = "feff874772cae904ae4d24e917b35664952bec4b4ae9100a4edda5a7fa746832" },
+  { file = "pool/main/g/gdbm/libgdbm6t64_1.24-2_amd64.deb", sha256 = "e7b42c68c391e278733adb3c1efdacd24d660862bd7bac0efbc10a91e5696dfc" },
+  { file = "pool/main/g/gdbm/libgdbm-compat4t64_1.24-2_amd64.deb", sha256 = "2cbd43cf2dfbf57ff48188b5d79d29cf7ea8f0dedaa61ab0bcc02eceff50ea01" },
+  { file = "pool/main/libf/libffi/libffi8_3.4.8-2_amd64.deb", sha256 = "0ebdc340de33333639c3c63874cd4b15ac2e83dfa1ef3053b7eefaf4919f4f68" },
+  { file = "pool/main/m/media-types/media-types_13.0.0_all.deb", sha256 = "0788e4b0b72db1bcf74a19cb24c3511e7770ad0b341f0f30e361701c3072f53e" },
+  { file = "pool/main/m/mmdebstrap/mmdebstrap_1.5.7-1+deb13u1_all.deb", sha256 = "df731ee92b0ad40f9618b8b1c98c2e90635224f6b21c0905dab65ca099c8fe14" },
+  { file = "pool/main/n/ncurses/libncursesw6_6.5+20250216-2_amd64.deb", sha256 = "47baa2e11579583654583a066b69bd5a5d2f22423081f707ed6c0c3ba6d538b7" },
+  { file = "pool/main/n/netbase/netbase_6.5_all.deb", sha256 = "76bafa92947ebd37b0a6f9ec6570412041f56edebc1c66d323731216d318471e" },
+  { file = "pool/main/p/perl/libperl5.40_5.40.1-6+deb13u1_amd64.deb", sha256 = "e44777ff47ad248d1debd57e1f96ab5e89061a341008ae39880ba3b5fc15f273" },
+  { file = "pool/main/p/perl/perl_5.40.1-6+deb13u1_amd64.deb", sha256 = "ef145c247787d6f40dcdefd5b417502484827cde0d555998c17fd5b27ec1e1dd" },
+  { file = "pool/main/p/perl/perl-modules-5.40_5.40.1-6+deb13u1_all.deb", sha256 = "4c46cdd8f3135aa1c95f07e817f8e5d9be590687441ac1c27e3a8c49400f35ce" },
+  { file = "pool/main/p/python3.13/libpython3.13-minimal_3.13.5-2+deb13u5_amd64.deb", sha256 = "a4aa6a9a8c77f87bfe545e1d14ec42c001d189ace90e3aa75deec882b39dee49" },
+  { file = "pool/main/p/python3.13/libpython3.13-stdlib_3.13.5-2+deb13u5_amd64.deb", sha256 = "db161322a3481d2c0c3b9a3b9a03c3ab0e2b1718f54b88755fb4a3f939165b84" },
+  { file = "pool/main/p/python3.13/python3.13_3.13.5-2+deb13u5_amd64.deb", sha256 = "460c1fd72845516ac3ce9d1686916f3ab2e4c86f8a9746e14d26243a47e2b98d" },
+  { file = "pool/main/p/python3.13/python3.13-minimal_3.13.5-2+deb13u5_amd64.deb", sha256 = "c1fda9e7b1bf15b2fa75a238d8a8710e142fe14c722fc650c5fc614f078c9073" },
+  { file = "pool/main/p/python3-defaults/libpython3-stdlib_3.13.5-1_amd64.deb", sha256 = "7e142ed64a81ccdd39714f213467bd365736ef341adb2be11be981f638b9175f" },
+  { file = "pool/main/p/python3-defaults/python3_3.13.5-1_amd64.deb", sha256 = "c1388174dc7140e6c19a6dd39f8a0dcb38a835cd66c65644e0dded43d5223cb0" },
+  { file = "pool/main/p/python3-defaults/python3-minimal_3.13.5-1_amd64.deb", sha256 = "a5d2371bebf3689f676e3f3bae800371bcc4392a8a51269e23d528249b399615" },
+  { file = "pool/main/r/readline/libreadline8t64_8.2-6_amd64.deb", sha256 = "eeadf2b5e755c9f183883feea2d9b5b28560284275d5f54d3e55d0923b1d0967" },
+  { file = "pool/main/r/readline/readline-common_8.2-6_all.deb", sha256 = "f77e8aa0bf0de618f11cb0b21658a4ed60f177d63b3cf26d7fc3706b6d0eaaa9" },
+]

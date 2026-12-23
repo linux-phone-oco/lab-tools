@@ -46,6 +46,164 @@ pub struct Profile {
     /// kept in a distribution's own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<crate::pinned::PackageVersion>,
+    /// deb: the archive as it stood at one date, which a root is built from and pinned to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<Snapshot>,
+    /// deb: the small system the package tool runs in, so the host needs none of the distribution's tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<ToolFolder>,
+    /// deb: the release's other suites, taken whole beside it (its updates, its security fixes): by the build at the
+    /// snapshot's date, and by the finished root's apt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_suite: Vec<ReleaseSuite>,
+    /// deb: other suites of the same archive, each taken for the packages it names and no other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_suite: Vec<FromSuite>,
+}
+
+/// `[[release_suite]]`: a suite of the release itself, `RELEASE-SUFFIX`, with the release's components. It names a
+/// suffix only, so it can name no other release.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseSuite {
+    /// What follows the release and its hyphen (`updates`, `security`).
+    pub suffix: String,
+    /// The real server a root's own sources name for it, where it is not `[distro] mirror`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<String>,
+    /// The service that keeps every state of its archive (https), where it is not `[snapshot] url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<String>,
+}
+
+/// `[[from_suite]]`: another suite of the distribution's own archive, at the same date. Everything in it is forbidden
+/// but the names in `only`, at the build and on the device, so a dependency only it can meet stops the build.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FromSuite {
+    /// Its name, best its codename: a codename stays on one release, a name like `testing` moves to the next.
+    pub suite: String,
+    pub components: Vec<String>,
+    #[schemars(with = "Vec<String>", length(min = 1))]
+    pub only: Only,
+}
+
+/// The names a suite gives, at least one: a suite cannot be taken whole this way.
+#[derive(Deserialize, Serialize, Debug, Clone)]
+#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+pub struct Only(Vec<String>);
+
+impl Only {
+    pub fn names(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<String>> for Only {
+    type Error = &'static str;
+    fn try_from(names: Vec<String>) -> Result<Only, Self::Error> {
+        if names.is_empty() {
+            return Err("only names at least one package");
+        }
+        Ok(Only(names))
+    }
+}
+
+impl From<Only> for Vec<String> {
+    fn from(only: Only) -> Vec<String> {
+        only.0
+    }
+}
+
+/// `[snapshot]`: the distribution's archive as it was at one moment.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
+    /// The service that keeps every state of the archive (https): below it, one folder for each date.
+    pub url: String,
+    /// The date the root's packages are taken at (`YYYYMMDDTHHMMSSZ`): the one place it is said. A pack given the
+    /// packages file of an earlier one takes that file's date.
+    pub date: String,
+}
+
+impl Snapshot {
+    /// The archive as it was at the date: what `dists/` and `pool/` are below.
+    pub fn archive(&self) -> String {
+        format!("{}/{}", self.url, self.date)
+    }
+}
+
+/// Whether TEXT is a date as `[snapshot]` and a packages file say it (`YYYYMMDDTHHMMSSZ`).
+pub fn check_date(text: &str) -> Result<(), String> {
+    let formed = text.len() == 16
+        && text.bytes().enumerate().all(|(at, byte)| match at {
+            8 => byte == b'T',
+            15 => byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        });
+    formed
+        .then_some(())
+        .ok_or_else(|| format!("{text:?} is not a date as YYYYMMDDTHHMMSSZ"))
+}
+
+/// `[tools]`: a base system and the packages added to it, each file pinned by its sha256.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolFolder {
+    /// The machine kind the tool folder's programs run on (the host's, as `--arch` spells one).
+    pub arch: String,
+    /// The archive the tool packages, the keys package and the emulator are fetched from (https): a dated one, so the
+    /// pinned files stay there. Its date is this list's, not the root's.
+    pub mirror: String,
+    pub base: ToolBase,
+    /// The packages added to the base, one a line.
+    pub packages: Vec<ToolFile>,
+}
+
+/// The base system of a tool folder, a gzip tar of its tree.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolBase {
+    pub url: String,
+    pub sha256: String,
+}
+
+/// One package file added to the base.
+#[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolFile {
+    /// Its path below the tools' mirror, as the archive's index says it (`Filename:`): the name in it holds the
+    /// package and its version (`pool/.../NAME_VERSION_ARCH.deb`).
+    pub file: String,
+    pub sha256: String,
+}
+
+impl ToolFolder {
+    /// Refuses an address that is not https, a path that is none below the mirror and a sum that is no sha256.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        for url in [&self.mirror, &self.base.url] {
+            if !url.starts_with("https://") {
+                return Err(format!("[tools] {url} is not https"));
+            }
+        }
+        for file in &self.packages {
+            if !crate::root_links::plain(&file.file) {
+                return Err(format!(
+                    "[tools] {:?} is not a path below the mirror",
+                    file.file
+                ));
+            }
+        }
+        let sums =
+            std::iter::once(&self.base.sha256).chain(self.packages.iter().map(|f| &f.sha256));
+        for sum in sums {
+            let hex = |c| matches!(c, '0'..='9' | 'a'..='f');
+            if sum.len() != 64 || !sum.chars().all(hex) {
+                return Err(format!("[tools] {sum:?} is not a sha256"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `[package]`: the per-format words of the distribution's packages.
@@ -564,6 +722,7 @@ pub fn read(text: &str) -> Result<Profile, String> {
         r.check(&profile.distro.format)
             .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     }
+    check_dated(&profile).map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     for p in &profile.pin {
         if let Some(kept) = p.kept.as_deref().filter(|k| !k.starts_with("https://")) {
             return Err(format!(
@@ -581,6 +740,77 @@ pub fn read(text: &str) -> Result<Profile, String> {
     crate::initsys::for_init(&profile.distro.init)
         .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     Ok(profile)
+}
+
+/// `[snapshot]`, `[tools]`, `[[release_suite]]` and `[[from_suite]]`, each well formed; they are a deb distribution's
+/// alone. Whether a deb distribution says them is asked by the root build: reading it for its packages' words needs
+/// none. A `[[repository]]` is one with a key of its own, never a suite of the distribution's archive.
+fn check_dated(profile: &Profile) -> Result<(), String> {
+    let said = profile.snapshot.is_some()
+        || profile.tools.is_some()
+        || !profile.release_suite.is_empty()
+        || !profile.from_suite.is_empty();
+    let distro = &profile.distro;
+    if distro.format != "deb" {
+        return said.then_some(()).map_or(Ok(()), |()| {
+            Err(format!(
+                "[snapshot], [tools], [[release_suite]] and [[from_suite]] are a deb distribution's; this one is {}",
+                distro.format
+            ))
+        });
+    }
+    if let Some(snapshot) = &profile.snapshot {
+        check_date(&snapshot.date).map_err(|e| format!("[snapshot] date: {e}"))?;
+    }
+    let suites = profile.release_suite.iter();
+    let snapshots = suites.filter_map(|s| s.snapshot.as_ref());
+    let dated = profile.snapshot.iter().map(|s| &s.url).chain(snapshots);
+    for url in dated.clone() {
+        if !url.starts_with("https://") {
+            return Err(format!("the dated archive {url} is not https"));
+        }
+    }
+    for named in &profile.from_suite {
+        let release = &distro.release;
+        let of_the_release =
+            named.suite == *release || named.suite.starts_with(&format!("{release}-"));
+        if of_the_release || named.suite.is_empty() || named.components.is_empty() {
+            return Err(format!(
+                "[[from_suite]] {:?}: another suite than {release}'s own, with its components",
+                named.suite
+            ));
+        }
+    }
+    // whatever the scheme: the same server's suite under another address is still the archive's, and so is any date of
+    // the dated archive
+    let place = |url: &str| {
+        url.split_once("://")
+            .map_or(url, |(_, at)| at)
+            .trim_end_matches('/')
+            .to_string()
+    };
+    let mirrors = profile
+        .release_suite
+        .iter()
+        .filter_map(|s| s.mirror.as_ref());
+    let archive: Vec<String> = std::iter::once(&distro.mirror)
+        .chain(mirrors)
+        .chain(dated)
+        .map(|url| place(url))
+        .collect();
+    let of_the_archive = |url: &str| {
+        let at = place(url);
+        archive
+            .iter()
+            .any(|a| at == *a || at.starts_with(&format!("{a}/")))
+    };
+    if let Some(r) = profile.repository.iter().find(|r| of_the_archive(&r.url)) {
+        return Err(format!(
+            "repository {}: a suite of the distribution's own archive is a [[release_suite]] or a [[from_suite]]",
+            r.url
+        ));
+    }
+    profile.tools.as_ref().map_or(Ok(()), ToolFolder::check)
 }
 
 /// The profile as the text `read` reads back: what a composed image hands to the root build.
