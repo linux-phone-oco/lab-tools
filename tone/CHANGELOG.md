@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.62.9...lpoco-tone-v0.62.10) - 2026-12-23
+
+### Added
+
+- *(ffs-acm)* restart2 released as a static aarch64 binary with its sha256 ([#867](https://github.com/linux-phone-oco/lab-tools/pull/867))
+
 ## [0.62.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.62.8...lpoco-tone-v0.62.9) - 2026-12-23
 
 ### Added
