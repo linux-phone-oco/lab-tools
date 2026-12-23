@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.1...lpoco-host-v0.65.2) - 2026-12-23
+
+### Added
+
+- *(layer)* pack a device's boot image as its [boot] declares it, and say what a run leaves out ([#902](https://github.com/linux-phone-oco/lab-tools/pull/902))
+
 ## [0.65.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.0...lpoco-host-v0.65.1) - 2026-12-23
 
 ### Fixed
