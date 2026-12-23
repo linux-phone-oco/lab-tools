@@ -218,7 +218,6 @@ impl Device {
         let declared = osfact::install_tables::check(&text).map_err(refused)?;
         osfact::declaration::check(&text).map_err(refused)?;
         // where the two meet: a boot lease (osfact's table) is of one image (the manifest's)
-        // (a lease of the whole device, the previous form, is no image's: it is read as it was, without this check)
         if let Some(install) = &declared.install {
             Manifest::parse(&text)
                 .and_then(|m| m.check_leases(install.lease.by_image()))

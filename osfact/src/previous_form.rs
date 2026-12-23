@@ -9,7 +9,7 @@
 //! and its file after.
 //!
 //! A previous form ends by itself: each names the release that refuses it, and from that release on the reader
-//! refuses it as a form it does not know. Its entry here and its reader are then taken out.
+//! refuses it as a form it does not know. Its entry here and its reader are then taken out. No entry stands now.
 
 /// A form of a declaration's table that a breaking release replaced.
 #[derive(Debug, PartialEq, Eq)]
@@ -21,13 +21,6 @@ pub struct PreviousForm {
     /// The first release of osfact that refuses it, as (major, minor).
     pub refused_from: (u64, u64),
 }
-
-/// `[install.lease]` as one lease of the whole device (osfact 0.38); osfact 0.39 made it one table per image.
-pub const LEASE_OF_THE_DEVICE: PreviousForm = PreviousForm {
-    was: "[install.lease] as one lease of the whole device",
-    now: "[install.lease.IMAGE], one table per image whose init reads the lease: rename the table to the image that reads it, and pack with --image IMAGE",
-    refused_from: (0, 40),
-};
 
 impl PreviousForm {
     /// Whether this release of osfact still reads the form.
