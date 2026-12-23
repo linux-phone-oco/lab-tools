@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.64.2...lpoco-ffs-acm-v0.65.0) - 2026-12-23
+
+### Added
+
+- *(bringup)* [**breaking**] the init hands the phone over to a full root ([#895](https://github.com/linux-phone-oco/lab-tools/pull/895))
+
+### Other
+
+- *(devlab)* the notify test waits for a curl shim that is still open for writing ([#896](https://github.com/linux-phone-oco/lab-tools/pull/896))
+
 ## [0.64.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.64.1...lpoco-ffs-acm-v0.64.2) - 2026-12-23
 
 ### Added
