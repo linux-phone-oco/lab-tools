@@ -3,7 +3,7 @@
 //! a distro profile (its base, package format and package set) and the proven parts - for any distro and any
 //! device, developed from phones first (decision 2026-11-27-osfact-own-rust-in-lab-tools, in the project docs).
 //!
-//! Built so far: `verify` (a built root checked against its composition, read through `root_tree`), `pack` (the three stages joined for one device and one distro), `boot` (the boot-format interface and its android-bootimg adapter, with avb and fdt), `install` (an install.toml read, its commands listed, and run: boot from RAM, push the root compressed, enter it; `device` is the real device it runs on), `rootfs` (a distro profile to a rootless root tree and an ext4 image, built twice and compared; `pkgformat` is its interface, `apk` its first adapter, `deb` its second, `distro` the profile). tests/boundary.rs holds the boundary (no lpoco
+//! Built so far: `verify` (a built root checked against its composition, read through `root_tree`), `pack` (the images of one device and one distro, made), `plan` (how those images reach the device, as `install_tables`, the declaration's [install], says), `digest` (the sha256 of a file), `boot` (the boot-format interface and its android-bootimg adapter, with avb and fdt), `install` (an install.toml read, its commands listed, and run: boot from RAM, push the root compressed, enter it; `device` is the real device it runs on), `rootfs` (a distro profile to a rootless root tree and an ext4 image, built twice and compared; `pkgformat` is its interface, `apk` its first adapter, `deb` its second, `distro` the profile). tests/boundary.rs holds the boundary (no lpoco
 //! crate in this crate's tree); tests/no_names_in_source.rs holds the seams (no distro or device name in src/); the first-pack test is the ignored one in tests/.
 pub mod after_scripts;
 pub mod android_bootimg;
@@ -15,11 +15,13 @@ pub mod composition;
 pub mod deb;
 pub mod declaration;
 pub mod device;
+mod digest;
 pub mod distro;
 pub mod fdt;
 pub mod init;
 pub mod initsys;
 pub mod install;
+pub mod install_tables;
 pub mod layer;
 pub mod lease;
 pub mod log;
@@ -30,6 +32,7 @@ pub mod pack;
 pub mod part;
 pub mod pinned;
 pub mod pkgformat;
+pub mod plan;
 pub mod previous_form;
 pub mod ramdisk;
 pub mod relations;

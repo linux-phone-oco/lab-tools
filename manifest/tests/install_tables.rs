@@ -1,7 +1,8 @@
 //! What osfact owns in a device.toml - [device] arch and serial_env, the [install] tables - lpoco-manifest's reader
 //! keeps unread (decision 2026-11-28-osfact-s-tables-in-device-toml-are-read-and): osfact alone reads and checks
-//! them (`osfact::declaration::check`, called by `lpoco-lab manifest check`), so a key osfact adds after this
-//! release needs no manifest release. The generated schema still embeds osfact's types.
+//! them (`osfact::declaration::check`, and `osfact::install_tables::check` for [install], both called by
+//! `lpoco-lab manifest check`), so a key osfact adds after this release needs no manifest release. The generated
+//! schema still embeds osfact's types.
 
 use lpoco_manifest::{schema, Manifest};
 

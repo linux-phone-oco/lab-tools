@@ -1160,7 +1160,7 @@ fn plan_with_check_from_device_toml(line: &str) -> Result<install::Plan, String>
         boot: ("boot.img".into(), "0".repeat(64)),
         root: ("root.tar.gz".into(), "1".repeat(64)),
     };
-    let text = osfact::pack::plan_text(&declaration, &packed)?;
+    let text = osfact::plan::plan_text(&declaration, &packed)?;
     let w = Work::new("form");
     let text = text
         .replace("boot.img", &format!("{}/boot.img", w.dir.display()))

@@ -19,7 +19,8 @@
 //! The device is a stand-in whose push and whose check take seconds, so the writes beside them are counted.
 
 use osfact::install::{self, Device, Shell, WayBack};
-use osfact::pack::{plan_text, plan_text_for_image, Packed};
+use osfact::pack::Packed;
+use osfact::plan::{plan_text, plan_text_for_image};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -451,13 +452,14 @@ fn a_reach_that_one_lost_write_would_outlast_is_refused() {
 
 #[test]
 fn the_declarations_own_check_refuses_a_lease_that_cannot_be_kept() {
-    let said = osfact::declaration::check(&with_lease(&LEASE.replace("period = 1", "period = 60")))
-        .expect_err("refused");
+    let said =
+        osfact::install_tables::check(&with_lease(&LEASE.replace("period = 1", "period = 60")))
+            .expect_err("refused");
     assert!(
         said.contains("install lease") && said.contains("reach"),
         "{said}"
     );
-    osfact::declaration::check(&with_lease(LEASE)).expect("a lease that can be kept");
+    osfact::install_tables::check(&with_lease(LEASE)).expect("a lease that can be kept");
 }
 
 /// The item's "the plan knows the petter holds the root's mount once entered": the dry run says it, and that the

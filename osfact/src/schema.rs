@@ -2,11 +2,16 @@
 //! types that read or print it - the one source, never written by hand. It is committed in `schema/` (a test holds it
 //! byte-equal to this projection), printed by `osfact schema`, and pinned by each file's `#:schema` header so an editor completes a key and marks an unknown one.
 
+use crate::boot::Boot;
 use crate::composition::Composed;
-use crate::declaration::Declaration;
+use crate::declaration::{Declaration, Identity};
 use crate::distro::Profile;
 use crate::install::Plan;
+use crate::install_tables::InstallTables;
+use crate::layer::Layer;
 use crate::part::Part;
+use schemars::{Schema, SchemaGenerator};
+use serde_json::Value;
 
 /// A kind of file osfact reads, or of data it prints.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,11 +64,38 @@ impl Kind {
     }
 }
 
+/// Every table of a declaration. The two sides of the crate read it apart (`Declaration` what makes the images,
+/// `InstallTables` how they reach the device), so this top joins their schemas: `install` stands after `boot`.
+fn whole_declaration(mut generator: SchemaGenerator) -> Schema {
+    // what stands before [install] is asked for first, so that the definitions keep the file's order
+    generator.subschema_for::<Identity>();
+    generator.subschema_for::<Option<Layer>>();
+    generator.subschema_for::<Option<Boot>>();
+    let mut install = Some(
+        generator
+            .subschema_for::<Option<InstallTables>>()
+            .to_value(),
+    );
+    let mut schema = generator.into_root_schema_for::<Declaration>();
+    let properties = schema
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .expect("a table's schema has properties");
+    for (key, value) in std::mem::take(properties) {
+        let after_boot = key == "boot";
+        properties.insert(key, value);
+        if after_boot {
+            properties.extend(install.take().map(|i| ("install".to_string(), i)));
+        }
+    }
+    schema
+}
+
 /// The JSON Schema (draft-07) of a kind, as pretty JSON with a closing newline.
 pub fn of(kind: Kind) -> String {
     let generator = schemars::generate::SchemaSettings::draft07().into_generator();
     let schema = match kind {
-        Kind::Declaration => generator.into_root_schema_for::<Declaration>(),
+        Kind::Declaration => whole_declaration(generator),
         Kind::Distro => generator.into_root_schema_for::<Profile>(),
         Kind::Install => generator.into_root_schema_for::<Plan>(),
         Kind::Part => generator.into_root_schema_for::<Part>(),

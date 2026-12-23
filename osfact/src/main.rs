@@ -73,8 +73,24 @@ fn compose(r: &Resolution) -> Result<(), String> {
     let Format::Json = Contract::FORMAT
         .get_from(r)
         .ok_or("compose needs --format json (the one form it prints)")?;
-    let composed = osfact::composition::of(&image_request(r, "compose")?)?;
+    let composed = composition_of(&image_request(r, "compose")?)?;
     print!("{}", osfact::composition::json(&composed));
+    Ok(())
+}
+
+/// The composition of what was asked, of a device file whose [install] reads too.
+fn composition_of(
+    request: &osfact::pack::ImageRequest,
+) -> Result<osfact::composition::Composed, String> {
+    install_reads(&request.device_file)?;
+    osfact::composition::of(request)
+}
+
+/// Refuses a device file whose [install] osfact does not read: making images reads none of it, and a command refuses
+/// the whole of a device file. Asked before anything is made of the file.
+fn install_reads(device_file: &std::path::Path) -> Result<(), String> {
+    let file = device_file.display().to_string();
+    osfact::install_tables::check(&read(&file)?).map_err(|e| format!("{file}: {e}"))?;
     Ok(())
 }
 
@@ -114,7 +130,7 @@ fn verify(r: &Resolution) -> Result<(), String> {
 /// distribution; both given is refused, since they could differ.
 fn composition_given(r: &Resolution) -> Result<osfact::composition::Composed, String> {
     let Some(file) = Contract::COMPOSITION.get_from(r) else {
-        return osfact::composition::of(&image_request(r, "verify without --composition")?);
+        return composition_of(&image_request(r, "verify without --composition")?);
     };
     let composes = [
         Contract::DEVICE.get_from(r),
@@ -166,6 +182,7 @@ fn check(r: &Resolution) -> Result<(), String> {
         note(
             &file,
             read(&file).and_then(|t| {
+                osfact::install_tables::check(&t).map_err(|e| format!("{file}: {e}"))?;
                 osfact::relations::declaration(
                     &file,
                     &t,
@@ -192,7 +209,7 @@ fn check(r: &Resolution) -> Result<(), String> {
     if let Some(file) = plan {
         note(
             &file,
-            read(&file).and_then(|t| osfact::relations::plan(&file, &t)),
+            read(&file).and_then(|t| osfact::plan::plan(&file, &t)),
         );
     }
     if device.is_some() || distro.is_some() || commons.is_some() {
@@ -279,12 +296,14 @@ fn ramdisk(r: &Resolution) -> Result<(), String> {
     let need = |v: Option<String>, flag: &str| v.ok_or(format!("ramdisk needs {flag}"));
     let release = need(Contract::RELEASE.get_from(r), "--release RELEASE")?;
     let out = out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?;
-    let image = osfact::pack::compose_image(&osfact::pack::ImageRequest {
+    let request = osfact::pack::ImageRequest {
         device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
         commons: Contract::COMMONS.get_from(r).map(Into::into),
         with: with_list(Contract::WITH.get_from(r)),
-    })?;
+    };
+    install_reads(&request.device_file)?;
+    let image = osfact::pack::compose_image(&request)?;
     let made = osfact::ramdisk::generate(&image.ramdisk, &release)?;
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     for (name, text) in [
@@ -356,7 +375,7 @@ fn install(r: &Resolution) -> Result<(), String> {
 
 fn pack(r: &Resolution) -> Result<(), String> {
     let need = |v: Option<String>, flag: &str| v.ok_or(format!("pack needs {flag}"));
-    osfact::pack::make(&osfact::pack::Request {
+    let request = osfact::pack::Request {
         device_file: need(Contract::DEVICE.get_from(r), "--device FILE")?.into(),
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
         built: need(Contract::BUILT.get_from(r), "--built DIR")?.into(),
@@ -369,7 +388,12 @@ fn pack(r: &Resolution) -> Result<(), String> {
             .get_from(r)
             .ok_or("pack needs --size-mib (declared with a default)")?,
         dry_run: Contract::DRY_RUN.get_from(r).unwrap_or(false),
-    })
+    };
+    install_reads(&request.device_file)?;
+    let declared = osfact::pack::read_declaration(&request.device_file, request.image.as_deref())?;
+    osfact::plan::before_pack(&request, &declared)?;
+    let packed = osfact::pack::make(&request, &declared)?;
+    osfact::plan::write_plan(&request, &declared, &packed)
 }
 
 /// Inside the namespace the build entered: the tree of the profile with its scripts run, tidied and tarred.

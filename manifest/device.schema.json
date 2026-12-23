@@ -15,7 +15,7 @@
       ]
     },
     "install": {
-      "description": "How osfact's packed root image reaches the booted image's RAM. osfact alone reads and checks it\n(`osfact::declaration::check`): kept here unread, its schema from osfact's own types",
+      "description": "How osfact's packed root image reaches the booted image's RAM. osfact alone reads and checks it\n(`osfact::install_tables::check`): kept here unread, its schema from osfact's own types",
       "anyOf": [
         {
           "$ref": "#/definitions/InstallTables"

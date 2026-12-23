@@ -29,8 +29,8 @@ pub use static_build::{StaticBuild, StaticSource};
 pub struct Manifest {
     pub device: Option<Identity>,
     /// How osfact's packed root image reaches the booted image's RAM. osfact alone reads and checks it
-    /// (`osfact::declaration::check`): kept here unread, its schema from osfact's own types
-    #[schemars(with = "Option<osfact::declaration::InstallTables>")]
+    /// (`osfact::install_tables::check`): kept here unread, its schema from osfact's own types
+    #[schemars(with = "Option<osfact::install_tables::InstallTables>")]
     pub install: Option<toml::Value>,
     /// The parts each distribution's image takes on this device, each with the run that proved it here. osfact alone
     /// reads and checks it (`osfact::declaration::check`): kept here unread, its schema from osfact's own types

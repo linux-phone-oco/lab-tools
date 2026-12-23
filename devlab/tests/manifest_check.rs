@@ -142,6 +142,22 @@ fn a_misspelled_osfact_key_is_refused_through_osfact_naming_it() {
     );
 }
 
+/// The way back is of osfact's [install], which the manifest keeps unread: a key of it spelled wrong is refused,
+/// never read as no way back.
+#[test]
+fn a_misspelled_way_back_key_is_refused_through_osfact_naming_it() {
+    let s = Scratch::new("way-back-bad");
+    let f = s.file(&format!(
+        "{CONNECTED}[install.way_back]\nback_onn = [\"adb\"]\n"
+    ));
+    let (code, out, err) = with_device(&s, &f);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        err.contains("the declaration:") && err.contains("unknown field `back_onn`"),
+        "{err}"
+    );
+}
+
 /// A boot lease is one image's (item install-lease-and-hard-limit-per-image): osfact reads the lease, the manifest
 /// the images, and the check holds the two together. The values are google-walleye-lab's (device.toml at 1e2871e1:
 /// [images.proven-4-lease] and its lease).

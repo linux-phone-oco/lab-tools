@@ -978,7 +978,7 @@ impl<'a> Run<'a> {
 /// The image's length in blocks: the file on this host is the plan's image (its sha256) and a whole number of blocks.
 fn whole_blocks(m: &Image) -> Result<u64, String> {
     let file = std::path::Path::new(&m.file);
-    let here = crate::rootfs::sha256(file)?;
+    let here = crate::digest::sha256(file)?;
     if here != m.sha256 {
         return Err(format!(
             "{} is not the plan's image: its sha256 is {here}, the plan says {}",

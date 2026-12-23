@@ -6,7 +6,8 @@
 
 mod common;
 
-use osfact::relations::{declaration, plan, profile};
+use osfact::plan::plan;
+use osfact::relations::{declaration, profile};
 use std::path::Path;
 
 const DEVICE: &str = include_str!("fixtures/google-walleye/device.toml");

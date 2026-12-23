@@ -12,7 +12,7 @@ use common::phone::{
     hex, switch_root_answer, At, Faults, Stand, Work, NO_INIT_IN_THE_FOREGROUND, OVERLAY_REFUSED,
 };
 use osfact::install;
-use osfact::pack::{steps_plan_text, steps_plan_text_for_image, StepsPlan};
+use osfact::plan::{steps_plan_text, steps_plan_text_for_image, StepsPlan};
 use std::process::Command;
 
 const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");

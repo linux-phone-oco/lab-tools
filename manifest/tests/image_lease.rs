@@ -1,6 +1,6 @@
 //! Item install-lease-and-hard-limit-per-image: a boot lease is one image's (`[install.lease.IMAGE]`, osfact's
 //! table, read by osfact alone), and the image it names is one this manifest declares. The two tables meet here:
-//! osfact gives its leases by image (`osfact::declaration::check`), and the manifest says whether each names one of
+//! osfact gives its leases by image (`osfact::install_tables::check`), and the manifest says whether each names one of
 //! its `[images.NAME]` and whether its hard limit lies past that image's own window.
 //!
 //! Where the values come from: google-walleye-lab's device.toml at 1e2871e1 - [images.proven-4-lease]
@@ -30,7 +30,7 @@ hard_limit = 900
 "#;
 
 fn checked(text: &str) -> Result<(), String> {
-    let declared = osfact::declaration::check(text).expect("osfact reads its tables");
+    let declared = osfact::install_tables::check(text).expect("osfact reads its tables");
     let leases = declared.install.expect("[install]").lease;
     Manifest::parse(text)
         .expect("the manifest reads")
