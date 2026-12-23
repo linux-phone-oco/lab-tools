@@ -1,0 +1,20 @@
+status 0
+--- stdout
+bring the phone to fastboot: if `adb -s {serial} get-state` ends with status 0 (in Android) run `adb -s {serial} reboot bootloader`, then wait for `fastboot -s {serial} getvar product` (until status 0, 60 s); a phone already in fastboot is left
+read the slot the device runs from: `fastboot -s $WALLEYE_SERIAL getvar current-slot` in the bootloader and `adb -s $WALLEYE_SERIAL shell getprop ro.boot.slot_suffix` in Android must name the same slot; {other} is the other one, and nothing is written before the two agree
+write rootfs to system_{other} (android-dd): in Android as root, `adb -s $WALLEYE_SERIAL push /lab/out/rootfs.img /data/local/tmp/rootfs.img`, then one dd of the staged copy to /dev/block/by-name/system_{other}
+read back: the same script reads /dev/block/by-name/system_{other} over the image's length, and its sha256 is 1111111111111111111111111111111111111111111111111111111111111111 or the step fails; the staged copy is removed
+write boot to boot_{other} (fastboot): in the bootloader, `fastboot -s $WALLEYE_SERIAL flash boot_{other} /lab/out/boot.img`
+read back: the device is taken to Android (`fastboot -s $WALLEYE_SERIAL reboot`), where /dev/block/by-name/boot_{other} is read as root over the image's length, and its sha256 is 2222222222222222222222222222222222222222222222222222222222222222 or the step fails
+activate {other} (fastboot): in the bootloader, `fastboot -s $WALLEYE_SERIAL set_active {other}`
+read back: `fastboot -s $WALLEYE_SERIAL getvar current-slot` names {other} or the step fails
+the tries the bootloader gives {other}, said and never judged: `fastboot -s $WALLEYE_SERIAL getvar slot-retry-count:{other}`, `fastboot -s $WALLEYE_SERIAL getvar slot-unbootable:{other}`, `fastboot -s $WALLEYE_SERIAL getvar slot-successful:{other}` (what it does not name is said not known)
+start from {other} with no hand-over (fastboot): in the bootloader, once `fastboot -s $WALLEYE_SERIAL getvar current-slot` names {other}, `fastboot -s $WALLEYE_SERIAL reboot`
+wait for the connection 172.16.43.1:23 (60 s): the image of the slot written answers there
+no hand-over (hand_over = false): no lease is kept, no root is entered and nothing is sent to the started image; it is left to itself
+way back once the device was started from {other}: the start hands nothing over (hand_over = false), so nothing is sent to the started image; the device is brought to its bootloader by hand, and nothing is restarted before the slot is set back
+way back once an activation was sent: in the bootloader, `fastboot -s $WALLEYE_SERIAL set_active THE-SLOT-IT-RAN-FROM`, read back by `fastboot -s $WALLEYE_SERIAL getvar current-slot`, before the restart below
+after the last step: the device stays in the image of the slot written (after = "stay")
+way back: fastboot -s $WALLEYE_SERIAL reboot (wait 240 s for google-walleye)
+way back confirmed by: adb -s {serial} get-state (until it ends with status 0, 240 s)
+--- stderr

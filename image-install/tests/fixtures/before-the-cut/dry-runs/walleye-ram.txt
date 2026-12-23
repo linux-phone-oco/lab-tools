@@ -1,0 +1,6 @@
+status 0
+--- stdout
+fastboot -s $WALLEYE_SERIAL boot boot.img
+after the last step: the device stays in the root (after = "stay")
+way back: fastboot -s $WALLEYE_SERIAL reboot (wait 240 s for google-walleye)
+--- stderr

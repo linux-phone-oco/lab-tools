@@ -1,0 +1,405 @@
+//! A device's declared install steps, carried out (item osfact-carries-out-declared-install-steps; decision
+//! 2026-12-12-ufs-step-2-by-osfact-carrying-out-declared-steps): from walleye's declaration - `[[install.step]]`
+//! rootfs to system_{other} by android-dd, boot to boot_{other} by fastboot, activate {other} - pack makes a plan whose
+//! dry run lists each step with its read-back, and whose run writes only the slot the device is not on, reads every
+//! write back from the device, and sets the slot back when it takes the way back after an activation.
+//! The device here is a stand-in that keeps its partitions and its slot (it is not a phone; a phone's run is its
+//! keeper's: tests/common/phone.rs). What it says of its slot is what a phone said: tests/fixtures/slot (SOURCES.md there).
+
+mod common;
+
+use common::phone::{hex, At, Faults, Stand, Work};
+use image_install::install;
+use image_install::plan::{steps_plan_text, StepsPlan};
+use std::process::Command;
+
+const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");
+
+/// What walleye's declaration gains for its declared steps to be carried out: google-walleye-lab device.toml
+/// [install.from_android] (as it is there) and [procedures.install-rootfs-on-the-pixel-2] stage_dir and by_name.
+const TABLES: &str = r#"
+[install.from_android]
+probe = ["adb", "-s", "{serial}", "get-state"]
+reboot = ["adb", "-s", "{serial}", "reboot", "bootloader"]
+fastboot = ["fastboot", "-s", "{serial}", "getvar", "product"]
+wait = 60
+
+[install.android]
+stage = "/data/local/tmp"
+by_name = "/dev/block/by-name"
+wait = 120
+write_wait = 1800
+"#;
+
+/// The fixture with what the steps need, and - as walleye's own device.toml says it - `after = "way-back"`: a run
+/// that went through takes the phone back to Android.
+fn declaration() -> String {
+    let (head, steps) = FIXTURE
+        .split_once("[[install.step]]")
+        .expect("the fixture declares steps");
+    format!("{head}[install]\nafter = \"way-back\"\n\n[[install.step]]{steps}{TABLES}")
+}
+
+/// The plan pack makes of the declared steps.
+trait Plans {
+    fn plan_text(&self) -> String;
+    fn plan(&self) -> install::Plan;
+}
+
+impl Plans for Work {
+    fn plan_text(&self) -> String {
+        match steps_plan_text(&declaration(), &self.packed()) {
+            Ok(StepsPlan::Plan(text)) => text,
+            other => panic!("pack made no plan of the declared steps: {other:?}"),
+        }
+    }
+
+    fn plan(&self) -> install::Plan {
+        install::read(&self.plan_text()).expect("the plan reads")
+    }
+}
+
+fn run(work: &Work, stand: &mut Stand) -> Result<(), String> {
+    install::run(&work.plan(), stand, &mut |_| {})
+}
+
+#[test]
+fn the_dry_run_lists_each_declared_step_with_its_read_back() {
+    let work = Work::new("dry");
+    let plan = work.dir.join("install-steps.toml");
+    std::fs::write(&plan, work.plan_text()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_image-install"))
+        .args(["run", "now", "--dry-run", "--plan"])
+        .arg(&plan)
+        .output()
+        .expect("image-install runs");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the dry run failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<&str> = said.lines().collect();
+    let at = |needle: &str| {
+        lines
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no line with `{needle}` in:\n{said}"))
+    };
+    let steps = [
+        at("write rootfs to system_{other} (android-dd)"),
+        at("write boot to boot_{other} (fastboot)"),
+        at("activate {other} (fastboot)"),
+    ];
+    assert!(
+        steps.is_sorted(),
+        "the steps are not in their order:\n{said}"
+    );
+    for step in steps {
+        assert!(
+            lines[step + 1].starts_with("read back:"),
+            "no read-back after `{}`:\n{said}",
+            lines[step]
+        );
+    }
+    assert!(lines[at("read the slot")].contains("must name the same slot"));
+    assert!(
+        lines[steps[0] + 1].contains(&hex(&work.rootfs))
+            && lines[steps[1] + 1].contains(&hex(&work.boot)),
+        "a read-back does not name its image's sha256:\n{said}"
+    );
+    assert!(
+        lines[at("way back once an activation was sent")].contains("set_active"),
+        "the way back does not set the slot again:\n{said}"
+    );
+    // walleye's declaration says after = "way-back": a run that went through returns the phone to Android
+    at("after the last step: the way back below is run");
+}
+
+#[test]
+fn a_plan_that_names_a_place_of_no_slot_or_of_a_named_slot_is_refused() {
+    let work = Work::new("places");
+    let text = work.plan_text();
+    assert!(text.contains("to = \"system_{other}\"") && text.contains("to = \"boot_{other}\""));
+    for place in [
+        "system_b",
+        "system_a",
+        "userdata",
+        "boot_{current}",
+        "{other}",
+    ] {
+        let changed = text.replace("system_{other}", place);
+        let why = install::read(&changed)
+            .err()
+            .unwrap_or_else(|| panic!("a plan that writes {place} was read"));
+        assert!(
+            why.contains(place) && why.contains("NAME_{other}"),
+            "the refusal of {place} does not name it: {why}"
+        );
+    }
+    let named = text.replace("activate = \"{other}\"", "activate = \"a\"");
+    assert_ne!(named, text);
+    let why = install::read(&named).err().expect("activate = a was read");
+    assert!(why.contains("only {other}"), "{why}");
+}
+
+#[test]
+fn a_plan_whose_activation_is_not_last_or_that_writes_a_place_twice_is_refused() {
+    let work = Work::new("order");
+    let text = work.plan_text();
+    let twice = text.replace("boot_{other}", "system_{other}");
+    let why = install::read(&twice)
+        .err()
+        .expect("a place written twice was read");
+    assert!(why.contains("written twice"), "{why}");
+    let extra =
+        "\n[[install.slot_step]]\nwrite = \"boot\"\nto = \"vendor_{other}\"\nvia = \"fastboot\"\n";
+    let (head, tail) = text
+        .split_once("\n[install.way_back]")
+        .expect("the plan has a way back");
+    let after = format!("{head}{extra}\n[install.way_back]{tail}");
+    let why = install::read(&after)
+        .err()
+        .expect("a write after the activation was read");
+    assert!(why.contains("only a start follows an activation"), "{why}");
+}
+
+#[test]
+fn the_run_writes_only_the_other_slot_and_reads_every_write_back() {
+    let work = Work::new("run");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    run(&work, &mut phone).unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    // the phone is on b: only a's partitions hold the images, b's are as they were
+    assert_eq!(phone.partitions["system_a"], work.rootfs);
+    assert_eq!(phone.partitions["boot_a"], work.boot);
+    assert_eq!(phone.partitions["system_b"], b"stock system_b");
+    assert_eq!(phone.partitions["boot_b"], b"stock boot_b");
+    assert!(
+        phone.staged.is_empty(),
+        "the staged copy was left on the phone"
+    );
+    // both readings of the slot come before the first write
+    let first_write = phone.pos("push");
+    assert!(phone.pos("getvar current-slot") < first_write);
+    assert!(phone.pos("getprop ro.boot.slot_suffix") < first_write);
+    // the flash, its read-back in Android, then the activation and its read-back
+    let flash = phone.pos("flash boot_a");
+    let activate = phone.pos("set_active a");
+    assert!(first_write < flash && flash < activate, "{}", phone.said());
+    assert!(
+        phone.ops[flash..activate]
+            .iter()
+            .any(|o| o.contains("if=/dev/block/by-name/boot_a")),
+        "the flash was not read back before the activation:\n{}",
+        phone.said()
+    );
+    assert!(phone.ops[activate + 1].contains("getvar current-slot"));
+    // after = way-back: the slot is set back, read back, and the phone is on Android again
+    let back = phone.pos("set_active b");
+    assert!(
+        activate < back && back < phone.pos("back on:"),
+        "{}",
+        phone.said()
+    );
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn a_run_started_in_the_bootloader_reads_the_slot_the_same() {
+    let work = Work::new("from-bootloader");
+    let mut phone = Stand::new(At::Bootloader, Faults::default());
+    run(&work, &mut phone).unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!(phone.partitions["system_a"], work.rootfs);
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn a_plan_that_stays_leaves_the_phone_in_its_bootloader_on_the_slot_written() {
+    let work = Work::new("stay");
+    let text = work.plan_text().replace("after = \"way-back\"\n", "");
+    let plan = install::read(&text).expect("the plan reads");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let mut said = Vec::new();
+    install::run(&plan, &mut phone, &mut |line| said.push(line.to_string()))
+        .unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!((phone.active, phone.at), ('a', At::Bootloader));
+    assert_eq!(phone.set_actives, 1);
+    assert!(
+        said.last()
+            .unwrap()
+            .contains("starts from the slot written next"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn slots_that_disagree_stop_the_run_before_anything_is_written() {
+    let work = Work::new("disagree");
+    let faults = Faults {
+        android_names_the_other_slot: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).expect_err("the run went on");
+    assert!(
+        why.contains("nothing is written while they disagree"),
+        "{why}"
+    );
+    assert_eq!(phone.partitions["system_a"], b"stock system_a");
+    assert_eq!(phone.partitions["boot_a"], b"stock boot_a");
+    assert!(!phone.said().contains("push") && !phone.said().contains("flash"));
+    assert_eq!(phone.at, At::Android, "the phone was not left on Android");
+}
+
+#[test]
+fn a_slot_that_cannot_be_set_back_is_never_restarted_into() {
+    let work = Work::new("no-set-back");
+    let faults = Faults {
+        set_back_does_not_take: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    // every step goes through; after = way-back then has to set the slot again, and cannot
+    let why = run(&work, &mut phone).expect_err("the run said the phone was taken back");
+    assert!(
+        why.contains("the slot was NOT set back")
+            && why.contains("by hand, in the bootloader: fastboot set_active b"),
+        "{why}"
+    );
+    assert!(!why.contains("the device is back"), "{why}");
+    // a restart would start the slot just written: none is sent, the phone waits in its bootloader
+    let set_back = phone
+        .ops
+        .iter()
+        .rposition(|o| o.contains("set_active b"))
+        .unwrap();
+    assert!(
+        !phone.ops[set_back..]
+            .iter()
+            .any(|o| o.contains("reboot") || o.contains("way back") || o.contains("back on")),
+        "something was sent after the slot stayed:\n{}",
+        phone.said()
+    );
+    assert_eq!((phone.active, phone.at), ('a', At::Bootloader));
+}
+
+#[test]
+fn a_phone_found_on_another_slot_than_the_one_read_is_not_written() {
+    let work = Work::new("moved");
+    let faults = Faults {
+        slot_changes_after_reading: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).expect_err("the run went on");
+    assert!(
+        why.contains("slot step 1") && why.contains("was on b at the start: nothing is written"),
+        "{why}"
+    );
+    assert!(!phone.said().contains("push") && !phone.said().contains("flash"));
+    assert!(!phone.said().contains("set_active"), "{}", phone.said());
+    assert_eq!(phone.partitions["system_a"], b"stock system_a");
+}
+
+#[test]
+fn a_plan_whose_image_has_no_sha256_or_that_boots_an_image_too_is_refused() {
+    let work = Work::new("refused");
+    let text = work.plan_text();
+    let upper = text.replace(&hex(&work.rootfs), &hex(&work.rootfs).to_uppercase());
+    assert_ne!(upper, text);
+    let why = install::read(&upper)
+        .err()
+        .expect("an uppercase sha256 was read");
+    assert!(why.contains("not a sha256"), "{why}");
+    let (head, tail) = text
+        .split_once("\n[install.way_back]")
+        .expect("the plan has a way back");
+    let ram = "\n[[install.step]]\ndo = \"boot-from-ram\"\nwrite = \"boot\"\nvia = \"fastboot\"\n";
+    let both = format!("{head}{ram}\n[install.way_back]{tail}");
+    let why = install::read(&both)
+        .err()
+        .expect("a plan of both kinds was read");
+    assert!(
+        why.contains("a plan of slot steps has no step of a boot from RAM"),
+        "{why}"
+    );
+}
+
+#[test]
+fn an_android_that_will_not_be_root_stops_the_run_before_anything_is_written() {
+    let work = Work::new("no-root");
+    let faults = Faults {
+        adbd_will_not_be_root: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).expect_err("the run went on");
+    assert!(why.contains("adb root was refused"), "{why}");
+    assert!(!phone.said().contains("push") && !phone.said().contains("flash"));
+    assert_eq!(phone.partitions["system_a"], b"stock system_a");
+}
+
+#[test]
+fn a_flash_that_reads_back_as_other_bytes_stops_before_the_activation() {
+    let work = Work::new("readback");
+    let faults = Faults {
+        flash_writes_other_bytes: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).expect_err("the run went on");
+    assert!(
+        why.contains("slot step 2") && why.contains("boot_a read back as"),
+        "{why}"
+    );
+    assert!(!phone.said().contains("set_active"), "{}", phone.said());
+    assert!(why.contains("the device is back"), "{why}");
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+}
+
+#[test]
+fn an_activation_that_does_not_take_fails_and_one_that_lost_its_answer_is_set_back() {
+    let work = Work::new("activation");
+    let mut phone = Stand::new(
+        At::Android,
+        Faults {
+            activation_does_not_take: true,
+            ..Faults::default()
+        },
+    );
+    let why = run(&work, &mut phone).expect_err("the run went on");
+    assert!(
+        why.contains("slot step 3") && why.contains("the bootloader's current slot is b"),
+        "{why}"
+    );
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+
+    let mut phone = Stand::new(
+        At::Android,
+        Faults {
+            activation_loses_its_answer: true,
+            ..Faults::default()
+        },
+    );
+    let why = run(&work, &mut phone).expect_err("the run went on");
+    assert!(
+        why.contains("slot b is the active one again") && why.contains("the device is back"),
+        "{why}"
+    );
+    assert_eq!((phone.active, phone.at), ('b', At::Android));
+    assert_eq!(
+        phone.set_actives,
+        2,
+        "the slot was not set back:\n{}",
+        phone.said()
+    );
+}
+
+#[test]
+fn a_declaration_with_steps_and_no_android_table_packs_no_steps_plan() {
+    let work = Work::new("no-android");
+    match steps_plan_text(FIXTURE, &work.packed()).expect("the declaration reads") {
+        StepsPlan::NotMade(why) => assert!(why.contains("[install.android]"), "{why}"),
+        StepsPlan::Plan(_) => panic!("a plan was made without [install.android]"),
+    }
+}

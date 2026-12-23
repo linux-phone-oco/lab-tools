@@ -16,19 +16,20 @@ release_commits = '^((feat|fix|perf|refactor|docs|test|build|ci)(\([^)]*\))?|cho
 # every member lists the others in changelog_include: a package changed only by the family bump gets
 # no changelog entry otherwise, and main is red between two release PRs (proof:
 # release-pr-writes-every-changelog, lpoco/tests/release_family.rs).
-# Each also lists osfact: release-plz bumps a version_group member only for a commit of its own or of a package it
-# includes, so a release that reached the family only through osfact -> lpoco-manifest -> its dependents left
-# lpoco, lpoco-health, lpoco-tone and lpoco-ffs-acm behind (release #499; proof: a_release_moves_lpoco_manifest_only_when_manifest_changed)
+# Each also lists osfact, image-set and image-install: release-plz bumps a version_group member only for a commit of
+# its own or of a package it includes, so a release that reached the family only through osfact -> lpoco-manifest ->
+# its dependents left lpoco, lpoco-health, lpoco-tone and lpoco-ffs-acm behind (release #499; image-set and
+# image-install lie on that path too; proof: a_release_moves_lpoco_manifest_only_when_manifest_changed)
 [[package]]
 name = "lpoco"
-changelog_include = ["lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact"]
+changelog_include = ["lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 git_tag_name = "lpoco-v{{ version }}"
 git_release_enable = true
 
 [[package]]
 name = "lpoco-health"
-changelog_include = ["lpoco", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact"]
+changelog_include = ["lpoco", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 # the conveyor reads this prefix (packaging/conveyor.toml)
 git_tag_name = "lpoco-health-v{{ version }}"
@@ -36,7 +37,7 @@ git_release_enable = true
 
 [[package]]
 name = "lpoco-bringup"
-changelog_include = ["lpoco", "lpoco-health", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact"]
+changelog_include = ["lpoco", "lpoco-health", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 git_tag_name = "lpoco-bringup-v{{ version }}"
 git_release_enable = true
@@ -44,14 +45,14 @@ git_release_enable = true
 # lpoco-lab (also devlab) and lpoco-tone (also tone) join the family: one version, tags per package
 [[package]]
 name = "lpoco-lab"
-changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact"]
+changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 git_tag_name = "lpoco-lab-v{{ version }}"
 git_release_enable = true
 
 [[package]]
 name = "lpoco-tone"
-changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact"]
+changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 git_tag_name = "lpoco-tone-v{{ version }}"
 git_release_enable = true
@@ -59,7 +60,7 @@ git_release_enable = true
 # lpoco-host prepares the lab host (udev access, modules, the host's tools at pins)
 [[package]]
 name = "lpoco-host"
-changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact"]
+changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-manifest", "lpoco-ffs-acm", "lpoco-layer", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 git_tag_name = "lpoco-host-v{{ version }}"
 git_release_enable = true
@@ -77,7 +78,7 @@ git_release_enable = true
 # lpoco-ffs-acm: the FunctionFS serial console a phone's init can run (moved from google-walleye-lab)
 [[package]]
 name = "lpoco-ffs-acm"
-changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-layer", "osfact"]
+changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-layer", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 git_tag_name = "lpoco-ffs-acm-v{{ version }}"
 # the release holds restart2's static aarch64 binary and its sha256, which .github/workflows/assets.yml attaches
@@ -87,7 +88,7 @@ git_release_enable = true
 # lpoco-layer packs a phone's device layer ([layer] in device.toml) into apk, deb, rpm and archlinux packages
 [[package]]
 name = "lpoco-layer"
-changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "osfact"]
+changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-ffs-acm", "osfact", "image-set", "image-install"]
 version_group = "lpoco"
 git_tag_name = "lpoco-layer-v{{ version }}"
 git_release_enable = true
@@ -114,6 +115,22 @@ git_release_enable = true
 name = "osfact"
 changelog_include = []
 git_tag_name = "osfact-v{{ version }}"
+git_release_enable = true
+
+# image-set (image-set.json's types, what osfact writes and image-install reads) and image-install (puts a device's image
+# files on the device): each with its own version and tag, as osfact, neither depends on an lpoco crate (decision
+# 2026-12-23-osfact-makes-images-image-install-installs-them). image-install's x86_64 binary and sha256 are attached to
+# the image-install-vX.Y.Z release by .github/workflows/assets.yml (proof: lpoco/tests/release_image_install.rs).
+[[package]]
+name = "image-set"
+changelog_include = []
+git_tag_name = "image-set-v{{ version }}"
+git_release_enable = true
+
+[[package]]
+name = "image-install"
+changelog_include = []
+git_tag_name = "image-install-v{{ version }}"
 git_release_enable = true
 
 # lpoco-lease-petter: the watchdog petter a phone's ramdisk runs, pinned by the sha256 of its static aarch64 binary,

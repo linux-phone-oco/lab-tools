@@ -302,7 +302,7 @@ struct Declaration {
 }
 
 /// The refusal of a declaration that says no `[boot]`.
-pub(crate) const NO_BOOT: &str = "the declaration has no [boot] table";
+const NO_BOOT: &str = "the declaration has no [boot] table";
 
 impl Boot {
     /// The `[boot]` table of a declaration's text.

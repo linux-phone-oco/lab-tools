@@ -14,7 +14,7 @@ fall back within that reach and one beat, whatever it last wrote.
 ## The lease's file
 
 The contract its writer and the petter share: **one line, a deadline in whole seconds of CLOCK_BOOTTIME uptime** (the
-first field of `/proc/uptime`). The writer's side is osfact's lease writer (`osfact/src/lease.rs`, a declaration's
+first field of `/proc/uptime`). The writer's side is image-install's lease writer (`image-install/src/lease.rs`, a declaration's
 `[install.lease.IMAGE]`): the host keeps the lease, and the deadline is worked out on the device from its own
 `/proc/uptime`, so the host's clock and the link's delay are not in it. Its line:
 

@@ -1,0 +1,31 @@
+[package]
+name = "image-install"
+# released on its own, tag prefix image-install-v (release-plz.toml); first release 0.1.0
+version = "0.1.0"
+edition = "2021"
+description = "image-install: puts a device's image files on the device, from its image set and the [install] of its declaration, and takes it back"
+license = "0BSD"
+
+[lib]
+name = "image_install"
+
+# It reads the image set and the device's declaration and nothing else of what made the images: no osfact here, and no
+# lpoco crate (tests/sides, tests/boundary.rs).
+[dependencies]
+image-set = { path = "../image-set" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+schemars = "1"
+toml = "0.8"
+# the command line is declared once (argenv), not parsed by hand
+argenv-resolve = "0.4"
+# quoting: every plan value that reaches a device shell line is one literal word (a command is split, each word quoted)
+shlex = "2"
+
+[[bin]]
+name = "image-install"
+path = "src/main.rs"
+
+[dev-dependencies]
+socket2 = "0.6"
+sha2 = "0.11"

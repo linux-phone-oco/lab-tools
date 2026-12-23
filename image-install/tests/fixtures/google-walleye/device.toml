@@ -1,0 +1,95 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/declaration.schema.json
+# google-walleye's declaration as osfact reads it: the tables of google-walleye-lab's device.toml at 6ab243c5 that
+# are the device's (device, layer, boot), copied as they are, and the [install] table that is not there yet -
+# typed by item osfact-device-declaration (osfact::install_tables::InstallStep); walleye's own device.toml takes it in its lab.
+# The lab's tables (connections, procedures, health, images) are not osfact's.
+# Here a copy of osfact's fixture (osfact/tests/fixtures/google-walleye/device.toml) for image-install's tests.
+
+[device]
+codename = "google-walleye"        # the Pixel 2; fastboot serial FA81N1A00790; until Linux runs it speaks only fastboot
+arch = "aarch64"                    # the machine kind of the device's packages (proposed by item osfact-device-declaration)
+serial_env = "WALLEYE_SERIAL"       # the environment variable of the phone's fastboot serial (plans/walleye-ram.toml names it so)
+
+[layer]
+name = "google-walleye"            # the packages' stem: google-walleye-config, google-walleye-boot, linux-google-walleye
+needs = []                         # none yet: no userland of ours runs on walleye (it has only the bring-up init); not invented
+
+[layer.kernel]
+tree = "https://github.com/linux-phone-oco/linux"
+tag = "topic/pmic-wdt-wake-in-suspend"   # kernel.org v7.3 plus this topic (our dts needs its &pm8998_wdt); a branch until a release is tagged
+config = "build/walleye.config"          # over the arm64 defconfig; build/build-kernel.sh merges it
+dtbs = ["qcom/msm8998-google-walleye.dtb"]   # from dt/msm8998-google-walleye.dts (UFS off, by decision 2026-11-19-walleye-ufs-off-by-a-gate)
+
+[layer.boot]
+method = "android-bootimg"         # an Android boot.img rewritten per kernel, the addresses from [boot] below; AVB footer, algorithm NONE
+
+[layer.firmware]
+# The Pixel 2's own firmware is read from its vendor partitions (modem, adsp, slpi, venus, wifi), never packaged and
+# never put in a repository: they are named here as sources only. Nothing reads them yet (walleye-wifi-wcn3990 will).
+method = "extract-from-partitions"
+
+# No UCM files and no udev files yet: walleye has no sound card and no udev userland of ours. Not invented.
+
+# The boot glue for [layer.boot]: header v0 as the recorded boot images carry it (z21; its diagnostic dyndbg words left out of the cmdline).
+[boot]
+header_version = 0
+base = 0x0
+kernel_offset = 0x8000
+ramdisk_offset = 0x1000000
+second_offset = 0x0
+tags_offset = 0x100
+pagesize = 4096
+os_version = "15.0.0"
+os_patch_level = "2026-11"
+cmdline = "clk_ignore_unused ignore_loglevel panic=5 androidboot.hardware=walleye androidboot.console=ttyMSM0 androidboot.dtbo_idx=3"
+partition_size = 33554432          # the boot partition, 32 MiB: an image with its AVB footer must fit
+msm_id = [0x124, 0x20001]          # qcom,msm-id of dt/msm8998-google-walleye.dts
+dtb = "qcom/msm8998-google-walleye.dtb"   # appended to the kernel
+kernel_compression = "gzip"
+ramdisk_compression = "xz"
+avb_footer = true
+device_wait = 170                   # seconds to wait for a test image's device nodes after its shell answers (attended tries)
+back_wait = 240                     # seconds to wait for the phone to be back on Android after a try
+
+# How an image of this device reaches it - each step one write of one
+# output to one named place by one transport, in order. As walleye's install procedures do it today
+# (install-rootfs-on-the-pixel-2: the root filesystem by dd from Android to the system partition of the slot Android
+# is not on; install-boot-on-the-pixel-2: boot.img by fastboot to that slot's boot partition, then set_active).
+# {other} is that slot, read at the run, never typed.
+[[install.step]]
+write = "rootfs"
+to = "system_{other}"
+via = "android-dd"
+
+[[install.step]]
+write = "boot"
+to = "boot_{other}"
+via = "fastboot"
+
+[[install.step]]
+activate = "{other}"
+via = "fastboot"
+
+# Proposed (item osfact-pack-writes-the-ram-root-plan): how the packed root image is put in the booted image's RAM
+# and entered, nothing written to the phone. Every value is the one of walleye's modem boot today (sources: the header
+# of tests/fixtures/plans/walleye-root-in-ram.toml - google-walleye-lab's build/initramfs-modem and
+# procedures/steps/src/modem_boot.rs; decisions 2026-11-27-walleye-mm-runs-in-a-pushed-alpine-rootfs and
+# 2026-11-28-walleye-modem-push-the-rootfs-compressed).
+[install.connection]
+address = "172.16.43.1"            # the USB gadget's address of the booted image
+shell_port = 23                    # telnetd, no login
+wait = 60                          # seconds the shell may take to answer after the boot
+
+[install.root]
+port = 9001                        # the device's port the receiver listens on
+receive = "nc -l -p 9001"          # the receiver, on the device
+to = "/tmp/root.tar.gz"            # where it writes the compressed root image
+wait = 60                          # seconds the whole push may take
+path = "/mm"                       # the folder the root is unpacked into (a tmpfs)
+size_mib = 400
+command = "/sbin/init"             # started in the chroot
+check = "test -e /mm/sbin/init"    # must succeed once it is started
+
+[install.way_back]
+command = "sync; echo b > /proc/sysrq-trigger"   # the booted image restarts the phone (its init ends its window with sync and sysrq b)
+back_on = ["adb", "-s", "{serial}", "get-state"]   # the known good is Android, which answers adb (google-walleye-lab device.toml [connections.android] transport = "adb"); a test image does not

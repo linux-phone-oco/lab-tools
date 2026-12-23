@@ -1,0 +1,30 @@
+status 0
+--- stdout
+bring the phone to fastboot: if `adb -s {serial} get-state` ends with status 0 (in Android) run `adb -s {serial} reboot bootloader`, then wait for `fastboot -s {serial} getvar product` (until status 0, 60 s); a phone already in fastboot is left
+read the slot the device runs from: `fastboot -s $WALLEYE_SERIAL getvar current-slot` in the bootloader and `adb -s $WALLEYE_SERIAL shell getprop ro.boot.slot_suffix` in Android must name the same slot; {other} is the other one, and nothing is written before the two agree
+write rootfs to system_{other} (android-dd): in Android as root, `adb -s $WALLEYE_SERIAL push /lab/out/rootfs.img /data/local/tmp/rootfs.img`, then one dd of the staged copy to /dev/block/by-name/system_{other}
+read back: the same script reads /dev/block/by-name/system_{other} over the image's length, and its sha256 is 1111111111111111111111111111111111111111111111111111111111111111 or the step fails; the staged copy is removed
+write boot to boot_{other} (fastboot): in the bootloader, `fastboot -s $WALLEYE_SERIAL flash boot_{other} /lab/out/boot.img`
+read back: the device is taken to Android (`fastboot -s $WALLEYE_SERIAL reboot`), where /dev/block/by-name/boot_{other} is read as root over the image's length, and its sha256 is 2222222222222222222222222222222222222222222222222222222222222222 or the step fails
+activate {other} (fastboot): in the bootloader, `fastboot -s $WALLEYE_SERIAL set_active {other}`
+read back: `fastboot -s $WALLEYE_SERIAL getvar current-slot` names {other} or the step fails
+the tries the bootloader gives {other}, said and never judged: `fastboot -s $WALLEYE_SERIAL getvar slot-retry-count:{other}`, `fastboot -s $WALLEYE_SERIAL getvar slot-unbootable:{other}`, `fastboot -s $WALLEYE_SERIAL getvar slot-successful:{other}` (what it does not name is said not known)
+start from {other} (fastboot): in the bootloader, once `fastboot -s $WALLEYE_SERIAL getvar current-slot` names {other}, `fastboot -s $WALLEYE_SERIAL reboot`
+wait for the connection 172.16.43.1:23 (60 s): the image of the slot written answers there
+the lease /run/walleye/lease: from the connection's answer to the plan's end, every 30 s, in a shell of its own at 172.16.43.1:23, then over ssh to root@172.16.43.1:22 once the root has taken over: mkdir -p /run/walleye && echo $(( $(cut -d. -f1 /proc/uptime) + 90 )) > /run/walleye/lease (then the lease lapses: the device falls back by itself within 90 s; never held past 900 s of uptime; while a root hands over neither answers: the deadline written before it must reach across, or the handover lie inside the image's own window; the lease's reader holds the root's mount once it is entered: nothing unmounts it)
+the slot the started image started from is not asked (not known): no [install.connection] started_slot is declared, so a bootloader that started another slot than {other} is not seen before the root is entered
+enter the root on system_{other}: switch-root /mm /sbin/init (the partition read-only under a 400 MiB tmpfs overlay: nothing is written to it)
+on the device: mkdir -p /mm.lower /mm.overlay /mm
+on the device: ( node=$(for u in /sys/class/block/*/uevent; do if grep -qxF PARTNAME=system_{other} "$u"; then d=${u%/uevent}; echo /dev/${d##*/}; fi; done); [ -b "$node" ] || { echo "PARTNAME=system_{other} names no one block device: $node"; exit 1; }; mount -o ro "$node" /mm.lower )
+on the device: mount -t tmpfs -o size=400m tmpfs /mm.overlay
+on the device: mkdir -p /mm.overlay/upper /mm.overlay/work
+on the device: mount -t overlay -o lowerdir=/mm.lower,upperdir=/mm.overlay/upper,workdir=/mm.overlay/work overlay /mm
+on the device: switch_root /mm /sbin/init
+wait for the root's sshd at root@172.16.43.1:22 (60 s)
+over ssh to root@172.16.43.1:22: sh -c "sh -c 'test -e /sbin/init && { PATH=/sbin:/usr/sbin:"'$PATH; n=0; while [ $n -lt 40 ] && ! test -s /var/lib/lpoco-health/latest.jsonl; do sleep 1; n=$((n+1)); done; echo ---waited $n s; echo ---rc-status; rc-status -a; echo ---lpoco-health; rc-service lpoco-health status; echo ---boot-log; cat /var/log/lpoco-health-boot.log; echo ---latest; cat /var/lib/lpoco-health/latest.jsonl; test -s /var/lib/lpoco-health/latest.jsonl; }'"'" (tried every second for 300 s)
+way back once the device was started from {other}: over ssh to root@172.16.43.1:22, /home/mll/Projects/walleye-build/walleye-reboot/walleye-reboot sent to /tmp/walleye-reboot and its sha256 fd73925bffb8462f212267b9cfc120bd87b80239bbd4866856eeed6487e554ba checked there, `/tmp/walleye-reboot --command bootloader` run; then wait for `fastboot -s $WALLEYE_SERIAL getvar product` (until status 0, 240 s); where the root has not taken over or the bootloader does not answer nothing is restarted, and the error says the hand step
+way back once an activation was sent: in the bootloader, `fastboot -s $WALLEYE_SERIAL set_active THE-SLOT-IT-RAN-FROM`, read back by `fastboot -s $WALLEYE_SERIAL getvar current-slot`, before the restart below
+after the last step: the way back below is run (after = "way-back")
+way back: fastboot -s $WALLEYE_SERIAL reboot (wait 240 s for google-walleye)
+way back confirmed by: adb -s {serial} get-state (until it ends with status 0, 240 s)
+--- stderr

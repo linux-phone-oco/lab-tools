@@ -24,26 +24,24 @@ fn each_committed_schema_is_the_projection_of_the_types() {
     }
 }
 
+/// [install]'s tables are image-install's and not in this schema (lpoco-manifest's holds them for a lab's editor).
 #[test]
-fn the_declaration_schema_marks_an_unknown_device_or_install_key_an_error() {
+fn the_declaration_schema_marks_an_unknown_device_key_an_error() {
     let s: serde_json::Value = serde_json::from_str(&committed(Kind::Declaration)).unwrap();
-    for table in ["Identity", "InstallTables", "Root", "WayBackCommand"] {
-        let at = &s["definitions"][table]["additionalProperties"];
-        assert_eq!(at, &serde_json::Value::Bool(false), "{table}: {s}");
-    }
+    let at = &s["definitions"]["Identity"]["additionalProperties"];
+    assert_eq!(at, &serde_json::Value::Bool(false), "{s}");
 }
 
 #[test]
-fn the_distro_and_install_schemas_refuse_an_unknown_key_at_the_top() {
-    for (kind, def) in [(Kind::Distro, "Profile"), (Kind::Install, "Plan")] {
-        let s: serde_json::Value = serde_json::from_str(&committed(kind)).unwrap();
-        let top = if s["additionalProperties"].is_null() {
-            &s["definitions"][def]["additionalProperties"]
-        } else {
-            &s["additionalProperties"]
-        };
-        assert_eq!(top, &serde_json::Value::Bool(false), "{}", kind.name());
-    }
+fn the_distro_schema_refuses_an_unknown_key_at_the_top() {
+    let kind = Kind::Distro;
+    let s: serde_json::Value = serde_json::from_str(&committed(kind)).unwrap();
+    let top = if s["additionalProperties"].is_null() {
+        &s["definitions"]["Profile"]["additionalProperties"]
+    } else {
+        &s["additionalProperties"]
+    };
+    assert_eq!(top, &serde_json::Value::Bool(false), "{}", kind.name());
 }
 
 #[test]
@@ -60,7 +58,6 @@ fn each_fixture_pins_its_schema() {
         ("distributions/archlinux/distribution.toml", Kind::Distro),
         ("tests/fixtures/distros/alpine.toml", Kind::Distro),
         ("tests/fixtures/distros/debian.toml", Kind::Distro),
-        ("tests/fixtures/plans/walleye-ram.toml", Kind::Install),
     ] {
         let text = std::fs::read_to_string(format!("{tests}/{file}")).unwrap();
         let pinned = text

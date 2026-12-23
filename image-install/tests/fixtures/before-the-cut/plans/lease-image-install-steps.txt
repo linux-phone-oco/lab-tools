@@ -1,0 +1,82 @@
+[install]
+device = "google-walleye"
+serial_env = "WALLEYE_SERIAL"
+after = "way-back"
+
+[install.connection]
+address = "172.16.43.1"
+shell_port = 23
+wait = 60
+
+[install.root_connection]
+address = "172.16.43.1"
+port = 22
+user = "root"
+key = "/home/mll/lab-material/walleye/walleye-test-image-ed25519"
+wait = 60
+
+[install.from_android]
+probe = ["adb", "-s", "{serial}", "get-state"]
+reboot = ["adb", "-s", "{serial}", "reboot", "bootloader"]
+fastboot = ["fastboot", "-s", "{serial}", "getvar", "product"]
+wait = 60
+
+[install.lease]
+path = "/run/walleye/lease"
+reach = 90
+period = 30
+hard_limit = 900
+
+[install.android]
+stage = "/data/local/tmp"
+by_name = "/dev/block/by-name"
+wait = 240
+write_wait = 600
+
+[[install.image]]
+name = "rootfs"
+file = "/lab/out/rootfs.img"
+sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+
+[[install.image]]
+name = "boot"
+file = "/lab/out/boot.img"
+sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[[install.slot_step]]
+write = "rootfs"
+to = "system_{other}"
+via = "android-dd"
+
+[[install.slot_step]]
+write = "boot"
+to = "boot_{other}"
+via = "fastboot"
+
+[[install.slot_step]]
+activate = "{other}"
+via = "fastboot"
+
+[[install.slot_step]]
+start = "{other}"
+via = "fastboot"
+
+[install.partition_root]
+partition = "system_{other}"
+path = "/mm"
+overlay_size_mib = 400
+command = "/sbin/init"
+check = "sh -c 'test -e /sbin/init && { PATH=/sbin:/usr/sbin:$PATH; n=0; while [ $n -lt 40 ] && ! test -s /var/lib/lpoco-health/latest.jsonl; do sleep 1; n=$((n+1)); done; echo ---waited $n s; echo ---rc-status; rc-status -a; echo ---lpoco-health; rc-service lpoco-health status; echo ---boot-log; cat /var/log/lpoco-health-boot.log; echo ---latest; cat /var/lib/lpoco-health/latest.jsonl; test -s /var/lib/lpoco-health/latest.jsonl; }'"
+check_wait = 300
+
+[install.way_back]
+via = "fastboot"
+do = "reboot"
+wait = 240
+back_on = ["adb", "-s", "{serial}", "get-state"]
+
+[install.way_back.to_bootloader]
+file = "/home/mll/Projects/walleye-build/walleye-reboot/walleye-reboot"
+sha256 = "fd73925bffb8462f212267b9cfc120bd87b80239bbd4866856eeed6487e554ba"
+to = "/tmp/walleye-reboot"
+command = "/tmp/walleye-reboot --command bootloader"

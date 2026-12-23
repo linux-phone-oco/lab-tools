@@ -187,8 +187,9 @@ fn a_lease_of_an_image_the_manifest_does_not_declare_is_refused_naming_it() {
 
 /// The retired form of the lease, one for the whole device: google-walleye-lab's own `[install.lease]` table,
 /// captured from its device.toml at d1f5fc95 (the parent of #1892, which renamed it by hand).
-const LEASE_OF_THE_DEVICE: &str =
-    include_str!("../../osfact/tests/fixtures/previous-forms/install-lease-of-the-device.toml");
+const LEASE_OF_THE_DEVICE: &str = include_str!(
+    "../../image-install/tests/fixtures/previous-forms/install-lease-of-the-device.toml"
+);
 
 #[test]
 fn the_retired_form_of_the_lease_is_refused_naming_the_form_of_today() {

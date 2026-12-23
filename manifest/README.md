@@ -10,6 +10,6 @@ refused until its pins move by hand (google-walleye-lab #1892, after #771). So a
 is read one breaking release more, with a warning: `lpoco-lab manifest check` passes and says which form, what
 replaced it and which release refuses it. The lab moves its pin first, its file after.
 
-The forms still read are entries of `osfact::previous_form` (for osfact's tables); each ends by itself at the
+The forms still read are entries of `image_install::previous_form` (for image-install's tables); each ends by itself at the
 release it names. A change that replaces a form adds its entry and the old form's reader in the same change, with a
 test that starts from the old form as a lab wrote it.

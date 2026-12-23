@@ -16,3 +16,5 @@ schemars = "1"
 argenv-resolve = "0.4"
 # the os-words rule of the boot header is osfact's (one place); osfact depends on no lpoco crate
 osfact = { path = "../osfact" }
+# [install] is image-install's to read and check (its types are the schema's); it depends on no lpoco crate
+image-install = { path = "../image-install" }

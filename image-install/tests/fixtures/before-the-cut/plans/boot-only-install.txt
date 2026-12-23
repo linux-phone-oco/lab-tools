@@ -1,0 +1,23 @@
+[install]
+device = "google-walleye"
+serial_env = "WALLEYE_SERIAL"
+
+[[install.image]]
+name = "rootfs"
+file = "/lab/out/rootfs.img"
+sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+
+[[install.image]]
+name = "boot"
+file = "/lab/out/boot.img"
+sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[[install.step]]
+do = "boot-from-ram"
+write = "boot"
+via = "fastboot"
+
+[install.way_back]
+via = "fastboot"
+do = "reboot"
+wait = 240

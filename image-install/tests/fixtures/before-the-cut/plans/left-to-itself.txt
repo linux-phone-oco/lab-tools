@@ -1,0 +1,55 @@
+[install]
+device = "google-walleye"
+serial_env = "WALLEYE_SERIAL"
+
+[install.connection]
+address = "172.16.43.1"
+shell_port = 23
+wait = 60
+
+[install.from_android]
+probe = ["adb", "-s", "{serial}", "get-state"]
+reboot = ["adb", "-s", "{serial}", "reboot", "bootloader"]
+fastboot = ["fastboot", "-s", "{serial}", "getvar", "product"]
+wait = 60
+
+[install.android]
+stage = "/data/local/tmp"
+by_name = "/dev/block/by-name"
+wait = 240
+write_wait = 600
+
+[[install.image]]
+name = "rootfs"
+file = "/lab/out/rootfs.img"
+sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+
+[[install.image]]
+name = "boot"
+file = "/lab/out/boot.img"
+sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[[install.slot_step]]
+write = "rootfs"
+to = "system_{other}"
+via = "android-dd"
+
+[[install.slot_step]]
+write = "boot"
+to = "boot_{other}"
+via = "fastboot"
+
+[[install.slot_step]]
+activate = "{other}"
+via = "fastboot"
+
+[[install.slot_step]]
+start = "{other}"
+hand_over = false
+via = "fastboot"
+
+[install.way_back]
+via = "fastboot"
+do = "reboot"
+wait = 240
+back_on = ["adb", "-s", "{serial}", "get-state"]

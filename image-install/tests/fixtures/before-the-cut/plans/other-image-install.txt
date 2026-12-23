@@ -1,0 +1,66 @@
+[install]
+device = "google-walleye"
+serial_env = "WALLEYE_SERIAL"
+after = "way-back"
+
+[install.connection]
+address = "172.16.43.1"
+shell_port = 23
+wait = 60
+
+[install.root_connection]
+address = "172.16.43.1"
+port = 22
+user = "root"
+key = "/home/mll/lab-material/walleye/walleye-test-image-ed25519"
+wait = 60
+
+[install.from_android]
+probe = ["adb", "-s", "{serial}", "get-state"]
+reboot = ["adb", "-s", "{serial}", "reboot", "bootloader"]
+fastboot = ["fastboot", "-s", "{serial}", "getvar", "product"]
+wait = 60
+
+[[install.image]]
+name = "boot"
+file = "/lab/out/boot.img"
+sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[[install.image]]
+name = "root"
+file = "/lab/out/root.tar.gz"
+sha256 = "3333333333333333333333333333333333333333333333333333333333333333"
+compression = "gzip"
+
+[[install.step]]
+do = "boot-from-ram"
+write = "boot"
+via = "fastboot"
+
+[[install.step]]
+do = "push"
+write = "root"
+via = "network"
+port = 9001
+receive = "nc -l -p 9001"
+to = "/tmp/root.tar.gz"
+wait = 60
+
+[[install.step]]
+do = "enter"
+write = "root"
+via = "shell"
+how = "switch-root"
+root = "/mm"
+size_mib = 400
+command = "/sbin/init"
+check = "sh -c 'test -e /sbin/init && { PATH=/sbin:/usr/sbin:$PATH; n=0; while [ $n -lt 40 ] && ! test -s /var/lib/lpoco-health/latest.jsonl; do sleep 1; n=$((n+1)); done; echo ---waited $n s; echo ---rc-status; rc-status -a; echo ---lpoco-health; rc-service lpoco-health status; echo ---boot-log; cat /var/log/lpoco-health-boot.log; echo ---latest; cat /var/lib/lpoco-health/latest.jsonl; test -s /var/lib/lpoco-health/latest.jsonl; }'"
+check_wait = 300
+
+[install.way_back]
+via = "shell"
+do = "reboot"
+wait = 240
+command = "sync; echo b > /proc/sysrq-trigger"
+root_command = "sync; echo b > /proc/sysrq-trigger"
+back_on = ["adb", "-s", "{serial}", "get-state"]

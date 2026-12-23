@@ -1,0 +1,20 @@
+status 0
+--- stdout
+bring the phone to fastboot: if `adb -s {serial} get-state` ends with status 0 (in Android) run `adb -s {serial} reboot bootloader`, then wait for `fastboot -s {serial} getvar product` (until status 0, 60 s); a phone already in fastboot is left
+fastboot -s $WALLEYE_SERIAL boot /lab/out/boot.img
+wait for the connection 172.16.43.1:23 (60 s)
+the lease /run/walleye/lease: from the connection's answer to the plan's end, every 30 s, in a shell of its own at 172.16.43.1:23, then over ssh to root@172.16.43.1:22 once the root has taken over: mkdir -p /run/walleye && echo $(( $(cut -d. -f1 /proc/uptime) + 90 )) > /run/walleye/lease (then the lease lapses: the device falls back by itself within 90 s; never held past 900 s of uptime; while a root hands over neither answers: the deadline written before it must reach across, or the handover lie inside the image's own window; the lease's reader holds the root's mount once it is entered: nothing unmounts it)
+push root.tar.gz to 172.16.43.1:9001 as /tmp/root.tar.gz, sha256 3333333333333333333333333333333333333333333333333333333333333333 checked on the device (receiver: nc -l -p 9001)
+enter root: switch-root /mm /sbin/init (unpacked into a 400 MiB tmpfs)
+on the device: mkdir -p /mm
+on the device: mount -t tmpfs -o size=400m tmpfs /mm
+on the device: gzip -dc /tmp/root.tar.gz | tar -x -C /mm
+on the device: rm -f /tmp/root.tar.gz
+on the device: switch_root /mm /sbin/init
+wait for the root's sshd at root@172.16.43.1:22 (60 s)
+over ssh to root@172.16.43.1:22: sh -c "sh -c 'test -e /sbin/init && { PATH=/sbin:/usr/sbin:"'$PATH; n=0; while [ $n -lt 40 ] && ! test -s /var/lib/lpoco-health/latest.jsonl; do sleep 1; n=$((n+1)); done; echo ---waited $n s; echo ---rc-status; rc-status -a; echo ---lpoco-health; rc-service lpoco-health status; echo ---boot-log; cat /var/log/lpoco-health-boot.log; echo ---latest; cat /var/lib/lpoco-health/latest.jsonl; test -s /var/lib/lpoco-health/latest.jsonl; }'"'" (tried every second for 300 s)
+after the last step: the way back below is run (after = "way-back")
+way back: in the shell `sync; echo b > /proc/sysrq-trigger` (wait 240 s for google-walleye)
+way back once the root has taken over: over ssh to root@172.16.43.1:22 `sync; echo b > /proc/sysrq-trigger`
+way back confirmed by: adb -s {serial} get-state (until it ends with status 0, 240 s)
+--- stderr

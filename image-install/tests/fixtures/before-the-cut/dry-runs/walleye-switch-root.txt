@@ -1,0 +1,18 @@
+status 0
+--- stdout
+fastboot -s $WALLEYE_SERIAL boot boot.img
+wait for the connection 172.16.43.1:23 (60 s)
+push root.tar.gz to 172.16.43.1:9001 as /tmp/root.tar.gz, sha256 1111111111111111111111111111111111111111111111111111111111111111 checked on the device (receiver: nc -l -p 9001)
+enter root: switch-root /mm /sbin/init (unpacked into a 400 MiB tmpfs)
+on the device: mkdir -p /mm
+on the device: mount -t tmpfs -o size=400m tmpfs /mm
+on the device: gzip -dc /tmp/root.tar.gz | tar -x -C /mm
+on the device: rm -f /tmp/root.tar.gz
+on the device: switch_root /mm /sbin/init
+wait for the root's sshd at root@172.16.43.1:22 (60 s)
+over ssh to root@172.16.43.1:22: sh -c 'test -e /etc/alpine-release' (tried every second for 10 s)
+after the last step: the device stays in the root (after = "stay")
+way back: in the shell `sync; echo b > /proc/sysrq-trigger` (wait 240 s for google-walleye)
+way back once the root has taken over: over ssh to root@172.16.43.1:22 `reboot`
+way back confirmed by: adb -s {serial} get-state (until it ends with status 0, 240 s)
+--- stderr

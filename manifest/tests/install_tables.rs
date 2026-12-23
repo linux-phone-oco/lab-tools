@@ -1,8 +1,8 @@
-//! What osfact owns in a device.toml - [device] arch and serial_env, the [install] tables - lpoco-manifest's reader
-//! keeps unread (decision 2026-11-28-osfact-s-tables-in-device-toml-are-read-and): osfact alone reads and checks
-//! them (`osfact::declaration::check`, and `osfact::install_tables::check` for [install], both called by
-//! `lpoco-lab manifest check`), so a key osfact adds after this release needs no manifest release. The generated
-//! schema still embeds osfact's types.
+//! What osfact and image-install own in a device.toml - [device] arch and serial_env, the [install] tables -
+//! lpoco-manifest's reader keeps unread (decision 2026-11-28-osfact-s-tables-in-device-toml-are-read-and): their owner
+//! alone reads and checks them (`osfact::declaration::check`, and `image_install::install_tables::check` for
+//! [install], both called by `lpoco-lab manifest check`), so a key added after this release needs no manifest release.
+//! The generated schema still embeds their types.
 
 use lpoco_manifest::{schema, Manifest};
 
@@ -60,6 +60,16 @@ fn the_generated_schema_still_names_osfacts_keys() {
     }
 }
 
+/// An editor marks a misspelled key of [install] from this schema: no other committed schema describes the table.
+#[test]
+fn the_generated_schema_refuses_an_unknown_key_of_the_install_tables() {
+    let s: serde_json::Value = serde_json::from_str(&schema()).expect("JSON");
+    for table in ["InstallTables", "Root", "WayBackCommand"] {
+        let at = &s["definitions"][table]["additionalProperties"];
+        assert_eq!(at, &serde_json::Value::Bool(false), "{table}");
+    }
+}
+
 /// The keys of [device] that osfact reads (its fixture osfact/tests/fixtures/google-walleye/device.toml): the
 /// manifest reader accepts each, whatever osfact's types are.
 #[test]
@@ -79,6 +89,28 @@ fn every_device_key_osfact_pack_reads_is_accepted() {
         );
         Manifest::parse(&text).unwrap_or_else(|e| panic!("[device] {key} is refused: {e}"));
     }
+}
+
+/// image-install reads [device] with a type of its own, so that it depends on nothing that makes images: this holds
+/// that type to osfact's keys, so a key added to osfact's [device] is not refused by image-install in a lab's file.
+#[test]
+fn image_install_reads_the_same_device_keys_as_osfact() {
+    fn keys(schema: schemars::Schema) -> Vec<String> {
+        let mut keys: Vec<String> = schema.as_value()["properties"]
+            .as_object()
+            .expect("a table has properties")
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+    assert_eq!(
+        keys(schemars::schema_for!(
+            image_install::install_tables::Identity
+        )),
+        keys(schemars::schema_for!(osfact::declaration::Identity)),
+    );
 }
 
 #[test]

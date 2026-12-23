@@ -1,0 +1,17 @@
+[package]
+name = "image-set"
+# released on its own, tag prefix image-set-v (release-plz.toml); first release 0.1.0
+version = "0.1.0"
+edition = "2021"
+description = "image-set.json, the files one run made for one device, each with its format, size and sha256: what osfact writes and an installer reads"
+license = "0BSD"
+
+[lib]
+name = "image_set"
+
+# The contract between what makes images and what installs them: it depends on neither.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+schemars = "1"
+sha2 = "0.11"

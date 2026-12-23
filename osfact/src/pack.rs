@@ -1,16 +1,16 @@
 //! The pack: one device's declaration and one distro profile become the images - the root file system (`rootfs`),
 //! the boot image (`boot`, in the format the declaration names) and the root as a device takes it into RAM - each
 //! stage the module that already proves it. The root image and the boot image can each be made alone (`make_root`,
-//! `make_boot`). The images' sha256 are printed, given back (`Packed`) and written, last, into the image set
-//! (`image_set`); how they reach the device, install.toml and the one command that installs, is the plan's to make of
-//! them (`plan`), which this module does not know. `--dry-run` says each step and writes nothing.
+//! `make_boot`). The images' sha256 are printed and written, last, into the image set (the crate `image-set`), which
+//! is all that whatever installs them reads of a run: how they reach the device is not osfact's. `--dry-run` says
+//! each step and writes nothing.
 
 use crate::boot::{self, Boot};
 use crate::declaration::{self, Arch, Sha256Word};
-use crate::image_set::{self, ImageFile, ImageSet, PlainName};
 use crate::package_file::{self, GivenPackage};
 use crate::pinned::{FromFile, PackageVersion};
-use crate::{compose, digest, distro, kept, pkgformat, relations, rootfs, tree};
+use crate::{compose, distro, kept, pkgformat, relations, rootfs, tree};
+use image_set::{digest, ImageFile, ImageSet, PlainName};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -48,8 +48,8 @@ pub struct RootRequest {
     pub kept: Option<PathBuf>,
     /// With `kept`: the tool folder the kept folder lists, where it is not the distribution's. `--kept-tools`.
     pub kept_tools: bool,
-    /// The image's name, as the device names its images: the root is held to that image's declared sum, and a pack's
-    /// plan carries its lease (`[install.lease.IMAGE]`). `--image`.
+    /// The image's name, as the device names its images: the root is held to that image's declared sum, and the image
+    /// set says it, so that a plan of the set carries that image's lease (`[install.lease.IMAGE]`). `--image`.
     pub image: Option<String>,
     pub out: PathBuf,
     pub size_mib: u64,
@@ -165,9 +165,16 @@ impl RootSum {
     }
 }
 
+/// The schema a set names, at the release that wrote it, so that an editor or another program finds what each key says.
+pub const SET_SCHEMA: &str = concat!(
+    "https://raw.githubusercontent.com/linux-phone-oco/lab-tools/osfact-v",
+    env!("CARGO_PKG_VERSION"),
+    "/osfact/schema/image-set.schema.json"
+);
+
 /// The images, in order; each step is one named call below. `declared` is what `read_declaration` read. The
-/// declaration's `[install]` is not read here: a caller that will install checks it first, before anything is built.
-pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
+/// declaration's `[install]` is not read: installing is another program's (`image-install check` reads it).
+pub fn make(req: &Request, declared: &Declared) -> Result<(), String> {
     let root = &req.root;
     let built = build_root(root, &declared.device)?;
     let boot = pack_boot(&req.built, root.run(), declared)?;
@@ -184,12 +191,7 @@ pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
         &declared.device,
         &built.may_not_be_passed_on,
         &files,
-    )?;
-    Ok(Packed {
-        rootfs: built.rootfs,
-        boot,
-        root: ram_root,
-    })
+    )
 }
 
 /// The root image alone, byte for byte a pack's: no `[boot]` is asked for and no built file read.
@@ -304,7 +306,7 @@ fn write_set(
         return Ok(());
     }
     let set = ImageSet {
-        schema: Some(image_set::SCHEMA.to_string()),
+        schema: Some(SET_SCHEMA.to_string()),
         version: image_set::VERSION,
         compatible: device.codename.clone(),
         arch: device.arch.as_str().to_string(),
@@ -457,19 +459,12 @@ fn gzip(tar: &Path, to: &Path) -> Result<(), String> {
     Err(format!("gzip {} ended with {status}", tar.display()))
 }
 
-/// One image the plan names: its file and the sha256 the pack measured.
-pub type Measured = (String, String);
+/// One image a run made: its file and the sha256 measured.
+type Measured = (String, String);
 
 /// FILE with its sum, which is empty in a dry run.
 fn measured(file: &Path, sum: String) -> Measured {
     (file.to_string_lossy().into_owned(), sum)
-}
-
-/// The images the pack made, each with the sha256 install.toml carries.
-pub struct Packed {
-    pub rootfs: Measured,
-    pub boot: Measured,
-    pub root: Measured,
 }
 
 pub(crate) fn say(line: &str) {

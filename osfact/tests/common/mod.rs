@@ -74,4 +74,3 @@ pub fn archive() -> osfact::pkgformat::Source<'static> {
 }
 
 pub mod packing;
-pub mod phone;

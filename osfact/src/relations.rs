@@ -1,11 +1,11 @@
 //! What each file refers to exists. The types refuse a misspelled key and a value of the wrong kind; this module
 //! checks the relations between files and tables - a profile's package format has an adapter, a declaration's boot
-//! format has one and its device tree is among the parts. (A plan's images are the plan's to check: `plan`.)
+//! format has one and its device tree is among the parts.
 //! Every refusal names the file and the field: `FILE: field.path: why`.
 
-use crate::digest::is_digest;
 use crate::package_file::PackageFiles;
 use crate::{boot, declaration, distro, pkgformat};
+use image_set::digest::is_digest;
 use std::path::Path;
 
 pub(crate) fn refusal(file: &str, field: &str, why: String) -> String {
@@ -44,7 +44,7 @@ pub fn profile(file: &str, text: &str) -> Result<(), String> {
 }
 
 /// A device declaration: the making side's tables read, what pack needs of them (`packable`), its boot format an
-/// adapter osfact has and, when the parts are given, its device tree one of them. [install] is read by the caller.
+/// adapter osfact has and, when the parts are given, its device tree one of them. [install] is not osfact's to read.
 pub fn declaration(file: &str, text: &str, parts: Option<&Path>) -> Result<(), String> {
     let (_, b) = packable(file, text)?;
     boot::format(&b.format).map_err(|e| refusal(file, "boot.format", e))?;
@@ -136,7 +136,7 @@ pub fn with_arch(
 
 /// What `pack` needs of a declaration to make images, the one place it is said: what every image needs (`with_arch`), a
 /// `[boot]`, and `partition_size` where `avb_footer` is set. `osfact check --device` and `osfact pack` both call it, so
-/// check passes nothing pack refuses; both read [install] besides, and what its plan needs.
+/// check passes nothing pack refuses. What an install needs of the declaration is `image-install check`'s.
 pub fn packable(file: &str, text: &str) -> Result<(declaration::Arch, boot::Boot), String> {
     let (_, arch) = with_arch(file, text)?;
     let b = boot::Boot::from_declaration(text).map_err(|e| refusal(file, "boot", e))?;

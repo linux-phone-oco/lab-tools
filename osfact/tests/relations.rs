@@ -1,17 +1,15 @@
 //! `osfact check`: what each file refers to exists - a profile's package format, a declaration's boot format and
-//! device tree, a plan's images and their sha256 - failing with the file and field named. The inputs are osfact's
-//! own fixtures (alpine's profile and walleye's declaration are the ones the packs read); fedora's distribution names
-//! the format `rpm`, which osfact has no adapter for yet (distributions/fedora/distribution.toml): a reference that
-//! dangles, so it is the refused case.
+//! device tree - failing with the file and field named. The inputs are osfact's own fixtures (alpine's profile and
+//! walleye's declaration are the ones the packs read); fedora's distribution names the format `rpm`, which osfact has
+//! no adapter for yet (distributions/fedora/distribution.toml): a reference that dangles, so it is the refused case.
+//! What a plan refers to is `image-install check`'s (image-install/tests/plan_check.rs).
 
 mod common;
 
-use osfact::plan::{plan, way_back_waits};
 use osfact::relations::{declaration, profile};
 use std::path::Path;
 
 const DEVICE: &str = include_str!("fixtures/google-walleye/device.toml");
-const PLAN: &str = include_str!("fixtures/plans/walleye-ram.toml");
 const PARTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/boot");
 
 fn alpine_text() -> String {
@@ -74,26 +72,6 @@ fn a_device_tree_the_parts_do_not_have_is_refused_and_one_they_have_passes() {
     );
 }
 
-#[test]
-fn an_image_whose_sha256_is_not_its_files_is_refused() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("relations-plan");
-    std::fs::create_dir_all(&dir).unwrap();
-    let img = dir.join("boot.img");
-    let text = PLAN.replace(
-        "file = \"boot.img\"",
-        &format!("file = {:?}", img.to_str().unwrap()),
-    );
-    std::fs::write(&img, b"not the zero digest").unwrap();
-    let e = plan("install.toml", &text).unwrap_err();
-    assert!(
-        e.contains("install.image") && e.contains("boot") && e.contains("sha256"),
-        "{e}"
-    );
-    std::fs::remove_file(&img).unwrap();
-    let e = plan("install.toml", &text).unwrap_err();
-    assert!(e.contains("boot.img"), "a missing file is named: {e}");
-}
-
 // check --device refuses what pack refuses (the three refusals of src/pack.rs read_declaration, before this item
 // copied there): the field is named, the file too.
 
@@ -108,17 +86,12 @@ fn a_declaration_without_arch_is_refused_by_check_naming_the_field() {
     );
 }
 
-/// What a plan needs is asked where [install] is said, and by the plan's side: the images need no way back.
+/// What a plan needs is image-install's to ask: the images need no way back.
 #[test]
-fn an_install_without_back_wait_is_refused_by_check_naming_the_field() {
+fn a_declaration_without_back_wait_can_make_its_images() {
     let bad = DEVICE.replace("back_wait = 240", "");
     assert_ne!(bad, DEVICE);
     declaration("device.toml", &bad, None).expect("its images can be made");
-    let e = way_back_waits("device.toml", &bad).unwrap_err();
-    assert!(
-        e.contains("device.toml") && e.contains("boot.back_wait"),
-        "{e}"
-    );
 }
 
 #[test]
