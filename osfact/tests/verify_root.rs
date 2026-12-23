@@ -13,11 +13,14 @@
 //!   (google-walleye-lab 0bebf717 device.toml and parts/, lab-tools at tag osfact-v0.31.0 for the distribution and
 //!   the commons), captured 2026-12-03;
 //! tests/fixtures/roots/debian-trixie-modem.tar.gz: a `debian:trixie` container (image 9c6e381421d0, Debian 13.7)
-//!   after `apt-get install --no-install-recommends` of the seven packages of tests/fixtures/composition/walleye-debian.json,
-//!   captured 2026-12-03: its os-release, var/lib/dpkg/status, etc/systemd/system (the links the packages' own scripts
-//!   made), the three units and the link lib -> usr/lib. It is not a root osfact built (this host has no mmdebstrap):
-//!   the files osfact places and the machine id it leaves are added here as the composition and the distribution say
-//!   (`debian_root`);
+//!   after `apt-get install --no-install-recommends` of the seven packages tests/fixtures/composition/walleye-debian.json
+//!   named then, captured 2026-12-03: its os-release, var/lib/dpkg/status, etc/systemd/system (the links the packages'
+//!   own scripts made), the three units and the link lib -> usr/lib. It is not a root osfact built (this host has no
+//!   mmdebstrap): the files osfact places and the machine id it leaves are added here as the composition and the
+//!   distribution say (`debian_root`);
+//! tests/fixtures/roots/debian-trixie-udev-kmod.status: the stanzas of udev and kmod, which the distribution names since,
+//!   in var/lib/dpkg/status of a root osfact packed 2026-12-23 (archive of 20261218T000000Z, rootfs.img e60465930c52278d),
+//!   added to the capture's own;
 //! the apk database's `P:NAME` line: the captured database itself and tests/fixtures/apk/installed (2026-11-28);
 //! dpkg's `Status: install ok installed` and the states that are not installed (`deinstall ok config-files`): dpkg(1),
 //!   "Package states" and "Package selection states", and the captured status file;
@@ -45,6 +48,7 @@ use std::process::{Command, Output};
 const ALPINE_ROOT: &str = "roots/alpine-walleye-proven-2.tar.gz";
 const ALPINE_COMPOSITION: &str = "roots/alpine-walleye-proven-2.composition.json";
 const DEBIAN_ROOT: &str = "roots/debian-trixie-modem.tar.gz";
+const DEBIAN_UDEV_KMOD: &str = "roots/debian-trixie-udev-kmod.status";
 const DEBIAN_COMPOSITION: &str = "composition/walleye-debian.json";
 /// The parts tests/fixtures/composition/walleye-debian.json was composed with (tests/composition_as_data.rs).
 const DEBIAN_PARTS: &str = "core,display,modem";
@@ -73,10 +77,12 @@ fn unpacked(tar: &str, test: &str) -> PathBuf {
     dir
 }
 
-/// The Debian container's capture as the root osfact would leave it: the files the composition places, and the
-/// machine id empty.
+/// The Debian container's capture as the root osfact would leave it: udev and kmod in dpkg's status, the files the
+/// composition places, and the machine id empty.
 fn debian_root(test: &str) -> PathBuf {
     let root = unpacked(DEBIAN_ROOT, test);
+    let more = fs::read_to_string(fixture(DEBIAN_UDEV_KMOD)).expect("the stanzas");
+    rewrite(&root.join("var/lib/dpkg/status"), |t| t.to_string() + &more);
     for file in composition_of(DEBIAN_COMPOSITION).files {
         let at = root.join(&file.path);
         fs::create_dir_all(at.parent().expect("a file is in a folder")).expect("its folder");
