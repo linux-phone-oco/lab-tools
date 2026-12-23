@@ -125,3 +125,6 @@ A declaration's `[boot]` may name programs the bring-up init starts (`after`, `r
 osfact reads and checks them with the rest of `[boot]` - an argument vector whose first word is an absolute path, no
 control character in a word, a module's name in `after`, `on_exit` one of `restart` and `nothing` - and does nothing
 else with them: `lpoco bringup initramfs init` writes the lines (the repository README says how).
+
+`[boot] hand_over = true` is read the same way: the bring-up init then hands over to a full root when its shell says
+`switch_root ROOT COMMAND` (`bringup/README.md`, "Handing over to a root").

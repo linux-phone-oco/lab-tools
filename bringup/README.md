@@ -14,9 +14,49 @@ walleye's hand-written init (google-walleye-lab `build/initramfs-osfact-lease/in
 its own line on the kernel log it runs `reboot -f` first, then, 5 s later, sysrq `b`, with no sync. Where that
 `reboot -f` hangs, its sysrq `b` is never reached.
 
+## Handing over to a root (`[boot] hand_over = true`)
+
+busybox's `switch_root` works only as PID 1, and PID 1 of the bring-up image is its init. So the image's
+`/bin/switch_root` asks the init, which does it. This is the line image-install sends (`image-install/README.md`, the
+`switch-root` handover); neither tool depends on the other, and this is its contract:
+
+    switch_root ROOT COMMAND [ARG...]
+
+| status | it says (standard error) | what happened |
+|---|---|---|
+| 0 | `handing over to ROOT COMMAND ...` | the init takes it; 3 s later the shell that asked is ended |
+| 2 | `this init stays: WHY` (also on the kernel log) | nothing was ended or moved; the line can be said again |
+| 1 | `the init did not take the ask` (45 s), or the ask could not be written | nothing was handed over |
+
+Before anything is ended the init checks that the root can be started, because once busybox's `switch_root` has begun
+there is no way back and an init that cannot run is a kernel panic: ROOT is a mount point of another filesystem than
+`/`, not inside /proc, /sys or /dev and not mounted `noexec`; COMMAND is an executable file in it; a script's
+interpreter is there; a program is built for this kernel's machine (ELF class, byte order and machine as the image's
+busybox), its loader is there and finds every library and symbol version (`LOADER --list`, run inside the root,
+which does not run COMMAND); /proc, /sys and /dev can be made. Not seen: a root whose init starts and then fails -
+that is for the lease.
+
+Then the init ends udhcpd, telnetd, its serial shell and its log window's writer, and every shell on a telnet
+terminal or on `/dev/ttyGS0` with what it runs; moves /proc, /sys and /dev into ROOT; and runs busybox's
+`switch_root`, which empties the ramdisk and starts COMMAND as PID 1. The USB gadget, `usb0`'s address and the other
+processes stay: the programs of `[[boot.start]]`, and `ffs-acm`, which holds the gadget (its shell is ended). No
+DHCP server is left: the host keeps its lease until the root serves its own.
+Apart from those named, a process is ended by its standard input alone: a process whose standard input is not a terminal stays (`setsid nc -l -p 9002 < /dev/kmsg &` from the image's shell carries the kernel log through the hand-over).
+
+A `[[boot.start]]` program that lives on stands in the emptied ramdisk unless it entered the root itself. For
+lpoco-lease-petter give `--root ROOT` (lease-petter/README.md): it then reads its lease in the new root, and its
+watchdog handle and its hard limit, counted from the boot, are untouched by the hand-over. It enters on a beat of its
+own, and the init cannot ask it whether it has: the 3 s cover its default `--beat` of 2; a longer beat, or a ROOT
+that is not its `--root`, leaves it behind, and the boot then ends by its lease or window. A restart's own line
+(above) holds the kernel log and the sysrq trigger open from before, so it works after the hand-over too.
+
 ## Proofs in QEMU
 
-`tests/start_qemu.rs` boots the generated init on the host's kernel. **CI does not run these proofs:** the runner has
+`tests/handover_qemu.rs` boots a `hand_over` init with lpoco-lease-petter, asks it for roots that cannot be started
+and hands over to one that can, then holds the lease from the root, lets it go, runs into the hard limit and kills
+the petter.
+
+`tests/start_qemu.rs` boots the generated init on the host's kernel. **CI does not run either proof:** the runner has
 no busybox at `~/Projects/walleye-build/busybox-x86_64` (or `BUSYBOX_X86_64`), so they skip and say so - the programs
 running over the mounts and the restart are proven on the lab host only. `BRINGUP_INIT_QEMU=required` makes a skip a
 failure. The text of the init, and the refusal of a ramdisk without a declared program, are tested everywhere

@@ -332,8 +332,17 @@ The program must be in the ramdisk: `lpoco bringup initramfs build` refuses, bef
 `/init` starts a program that is not a file that can be run there (a `file` line with an execute bit, in a folder the
 spec declares, or a `slink` that leads to one; busybox's applets, made when the init runs, need a `slink` line).
 
-Without `[[boot.start]]` the init is the one it was. Proof: `bringup/tests/start.rs`, and `bringup/tests/start_qemu.rs`
-(the init booted in QEMU on the host's kernel).
+Without `[[boot.start]]` and `hand_over` the init is the one it was. Proof: `bringup/tests/start.rs`, and
+`bringup/tests/start_qemu.rs` (the init booted in QEMU on the host's kernel).
+
+### The init hands the phone over to a root
+
+    [boot]
+    hand_over = true
+
+With it, `switch_root ROOT COMMAND` in the image's shell (telnet, serial) asks the init, which is PID 1, to hand
+over to the root mounted at ROOT; the programs of `[[boot.start]]` live on. What it asks of a root, what it ends and
+moves, and what the line answers: `bringup/README.md`, "Handing over to a root".
 
 ### lpoco bringup image ensure: an image by its sha256, from a store or a recipe
 

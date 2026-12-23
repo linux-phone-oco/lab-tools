@@ -50,6 +50,13 @@ pub struct Boot {
     /// `[[boot.start]]`: the programs the bring-up init starts, in the order given (osfact reads and checks them only)
     #[serde(default)]
     pub start: Vec<Start>,
+    /// The bring-up init hands over to a full root when its shell asks: `switch_root ROOT COMMAND [ARG...]` there
+    /// asks the init, which as PID 1 checks that the root can be started, ends the ramdisk's shells and services,
+    /// moves /proc, /sys and /dev into ROOT and runs busybox's switch_root; the `[[boot.start]]` programs live on.
+    /// The line ends 0 where it is taken and 2, saying why, where the init stays. Not declared, the init does not
+    /// hand over (osfact reads it only)
+    #[serde(default)]
+    pub hand_over: bool,
     /// Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)
     pub device_wait: Option<u32>,
     /// Seconds the phone takes to come back to its known-good system after a try

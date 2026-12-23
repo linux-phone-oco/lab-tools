@@ -1712,6 +1712,11 @@
             "$ref": "#/definitions/Start"
           }
         },
+        "hand_over": {
+          "description": "The bring-up init hands over to a full root when its shell asks: `switch_root ROOT COMMAND [ARG...]` there\nasks the init, which as PID 1 checks that the root can be started, ends the ramdisk's shells and services,\nmoves /proc, /sys and /dev into ROOT and runs busybox's switch_root; the `[[boot.start]]` programs live on.\nThe line ends 0 where it is taken and 2, saying why, where the init stays. Not declared, the init does not\nhand over (osfact reads it only)",
+          "type": "boolean",
+          "default": false
+        },
         "device_wait": {
           "description": "Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)",
           "type": [
