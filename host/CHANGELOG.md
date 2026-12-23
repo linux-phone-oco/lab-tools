@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.63.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.63.0...lpoco-host-v0.63.1) - 2026-12-23
+
+### Fixed
+
+- *(osfact)* [**breaking**] a Debian root has udev and kmod by the distribution file ([#874](https://github.com/linux-phone-oco/lab-tools/pull/874))
+
 ## [0.63.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.62.11...lpoco-host-v0.63.0) - 2026-12-23
 
 ### Added
