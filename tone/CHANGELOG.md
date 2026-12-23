@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.65.2...lpoco-tone-v0.65.3) - 2026-12-23
+
+### Fixed
+
+- *(health)* lab-pieces asks dpkg on a Debian root, and says not known instead of missing ([#905](https://github.com/linux-phone-oco/lab-tools/pull/905))
+
 ## [0.65.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.65.1...lpoco-tone-v0.65.2) - 2026-12-23
 
 ### Added
