@@ -21,6 +21,7 @@ use std::fmt;
 pub const TEST_OS_RELEASE: &str = "root-os-release";
 pub const TEST_PACKAGE: &str = "root-package";
 pub const TEST_SERVICE: &str = "root-service";
+pub const TEST_SERVICE_OFF: &str = "root-service-off";
 pub const TEST_FILE: &str = "root-file";
 
 /// Where a root says which distribution it is, in the order os-release(5) reads them.
@@ -69,14 +70,15 @@ fn line(test: &'static str, component: &str, found: Result<String, String>) -> L
     }
 }
 
-/// Every answer of ROOT to COMPOSED, in the composition's order: the distribution, each package, each service, each
-/// file. An error is a composition osfact cannot ask a root about (a format or an init it has no adapter for).
+/// Every answer of ROOT to COMPOSED, in the composition's order: the distribution, each package, each service on and
+/// off, each file. An error is a composition osfact cannot ask a root about (a format or an init it has no adapter for).
 pub fn root(composed: &Composed, root: &RootTree) -> Result<Vec<Line>, String> {
     let format = pkgformat::for_format(&composed.distribution.format)?;
     let init = initsys::for_init(&composed.distribution.init)?;
     let mut lines = vec![os_release(&composed.distribution.name, root)];
     lines.extend(packages(&composed.packages, format.as_ref(), root));
     lines.extend(services(&composed.services, init.as_ref(), root));
+    lines.extend(services_off(&composed.services_off, init.as_ref(), root));
     lines.extend(composed.files.iter().map(|f| file(f, root)));
     Ok(lines)
 }
@@ -134,6 +136,13 @@ fn services(wanted: &[Service], init: &dyn InitSystem, root: &RootTree) -> Vec<L
     wanted
         .iter()
         .map(|s| line(TEST_SERVICE, &s.name, init.switched_on(root, &s.wiring)))
+        .collect()
+}
+
+/// Each service the composition keeps off is in the root and cannot start, in the init's own shape.
+fn services_off(kept: &[String], init: &dyn InitSystem, root: &RootTree) -> Vec<Line> {
+    kept.iter()
+        .map(|s| line(TEST_SERVICE_OFF, s, init.kept_off(root, s)))
         .collect()
 }
 

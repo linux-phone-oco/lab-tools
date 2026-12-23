@@ -3,11 +3,11 @@
 //! preset its own tool would make, and the package the init needs for it. A second init is one more type here and
 //! one more line in `INITS`; nothing else changes.
 
-use crate::root_links::File;
+use crate::root_links::{self, Enable, File};
 use crate::root_tree::RootTree;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The level a part's services go to, in an init that has levels.
 pub const PART_LEVEL: &str = "default";
@@ -86,6 +86,13 @@ pub trait InitSystem {
     /// for this init, and then ask of each that it is on - none, where what the root holds already starts them
     /// (OpenRC's links) or the image wires no service. Every one of them is the same program.
     fn switch_on_at_build(&self, root: &Path, files: &[File]) -> Vec<Vec<String>>;
+
+    /// Keeps SERVICE, which a package of ROOT brings, from starting, in this init's own shape: what was done. A service
+    /// no package brings is refused: its name is spelled wrong, or its package left the image.
+    fn keep_off(&self, root: &RootTree, service: &str) -> Result<String, String>;
+
+    /// Whether SERVICE is in a built ROOT and kept from starting: how, or what still starts it.
+    fn kept_off(&self, root: &RootTree, service: &str) -> Result<String, String>;
 }
 
 /// The wiring is not one this init makes.
@@ -158,6 +165,30 @@ impl InitSystem for Openrc {
 
     fn switch_on_at_build(&self, _root: &Path, _files: &[File]) -> Vec<Vec<String>> {
         Vec::new()
+    }
+
+    /// The service taken out of every runlevel (rc-update(8), `--all del`).
+    fn keep_off(&self, root: &RootTree, service: &str) -> Result<String, String> {
+        script_a_package_brings(root, service)?;
+        let links = runlevel_links(root, service)?;
+        for link in &links {
+            std::fs::remove_file(link).map_err(|e| format!("{}: {e}", link.display()))?;
+        }
+        Ok(format!(
+            "{service} is in no runlevel ({} left)",
+            links.len()
+        ))
+    }
+
+    fn kept_off(&self, root: &RootTree, service: &str) -> Result<String, String> {
+        let script = script_a_package_brings(root, service)?;
+        match runlevel_links(root, service)?.first() {
+            None => Ok(format!("{script} is in no runlevel")),
+            Some(link) => Err(format!(
+                "{service} is in a runlevel: {}",
+                link.strip_prefix(root.dir()).unwrap_or(link).display()
+            )),
+        }
     }
 }
 
@@ -233,6 +264,30 @@ impl InitSystem for Systemd {
         Ok(format!("'{line}' in {file}, unit {at}, {state}"))
     }
 
+    /// The unit masked (systemctl(1), `mask`: a link to /dev/null under the unit's name in etc/systemd/system), so
+    /// neither its own install, another unit nor an upgrade of its package starts it. Not a `disable` line of the
+    /// preset: that undoes only the unit's own links, and a unit another one wants would start all the same.
+    fn keep_off(&self, root: &RootTree, service: &str) -> Result<String, String> {
+        unit_a_package_brings(root, service)?;
+        let mask = mask_of(service);
+        root_links::enable(root.dir(), &mask)?;
+        Ok(format!("{} -> {}", mask.path, mask.target))
+    }
+
+    fn kept_off(&self, root: &RootTree, service: &str) -> Result<String, String> {
+        let unit = unit_a_package_brings(root, service)?;
+        let mask = mask_of(service);
+        match root.link(&mask.path) {
+            Some(target) if target == mask.target => {
+                Ok(format!("unit {unit} is masked by {}", mask.path))
+            }
+            _ => Err(format!(
+                "unit {unit} is not masked: {} is no link to {}",
+                mask.path, mask.target
+            )),
+        }
+    }
+
     /// The image's preset applied to the units it names, by systemctl on the tree, then each asked to be on
     /// (systemctl(1): `--root`, `preset UNIT...`, `is-enabled`; `enable-only` switches nothing off; a unit the named
     /// ones pull in with `Also=` is switched on with them). A first boot would apply every preset to every unit, the
@@ -263,6 +318,69 @@ impl InitSystem for Systemd {
         std::iter::once(systemctl(&preset))
             .chain(units.iter().map(|unit| systemctl(&["is-enabled", unit])))
             .collect()
+    }
+}
+
+/// Where a service's script is, or the refusal of one no package brings.
+fn script_a_package_brings(root: &RootTree, service: &str) -> Result<String, String> {
+    let script = format!("etc/init.d/{service}");
+    root.find(&script)
+        .map(|_| script.clone())
+        .ok_or_else(|| format!("no package of the root brings service {service}: no {script}"))
+}
+
+/// The links that start SERVICE, one a runlevel at most, in the order of the runlevels' names: each level is looked up
+/// inside the root, so a level that is a link never leads out of it.
+fn runlevel_links(root: &RootTree, service: &str) -> Result<Vec<PathBuf>, String> {
+    let Some(levels) = root.find("etc/runlevels") else {
+        return Ok(Vec::new());
+    };
+    let unread = |e: std::io::Error| format!("{}: {e}", levels.display());
+    let mut links = Vec::new();
+    for level in std::fs::read_dir(&levels).map_err(unread)? {
+        let name = level.map_err(unread)?.file_name();
+        let level = root.find(&format!("etc/runlevels/{}", name.to_string_lossy()));
+        let link = level.map(|dir| dir.join(service));
+        links.extend(link.filter(|at| std::fs::symlink_metadata(at).is_ok()));
+    }
+    links.sort();
+    links.dedup();
+    Ok(links)
+}
+
+/// Where a service's unit is, or the refusal of one no package brings. Not the host's own folder: what is there is no
+/// package's, and a mask lies there itself. A name that is only another name of a unit is refused naming the unit: with
+/// the alias masked the unit still starts.
+fn unit_a_package_brings(root: &RootTree, service: &str) -> Result<String, String> {
+    let packaged = &UNIT_PATHS[1..];
+    let name = format!("{service}.service");
+    let at = packaged
+        .iter()
+        .map(|dir| format!("{dir}/{name}"))
+        .find(|path| root.find(path).is_some())
+        .ok_or_else(|| {
+            format!(
+                "no package of the root brings service {service}: no {name} in {}",
+                packaged.join(", ")
+            )
+        })?;
+    let unit = root
+        .find(&at)
+        .and_then(|file| file.file_name().map(PathBuf::from));
+    match unit {
+        Some(unit) if unit != Path::new(&name) => Err(format!(
+            "service {service} is another name of {}: keep that one off",
+            unit.display()
+        )),
+        _ => Ok(at),
+    }
+}
+
+/// The link that masks a service's unit.
+fn mask_of(service: &str) -> Enable {
+    Enable {
+        path: format!("{}/{service}.service", UNIT_PATHS[0]),
+        target: "/dev/null".to_string(),
     }
 }
 

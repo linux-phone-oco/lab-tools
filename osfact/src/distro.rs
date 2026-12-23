@@ -8,6 +8,10 @@ use std::collections::BTreeMap;
 #[derive(Deserialize, Serialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    /// Services that must not start, by the name the init knows each by, from the parts' `services_off`: written by a
+    /// pack into the composed distribution, never kept in a distribution's own file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_off: Vec<String>,
     pub distro: Distro,
     /// The distribution's own base services by runlevel (`sysinit = ["udev"]`): each becomes the link its init's tool
     /// would make, as `[[enable]]` says by hand. A part's services go to the `default` level.
@@ -835,13 +839,16 @@ pub fn only_the_distro(profile: &Profile) -> Vec<String> {
             e.path
         )
     });
+    let off = profile.service_off.iter().map(|name| {
+        format!("service_off {name}: what must stay off is a part's to say (services_off), never the distribution's")
+    });
     let pins = (!profile.pinned.is_empty()).then(|| {
         format!(
             "[[pinned]]: {} pinned versions are one root's (pack now --pins FILE), never the distribution's",
             profile.pinned.len()
         )
     });
-    files.chain(links).chain(pins).collect()
+    files.chain(links).chain(off).chain(pins).collect()
 }
 
 /// A distribution's words for the neutral names parts use (design.md section 4); a name with no entry is the

@@ -10,6 +10,7 @@ use crate::pkgformat::{
     self, AfterBuild, Archive, Get, Indexed, InstallStep, PackageFormat, Place, Source, Tools,
     FILE_EPOCH,
 };
+use crate::root_tree::RootTree;
 use crate::{after_scripts, initsys, kept, namespace, pinned, root_links};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -1080,7 +1081,8 @@ fn tidy_after_scripts(
 }
 
 /// What the profile declares and no script makes: the links it names, the services it switches on, the files it
-/// writes, and what its init still needs run to start the services those files wire; then the paths it requires.
+/// writes, what its init still needs run to start the services those files wire, and the services it keeps off; then
+/// the paths it requires.
 fn link_what_the_profile_declares(
     sh: &Shell,
     profile: &Profile,
@@ -1127,6 +1129,14 @@ fn link_what_the_profile_declares(
     }
     for command in switch_on {
         sh.run_all(command, &[])?;
+    }
+    for service in &profile.service_off {
+        sh.step(&format!("keep service {service} off"), || {
+            let init = initsys::for_init(&profile.distro.init)?;
+            let done = init.keep_off(&RootTree::open(tree)?, service)?;
+            say(&format!("off: {done}"));
+            Ok(())
+        })?;
     }
     sh.check(
         &format!("the root has {}", profile.distro.required_paths.join(", ")),
