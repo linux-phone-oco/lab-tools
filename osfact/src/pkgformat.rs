@@ -3,6 +3,7 @@
 //! second format (deb) is one more adapter and one more line in `for_format`, and nothing else changes.
 
 use crate::distro::Profile;
+use crate::pinned::PackageVersion;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -42,6 +43,42 @@ pub enum InstallStep {
     Run(Vec<String>),
     /// A file of the format's own, written whole before the next command reads it.
     Write { path: PathBuf, text: String },
+    /// Files put end to end into one.
+    Join { parts: Vec<PathBuf>, into: PathBuf },
+    /// A command whose output is checked: each line of it that starts with `field` says one of `allowed`.
+    Only {
+        command: Vec<String>,
+        field: &'static str,
+        allowed: Vec<String>,
+    },
+}
+
+/// What a root's packages are installed from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source<'a> {
+    /// The profile's repositories; the package files the install fetches are left in the folder `cache`.
+    Archive { cache: &'a Path },
+    /// A source the format made of kept package files (`KeptPackages::source`), and nothing else.
+    Kept(&'a Path),
+}
+
+/// How a format keeps the package files a root was installed from, and installs from kept ones.
+pub trait KeptPackages {
+    /// The name the archive serves the file of this package under: what a kept folder names it.
+    fn file_name(&self, package: &PackageVersion) -> String;
+    /// The archive's name of a package file an install left in its cache or a source holds; none for any other file.
+    fn cached_name(&self, file: &str) -> Option<String>;
+    /// Under SOURCE, the folder the package files of a source for a root of ARCH lie in.
+    fn files_dir(&self, source: &Path, arch: &str) -> PathBuf;
+    /// The steps, in order, that make a source to install from of FILES, already in `files_dir`: each is taken only
+    /// when a key TOOLS trusts signed it and it is of ARCH or of every architecture.
+    fn source(
+        &self,
+        files: &[PathBuf],
+        tools: &Tools,
+        source: &Path,
+        arch: &str,
+    ) -> Vec<InstallStep>;
 }
 
 pub trait PackageFormat {
@@ -55,17 +92,21 @@ pub trait PackageFormat {
     ) -> Result<Vec<Fetch>, String>;
     /// Where the tools are after the downloads were unpacked under WORK.
     fn tools(&self, work: &Path) -> Tools;
-    /// The steps, in order, that install the profile's packages into an empty TREE, scripts included:
+    /// The steps, in order, that install the profile's packages into an empty TREE from FROM, scripts included:
     /// each command is run as the root of a user namespace of the build (rootfs.rs), with the emulator registered when the arch
     /// differs. A profile with pinned versions installs those and no other, and leaves the tree the unpinned install of
-    /// the same versions leaves; a format that cannot yet is refused, never installed unpinned.
+    /// the same versions leaves; a format that cannot yet is refused, never installed unpinned. A kept source is the
+    /// only place its packages are taken from.
     fn root_tree(
         &self,
         profile: &Profile,
         tools: &Tools,
         tree: &Path,
         arch: &str,
+        from: Source,
     ) -> Result<Vec<InstallStep>, String>;
+    /// How the format keeps a root's package files and installs from them, or why it cannot yet.
+    fn kept(&self) -> Result<&dyn KeptPackages, String>;
     /// Files the install leaves that name the build, not the system: removed from the tree, relative to it.
     fn build_records(&self) -> &'static [&'static str];
     /// Where a root keeps the format's record of what is installed in it, relative to the root.

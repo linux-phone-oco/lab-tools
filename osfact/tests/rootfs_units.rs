@@ -41,7 +41,7 @@ fn the_install_runs_its_scripts_and_is_checked_against_the_keys() {
     let p = distro::read(APK_PROFILE).expect("profile");
     let tools = Apk.tools(Path::new("/w"));
     let cmd = common::install_command(&Apk, &p, &tools, "/w/tree-1", "aarch64").join(" ");
-    assert!(cmd.starts_with("/w/tools/sbin/apk.static --root /w/tree-1 --keys-dir /w/keys-pkg/usr/share/apk/keys --initdb --no-cache"));
+    assert!(cmd.starts_with("/w/tools/sbin/apk.static --root /w/tree-1 --keys-dir /w/keys-pkg/usr/share/apk/keys --initdb --cache-dir /w/cache --cache-packages"));
     assert!(
         !cmd.contains("--usermode") && !cmd.contains("--no-scripts"),
         "the scripts must run: {cmd}"

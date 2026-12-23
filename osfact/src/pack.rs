@@ -6,7 +6,7 @@
 
 use crate::boot::{self, Boot};
 use crate::declaration::{self, Arch, Sha256Word};
-use crate::{compose, digest, distro, relations, rootfs, tree};
+use crate::{compose, digest, distro, kept, pkgformat, relations, rootfs, tree};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +22,9 @@ pub struct Request {
     pub with: Vec<String>,
     /// The packages file of an earlier pack (its OUT/packages): the root installs exactly these versions. `--pins`.
     pub pins: Option<PathBuf>,
+    /// The kept folder of an earlier pack (its OUT/kept): the pins are installed from its files and from nowhere else.
+    /// `--kept`.
+    pub kept: Option<PathBuf>,
     /// The name of the boot image packed, as the device names its images: its plan carries that image's lease
     /// (`[install.lease.IMAGE]`). `--image`.
     pub image: Option<String>,
@@ -109,18 +112,27 @@ impl RootSum {
 /// declaration's `[install]` is not read here: a caller that will install checks it first, before anything is built.
 pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
     say(&declared.root_sum.said());
-    let distro_file = compose_distribution(req, declared.kernel_tag.as_deref())?;
-    rootfs::make(&rootfs::Request {
+    let (distro_file, profile) = compose_distribution(req, declared.kernel_tag.as_deref())?;
+    let root = rootfs::Request {
         distro_file,
         arch: declared.arch.as_str().to_string(),
         out: req.out.clone(),
         size_mib: req.size_mib,
         dry_run: req.dry_run,
-    })?;
+        kept: req.kept.clone(),
+    };
+    // a dry run writes no distribution file: with a kept folder it lists the composed root, its pins included
+    if req.dry_run && req.kept.is_some() {
+        rootfs::make_of(&root, &profile)?;
+    } else {
+        rootfs::make(&root)?;
+    }
     let rootfs_sum = rootfs_sum(req)?;
     hold_root(req, &declared.root_sum, &rootfs_sum)?;
     let (boot_image, boot_sum) = pack_boot(req, declared)?;
     let (root_image, root_sum) = pack_root(req)?;
+    // last: a pack that was refused keeps nothing
+    rootfs::keep(&root)?;
     let file = |p: &Path| p.to_string_lossy().into_owned();
     Ok(Packed {
         rootfs: (file(&req.out.join("rootfs.img")), rootfs_sum),
@@ -354,10 +366,42 @@ pub fn distribution_of(req: &Request) -> Result<compose::Image, String> {
     Ok(image)
 }
 
+/// The kept folders, held before anything is built. The one the request names is installed at its pins and no other
+/// way, holds exactly their files, and each is the one its SHA256SUMS lists; the one OUT already has stays as it is, so
+/// a pack that would keep other files is refused. Returns what to say of the named one.
+fn kept_holds_the_pins(req: &Request, image: &compose::Image) -> Result<Option<String>, String> {
+    let format = pkgformat::for_format(&image.profile.distro.format)?;
+    let mut said = None;
+    if let Some(folder) = &req.kept {
+        if req.pins.is_none() {
+            return Err("--kept installs the versions --pins names: it needs --pins FILE".into());
+        }
+        let keeps = format.kept()?;
+        let wanted = image
+            .profile
+            .pinned
+            .iter()
+            .map(|p| keeps.file_name(p))
+            .collect();
+        kept::check(folder, &wanted)?;
+        said = Some(format!(
+            "kept: {} package files from {}, each held to its {}: the root installs from them and from no repository",
+            image.profile.pinned.len(),
+            folder.display(),
+            kept::SUMS
+        ));
+    }
+    rootfs::kept_stands(&*format, &image.profile, &req.out, req.kept.as_deref())?;
+    Ok(said)
+}
+
 /// The distribution the root is built from: the distribution file with the device's proven parts, the commons' and the
 /// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
-/// distribution file as it is, saying which parts it would add).
-fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathBuf, String> {
+/// distribution file as it is, saying which parts it would add). Returns that file and the composed profile.
+fn compose_distribution(
+    req: &Request,
+    kernel_tag: Option<&str>,
+) -> Result<(PathBuf, distro::Profile), String> {
     let mut image = distribution_of(req)?;
     say(&add_composition(&mut image, kernel_tag)?);
     if let Some(file) = &req.pins {
@@ -366,9 +410,12 @@ fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathB
             image.profile.pinned.len(),
             file.display()
         ));
-        if req.dry_run {
+        if req.dry_run && req.kept.is_none() {
             say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one: the real run makes the database, writes the world, installs the pins and checks the root holds exactly them)");
         }
+    }
+    if let Some(said) = kept_holds_the_pins(req, &image)? {
+        say(&said);
     }
     say(&format!(
         "image: {} parts: {}",
@@ -391,13 +438,13 @@ fn compose_distribution(req: &Request, kernel_tag: Option<&str>) -> Result<PathB
         image.firmware_from_partitions.join(", ")
     ));
     if req.dry_run {
-        return Ok(req.distro_file.clone());
+        return Ok((req.distro_file.clone(), image.profile));
     }
     fs::create_dir_all(&req.out).map_err(|e| format!("{}: {e}", req.out.display()))?;
     let composed = req.out.join("distribution.toml");
     fs::write(&composed, distro::write(&image.profile)?)
         .map_err(|e| format!("{}: {e}", composed.display()))?;
-    Ok(composed)
+    Ok((composed, image.profile))
 }
 
 /// Where the root says what it composes (the file a lab's composed-base check reads).
