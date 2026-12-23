@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.62.7...lpoco-lab-v0.62.8) - 2026-12-23
+
+### Fixed
+
+- *(osfact)* a Debian root makes its ssh host keys at its first start ([#862](https://github.com/linux-phone-oco/lab-tools/pull/862))
+
 ## [0.62.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.62.6...lpoco-lab-v0.62.7) - 2026-12-23
 
 ### Added
