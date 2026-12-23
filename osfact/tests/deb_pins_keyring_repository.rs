@@ -49,8 +49,8 @@ fn own_text() -> String {
         std::fs::read_to_string(common::distribution_file("debian"))
             .expect("distribution")
             .replace(
-                "packages = [\"systemd-sysv\", \"openssh-server\", \"e2fsprogs\"]",
-                "packages = [\"systemd-sysv\", \"openssh-server\", \"e2fsprogs\", \"lab-tools-example\"]"
+                "\"e2fsprogs\"]",
+                "\"e2fsprogs\", \"lab-tools-example\"]"
             )
     )
 }
@@ -250,7 +250,7 @@ fn a_part_naming_our_package_composes_into_the_root_with_our_repository_and_its_
     };
     let cmd = common::installer_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
     assert!(cmd.contains(
-        &"--include=systemd-sysv,openssh-server,e2fsprogs,lab-tools-example".to_string()
+        &"--include=systemd-sysv,udev,kmod,openssh-server,e2fsprogs,lab-tools-example".to_string()
     ));
     // one more source for the build, after the release and its other suites; a repository of ours is never past its date
     assert_eq!(

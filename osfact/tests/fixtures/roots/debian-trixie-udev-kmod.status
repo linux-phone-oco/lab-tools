@@ -1,0 +1,39 @@
+Package: kmod
+Status: install ok installed
+Priority: important
+Section: admin
+Installed-Size: 279
+Maintainer: Marco d'Itri <md@linux.it>
+Architecture: arm64
+Multi-Arch: foreign
+Version: 34.2-2
+Replaces: bash-completion (<< 1:2.16.0-1)
+Depends: libc6 (>= 2.38), libssl3t64 (>= 3.0.0), libkmod2 (= 34.2-2)
+Breaks: bash-completion (<< 1:2.16.0-1)
+Description: tools for managing Linux kernel modules
+ This package contains a set of programs for loading, inserting, and
+ removing kernel modules for Linux.
+ It replaces module-init-tools.
+
+Package: udev
+Status: install ok installed
+Priority: important
+Section: admin
+Installed-Size: 10669
+Maintainer: Debian systemd Maintainers <pkg-systemd-maintainers@lists.alioth.debian.org>
+Architecture: arm64
+Multi-Arch: foreign
+Source: systemd
+Version: 257.13-1~deb13u1
+Replaces: systemd (<< 255~rc1-4~)
+Depends: libblkid1 (>= 2.37.2), libc6 (>= 2.38), libsystemd-shared (= 257.13-1~deb13u1), systemd | systemd-standalone-sysusers | systemd-sysusers, libkmod2, libudev1 (= 257.13-1~deb13u1)
+Breaks: systemd (<< 257.13-1~deb13u1)
+Conflicts: systemd (<< 255~rc1-4~)
+Conffiles:
+ /etc/udev/iocost.conf fad2a2c4c34d796b6802bc62c19cc4ae
+ /etc/udev/udev.conf bf60be80a4cc51271a1618edf5a6d66f
+Description: /dev/ and hotplug management daemon
+ udev is a daemon which dynamically creates and removes device nodes from
+ /dev/, handles hotplug events and loads drivers at boot time.
+Homepage: https://systemd.io
+

@@ -1,5 +1,5 @@
 #:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/distro.schema.json
-# Debian as a distribution file. Its [distro] is the second distro's profile of tests/fixtures/distros/debian.toml
+# Debian as a distribution file. Its [distro] started from the profile of tests/fixtures/distros/debian.toml
 # (the deb adapter, src/deb.rs, makes its root tree by mmdebstrap in the small system [tools] pins, from the archive as
 # of [snapshot] date). What lpoco-layer reads from it is [package]: how a deb writes a dependency bound, the
 # packages whose tools write a phone's boot image, its export target (decision
@@ -15,7 +15,9 @@ repositories = ["main", "non-free-firmware"]
 init = "systemd"
 # what gives an interface its address: networkd, which is in the systemd package
 network = "networkd"
-packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
+# udev makes the device units and loads the hardware's modules, kmod is the modprobe the kernel and systemd call. Both are
+# of priority important, which a minbase root leaves out, and udev asks for libkmod2 only (trixie's Packages, 20261218)
+packages = ["systemd-sysv", "udev", "kmod", "openssh-server", "e2fsprogs"]
 # The package that carries the archive's signing keys (apt trusts the ones it ships, nothing of the host's): a pinned .deb of the pool.
 keys_package = "debian-archive-keyring"
 # Paths the finished root must have, and the file a package script makes that names one machine (systemd makes a new

@@ -208,7 +208,14 @@ fn the_root_is_built_by_the_tool_folders_own_programs_from_the_archive_at_its_da
     }
     assert_eq!(
         names,
-        &["apt", "systemd-sysv", "openssh-server", "e2fsprogs"]
+        &[
+            "apt",
+            "systemd-sysv",
+            "udev",
+            "kmod",
+            "openssh-server",
+            "e2fsprogs"
+        ]
     );
     let build = mmdebstrap(&steps);
     assert!(
@@ -216,7 +223,7 @@ fn the_root_is_built_by_the_tool_folders_own_programs_from_the_archive_at_its_da
             && build.contains("SOURCE_DATE_EPOCH=1767225600")
             && build.contains("--variant=minbase")
             && build.contains("--keyring=/srv/keys")
-            && build.contains("--include=systemd-sysv,openssh-server,e2fsprogs")
+            && build.contains("--include=systemd-sysv,udev,kmod,openssh-server,e2fsprogs")
             && build.ends_with(
                 "trixie /srv/tree \
                  deb [check-valid-until=no] copy:///srv/mirror/0 trixie main non-free-firmware \

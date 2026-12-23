@@ -93,6 +93,8 @@
   ],
   "packages": [
     "systemd-sysv",
+    "udev",
+    "kmod",
     "openssh-server",
     "e2fsprogs",
     "qrtr-tools",

@@ -39,7 +39,7 @@ fn the_deb_install_is_one_mmdebstrap_run_as_root_of_the_namespace() {
         cmd.join(" "),
         format!(
             "mmdebstrap --mode=root --variant=minbase --keyring=/srv/keys --architectures=arm64 {skip}\
-             --include=systemd-sysv,openssh-server,e2fsprogs trixie /srv/tree \
+             --include=systemd-sysv,udev,kmod,openssh-server,e2fsprogs trixie /srv/tree \
              deb [check-valid-until=no] copy:///srv/mirror/0 trixie main non-free-firmware \
              deb [check-valid-until=no] copy:///srv/mirror/1 trixie-updates main non-free-firmware \
              deb [check-valid-until=no] copy:///srv/mirror/2 trixie-security main non-free-firmware"
@@ -147,7 +147,27 @@ fn a_real_build_leaves_a_debian_root_the_same_bytes_twice() {
         assert!(in_image(&out, file).contains(want), "{file}");
     }
     assert!(!in_image(&out, "/etc/apt/sources.list").contains("copy:"));
+    starts_devices(&out);
     names_no_machine(&out);
+}
+
+/// The distribution alone, with no part beside it, holds what makes a machine's devices known to its init and loads
+/// their modules: udev is a package of its own that a minbase root lacks, and it asks for libkmod2, not for kmod's
+/// `modprobe` (docs item osfact-debian-root-has-udev). Not shown here: a start.
+fn starts_devices(out: &Path) {
+    // the links udev's own package places (its data.tar at 257.13-1~deb13u1): no preset switches them on
+    let started = debugfs(out, "ls -p /usr/lib/systemd/system/sysinit.target.wants");
+    for unit in ["systemd-udevd.service", "systemd-udev-trigger.service"] {
+        assert!(started.contains(&format!("/{unit}/")), "{unit}: {started}");
+    }
+    // modprobe is a link to kmod
+    for (folder, program) in [("/usr/sbin", "modprobe"), ("/usr/bin", "kmod")] {
+        let held = debugfs(out, &format!("ls -p {folder}"));
+        assert!(
+            held.contains(&format!("/{program}/")),
+            "{folder}/{program}: {held}"
+        );
+    }
 }
 
 /// openssh-server's postinst makes host keys for the machine it runs on, and the install a machine id: the root holds
