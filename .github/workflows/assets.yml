@@ -21,6 +21,9 @@ on:
       lease_petter_tag:
         description: lpoco-lease-petter tag to attach its binary to (default - the lpoco-lease-petter-v tag on main's head)
         required: false
+      ffs_acm_tag:
+        description: lpoco-ffs-acm tag to attach restart2 to (default - the lpoco-ffs-acm-v tag on main's head)
+        required: false
 
 permissions:
   contents: write
@@ -202,3 +205,66 @@ jobs:
           # the hash first: a host that fetches between the two sees a missing hash, never a stale one
           gh release upload "lpoco-lease-petter-v$V" "dist/$f.sha256"
           gh release upload "lpoco-lease-petter-v$V" "dist/$f"
+
+  # restart2 (lpoco-ffs-acm) as a static aarch64 binary, which a device declares with its sha256 as its way into the
+  # bootloader: when the commit carries an lpoco-ffs-acm-vX.Y.Z tag (the family's release tags them all), it is built
+  # by packaging/build-static.sh (its package's tests first) and attached to that release as
+  # restart2-aarch64-unknown-linux-gnu with .sha256 beside it (proof: ffs-acm/tests/release.rs).
+  # As the petter's job above: no asset is ever replaced (a run again on a release that has them fails and changes
+  # nothing; a hash left alone is deleted by a person first), and the attach step alone has the token.
+  restart2:
+    name: restart2 build and attach
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: which lpoco-ffs-acm release?
+        id: tag
+        env:
+          TAG_IN: ${{ inputs.ffs_acm_tag }}
+        run: |
+          tag="$TAG_IN"
+          if [ -z "$tag" ]; then
+            tag=$(git tag --points-at HEAD --list 'lpoco-ffs-acm-v*' | head -n 1)
+          fi
+          if [ -z "$tag" ]; then
+            echo "no lpoco-ffs-acm-v tag on this commit: nothing released, nothing to attach"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! printf '%s\n' "$tag" | grep -Eqx 'lpoco-ffs-acm-v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "not an lpoco-ffs-acm tag: $tag"
+            exit 1
+          fi
+          git checkout --quiet "$tag"
+          echo "version=${tag#lpoco-ffs-acm-v}" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.tag.outputs.version != ''
+        with:
+          components: rust-src
+      - name: the aarch64 linker and its static libc
+        if: steps.tag.outputs.version != ''
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: build
+        if: steps.tag.outputs.version != ''
+        run: packaging/build-static.sh lpoco-ffs-acm restart2 "$RUNNER_TEMP/restart2"
+      - name: attach
+        if: steps.tag.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.tag.outputs.version }}
+        run: |
+          mkdir -p dist
+          f="restart2-aarch64-unknown-linux-gnu"
+          cp "$RUNNER_TEMP/restart2/restart2" "dist/$f"
+          (cd dist && sha256sum "$f" > "$f.sha256")
+          # the hash first: a host that fetches between the two sees a missing hash, never a stale one
+          gh release upload "lpoco-ffs-acm-v$V" "dist/$f.sha256"
+          gh release upload "lpoco-ffs-acm-v$V" "dist/$f"

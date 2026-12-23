@@ -27,7 +27,7 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `tone/` | `lpoco tone`: a test tone made, and found in a recording |
 | `osfact/` | osfact (os-factory): one distribution built for one device from parts - the device's declaration, the distribution file and the parts composed into the image; depends on no lpoco crate, extractable (its own docs/) |
 | `parts/` | osfact parts shared by many phones (data, not a crate): one file is one part, its name its path (`qcom/modem-userland`); a device's own parts are in its lab's `parts/` |
-| `ffs-acm/` | phone-side helpers: a serial console through FunctionFS (`ffs-acm`), `restart2`, which restarts the phone into its bootloader, and `console-scale`, which sets the console font from the panel's own size |
+| `ffs-acm/` | phone-side helpers: a serial console through FunctionFS (`ffs-acm`), `restart2`, which restarts the phone into its bootloader (released as a static aarch64 binary with its sha256), and `console-scale`, which sets the console font from the panel's own size |
 | `lease-petter/` | `lpoco-lease-petter`, run by a phone's ramdisk: pets the hardware watchdog of the named driver while the boot's window or the host's lease holds, then restarts the phone; released on its own tag as a static aarch64 binary with its sha256 |
 | `packaging/` | the Alpine package and signed repository key; the release conveyor |
 
