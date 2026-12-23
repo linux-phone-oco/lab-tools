@@ -13,8 +13,8 @@ Decided in linux-phone-oco/docs, decision `2026-11-27-osfact-own-rust-in-lab-too
 
 ## What it does
 
-    osfact pack now --device DEVICE.toml --distro DISTRIBUTION.toml --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--image NAME] --out OUT
-    -> OUT/rootfs.img, OUT/root.tar.gz (the root tree gzipped, what a RAM install pushes), OUT/boot.img (the device's boot format), OUT/install.toml, OUT/packages, and one install command
+    osfact pack now --device DEVICE.toml --distro DISTRIBUTION.toml --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR] [--image NAME] --out OUT
+    -> OUT/rootfs.img, OUT/root.tar.gz (the root tree gzipped, what a RAM install pushes), OUT/boot.img (the device's boot format), OUT/install.toml, OUT/packages, OUT/kept, and one install command
 
 An image of the device may declare the sum of its root, beside its boot image's: `[images.NAME] root_sha256` of the
 lab's `[images]` (the only key of that table osfact reads), the sha256 of `OUT/rootfs.img` - the raw ext4 image file
@@ -30,6 +30,32 @@ proven root's other inputs and given back (`--pins FILE`), it makes a later pack
 same inputs pack to the same bytes whatever the repositories gained since, and a version no repository holds any more
 stops the pack naming it. A pack without `--pins` takes each package's newest, as before. apk installs pins today;
 a deb distribution refuses them until its adapter does (docs item osfact-deb-pack-installs-pinned-versions).
+
+An archive drops a version when the next one comes, so a pack also keeps the package files its root was installed
+from, each as the archive served it, with their `SHA256SUMS` (`sha256sum -c` reads it), as `OUT/kept`: exactly the
+files of the packages the root holds. apk downloads no package of installed size 0 while it installs (a package with
+no files of its own, like `alpine-base`), so once the root is made the files are fetched from its repositories at its
+versions (`apk fetch --recursive NAME=VERSION...`), and each is held to a trusted key and to the checksum the root's
+own database records for it. An archive that moved on in between fails the pack, naming the package, and nothing is
+kept. `--pins FILE --kept DIR` installs from such a folder and from no repository. The
+folder holds each pinned package's file under the name the archive serves it (apk: `NAME-VERSION.apk`) and no other
+file, each a regular file listed in its `SHA256SUMS`; whatever is missing, extra, not the file listed or no regular file
+is named, all at once, before anything is built. Then `apk verify` holds each file whole to the keys the distribution
+and its `[[repository]]` entries trust, and its architecture must be the root's or `noarch`. apk installs from a
+repository, so one is made of the folder under `OUT/work/source` the way Alpine makes its own (`apk index
+--rewrite-arch`), signed with a key that lives for that one pack - the root it makes is the bytes the archive's install
+makes. It needs `openssl` on the host. A deb distribution keeps no files yet and refuses `--kept` (the same docs item).
+
+The archive drops the pinned build tools (apk.static, the keys package, the emulator) too. They are not the root's
+packages, so `OUT/kept` holds them in `tools/`, with a `SHA256SUMS` of its own. A pack given `--kept` takes each one it
+holds, checked against the distribution's pin as a download is; one it does not hold is fetched as before (from the
+mirror or the pin's `kept` address), and the pack says so.
+
+The kept folder may be the only copy of a dropped version, so one already in OUT is never changed. A pack into an OUT
+that has one is refused before anything is built unless its `--pins` name exactly those files (and, with `--kept`, its
+`SHA256SUMS` lists the same ones): a pack without `--pins` needs another OUT. A new one is written through
+`OUT/kept.partial`, renamed when whole, once every image is made and the root held to its declared sum: a refused pack
+keeps nothing. Proof: `tests/pack_kept_packages.rs`.
 
 Three inputs, one output:
 

@@ -382,6 +382,7 @@ fn pack(r: &Resolution) -> Result<(), String> {
         commons: Contract::COMMONS.get_from(r).map(Into::into),
         with: with_list(Contract::WITH.get_from(r)),
         pins: Contract::PINS.get_from(r).map(Into::into),
+        kept: Contract::KEPT.get_from(r).map(Into::into),
         image: Contract::IMAGE.get_from(r),
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
         size_mib: Contract::SIZE_MIB
@@ -405,12 +406,13 @@ fn tree(r: &Resolution) -> Result<(), String> {
         work: need(Contract::WORK.get_from(r), "--work DIR")?.into(),
         tree: need(Contract::TREE.get_from(r), "--tree DIR")?.into(),
         tarball: need(Contract::TARBALL.get_from(r), "--tarball FILE")?.into(),
+        source: Contract::SOURCE.get_from(r).map(Into::into),
     })
 }
 
 fn rootfs(r: &Resolution) -> Result<(), String> {
     let need = |v: Option<String>, flag: &str| v.ok_or(format!("rootfs needs {flag}"));
-    osfact::rootfs::make(&osfact::rootfs::Request {
+    let request = osfact::rootfs::Request {
         distro_file: need(Contract::DISTRO.get_from(r), "--distro FILE")?.into(),
         arch: need(Contract::ARCH.get_from(r), "--arch ARCH")?,
         out: out_dir(need(Contract::OUT.get_from(r), "--out DIR")?)?,
@@ -418,7 +420,10 @@ fn rootfs(r: &Resolution) -> Result<(), String> {
             .get_from(r)
             .ok_or("rootfs needs --size-mib (declared with a default)")?,
         dry_run: Contract::DRY_RUN.get_from(r).unwrap_or(false),
-    })
+        kept: None,
+    };
+    osfact::rootfs::make(&request)?;
+    osfact::rootfs::keep(&request)
 }
 
 /// The out directory as an absolute path: apk reads its keys directory after it enters the root tree, so a

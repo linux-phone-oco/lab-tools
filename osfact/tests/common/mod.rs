@@ -31,7 +31,7 @@ pub fn install_command(
     arch: &str,
 ) -> Vec<String> {
     let steps = format
-        .root_tree(profile, tools, Path::new(tree), arch)
+        .root_tree(profile, tools, Path::new(tree), arch, archive())
         .expect("an unpinned profile installs");
     let [osfact::pkgformat::InstallStep::Run(one)] = steps.as_slice() else {
         panic!("one command: {steps:?}")
@@ -39,4 +39,10 @@ pub fn install_command(
     one.clone()
 }
 
+/// A root installed from the profile's repositories.
+pub fn archive() -> osfact::pkgformat::Source<'static> {
+    osfact::pkgformat::Source::Archive
+}
+
+pub mod packing;
 pub mod phone;

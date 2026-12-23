@@ -22,6 +22,7 @@
 
 mod common;
 
+use common::packing::{device, scratch, sha256};
 use osfact::apk::{Apk, PINS_HOLDER};
 use osfact::deb::Deb;
 use osfact::pack;
@@ -30,24 +31,9 @@ use osfact::pkgformat::{InstallStep, PackageFormat, Tools};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 const INSTALLED: &str = include_str!("fixtures/apk/installed");
-
-fn fixtures() -> PathBuf {
-    common::manifest().join("tests/fixtures")
-}
-
-fn scratch(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("osfact-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).expect("scratch");
-    d
-}
-
-fn device() -> PathBuf {
-    fixtures().join("google-walleye/device.toml")
-}
 
 fn request(distro: PathBuf, pins: Option<PathBuf>, out: &Path) -> pack::Request {
     pack::Request {
@@ -57,6 +43,7 @@ fn request(distro: PathBuf, pins: Option<PathBuf>, out: &Path) -> pack::Request 
         commons: None,
         with: Vec::new(),
         pins,
+        kept: None,
         image: None,
         out: out.join("out"),
         size_mib: 256,
@@ -172,7 +159,13 @@ fn a_pinned_pack_installs_every_package_at_its_version_in_the_unpinned_install_s
     assert_eq!(profile.pinned.len(), CAPTURED_PACKAGES);
 
     let steps = Apk
-        .root_tree(&profile, &tools(), Path::new("/t"), "aarch64")
+        .root_tree(
+            &profile,
+            &tools(),
+            Path::new("/t"),
+            "aarch64",
+            common::archive(),
+        )
         .expect("apk installs pinned versions");
     let [InstallStep::Run(empty), InstallStep::Write { path, text }, InstallStep::Run(pin), InstallStep::Run(unpin)] =
         steps.as_slice()
@@ -234,7 +227,13 @@ fn a_base_package_that_sorts_after_the_holder_refuses_the_pinned_install() {
         .profile;
     profile.distro.packages.push("zzz-last".into());
     let err = Apk
-        .root_tree(&profile, &tools(), Path::new("/t"), "aarch64")
+        .root_tree(
+            &profile,
+            &tools(),
+            Path::new("/t"),
+            "aarch64",
+            common::archive(),
+        )
         .expect_err("the holder would not be read last");
     assert!(
         err.contains("zzz-last") && err.contains(PINS_HOLDER),
@@ -265,7 +264,13 @@ fn a_deb_distribution_refuses_pins_until_its_adapter_installs_them() {
     ))
     .expect("composing does not depend on the format");
     let err = Deb
-        .root_tree(&image.profile, &tools(), Path::new("/t"), "aarch64")
+        .root_tree(
+            &image.profile,
+            &tools(),
+            Path::new("/t"),
+            "aarch64",
+            common::archive(),
+        )
         .expect_err("pins are not installed by guessing");
     assert!(
         err.contains("osfact-deb-pack-installs-pinned-versions"),
@@ -322,46 +327,8 @@ fn the_pack_says_the_pins_it_was_given_and_refuses_a_file_that_is_not_one() {
     assert!(String::from_utf8_lossy(&run.stderr).contains("none"));
 }
 
-fn sha256(file: &Path) -> String {
-    let out = Command::new("sha256sum")
-        .arg(file)
-        .output()
-        .expect("sha256sum runs");
-    assert!(out.status.success(), "sha256sum {}", file.display());
-    String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .next()
-        .expect("a sum")
-        .to_string()
-}
-
-/// A built folder as `pack now --built` reads it (the files tests/pack_walleye.rs uses).
-fn built(dir: &Path) -> PathBuf {
-    let p = dir.join("built");
-    fs::create_dir_all(p.join("qcom")).expect("built");
-    for (from, to) in [
-        ("boot/kernel", "kernel"),
-        ("boot/ramdisk", "ramdisk"),
-        ("boot/appended.dtb", "qcom/msm8998-google-walleye.dtb"),
-    ] {
-        fs::copy(fixtures().join(from), p.join(to)).expect(to);
-    }
-    p
-}
-
 fn pack_now(out: &Path, dir: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_osfact"))
-        .args(["pack", "now", "--device"])
-        .arg(device())
-        .arg("--distro")
-        .arg(common::alpine_file())
-        .arg("--built")
-        .arg(built(dir))
-        .arg("--out")
-        .arg(out)
-        .args(extra)
-        .output()
-        .expect("osfact runs")
+    common::packing::pack_now(out, dir, &common::alpine_file(), extra)
 }
 
 #[test]

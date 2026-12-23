@@ -1,11 +1,15 @@
 //! The apk adapter of the package-format interface: apk-tools-static installs into a directory as the root of a user
 //! namespace of the build, scripts and triggers included, checked against the distro's keys.
-//! The source of every argument is named in tests/rootfs_apk.rs (its header).
+//! The source of every argument is named in tests/rootfs_apk.rs (its header), and of kept package files in
+//! tests/pack_kept_packages.rs (its header).
 
 use crate::distro::Profile;
-use crate::pkgformat::{self, Archive, Fetch, InstallStep, PackageFormat, Tools, EMULATOR_DIR};
+use crate::pinned::PackageVersion;
+use crate::pkgformat::{
+    self, Archive, Fetch, InstallStep, KeptPackages, PackageFormat, Source, Tools, EMULATOR_DIR,
+};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct Apk;
 
@@ -91,9 +95,10 @@ impl PackageFormat for Apk {
         tools: &Tools,
         tree: &Path,
         arch: &str,
+        from: Source,
     ) -> Result<Vec<InstallStep>, String> {
         let apk = |first: bool, verb: &[&str], names: Vec<String>| {
-            let mut cmd = on_tree(p, tools, tree, arch, first);
+            let mut cmd = on_tree(p, tools, tree, arch, from, first);
             cmd.extend(verb.iter().map(|w| w.to_string()));
             cmd.extend(names);
             InstallStep::Run(cmd)
@@ -124,6 +129,10 @@ impl PackageFormat for Apk {
             apk(false, &["add", "--virtual", PINS_HOLDER], pins),
             apk(false, &["del", PINS_HOLDER], Vec::new()),
         ])
+    }
+
+    fn kept(&self) -> Result<&dyn KeptPackages, String> {
+        Ok(self)
     }
 
     fn build_records(&self) -> &'static [&'static str] {
@@ -170,31 +179,241 @@ impl PackageFormat for Apk {
     }
 }
 
-/// apk on TREE with the profile's keys and repositories, up to its verb; FIRST makes the tree's database.
-fn on_tree(p: &Profile, tools: &Tools, tree: &Path, arch: &str, first: bool) -> Vec<String> {
-    let d = &p.distro;
+/// Under a kept source: the keys apk trusts while it installs from it, and the repository it installs from.
+const SOURCE_KEYS: &str = "keys";
+const SOURCE_REPOSITORY: &str = "repo";
+/// The key a kept source's index is signed with: made for one pack, its private half removed once it has signed.
+const SOURCE_KEY: &str = "sign.key";
+const SOURCE_KEY_NAME: &str = "osfact-kept.rsa.pub";
+
+/// Each kept file is held by three commands, in this order, against the keys of the keys dir. `apk verify` reads the
+/// whole file: a trusted key signed its control part, and its data is what that part says. `apk index` reads the
+/// control part alone, so it would take altered data that `apk add` refuses only once it is installing; it says each
+/// file's architecture as it is, which `verify` does not ask. `apk index --rewrite-arch` then writes the index in the
+/// form the archive serves its own, made by the command it is made with (abuild.in). That index is signed as
+/// abuild-sign.in signs it (a tar of the signature with no end records, gzipped, before the index), which `apk` offers
+/// no command for; RSA256 is its `-t RSA256`.
+impl KeptPackages for Apk {
+    fn file_name(&self, package: &PackageVersion) -> String {
+        format!("{}-{}.apk", package.name, package.version)
+    }
+
+    /// An install downloads no package of installed size 0 and keeps none (`--cache-packages` neither), so the files
+    /// are fetched: `--recursive` is the form of `apk fetch` that takes versions.
+    fn fetch(
+        &self,
+        profile: &Profile,
+        tools: &Tools,
+        versions: &[PackageVersion],
+        arch: &str,
+        root: &Path,
+        into: &Path,
+    ) -> Vec<String> {
+        let mut cmd: Vec<String> = [
+            &*tools.installer.to_string_lossy(),
+            "--root",
+            &root.to_string_lossy(),
+            "--keys-dir",
+            &tools.keys.to_string_lossy(),
+            "--arch",
+            arch,
+            "--no-cache",
+            "--no-interactive",
+        ]
+        .map(String::from)
+        .to_vec();
+        for repository in archive_repositories(profile) {
+            cmd.extend(["-X".into(), repository]);
+        }
+        cmd.extend(["fetch", "--recursive", "--output"].map(String::from));
+        cmd.push(into.to_string_lossy().into_owned());
+        cmd.extend(versions.iter().map(|v| format!("{}={}", v.name, v.version)));
+        cmd
+    }
+
+    fn index(
+        &self,
+        files: &[PathBuf],
+        tools: &Tools,
+        index: &Path,
+    ) -> (Vec<InstallStep>, Vec<String>) {
+        let index = index.to_string_lossy();
+        let steps = [vec!["verify"], vec!["index", "--output", &index]]
+            .into_iter()
+            .map(|words| InstallStep::Run(on_files(tools, &words, files)))
+            .collect();
+        let print = ["tar", "-xzOf", &index, "APKINDEX"].map(String::from);
+        (steps, print.to_vec())
+    }
+
+    fn checksums(&self, text: &str) -> Result<BTreeMap<String, String>, String> {
+        // `C:` is the identity of the package's file, the same in the index and in the database
+        pkgformat::each_once(pkgformat::stanzas(text).filter_map(|stanza| {
+            let field = |key: &str| stanza.lines().find_map(|l| l.strip_prefix(key));
+            let name = field("P:")?;
+            Some(match field("C:") {
+                Some(sum) => Ok((name.to_string(), sum.to_string())),
+                None => Err(format!("package {name} has no C: line (its checksum)")),
+            })
+        }))
+    }
+
+    fn files_dir(&self, source: &Path, arch: &str) -> PathBuf {
+        source.join(SOURCE_REPOSITORY).join(arch)
+    }
+
+    fn source(
+        &self,
+        files: &[PathBuf],
+        tools: &Tools,
+        source: &Path,
+        arch: &str,
+    ) -> Vec<InstallStep> {
+        let at = |name: &str| source.join(name).to_string_lossy().into_owned();
+        let run = |words: &[&str]| InstallStep::Run(words.iter().map(|w| w.to_string()).collect());
+        // the index as the files say it: --rewrite-arch would call a file of any architecture this root's
+        let (held, as_said) = self.index(files, tools, &source.join("as-said.tar.gz"));
+        let signature = format!(".SIGN.RSA256.{SOURCE_KEY_NAME}");
+        let keys = at(SOURCE_KEYS);
+        let public = format!("{keys}/{SOURCE_KEY_NAME}");
+        let mut steps = vec![
+            run(&["mkdir", "-p", &keys]),
+            run(&[
+                "cp",
+                "-R",
+                &format!("{}/.", tools.keys.to_string_lossy()),
+                &keys,
+            ]),
+        ];
+        steps.extend(held);
+        steps.extend([
+            InstallStep::Only {
+                command: as_said,
+                field: "A:",
+                allowed: vec![arch.to_string(), "noarch".to_string()],
+            },
+            InstallStep::Run(on_files(
+                tools,
+                &[
+                    "index",
+                    "--rewrite-arch",
+                    arch,
+                    "--output",
+                    &at("index.tar.gz"),
+                ],
+                files,
+            )),
+            run(&["openssl", "genrsa", "-out", &at(SOURCE_KEY), "2048"]),
+            run(&[
+                "openssl",
+                "rsa",
+                "-in",
+                &at(SOURCE_KEY),
+                "-pubout",
+                "-out",
+                &public,
+            ]),
+            run(&[
+                "openssl",
+                "dgst",
+                "-sha256",
+                "-sign",
+                &at(SOURCE_KEY),
+                "-out",
+                &at(&signature),
+                &at("index.tar.gz"),
+            ]),
+            run(&[
+                "tar",
+                "-C",
+                &source.to_string_lossy(),
+                "--format=ustar",
+                "--owner=0",
+                "--group=0",
+                "--numeric-owner",
+                "--blocking-factor=1",
+                "-cf",
+                &at("signature.tar"),
+                &signature,
+            ]),
+            // the two end records of the tar, 512 bytes each: the index follows the signature in one stream
+            run(&["truncate", "-s", "-1024", &at("signature.tar")]),
+            run(&["gzip", "-n", "-9", "-f", &at("signature.tar")]),
+            InstallStep::Join {
+                parts: vec![source.join("signature.tar.gz"), source.join("index.tar.gz")],
+                into: self.files_dir(source, arch).join("APKINDEX.tar.gz"),
+            },
+            run(&["rm", &at(SOURCE_KEY)]),
+        ]);
+        steps
+    }
+}
+
+/// apk on every one of FILES, by the keys the build trusts.
+fn on_files(tools: &Tools, words: &[&str], files: &[PathBuf]) -> Vec<String> {
+    let mut cmd = vec![
+        tools.installer.to_string_lossy().into_owned(),
+        "--keys-dir".into(),
+        tools.keys.to_string_lossy().into_owned(),
+    ];
+    cmd.extend(words.iter().map(|w| w.to_string()));
+    cmd.extend(files.iter().map(|f| f.to_string_lossy().into_owned()));
+    cmd
+}
+
+/// apk on TREE, up to its verb, installing from FROM; FIRST makes the tree's database.
+fn on_tree(
+    p: &Profile,
+    tools: &Tools,
+    tree: &Path,
+    arch: &str,
+    from: Source,
+    first: bool,
+) -> Vec<String> {
+    let keys = match from {
+        Source::Archive => tools.keys.clone(),
+        Source::Kept(source) => source.join(SOURCE_KEYS),
+    };
     let mut cmd: Vec<String> = [
         &*tools.installer.to_string_lossy(),
         "--root",
         &tree.to_string_lossy(),
         "--keys-dir",
-        &tools.keys.to_string_lossy(),
+        &keys.to_string_lossy(),
     ]
     .map(String::from)
     .to_vec();
     if first {
         cmd.push("--initdb".into());
     }
-    cmd.extend(["--no-cache", "--no-interactive", "--arch", arch].map(String::from));
-    for repo in &d.repositories {
-        cmd.push("-X".into());
-        cmd.push(format!("{}/v{}/{repo}", d.mirror, d.release));
+    cmd.push("--no-cache".into());
+    // from a kept source: no network; without a cache apk asks to be told that a package of a local folder stays
+    if let Source::Kept(_) = from {
+        cmd.extend(["--no-network", "--force-non-repository"].map(String::from));
     }
-    for repo in &p.repository {
-        cmd.push("-X".into());
-        cmd.push(repo.url.clone());
+    cmd.extend(["--no-interactive", "--arch", arch].map(String::from));
+    let repositories = match from {
+        Source::Archive => archive_repositories(p),
+        Source::Kept(source) => vec![source
+            .join(SOURCE_REPOSITORY)
+            .to_string_lossy()
+            .into_owned()],
+    };
+    for repository in repositories {
+        cmd.extend(["-X".into(), repository]);
     }
     cmd
+}
+
+/// The profile's repositories in the order apk is given them: of two that serve one name and version, the earlier
+/// gives the file.
+fn archive_repositories(p: &Profile) -> Vec<String> {
+    let d = &p.distro;
+    d.repositories
+        .iter()
+        .map(|repo| format!("{}/v{}/{repo}", d.mirror, d.release))
+        .chain(p.repository.iter().map(|repo| repo.url.clone()))
+        .collect()
 }
 
 fn first_repository(p: &Profile) -> Result<&str, String> {

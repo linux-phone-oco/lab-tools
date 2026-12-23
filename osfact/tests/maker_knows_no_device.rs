@@ -34,6 +34,7 @@ const MAKING_SIDE: &[&str] = &[
     "fdt",
     "init",
     "initsys",
+    "kept",
     "layer",
     "mechanism",
     "namespace",
