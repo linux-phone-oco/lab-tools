@@ -87,6 +87,17 @@ pub trait InitSystem {
     /// (OpenRC's links) or the image wires no service. Every one of them is the same program.
     fn switch_on_at_build(&self, root: &Path, files: &[File]) -> Vec<Vec<String>>;
 
+    /// Judges what COMMAND, one of `switch_on_at_build`, PRINTED: one that ends 0 may still say its unit is off, and
+    /// the build stops there, before an image is written. Nothing to judge where the init runs no command (OpenRC).
+    fn judge_switch_on(&self, _command: &[String], _printed: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Why NAME cannot be the init's name of a service, where it cannot.
+    fn refuses_name(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Keeps SERVICE, which a package of ROOT brings, from starting, in this init's own shape: what was done. A service
     /// no package brings is refused: its name is spelled wrong, or its package left the image.
     fn keep_off(&self, root: &RootTree, service: &str) -> Result<String, String>;
@@ -240,10 +251,11 @@ impl InitSystem for Systemd {
                 "systemd has no runlevel '{level}' (a service is enabled or not): {service}"
             ));
         }
+        self.refuses_name(service)?;
         Ok(Wiring {
             how: Wired::Preset {
                 file: PRESET_FILE.to_string(),
-                line: format!("enable {service}.service"),
+                line: format!("{PRESET_ENABLE}{}", unit_of(service)),
             },
             package: None,
         })
@@ -306,7 +318,7 @@ impl InitSystem for Systemd {
             .map(|file| format!("ConditionPathExists=!/{file}\n"))
             .collect();
         Some(File {
-            path: format!("{}/{service}.service.d/50-osfact.conf", UNIT_PATHS[0]),
+            path: format!("{}/{}.d/50-osfact.conf", UNIT_PATHS[0], unit_of(service)),
             content: format!("[Unit]\nConditionFirstBoot=\n{conditions}"),
             mode: 0o644,
         })
@@ -318,8 +330,8 @@ impl InitSystem for Systemd {
     /// distribution's own choices over, so the build does not rest on one (decision
     /// 2026-12-03-osfact-switches-its-composed-units-on-at-build); where a root's machine id does make its boot a
     /// first boot, that boot applies the same preset again and changes nothing. The preset file is the one composing
-    /// writes, one `enable UNIT` a line (compose.rs, `preset_file`): a path with one owner. Not asked: a unit without
-    /// an `[Install]` section, which `is-enabled` calls static and passes - `osfact verify --root` fails it.
+    /// writes, one `enable UNIT` a line (compose.rs, `preset_file`): a path with one owner. A unit without an
+    /// `[Install]` section these commands end 0 over (`is-enabled` calls it static): `judge_switch_on` reads the word.
     fn switch_on_at_build(&self, root: &Path, files: &[File]) -> Vec<Vec<String>> {
         let units: Vec<&str> = files
             .iter()
@@ -340,8 +352,32 @@ impl InitSystem for Systemd {
         };
         let preset = [&["preset", PRESET_MODE][..], &units[..]].concat();
         std::iter::once(systemctl(&preset))
-            .chain(units.iter().map(|unit| systemctl(&["is-enabled", unit])))
+            .chain(units.iter().map(|unit| systemctl(&[IS_ENABLED, unit])))
             .collect()
+    }
+
+    /// The word `is-enabled` printed, by verify's rule (`STATES_ENABLED`).
+    fn judge_switch_on(&self, command: &[String], printed: &str) -> Result<(), String> {
+        let [.., asked, unit] = command else {
+            return Ok(());
+        };
+        let state = printed.trim();
+        if asked != IS_ENABLED || STATES_ENABLED.contains(&state) {
+            return Ok(());
+        }
+        Err(format!(
+            "systemctl --root is-enabled {unit} says '{state}': the preset did not switch it on{}",
+            means(state)
+        ))
+    }
+
+    fn refuses_name(&self, name: &str) -> Result<(), String> {
+        match name.strip_suffix(SERVICE_KIND) {
+            None => Ok(()),
+            Some(stem) => Err(format!(
+                "systemd's name of a service is said without {SERVICE_KIND}: '{stem}', not '{name}'"
+            )),
+        }
     }
 }
 
@@ -377,7 +413,7 @@ fn runlevel_links(root: &RootTree, service: &str) -> Result<Vec<PathBuf>, String
 /// the alias masked the unit still starts.
 fn unit_a_package_brings(root: &RootTree, service: &str) -> Result<String, String> {
     let packaged = &UNIT_PATHS[1..];
-    let name = format!("{service}.service");
+    let name = unit_of(service);
     let at = packaged
         .iter()
         .map(|dir| format!("{dir}/{name}"))
@@ -403,10 +439,24 @@ fn unit_a_package_brings(root: &RootTree, service: &str) -> Result<String, Strin
 /// The link that masks a service's unit.
 fn mask_of(service: &str) -> Enable {
     Enable {
-        path: format!("{}/{service}.service", UNIT_PATHS[0]),
+        path: format!("{}/{}", UNIT_PATHS[0], unit_of(service)),
         target: "/dev/null".to_string(),
     }
 }
+
+/// The unit systemd knows NAME by: one that ends as a unit which starts a service does is that unit
+/// (`lpoco-health.timer`), any other - dots and all - is the service of that name.
+fn unit_of(name: &str) -> String {
+    match CARRIER_KINDS.iter().any(|kind| name.ends_with(kind)) {
+        true => name.to_string(),
+        false => format!("{name}{SERVICE_KIND}"),
+    }
+}
+
+/// How the name of a service's unit ends, and those of the units that start one (systemd.timer(5),
+/// systemd.socket(5), systemd.path(5)).
+const SERVICE_KIND: &str = ".service";
+const CARRIER_KINDS: &[&str] = &[".timer", ".socket", ".path"];
 
 /// systemd's own tool for a unit's state, run from the host on a root (`--root`).
 const SYSTEMCTL: &str = "systemctl";
@@ -433,6 +483,16 @@ const UNIT_PATHS: &[&str] = &[
 /// (systemctl(1), table "is-enabled output").
 const STATES_ENABLED: &[&str] = &["enabled", "enabled-runtime"];
 const STATE_DISABLED: &str = "disabled";
+/// The word of `systemctl` that asks a unit's state.
+const IS_ENABLED: &str = "is-enabled";
+
+/// What a refusal says beside STATE: for a static unit, why and the way on.
+fn means(state: &str) -> &'static str {
+    match state {
+        "static" => ": it has no [Install] section (systemd.unit(5)); where a timer, socket or path carries it, name that unit in the distribution's [names.services]",
+        _ => "",
+    }
+}
 
 /// Where systemd keeps the machine's id, and what it holds when the next boot is the machine's first (machine-id(5),
 /// "First boot semantics": a missing file or this word; an empty file is not a first boot).
@@ -447,7 +507,7 @@ fn enable_state(root: &RootTree, unit: &str) -> Result<String, String> {
     let asked = std::process::Command::new(SYSTEMCTL)
         .arg("--root")
         .arg(root.dir())
-        .args(["is-enabled", unit])
+        .args([IS_ENABLED, unit])
         .output();
     let out = match asked {
         Ok(out) => out,
@@ -462,8 +522,9 @@ fn enable_state(root: &RootTree, unit: &str) -> Result<String, String> {
     }
     if state != STATE_DISABLED {
         return Err(format!(
-            "systemctl --root is-enabled {unit} says '{state}' ({}): the preset cannot switch it on",
-            String::from_utf8_lossy(&out.stderr).trim()
+            "systemctl --root is-enabled {unit} says '{state}' ({}): the preset cannot switch it on{}",
+            String::from_utf8_lossy(&out.stderr).trim(),
+            means(&state)
         ));
     }
     if root.find(MACHINE_ID).is_none() {

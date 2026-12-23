@@ -307,6 +307,9 @@ fn first_boot_files(profile: &mut Profile, files: &mut Files, refused: &mut Vec<
         Ok(init) => init,
         Err(e) => return refused.push(format!("{}: {e}", profile.distro.name)),
     };
+    if let Err(e) = init.refuses_name(&service) {
+        return refused.push(format!("{}: {e}", profile.distro.name));
+    }
     let file = init.runs_without(&service, &profile.distro.made_at_first_boot);
     if let Some(file) = file {
         place(profile, files, "the distribution", &file, refused);
@@ -455,18 +458,22 @@ fn add_part(
             .services
             .extend(service(image, wires, &who, &l.file, s, refused));
     }
+    // an init osfact has no adapter for is refused once, below
+    let init = initsys::for_init(&image.profile.distro.init).ok();
     for s in &l.part.services_off {
         let name = image.profile.names.service_of(s);
-        if plain_name(s) && plain_name(name) {
-            wires
-                .off
-                .entry(name.to_string())
-                .or_insert_with(|| format!("{who} ({})", l.file));
-        } else {
+        if !(plain_name(s) && plain_name(name)) {
             refused.push(format!(
                 "{who} ({}) keeps service '{s}' off, which {dist} names '{name}': not a plain name",
                 l.file
             ));
+        } else if let Some(Err(e)) = init.as_ref().map(|init| init.refuses_name(name)) {
+            refused.push(format!("{who} ({}) keeps service '{s}' off: {e}", l.file));
+        } else {
+            wires
+                .off
+                .entry(name.to_string())
+                .or_insert_with(|| format!("{who} ({})", l.file));
         }
     }
     // an init osfact has no adapter for is refused once, here: its files cannot be judged

@@ -95,6 +95,9 @@ font-terminus = ["console-setup-linux"]
 
 [names.services]
 modemmanager = "ModemManager"
+# lpoco-health's service has no [Install]: its timer carries it (health/suite/lpoco-health.service and .timer), so the
+# timer is the unit that is switched on (part health/suite).
+lpoco-health = "lpoco-health.timer"
 
 [package.initramfs]
 tool = "initramfs-tools"

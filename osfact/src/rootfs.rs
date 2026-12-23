@@ -1247,8 +1247,19 @@ fn link_what_the_profile_declares(
             ));
         }
     }
+    let mut printed = Vec::new();
     for command in switch_on {
-        sh.run_all(command, &[])?;
+        printed.push((command, sh.output(command, &[])?));
+    }
+    if !switch_on.is_empty() {
+        sh.check("every unit the image wires is said to be enabled", || {
+            let init = initsys::for_init(&profile.distro.init)?;
+            let off: Vec<String> = printed
+                .iter()
+                .filter_map(|(command, said)| init.judge_switch_on(command, said).err())
+                .collect();
+            off.is_empty().then_some(()).ok_or(off.join("\n"))
+        })?;
     }
     for service in &profile.service_off {
         sh.step(&format!("keep service {service} off"), || {
