@@ -194,6 +194,23 @@ pub mod tests {
         assert_eq!(s[0].2, "r: UNHEALTHY: 1 failing - wifi/x");
     }
 
+    /// Publishes through a shim this test has just written. Another test's thread may fork a child at that moment,
+    /// and until that child execs it holds a copy of the descriptor the shim was written through: the kernel then
+    /// refuses to run the shim, ETXTBSY (execve(2): "was open for writing by one or more processes"). That passes
+    /// within the other child's fork-to-exec, so the publish is tried again for up to 5 s; any other error fails.
+    fn published_once_the_shim_can_be_run(n: &Notify) {
+        let busy = std::io::Error::from_raw_os_error(26).to_string(); // ETXTBSY, errno(3)
+        for _ in 0..500 {
+            match n.publish("t", "b") {
+                Err(e) if e.contains(&busy) => {
+                    std::thread::sleep(std::time::Duration::from_millis(10))
+                }
+                other => return other.unwrap(),
+            }
+        }
+        panic!("the shim stayed busy for 5 s");
+    }
+
     #[test]
     fn the_token_is_on_curls_standard_input_never_in_its_arguments() {
         let f = file("argv", 1, "token: tk_secret\n");
@@ -210,9 +227,31 @@ pub mod tests {
         std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut n = Notify::read(&f).unwrap();
         n.curl = shim;
-        n.publish("t", "b").unwrap();
+        published_once_the_shim_can_be_run(&n);
         let said = std::fs::read_to_string(argv).unwrap();
         assert!(!said.contains("tk_secret"), "{said}");
+    }
+
+    /// The cause of a run of these tests that failed with "curl: Text file busy" (twice on 2026-12-23, docs item
+    /// devlab-notify-test-text-file-busy), made on purpose: while anything holds the shim open for writing, running
+    /// it is refused; once that is closed, the publish that was tried again goes through.
+    #[test]
+    fn a_shim_still_open_for_writing_is_waited_for_not_failed_on() {
+        let f = file("busy", 1, "");
+        let shim = f.with_file_name("curl");
+        std::fs::write(&shim, "#!/bin/sh\ncat > /dev/null\n").unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let held = std::fs::OpenOptions::new().write(true).open(&shim).unwrap();
+        let mut n = Notify::read(&f).unwrap();
+        n.curl = shim;
+        let refused = n.publish("t", "b").unwrap_err();
+        assert!(refused.contains("Text file busy"), "{refused}");
+        let closes = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(held);
+        });
+        published_once_the_shim_can_be_run(&n);
+        closes.join().unwrap();
     }
 
     #[test]
