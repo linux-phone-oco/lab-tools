@@ -42,6 +42,7 @@ const MAKING_SIDE: &[&str] = &[
     "netsys",
     "nfpm",
     "pack",
+    "package_file",
     "part",
     "pinned",
     "pkgformat",

@@ -16,7 +16,7 @@
       "type": "integer",
       "format": "uint32",
       "minimum": 0,
-      "const": 1
+      "const": 2
     },
     "compatible": {
       "description": "The device the files are for, by its codename: they are put on no other.",
@@ -39,6 +39,15 @@
       "description": "The program that made the files, and its version.",
       "type": "string"
     },
+    "may_not_be_passed_on": {
+      "description": "The packages in the image that may not be passed on, by name: those the device's `[package_files]` does not say\n`may_be_passed_on` of. Whoever publishes an image refuses it where this names one; empty, it names none.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\S+$"
+      },
+      "uniqueItems": true
+    },
     "files": {
       "description": "Each file once: a device may have several, or one.",
       "type": "array",
@@ -54,6 +63,7 @@
     "compatible",
     "arch",
     "made_by",
+    "may_not_be_passed_on",
     "files"
   ],
   "definitions": {

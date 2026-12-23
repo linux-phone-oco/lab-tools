@@ -2,7 +2,8 @@
 //! the device's packages (`[device] arch`), the device layer and the parts of each image. These types are the one
 //! definition: `pack` reads them, and a program that validates the rest of the device.toml (lpoco-manifest) keeps them
 //! unread and calls `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of
-//! `[device]` no longer refuses an unknown key (a later key of osfact's is `check`'s to refuse). One key of the lab's
+//! `[device]` no longer refuses an unknown key (a later key of osfact's is `check`'s to refuse). `[package_files]` says
+//! which file of the lab a package is (`package_file`). One key of the lab's
 //! `[images.NAME]` is read here too, the sum of the image's root (`root_sha256`); its type, `Sha256Word`, is the one
 //! lpoco-manifest's `[images.NAME]` takes for the same key. The tables that say how an image reaches the device
 //! (`[install]`) are the device side's, with their own reader (`install_tables`): nothing here reads them.
@@ -10,6 +11,7 @@
 use crate::boot::Boot;
 pub use crate::digest::Sha256Word;
 use crate::layer::Layer;
+use crate::package_file::PackageFiles;
 use crate::part::PartName;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -125,6 +127,8 @@ pub struct Declaration {
     /// The parts each distribution's image takes on this device, each with the run that proved it here.
     #[serde(default)]
     pub composition: Vec<Composition>,
+    /// The packages that are files of the lab, never in a repository, by distribution and package.
+    pub package_files: Option<PackageFiles>,
     /// The lab's `[images]`, of which osfact reads one key of each image: the sum of its root (`root_sha256`).
     pub images: Option<DeclaredImages>,
 }

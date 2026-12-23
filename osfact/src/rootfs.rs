@@ -6,9 +6,10 @@
 
 use crate::digest::sha256;
 use crate::distro::{self, PerMachineForm, Profile};
+use crate::package_file::GivenPackage;
 use crate::pkgformat::{
-    self, AfterBuild, Archive, Get, Indexed, InstallStep, PackageFormat, Place, Source, Tools,
-    FILE_EPOCH,
+    self, AfterBuild, Archive, Get, GivenSource, Indexed, InstallStep, Listed, OfFiles,
+    PackageFormat, Place, Source, Tools, FILE_EPOCH,
 };
 use crate::root_tree::RootTree;
 use crate::{after_scripts, initsys, kept, namespace, pinned, root_links};
@@ -604,6 +605,7 @@ fn install_step(sh: &Shell, format: &dyn PackageFormat, step: InstallStep) -> Re
             held,
             once,
             pins,
+            files,
         } => {
             if sh.dry {
                 command.extend(names);
@@ -618,12 +620,121 @@ fn install_step(sh: &Shell, format: &dyn PackageFormat, step: InstallStep) -> Re
             let (ungiven, missing) = lacking(format, &texts, &names)?;
             command.extend(names.into_iter().filter(|name| !ungiven.contains(name)));
             let said = with_the_rest(missing, sh.listing(&command, &env))?;
-            for file in needed(format, &said, &places, &held, &once, &pins)? {
+            for file in needed(format, &said, &places, &held, &once, &pins, &files)? {
                 get(sh, &file)?;
             }
             Ok(())
         }
+        InstallStep::GivenSource(source) => given_source(sh, format, &source),
     }
+}
+
+/// The lab's files made a source (`InstallStep::GivenSource`): each held to its sum, asked what it is, served under the
+/// name its format gives it with their index, and put where the files of the root's sources are.
+fn given_source(
+    sh: &Shell,
+    format: &dyn PackageFormat,
+    source: &GivenSource,
+) -> Result<(), String> {
+    if sh.dry {
+        for given in &source.files {
+            say(&format!(
+                "make a source of the lab's files in {}: package {}, its file held to sha256 {}",
+                source.dir.display(),
+                given.name,
+                given.sha256.as_str()
+            ));
+        }
+        return Ok(());
+    }
+    let refused = |at: &Path, e: std::io::Error| format!("{}: {e}", at.display());
+    fs::create_dir_all(&source.dir).map_err(|e| refused(&source.dir, e))?;
+    let mut index = Vec::new();
+    for given in &source.files {
+        let from = given_file(given, source.kept.as_deref())?;
+        // a name the format's tool reads the file by before its own name is known
+        let staged = source.dir.join(format!("{}.given", given.name));
+        copy(&from, &staged)?;
+        held_to(&staged, given.sha256.as_str())?;
+        let mut print = source.print.clone();
+        print.push(format!("{}/{}.given", source.inside, given.name));
+        let control = sh.output(&print, &[("LC_ALL", "C")])?;
+        let size = fs::metadata(&staged)
+            .map_err(|e| refused(&staged, e))?
+            .len();
+        let (name, stanza) = format.file_stanza(
+            given.name.as_str(),
+            &control,
+            &source.arch,
+            size,
+            given.sha256.as_str(),
+        )?;
+        let served = source.dir.join(&name);
+        fs::rename(&staged, &served).map_err(|e| refused(&served, e))?;
+        let held = source.held.join(&name);
+        // a kept source's file is where the files are held, under this name: a copy onto itself would empty it
+        if held != from {
+            copy(&served, &held)?;
+        }
+        index.push(stanza);
+    }
+    fs::write(&source.index, index.join("\n")).map_err(|e| refused(&source.index, e))
+}
+
+/// The file of a package of the lab: the kept folder's of its sum where the root is built from one, which is then the
+/// only place a file is taken from; else the lab's.
+fn given_file(given: &GivenPackage, kept: Option<&Path>) -> Result<PathBuf, String> {
+    let (name, sum) = (&given.name, given.sha256.as_str());
+    let Some(folder) = kept else {
+        return given.file.clone().ok_or_else(|| {
+            format!("package {name}: the composed distribution says no file for it")
+        });
+    };
+    let of_it = format!("{name}_");
+    for file in kept::files(folder)?
+        .iter()
+        .filter(|f| f.starts_with(&of_it))
+    {
+        let file = folder.join(file);
+        if sha256(&file)? == sum {
+            return Ok(file);
+        }
+    }
+    Err(format!(
+        "package {name}: the kept folder holds no file of it with sha256 {sum}, which [package_files] says"
+    ))
+}
+
+/// Each package of the lab's files is listed from its file, by the file's sum, and none that no part names is listed:
+/// a repository that offers such a package as well would else put its own in the file's place without a word.
+fn held_to_their_files(listed: &[Listed], files: &OfFiles) -> Result<(), String> {
+    let of = |name: &str| listed.iter().find(|f| f.package.name == name);
+    for given in &files.given {
+        let name = &given.name;
+        match of(name.as_str()) {
+            Some(file) if file.sha256 == given.sha256.as_str() => {}
+            Some(file) => {
+                return Err(format!(
+                    "package {name}: [package_files] gives it as a file, and the install would take {name} {} from a repository instead",
+                    file.package.version
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "package {name}: given as a file, and the install lists no file of it"
+                ))
+            }
+        }
+    }
+    for name in &files.not_named {
+        if let Some(file) = of(name.as_str()) {
+            return Err(format!(
+                "package {name}: [package_files] gives a file for it and no part names it, and the install would take {name} {} from a repository: name it in a part",
+                file.package.version
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// What of NAMES no source gives, and the words for it and for each name a source's `only` lists that its suite does
@@ -675,8 +786,8 @@ fn with_the_rest(
     }
 }
 
-/// The files the listing SAID names, each to be got; when there are pins, the versions listed are exactly those, before
-/// anything is installed.
+/// The files the listing SAID names, each to be got; when there are pins, the versions listed are exactly those, and
+/// what FILES says of the lab's packages holds, before anything is installed.
 fn needed(
     format: &dyn PackageFormat,
     said: &str,
@@ -684,6 +795,7 @@ fn needed(
     held: &Path,
     once: &Path,
     pins: &[pinned::PackageVersion],
+    files: &OfFiles,
 ) -> Result<Vec<Get>, String> {
     let prefixes: Vec<String> = places.iter().map(|p| p.prefix.clone()).collect();
     let listed = format.listed(said, &prefixes)?;
@@ -695,6 +807,7 @@ fn needed(
         pinned::held(pins, &versions)
             .map_err(|e| format!("the archive's packages at this date are not the pins: {e}"))?;
     }
+    held_to_their_files(&listed, files)?;
     say(&format!("the root needs {} package files", listed.len()));
     listed
         .into_iter()
@@ -928,7 +1041,12 @@ fn say_the_versions_held(
         ),
         || {
             let date = profile.snapshot.as_ref().map(|s| s.date.as_str());
-            let said = pinned::dated(date, &versions);
+            let files: Vec<pinned::FromFile> = profile
+                .package_file
+                .iter()
+                .map(GivenPackage::from_file)
+                .collect();
+            let said = pinned::root_text(date, &files, &versions);
             let in_root = job.tree.join(pinned::PACKAGES_PATH);
             let beside = packages_beside(&job.tarball);
             if let Some(dir) = in_root.parent() {
@@ -1376,6 +1494,8 @@ pub fn root_tar(out: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::digest::Sha256Word;
+    use crate::package_file::PackageName;
     use std::process::Command;
 
     #[test]
@@ -1433,7 +1553,8 @@ mod tests {
         }];
         let ask = |pins: &[pinned::PackageVersion]| {
             let (held, once) = (Path::new("/w/cache"), Path::new("/w/fetched"));
-            needed(&crate::deb::Deb, listed, &places, held, once, pins)
+            let files = OfFiles::default();
+            needed(&crate::deb::Deb, listed, &places, held, once, pins, &files)
         };
         let got = ask(&[]).expect("no pins");
         let one = got
@@ -1451,6 +1572,121 @@ mod tests {
             err.contains("not the pins") && err.contains("libqrtr1 1.1-2+b1 (pinned 1.0-1)"),
             "{err}"
         );
+    }
+
+    /// apt's list is captured (tests/package_files.rs, its header): a package given as a file is listed from the lab's
+    /// source with that file's sum, or the run stops before anything is installed.
+    #[test]
+    fn a_package_given_as_a_file_is_listed_with_that_file_s_sum() {
+        let listed = include_str!("../tests/fixtures/deb/lab-print-uris.txt");
+        let place = |prefix: &str, dir: &str| Place {
+            prefix: prefix.into(),
+            url: None,
+            dir: dir.into(),
+        };
+        let places = [
+            place("copy:/srv/mirror/0/", "/w/mirror"),
+            place("copy:/srv/lab/", "/w/lab"),
+        ];
+        let given = |sum: &str| OfFiles {
+            given: vec![GivenPackage {
+                name: named("osfact-lab-proof"),
+                sha256: Sha256Word::new(sum).expect("a sum"),
+                may_be_passed_on: false,
+                file: None,
+            }],
+            not_named: Vec::new(),
+        };
+        let ask = |files: &OfFiles| {
+            let (held, once) = (Path::new("/w/held"), Path::new("/w/once"));
+            needed(&crate::deb::Deb, listed, &places, held, once, &[], files)
+        };
+        let sum = "bf088bad1d54ffc86210d28f45ec50e85808ecb1baa322b3c906da9036922c45";
+        let got = ask(&given(sum)).expect("the file");
+        let lab = got
+            .iter()
+            .find(|g| g.to.starts_with("/w/lab"))
+            .expect("listed from the lab");
+        assert_eq!(
+            lab.held,
+            Path::new("/w/held/osfact-lab-proof_1.0-1_all.deb")
+        );
+        assert_eq!((&lab.url, lab.sha256.as_deref()), (&None, Some(sum)));
+        let err = ask(&given(&"0".repeat(64))).expect_err("another file");
+        assert!(
+            err.contains("osfact-lab-proof") && err.contains("1:1.0-1"),
+            "{err}"
+        );
+        // a dependency a repository meets, given as a file that no part names
+        let unnamed = OfFiles {
+            given: Vec::new(),
+            not_named: vec![named("libqrtr1")],
+        };
+        let err = ask(&unnamed).expect_err("a repository's in the file's place");
+        assert!(
+            err.contains("libqrtr1") && err.contains("name it in a part"),
+            "{err}"
+        );
+    }
+
+    fn named(name: &str) -> PackageName {
+        PackageName::try_from(name.to_string()).expect("a name")
+    }
+
+    /// The lab's source without a tool folder: `print` is `cat` of the captured control (tests/package_files.rs, its
+    /// header), in place of `dpkg-deb --field`.
+    #[test]
+    fn a_given_file_is_served_under_its_name_with_its_index_and_held_to_its_sum() {
+        let dir = std::env::temp_dir().join(format!("osfact-given-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("held")).expect("held");
+        let file = dir.join("proof.deb");
+        fs::write(&file, "the file\n").expect("the file");
+        let sum = sha256(&file).expect("its sum");
+        let control = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/deb/lab-control.txt"
+        );
+        let source = |sum: &str, from: Option<&Path>, held: &Path| GivenSource {
+            files: vec![GivenPackage {
+                name: named("osfact-lab-proof"),
+                sha256: Sha256Word::new(sum).expect("a sum"),
+                may_be_passed_on: false,
+                file: from.is_none().then(|| file.clone()),
+            }],
+            kept: from.map(Path::to_path_buf),
+            print: ["sh", "-c", &format!("cat '{control}'")]
+                .map(String::from)
+                .to_vec(),
+            dir: dir.join("lab"),
+            inside: "/srv/lab".into(),
+            index: dir.join("lab/Packages"),
+            held: held.to_path_buf(),
+            arch: "arm64".into(),
+        };
+        let make = |s: GivenSource| given_source(&Shell { dry: false }, &crate::deb::Deb, &s);
+        let held = dir.join("held");
+        make(source(&sum, None, &held)).expect("made");
+        let name = "osfact-lab-proof_1.0-1_all.deb";
+        for at in [dir.join("lab").join(name), held.join(name)] {
+            assert_eq!(sha256(&at).expect("there"), sum, "{}", at.display());
+        }
+        let index = fs::read_to_string(dir.join("lab/Packages")).expect("its index");
+        assert!(
+            index.contains(&format!("Filename: {name}\nSize: 9\nSHA256: {sum}\n")),
+            "{index}"
+        );
+        // another file than the one said
+        let err = make(source(&"0".repeat(64), None, &held)).expect_err("another");
+        assert!(err.contains(&sum), "{err}");
+        // from a kept folder: the file of that sum, not another of the same package, and it stays as it is
+        fs::write(held.join("osfact-lab-proof_0.9_all.deb"), "an older one\n").expect("another");
+        fs::remove_file(&file).expect("the lab's is not read");
+        make(source(&sum, Some(&held), &held)).expect("from the kept folder");
+        assert_eq!(sha256(&held.join(name)).expect("there"), sum);
+        let err = make(source(&"0".repeat(64), Some(&held), &held)).expect_err("none kept");
+        assert!(err.contains("kept folder holds no file"), "{err}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

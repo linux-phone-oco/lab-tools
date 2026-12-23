@@ -46,6 +46,17 @@
         "$ref": "#/definitions/Composition"
       }
     },
+    "package_files": {
+      "description": "The packages that are files of the lab, never in a repository, by distribution and package.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/PackageFiles"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "images": {
       "description": "The lab's `[images]`, of which osfact reads one key of each image: the sum of its root (`root_sha256`).",
       "anyOf": [
@@ -1281,6 +1292,66 @@
     },
     "PartName": {
       "description": "A part's name: its path under `parts/` without `.toml`, plain lower-case words joined by `-` and `/`.",
+      "type": "string"
+    },
+    "PackageFiles": {
+      "description": "`[package_files]`: the packages that are files of the lab, by distribution and then by package.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "description": "The folder the files lie in, relative to the folder of device.toml, as `[images] dir` is (a link kept out of git).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/LabFolder"
+            }
+          ]
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/definitions/PackageFile"
+        }
+      }
+    },
+    "LabFolder": {
+      "description": "A folder of the lab: relative to the folder of device.toml, never a path of one machine's home.",
+      "type": "string"
+    },
+    "PackageFile": {
+      "description": "`[package_files.DISTRIBUTION.PACKAGE]`: which file the package is.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The file's name in the folder.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/FileName"
+            }
+          ]
+        },
+        "sha256": {
+          "description": "The sha256 of the file.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "may_be_passed_on": {
+          "description": "Whether whoever has an image may pass the package on. Left out, it is not said, which counts as may not.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256"
+      ]
+    },
+    "FileName": {
+      "description": "A file's name: no folder, not starting with `-` or `.`, no space in it.",
       "type": "string"
     },
     "DeclaredImages": {

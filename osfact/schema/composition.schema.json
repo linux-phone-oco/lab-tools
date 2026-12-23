@@ -32,6 +32,13 @@
         "type": "string"
       }
     },
+    "package_files": {
+      "description": "Those of them the declaration gives as files of the lab (`[package_files]`), each by the sum of its file and\nwhether it may be passed on. Left out when none is.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/FromFile"
+      }
+    },
     "services": {
       "description": "Every service switched on, by the name the init knows it by: the distribution's own, then the parts'.",
       "type": "array",
@@ -219,6 +226,32 @@
         "neutral",
         "name"
       ]
+    },
+    "FromFile": {
+      "description": "What a root says of a package installed from a file of the lab.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/PackageName"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "may_be_passed_on": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "sha256",
+        "may_be_passed_on"
+      ]
+    },
+    "PackageName": {
+      "description": "A package's name, as a distribution spells one: letters, digits and `+-._`, starting with a letter or digit.",
+      "type": "string"
     },
     "Service": {
       "description": "One service switched on in the image: the name its init knows it by and the link or preset line that does it.\nA distribution that runs one service at several levels gives one of these per level.",

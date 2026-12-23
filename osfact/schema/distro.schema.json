@@ -96,6 +96,20 @@
         "$ref": "#/definitions/PackageVersion"
       }
     },
+    "package_file": {
+      "description": "The packages installed from files of the lab, as the device's `[package_files]` gives them: written by the pack\ninto the composed distribution, never kept in a distribution's own file.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/GivenPackage"
+      }
+    },
+    "package_file_not_named": {
+      "description": "The packages `[package_files]` gives a file for that no part and no list names: an install that would take one\nfrom a repository is refused. Written by the pack beside `package_file`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PackageName"
+      }
+    },
     "snapshot": {
       "description": "deb: the archive as it stood at one date, which a root is built from and pinned to.",
       "anyOf": [
@@ -742,6 +756,39 @@
         "name",
         "version"
       ]
+    },
+    "GivenPackage": {
+      "description": "One package an image takes from a file: what a pack writes into the composed distribution for the root build, never\nkept in a distribution's own file.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/PackageName"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "may_be_passed_on": {
+          "type": "boolean"
+        },
+        "file": {
+          "description": "Where the file lies on the machine that builds; none where the root is built from a kept folder, which holds it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "sha256",
+        "may_be_passed_on"
+      ]
+    },
+    "PackageName": {
+      "description": "A package's name, as a distribution spells one: letters, digits and `+-._`, starting with a letter or digit.",
+      "type": "string"
     },
     "Snapshot": {
       "description": "`[snapshot]`: the distribution's archive as it was at one moment.",

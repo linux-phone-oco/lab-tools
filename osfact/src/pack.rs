@@ -8,6 +8,8 @@
 use crate::boot::{self, Boot};
 use crate::declaration::{self, Arch, Sha256Word};
 use crate::image_set::{self, ImageFile, ImageSet, PlainName};
+use crate::package_file::{self, GivenPackage};
+use crate::pinned::{FromFile, PackageVersion};
 use crate::{compose, digest, distro, kept, pkgformat, relations, rootfs, tree};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -167,19 +169,24 @@ impl RootSum {
 /// declaration's `[install]` is not read here: a caller that will install checks it first, before anything is built.
 pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
     let root = &req.root;
-    let (built, rootfs) = build_root(root, &declared.device)?;
+    let built = build_root(root, &declared.device)?;
     let boot = pack_boot(&req.built, root.run(), declared)?;
     let ram_root = pack_root(root)?;
     // a pack that was refused keeps nothing, and leaves no set
-    rootfs::keep(&built)?;
+    rootfs::keep(&built.request)?;
     let files = [
-        ("rootfs", ROOTFS_FORMAT, &rootfs),
+        ("rootfs", ROOTFS_FORMAT, &built.rootfs),
         ("boot", declared.boot.format.as_str(), &boot),
         ("root", RAM_ROOT_FORMAT, &ram_root),
     ];
-    write_set(root.run(), &declared.device, &files)?;
+    write_set(
+        root.run(),
+        &declared.device,
+        &built.may_not_be_passed_on,
+        &files,
+    )?;
     Ok(Packed {
-        rootfs,
+        rootfs: built.rootfs,
         boot,
         root: ram_root,
     })
@@ -187,27 +194,32 @@ pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
 
 /// The root image alone, byte for byte a pack's: no `[boot]` is asked for and no built file read.
 pub fn make_root(req: &RootRequest, device: &DeclaredDevice) -> Result<(), String> {
-    let (built, rootfs) = build_root(req, device)?;
-    rootfs::keep(&built)?;
-    write_set(req.run(), device, &[("rootfs", ROOTFS_FORMAT, &rootfs)])
+    let built = build_root(req, device)?;
+    rootfs::keep(&built.request)?;
+    let files = [("rootfs", ROOTFS_FORMAT, &built.rootfs)];
+    write_set(req.run(), device, &built.may_not_be_passed_on, &files)
 }
 
-/// The boot image alone, byte for byte a pack's.
+/// The boot image alone, byte for byte a pack's. It holds no package of the root.
 pub fn make_boot(req: &BootRequest, declared: &Declared) -> Result<(), String> {
     if !req.dry_run {
         fs::create_dir_all(&req.out).map_err(|e| format!("{}: {e}", req.out.display()))?;
     }
     let boot = pack_boot(&req.built, req.run(), declared)?;
     let files = [("boot", declared.boot.format.as_str(), &boot)];
-    write_set(req.run(), &declared.device, &files)
+    write_set(req.run(), &declared.device, &[], &files)
 }
 
-/// The root composed, built and held to the sum declared for its image: what built it, for `rootfs::keep`, and
-/// OUT/rootfs.img.
-fn build_root(
-    req: &RootRequest,
-    device: &DeclaredDevice,
-) -> Result<(rootfs::Request, Measured), String> {
+/// What a root build made: what built it, for `rootfs::keep`, OUT/rootfs.img, and the root's packages that may not be
+/// passed on.
+struct BuiltRoot {
+    request: rootfs::Request,
+    rootfs: Measured,
+    may_not_be_passed_on: Vec<String>,
+}
+
+/// The root composed, built and held to the sum declared for its image.
+fn build_root(req: &RootRequest, device: &DeclaredDevice) -> Result<BuiltRoot, String> {
     say(&device.root_sum.said());
     let arch = device.arch.as_str();
     let (distro_file, profile) = compose_distribution(req, device.kernel_tag.as_deref(), arch)?;
@@ -231,7 +243,11 @@ fn build_root(
     }
     let sum = rootfs_sum(req)?;
     hold_root(req, &device.root_sum, &sum)?;
-    Ok((root, measured(&req.out.join("rootfs.img"), sum)))
+    Ok(BuiltRoot {
+        request: root,
+        rootfs: measured(&req.out.join("rootfs.img"), sum),
+        may_not_be_passed_on: package_file::may_not_be_passed_on(&profile.package_file),
+    })
 }
 
 /// Reads the declaration before anything is built, refusing what no image can be made from.
@@ -274,11 +290,12 @@ pub fn withdraw_set(out: &Path) -> Result<(), String> {
 }
 
 /// OUT/image-set.json, the last file of a run: what it made (each file's name in the set, its format, the file and its
-/// sum), for which device, and which of its images where the run named one. Written beside itself and renamed, so it is
-/// there whole or not at all.
+/// sum), for which device, which of its images where the run named one, and the packages in them that may not be passed
+/// on. Written beside itself and renamed, so it is there whole or not at all.
 fn write_set(
     run: Run,
     device: &DeclaredDevice,
+    may_not_be_passed_on: &[String],
     files: &[(&str, &str, &Measured)],
 ) -> Result<(), String> {
     let at = run.out.join(image_set::FILE);
@@ -293,6 +310,7 @@ fn write_set(
         arch: device.arch.as_str().to_string(),
         image: run.image.map(String::from),
         made_by: concat!("osfact ", env!("CARGO_PKG_VERSION")).to_string(),
+        may_not_be_passed_on: may_not_be_passed_on.to_vec(),
         files: files
             .iter()
             .map(|(name, format, made)| set_file(name, format, made))
@@ -476,15 +494,9 @@ pub struct ImageRequest {
 
 /// The device's proven parts, the commons' and the named ones composed with the distribution, or every refusal.
 pub fn compose_image(req: &ImageRequest) -> Result<compose::Image, String> {
-    let beside = |file: &Path| {
-        file.parent()
-            .map(Path::to_path_buf)
-            .filter(|p| !p.as_os_str().is_empty())
-            .or_else(|| Some(PathBuf::from(".")))
-    };
     let roots = tree::Roots {
-        device: beside(&req.device_file),
-        distro: beside(&req.distro_file),
+        device: Some(folder_of(&req.device_file)),
+        distro: Some(folder_of(&req.distro_file)),
         commons: req.commons.clone(),
     };
     let text = fs::read_to_string(&req.distro_file)
@@ -500,11 +512,7 @@ fn declared_parts(
     device_file: &Path,
     distribution: &str,
 ) -> Result<Vec<crate::declaration::DeclaredPart>, String> {
-    let text =
-        fs::read_to_string(device_file).map_err(|e| format!("{}: {e}", device_file.display()))?;
-    let declaration =
-        crate::declaration::check(&text).map_err(|e| format!("{}: {e}", device_file.display()))?;
-    Ok(declaration
+    Ok(tables_of(device_file)?
         .composition
         .into_iter()
         .filter(|c| c.distribution == distribution)
@@ -512,7 +520,15 @@ fn declared_parts(
         .collect())
 }
 
-/// What the request composes, with the pins it names: the image whose profile the root is built from.
+/// The tables of the declaration that make images.
+fn tables_of(device_file: &Path) -> Result<declaration::Declaration, String> {
+    let text =
+        fs::read_to_string(device_file).map_err(|e| format!("{}: {e}", device_file.display()))?;
+    declaration::check(&text).map_err(|e| format!("{}: {e}", device_file.display()))
+}
+
+/// What the request composes, with the pins it names and the packages it takes from files of the lab: the image whose
+/// profile the root is built from.
 pub fn distribution_of(req: &RootRequest) -> Result<compose::Image, String> {
     let mut image = compose_image(&ImageRequest {
         device_file: req.device_file.clone(),
@@ -520,10 +536,12 @@ pub fn distribution_of(req: &RootRequest) -> Result<compose::Image, String> {
         commons: req.commons.clone(),
         with: req.with.clone(),
     })?;
+    let mut pinned_files = Vec::new();
     if let Some(file) = &req.pins {
         let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let refused = |e| format!("{}: {e}", file.display());
         image.profile.pinned = crate::pinned::read(&text).map_err(refused)?;
+        pinned_files = crate::pinned::from_files(&text).map_err(refused)?;
         // the archive the versions were taken from, where the root said its date: the pack is of that date
         if let (Some(date), Some(snapshot)) = (
             crate::pinned::date(&text).map_err(refused)?,
@@ -539,7 +557,109 @@ pub fn distribution_of(req: &RootRequest) -> Result<compose::Image, String> {
             ));
         }
     }
+    take_package_files(req, &mut image.profile)?;
+    same_files(
+        &image.profile.pinned,
+        &pinned_files,
+        &image.profile.package_file,
+    )?;
     Ok(image)
+}
+
+/// The packages `[package_files]` gives as files of the lab, written into the image's profile: those the image names,
+/// each held to its sha256 (the kept folder's with `--kept`: the lab's are then not asked for), and by name those it
+/// does not.
+fn take_package_files(req: &RootRequest, profile: &mut distro::Profile) -> Result<(), String> {
+    let Some(files) = tables_of(&req.device_file)?.package_files else {
+        return Ok(());
+    };
+    let declared = req.device_file.display().to_string();
+    relations::file_distributions(&declared, &files, &profile.distro.name)?;
+    let taken = files.taken(
+        &profile.distro.name,
+        &profile.distro.packages,
+        &folder_of(&req.device_file),
+        req.kept.is_some(),
+    )?;
+    if let Some(first) = taken.first() {
+        pkgformat::for_format(&profile.distro.format)?.takes_package_files(first.name.as_str())?;
+    }
+    profile.package_file_not_named =
+        files.not_named(&profile.distro.name, &profile.distro.packages);
+    profile.package_file = taken;
+    Ok(())
+}
+
+/// What a run says of the packages of files: each taken, whether it may be passed on, and each file given for a
+/// package this image does not name.
+fn package_file_lines(profile: &distro::Profile) -> Vec<String> {
+    let taken = profile.package_file.iter().map(|given| {
+        let from = match &given.file {
+            Some(file) => file.display().to_string(),
+            None => "the kept folder".to_string(),
+        };
+        let passed_on = if given.may_be_passed_on {
+            "it may be passed on"
+        } else {
+            "it may not be passed on, and neither may an image that holds it"
+        };
+        format!(
+            "package {}: installed from a file of the lab ({from}, sha256 {}); {passed_on}",
+            given.name,
+            given.sha256.as_str()
+        )
+    });
+    let not_named = profile.package_file_not_named.iter().map(|name| {
+        format!("package {name}: [package_files] gives a file for it, and this image does not name it: not taken")
+    });
+    taken.chain(not_named).collect()
+}
+
+/// Each package the pins say was installed from a file is taken from that file again, and none they say came from a
+/// repository is now taken from a file: another file, or none, or a file where there was none, would make another root
+/// under the same versions.
+fn same_files(
+    pins: &[PackageVersion],
+    pinned: &[FromFile],
+    given: &[GivenPackage],
+) -> Result<(), String> {
+    for said in pinned {
+        let was = said.sha256.as_str();
+        match given.iter().find(|g| g.name == said.name) {
+            Some(g) if g.sha256 == said.sha256 => {}
+            Some(g) => {
+                return Err(format!(
+                    "package {}: the pins say it was installed from the file with sha256 {was}, and [package_files] gives {}",
+                    said.name,
+                    g.sha256.as_str()
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "package {}: the pins say it was installed from the file with sha256 {was}, and this image takes no file for it ([package_files])",
+                    said.name
+                ))
+            }
+        }
+    }
+    let from_a_repository = |g: &&GivenPackage| {
+        pins.iter().any(|p| p.name == g.name.as_str()) && !pinned.iter().any(|f| f.name == g.name)
+    };
+    if let Some(g) = given.iter().find(from_a_repository) {
+        return Err(format!(
+            "package {}: the pins say it was installed from a repository, and [package_files] now gives a file for it",
+            g.name
+        ));
+    }
+    Ok(())
+}
+
+/// The folder a file is in: what the paths it says are relative to.
+fn folder_of(file: &Path) -> PathBuf {
+    file.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .to_path_buf()
 }
 
 /// The kept folders, held before anything is built. The one the request names is installed at its pins and no other
@@ -627,6 +747,9 @@ fn compose_distribution(
         image.health.join(", "),
         image.firmware_from_partitions.join(", ")
     ));
+    for line in package_file_lines(&image.profile) {
+        say(&line);
+    }
     if req.dry_run {
         return Ok((req.distro_file.clone(), image.profile));
     }
