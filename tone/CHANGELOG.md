@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.62.6...lpoco-tone-v0.62.7) - 2026-12-23
+
+### Added
+
+- *(osfact)* verify says whether a file can be run as its composition says ([#860](https://github.com/linux-phone-oco/lab-tools/pull/860))
+
 ## [0.62.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.62.5...lpoco-tone-v0.62.6) - 2026-12-23
 
 ### Added

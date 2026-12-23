@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.53.0...osfact-v0.53.1) - 2026-12-23
+
+### Added
+
+- *(osfact)* verify says whether a file can be run as its composition says ([#860](https://github.com/linux-phone-oco/lab-tools/pull/860))
+
 ## [0.53.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.52.0...osfact-v0.53.0) - 2026-12-23
 
 ### Added
