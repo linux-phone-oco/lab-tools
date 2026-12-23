@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.4...lpoco-v0.65.5) - 2026-12-23
+
+### Added
+
+- *(image-install)* a plan names its declaration, and a run refuses one that reads differently ([#911](https://github.com/linux-phone-oco/lab-tools/pull/911))
+
 ## [0.65.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.3...lpoco-v0.65.4) - 2026-12-23
 
 ### Fixed

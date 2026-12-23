@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.1.0...image-install-v0.2.0) - 2026-12-23
+
+### Added
+
+- *(image-install)* a plan names its declaration, and a run refuses one that reads differently ([#911](https://github.com/linux-phone-oco/lab-tools/pull/911))
+
 ## [0.1.0] - 2026-12-23
 
 ### Added
