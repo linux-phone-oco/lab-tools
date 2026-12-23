@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.64.1...lpoco-tone-v0.64.2) - 2026-12-23
+
+### Added
+
+- *(health)* the release carries the arm64 .debs of lpoco-health and console-scale ([#890](https://github.com/linux-phone-oco/lab-tools/pull/890))
+
 ## [0.64.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.64.0...lpoco-tone-v0.64.1) - 2026-12-23
 
 ### Fixed
