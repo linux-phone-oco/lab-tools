@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.47.0...osfact-v0.48.0) - 2026-12-23
+
+### Added
+
+- *(osfact)* a pack keeps its package files, and a later pack installs from them ([#843](https://github.com/linux-phone-oco/lab-tools/pull/843))
+
 ## [0.47.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.46.0...osfact-v0.47.0) - 2026-12-23
 
 ### Other
