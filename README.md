@@ -47,6 +47,8 @@ Secrets and what is learned at run time stay outside repositories: `~/.config/de
     lpoco lab phone find              which address answers (the manifest's, then the remembered one)
     lpoco lab phone sh   < script     commands as the user - on standard input, so no quoting layer
     lpoco lab phone root < script     commands as root
+    (sh and root pass the output on byte for byte over ssh and adb; over telnet, which carries text only, output
+    that is not text is an error)
     lpoco lab phone put LOCAL REMOTE
     (find, sh, root and put, and suite, health and watch, take --connection NAME: a [connections.NAME] of device.toml)
     lpoco lab phone reboot            reboot, and wait until it answers again

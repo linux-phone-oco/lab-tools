@@ -600,7 +600,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["phone", "sh"],
-        "Run the commands on standard input as the user",
+        "Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
         &[],
         &[C::CONNECTION.key],
         |_| {
@@ -611,7 +611,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["phone", "root"],
-        "Run the commands on standard input as root",
+        "Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
         &[],
         &[C::CONNECTION.key],
         |_| {

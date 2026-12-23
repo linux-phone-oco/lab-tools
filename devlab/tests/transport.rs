@@ -53,6 +53,12 @@ fn serve_a_shell() -> u16 {
 }
 
 fn run(s: &Scratch, manifest: &str, args: &[&str], stdin: &str) -> (i32, String, String) {
+    let (code, out, err) = run_as_bytes(s, manifest, args, stdin);
+    (code, String::from_utf8_lossy(&out).into_owned(), err)
+}
+
+/// The same, with standard output as the bytes that came out of the pipe.
+fn run_as_bytes(s: &Scratch, manifest: &str, args: &[&str], stdin: &str) -> (i32, Vec<u8>, String) {
     let f = s.0.join("device.toml");
     std::fs::write(&f, manifest).unwrap();
     let path = format!(
@@ -80,7 +86,7 @@ fn run(s: &Scratch, manifest: &str, args: &[&str], stdin: &str) -> (i32, String,
     let o = c.wait_with_output().unwrap();
     (
         o.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&o.stdout).into_owned(),
+        o.stdout,
         String::from_utf8_lossy(&o.stderr).into_owned(),
     )
 }
@@ -685,5 +691,82 @@ fn an_unknown_connection_name_is_refused_naming_the_declared_ones() {
             err.contains("[connections.nope]") && err.contains("declared: root"),
             "{a:?}: {err}"
         );
+    }
+}
+
+/// A script that writes every byte value once, 0x00 to 0xff, in order.
+const EVERY_BYTE: &str =
+    "i=0\nwhile [ $i -lt 256 ]; do printf \"\\\\$(printf %03o $i)\"; i=$((i+1)); done\n";
+
+/// The sum of those 256 bytes as surya's keeper measured it on the phone, 2026-12-24, with lpoco-lab 0.65.4
+/// (on the lab machine they arrived as 512 bytes, 0f1a0d9c...): backlog item phone-output-byte-for-byte.
+const EVERY_BYTE_SHA256: &str = "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880";
+
+fn sha256(bytes: &[u8]) -> String {
+    let mut c = Command::new("sha256sum")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    c.stdin.take().unwrap().write_all(bytes).unwrap();
+    let out = c.wait_with_output().unwrap().stdout;
+    String::from_utf8(out).unwrap()[..64].to_string()
+}
+
+#[test]
+fn phone_sh_and_root_pass_the_phones_bytes_on_as_they_are() {
+    let s = Scratch::new("bytes");
+    stand_in(
+        &s.0,
+        "ssh",
+        "case \"$*\" in *' true') exit 0;; esac\nexec sh -s",
+    );
+    stand_in(&s.0, "adb", "[ \"$4\" = true ] && exit 0\nexec sh -s");
+    let every_byte: Vec<u8> = (0..=255).collect();
+    assert_eq!(sha256(&every_byte), EVERY_BYTE_SHA256);
+    let ssh = key_device(&write_key(&s, 0o600));
+    let adb = "[device]\ncodename = \"a\"\n[connection]\ntransport = \"adb\"\nuser = \"shell\"\naddresses = []\n[fastboot]\nserial = \"SER1\"\n";
+    let port = serve_a_shell();
+    let telnet = telnet_device(port);
+    for verb in ["sh", "root"] {
+        for (transport, manifest) in [("ssh", ssh.as_str()), ("adb", adb)] {
+            let (code, out, err) = run_as_bytes(&s, manifest, &["phone", verb], EVERY_BYTE);
+            assert_eq!(code, 0, "{transport} {verb}: {err}");
+            assert_eq!(
+                (out.len(), sha256(&out).as_str()),
+                (256, EVERY_BYTE_SHA256),
+                "{transport} {verb}"
+            );
+            assert_eq!(out, every_byte, "{transport} {verb}");
+            let failing = format!("{EVERY_BYTE}false\n");
+            let (code, out, _) = run_as_bytes(&s, manifest, &["phone", verb], &failing);
+            assert_eq!(
+                (code, out),
+                (1, every_byte.clone()),
+                "{transport} {verb}: a script that failed has its bytes passed on too"
+            );
+        }
+        // telnet goes through a tty and its own commands: it carries text only, and never changed bytes as a pass
+        let (code, out, err) = run_as_bytes(&s, &telnet, &["phone", verb], EVERY_BYTE);
+        assert_ne!(code, 0, "telnet {verb}: {err}");
+        assert!(
+            out.is_empty(),
+            "telnet {verb}: {} bytes came out",
+            out.len()
+        );
+        assert!(err.contains("not text"), "telnet {verb}: {err}");
+        for (transport, manifest) in [
+            ("ssh", ssh.as_str()),
+            ("adb", adb),
+            ("telnet", telnet.as_str()),
+        ] {
+            let text = "echo hello\necho 'gr\u{fc}\u{df} \u{2713}'\n";
+            let (code, out, err) = run_as_bytes(&s, manifest, &["phone", verb], text);
+            assert_eq!(
+                (code, out),
+                (0, "hello\ngr\u{fc}\u{df} \u{2713}\n".as_bytes().to_vec()),
+                "{transport} {verb}: {err}"
+            );
+        }
     }
 }
