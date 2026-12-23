@@ -1,11 +1,13 @@
 //! osfact's invocation surface, declared once with argenv.
 //!
 //!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure) or an install-steps.toml (the device's declared steps: write to the slot it is not on, read back, activate); --dry-run lists its commands and changes nothing
-//!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image, built twice and compared
+//!   osfact rootfs now --device FILE --distro FILE [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR [--kept-tools]] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image alone, composed and built as pack does: no [boot] is asked for, no built file read; with OUT/packages, OUT/kept and OUT/image-set.json
+//!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image of a distribution file as it is, for no device (so no image set), built twice and compared
+//!   osfact boot now --device FILE --built DIR [--image NAME] --out DIR [--dry-run]   the boot image alone, as pack makes it, and OUT/image-set.json
 //!   osfact tree now --distro FILE --arch ARCH --work DIR --tree DIR --tarball FILE [--source DIR]   (run inside the build's user namespace by rootfs, not by hand) the root tree with its packages' scripts run, tidied, and its tar
-//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR [--kept-tools]] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts, OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those) and OUT/kept (those packages' files and their SHA256SUMS; given back as --kept, the later pack installs from them and from no repository)
+//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR [--kept-tools]] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts, OUT/image-set.json (each image file with its format, size and sha256, for one device: all that a program which installs them needs of osfact), OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those) and OUT/kept (those packages' files and their SHA256SUMS; given back as --kept, the later pack installs from them and from no repository)
 //!   osfact init now (--device NAME | --distribution NAME) --out DIR   write the tree of a new device or distribution: its file, parts/core.toml, each with its #:schema line; refuses a file that exists
-//!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install, part), projected from the types that read it
+//!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install, part, composition, image-set), projected from the types that read or write it
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
 //!   osfact check [--device FILE] [--distro FILE] [--plan FILE] [--built DIR] [--commons DIR] [--index FILES]   check each file given: it is read and what it refers to exists, and the parts beside the device and the distribution and in the commons read, resolve their needs and compose; a device's [[composition]] of a distribution that is neither one osfact carries nor the one --distro gives is refused, naming the known ones; with --index (the unpacked index of every repository the distribution takes packages from) a package no index holds is refused; changes nothing
 //!   osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] --format json   print the resolved composition of the device, the distribution and the parts as data (schema: osfact schema --kind composition); composes as pack does, builds and changes nothing
@@ -18,6 +20,7 @@ use argenv_resolve::*;
 pub enum Command {
     Install,
     Rootfs,
+    Boot,
     Tree,
     Pack,
     Init,
@@ -33,6 +36,7 @@ impl FromRaw for Command {
         match s.trim() {
             "install" => Some(Command::Install),
             "rootfs" => Some(Command::Rootfs),
+            "boot" => Some(Command::Boot),
             "tree" => Some(Command::Tree),
             "pack" => Some(Command::Pack),
             "init" => Some(Command::Init),
@@ -81,9 +85,9 @@ contract! {
     COMMAND: Command = Input {
         key: "command",
         ty: Type::Enum,
-        allowed: &["install", "rootfs", "tree", "pack", "init", "schema", "check", "ramdisk", "compose", "verify"],
+        allowed: &["install", "rootfs", "boot", "tree", "pack", "init", "schema", "check", "ramdisk", "compose", "verify"],
         arg: Some(Arg::positional(0)),
-        summary: "What to do (install: put an image on the device; rootfs: make the root file system image of a distro profile; pack, ramdisk, init, schema, check, compose, verify: see the usage above).",
+        summary: "What to do (install: put an image on the device; rootfs: make the root file system image alone; boot: make the boot image alone; pack, ramdisk, init, schema, check, compose, verify: see the usage above).",
         ..Input::EMPTY
     };
 
@@ -91,7 +95,7 @@ contract! {
         key: "verb",
         ty: Type::Enum,
         allowed: &["now"],
-        subcommands: &[Command::Install, Command::Rootfs, Command::Tree, Command::Pack, Command::Init, Command::Ramdisk],
+        subcommands: &[Command::Install, Command::Rootfs, Command::Boot, Command::Tree, Command::Pack, Command::Init, Command::Ramdisk],
         arg: Some(Arg::positional(0)),
         summary: "now: say it means to act (a command that changes state needs an explicit verb).",
         ..Input::EMPTY
@@ -106,7 +110,7 @@ contract! {
         ..Input::EMPTY
     };
 
-    // `required` is not declared for device, distro and parts: they are required by pack, rootfs or check in
+    // `required` is not declared for device, distro, arch and parts: they are required by pack, rootfs or check in
     // different ways (check needs one of several); main.rs refuses a missing one naming the flag.
     DISTRO: String, Command = Input {
         key: "distro",
@@ -120,10 +124,9 @@ contract! {
     ARCH: String, Command = Input {
         key: "arch",
         ty: Type::String,
-        required: true,
         subcommands: &[Command::Rootfs, Command::Tree],
         arg: Some(Arg { value_name: "ARCH", ..Arg::long("arch") }),
-        summary: "rootfs: the machine kind of the image's packages (the device's, e.g. aarch64).",
+        summary: "rootfs: the machine kind of the image's packages (e.g. aarch64), where no --device says it.",
         ..Input::EMPTY
     };
 
@@ -158,9 +161,9 @@ contract! {
         key: "out",
         ty: Type::String,
         required: true,
-        subcommands: &[Command::Rootfs, Command::Pack, Command::Init, Command::Ramdisk],
+        subcommands: &[Command::Rootfs, Command::Boot, Command::Pack, Command::Init, Command::Ramdisk],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("out") }),
-        summary: "rootfs, pack, ramdisk: the folder that gets the images (and the work of the build); init: the folder the new tree is written in.",
+        summary: "rootfs, boot, pack, ramdisk: the folder that gets the images (and the work of the build); init: the folder the new tree is written in.",
         ..Input::EMPTY
     };
 
@@ -177,18 +180,18 @@ contract! {
     DEVICE: String, Command = Input {
         key: "device",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check, Command::Init, Command::Ramdisk, Command::Compose, Command::Verify],
+        subcommands: &[Command::Pack, Command::Rootfs, Command::Boot, Command::Check, Command::Init, Command::Ramdisk, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
-        summary: "pack, check, ramdisk, compose, verify: the device's declaration (its [device], [boot] and the way its images are installed); init: the new device's name.",
+        summary: "pack, rootfs, boot, check, ramdisk, compose, verify: the device's declaration (its [device], [boot] and the way its images are installed; rootfs asks for no [boot]); init: the new device's name.",
         ..Input::EMPTY
     };
 
     BUILT: String, Command = Input {
         key: "built",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check],
+        subcommands: &[Command::Pack, Command::Boot, Command::Check],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("built") }),
-        summary: "pack, check: the folder of the built files (kernel, ramdisk and the declaration's dtb path).",
+        summary: "pack, boot, check: the folder of the built files (kernel, ramdisk and the declaration's dtb path).",
         ..Input::EMPTY
     };
 
@@ -204,45 +207,45 @@ contract! {
     COMMONS: String, Command = Input {
         key: "commons",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Check, Command::Ramdisk, Command::Compose, Command::Verify],
+        subcommands: &[Command::Pack, Command::Rootfs, Command::Check, Command::Ramdisk, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("commons") }),
-        summary: "pack, check, ramdisk, compose, verify: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
+        summary: "pack, rootfs, check, ramdisk, compose, verify: the folder whose parts/ holds the parts shared by many phones (looked in after the device's and the distribution's).",
         ..Input::EMPTY
     };
 
     WITH: String, Command = Input {
         key: "with",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Ramdisk, Command::Compose, Command::Verify],
+        subcommands: &[Command::Pack, Command::Rootfs, Command::Ramdisk, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "PARTS", ..Arg::long("with") }),
-        summary: "pack, ramdisk, compose, verify: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
+        summary: "pack, rootfs, ramdisk, compose, verify: part names (comma-separated) added to the device's proven ones: an unproven part, the lab's, the distribution's own.",
         ..Input::EMPTY
     };
 
     PINS: String, Command = Input {
         key: "pins",
         ty: Type::String,
-        subcommands: &[Command::Pack],
+        subcommands: &[Command::Pack, Command::Rootfs],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("pins") }),
-        summary: "pack: the packages file of an earlier pack (its OUT/packages, the root's usr/share/osfact/packages): the root installs exactly those versions, so the same inputs pack to the same bytes later.",
+        summary: "pack, rootfs: the packages file of an earlier pack (its OUT/packages, the root's usr/share/osfact/packages): the root installs exactly those versions, so the same inputs pack to the same bytes later.",
         ..Input::EMPTY
     };
 
     KEPT: String, Command = Input {
         key: "kept",
         ty: Type::String,
-        subcommands: &[Command::Pack],
+        subcommands: &[Command::Pack, Command::Rootfs],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("kept") }),
-        summary: "pack: the kept package files of an earlier pack (its OUT/kept, with SHA256SUMS): every package --pins names is installed from them, each held to its sha256 and to the keys the distribution trusts, and nothing is taken from a repository. Needs --pins.",
+        summary: "pack, rootfs: the kept package files of an earlier pack (its OUT/kept, with SHA256SUMS): every package --pins names is installed from them, each held to its sha256 and to the keys the distribution trusts, and nothing is taken from a repository. Needs --pins.",
         ..Input::EMPTY
     };
 
     KEPT_TOOLS: bool, Command = Input {
         key: "kept_tools",
         ty: Type::Bool,
-        subcommands: &[Command::Pack],
+        subcommands: &[Command::Pack, Command::Rootfs],
         arg: Some(Arg::long("kept-tools")),
-        summary: "pack: with --kept, make the root with the tool folder the kept folder lists (kept/tools/tools.toml) where it is not the one the distribution pins: said, with each file that differs. Without it such a folder is refused.",
+        summary: "pack, rootfs: with --kept, make the root with the tool folder the kept folder lists (kept/tools/tools.toml) where it is not the one the distribution pins: said, with each file that differs. Without it such a folder is refused.",
         ..Input::EMPTY
     };
 
@@ -258,9 +261,9 @@ contract! {
     IMAGE: String, Command = Input {
         key: "image",
         ty: Type::String,
-        subcommands: &[Command::Pack],
+        subcommands: &[Command::Pack, Command::Rootfs, Command::Boot],
         arg: Some(Arg { value_name: "NAME", ..Arg::long("image") }),
-        summary: "pack: the name of the boot image packed, as the device names its images: the plan carries that image's boot lease ([install.lease.NAME] of the device's declaration), or none where it declares none. Needed where an image of the device declares a lease.",
+        summary: "pack, rootfs, boot: the image's name, as the device names its images: the image set says it, and a root is held to that image's declared root_sha256. pack: the plan carries that image's boot lease ([install.lease.NAME] of the device's declaration), or none where it declares none; needed where an image of the device declares a lease.",
         ..Input::EMPTY
     };
 
@@ -287,7 +290,7 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Schema],
         arg: Some(Arg { value_name: "KIND", ..Arg::long("kind") }),
-        summary: "schema: the kind whose JSON Schema is printed (declaration, distro, install, part or composition).",
+        summary: "schema: the kind whose JSON Schema is printed (declaration, distro, install, part, composition or image-set).",
         ..Input::EMPTY
     };
 
@@ -340,9 +343,9 @@ contract! {
     DRY_RUN: bool, Command = Input {
         key: "dry_run",
         ty: Type::Bool,
-        subcommands: &[Command::Install, Command::Rootfs, Command::Pack],
+        subcommands: &[Command::Install, Command::Rootfs, Command::Boot, Command::Pack],
         arg: Some(Arg::long("dry-run")),
-        summary: "install, rootfs, pack: only list the commands; nothing is run or written.",
+        summary: "install, rootfs, boot, pack: only list the commands; nothing is run or written.",
         ..Input::EMPTY
     };
 }

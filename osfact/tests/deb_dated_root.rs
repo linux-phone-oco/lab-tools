@@ -422,10 +422,9 @@ fn a_packages_file_says_its_date_and_a_pack_given_it_takes_the_archive_of_that_d
     let pins = dir.join("packages");
     let earlier = "20261101T000000Z";
     fs::write(&pins, pinned::dated(Some(earlier), &versions)).expect("pins");
-    let image = pack::distribution_of(&pack::Request {
+    let image = pack::distribution_of(&pack::RootRequest {
         device_file: common::packing::device(),
         distro_file: common::distribution_file("debian"),
-        built: dir.clone(),
         commons: None,
         with: Vec::new(),
         pins: Some(pins),

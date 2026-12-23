@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ImageSet",
+  "description": "The files one run made for one device. A set that is there is whole: it is written last, and removed before any\nfile it lists is written again. Two runs at once into one folder are not provided for. A reader refuses a key it\ndoes not know, so a new key is a new version.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "Where this format's schema is.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "description": "The version of this format. A reader refuses one it does not know.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "const": 1
+    },
+    "compatible": {
+      "description": "The device the files are for, by its codename: they are put on no other.",
+      "type": "string",
+      "pattern": "^\\S+$"
+    },
+    "arch": {
+      "description": "The machine kind of the image's packages, as the device's declaration says it.",
+      "type": "string",
+      "pattern": "^\\S+$"
+    },
+    "image": {
+      "description": "The image's name among the device's images, where the run was given one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "made_by": {
+      "description": "The program that made the files, and its version.",
+      "type": "string"
+    },
+    "files": {
+      "description": "Each file once: a device may have several, or one.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ImageFile"
+      },
+      "minItems": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "compatible",
+    "arch",
+    "made_by",
+    "files"
+  ],
+  "definitions": {
+    "ImageFile": {
+      "description": "One file of a set.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the file is of the image: `rootfs`, `boot`, `root`.",
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "filename": {
+          "description": "The file, beside the set.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PlainName"
+            }
+          ]
+        },
+        "format": {
+          "description": "The form of its bytes: `ext4`, `android-bootimg`, `tar+gzip`.",
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "size": {
+          "description": "Its length in bytes, holes included.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sha256": {
+          "description": "The sha256 of all its bytes.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "filename",
+        "format",
+        "size",
+        "sha256"
+      ]
+    },
+    "PlainName": {
+      "description": "A file's name with no folder in it: letters, digits and `._+-`, not starting with `-` or `.`. The set's folder can\nthen be moved, and the name can stand in a command on a device.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_+][A-Za-z0-9._+-]*$"
+    }
+  }
+}

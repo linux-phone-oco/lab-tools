@@ -1,21 +1,40 @@
 //! The pack: one device's declaration and one distro profile become the images - the root file system (`rootfs`),
 //! the boot image (`boot`, in the format the declaration names) and the root as a device takes it into RAM - each
-//! stage the module that already proves it. The images' sha256 are printed and given back (`Packed`); how they reach
-//! the device, install.toml and the one command that installs, is the plan's to make of them (`plan`), which this
-//! module does not know. `--dry-run` says each step and writes nothing.
+//! stage the module that already proves it. The root image and the boot image can each be made alone (`make_root`,
+//! `make_boot`). The images' sha256 are printed, given back (`Packed`) and written, last, into the image set
+//! (`image_set`); how they reach the device, install.toml and the one command that installs, is the plan's to make of
+//! them (`plan`), which this module does not know. `--dry-run` says each step and writes nothing.
 
 use crate::boot::{self, Boot};
 use crate::declaration::{self, Arch, Sha256Word};
+use crate::image_set::{self, ImageFile, ImageSet, PlainName};
 use crate::{compose, digest, distro, kept, pkgformat, relations, rootfs, tree};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The images of one distribution for one device.
 pub struct Request {
-    pub device_file: PathBuf,
-    pub distro_file: PathBuf,
+    pub root: RootRequest,
     /// The folder of the built files (kernel, ramdisk, the declaration's dtb path): `--built`.
     pub built: PathBuf,
+}
+
+/// The boot image alone: no distribution, nothing composed.
+pub struct BootRequest {
+    pub device_file: PathBuf,
+    /// The folder of the built files, as a pack's.
+    pub built: PathBuf,
+    /// The image's name among the device's images, for its set. `--image`.
+    pub image: Option<String>,
+    pub out: PathBuf,
+    pub dry_run: bool,
+}
+
+/// The root image of one distribution for one device, composed as every pack composes it.
+pub struct RootRequest {
+    pub device_file: PathBuf,
+    pub distro_file: PathBuf,
     /// The folder whose `parts/` is the commons' (shared by many phones), if any.
     pub commons: Option<PathBuf>,
     /// Parts named in addition to the device's proven ones (unproven, the lab's, the distribution's own).
@@ -27,20 +46,54 @@ pub struct Request {
     pub kept: Option<PathBuf>,
     /// With `kept`: the tool folder the kept folder lists, where it is not the distribution's. `--kept-tools`.
     pub kept_tools: bool,
-    /// The name of the boot image packed, as the device names its images: its plan carries that image's lease
-    /// (`[install.lease.IMAGE]`). `--image`.
+    /// The image's name, as the device names its images: the root is held to that image's declared sum, and a pack's
+    /// plan carries its lease (`[install.lease.IMAGE]`). `--image`.
     pub image: Option<String>,
     pub out: PathBuf,
     pub size_mib: u64,
     pub dry_run: bool,
 }
 
+/// Where one run leaves its files, and which of the device's images they are.
+#[derive(Clone, Copy)]
+struct Run<'a> {
+    out: &'a Path,
+    image: Option<&'a str>,
+    dry_run: bool,
+}
+
+impl RootRequest {
+    fn run(&self) -> Run<'_> {
+        Run {
+            out: &self.out,
+            image: self.image.as_deref(),
+            dry_run: self.dry_run,
+        }
+    }
+}
+
+impl BootRequest {
+    fn run(&self) -> Run<'_> {
+        Run {
+            out: &self.out,
+            image: self.image.as_deref(),
+            dry_run: self.dry_run,
+        }
+    }
+}
+
 /// A declaration `pack` has read and accepts: what the images are made from.
 pub struct Declared {
+    pub(crate) device: DeclaredDevice,
+    boot: Boot,
+}
+
+/// What every image takes from a declaration, the root alone included: nothing of `[boot]`.
+pub struct DeclaredDevice {
     pub(crate) file: PathBuf,
     pub(crate) text: String,
+    codename: String,
     arch: Arch,
-    boot: Boot,
     /// `[layer.kernel] tag`: the kernel the image was built from, written into the root's composition.
     kernel_tag: Option<String>,
     /// What the declaration says of the sum of the root packed for the image `--image` names.
@@ -113,59 +166,164 @@ impl RootSum {
 /// The images, in order; each step is one named call below. `declared` is what `read_declaration` read. The
 /// declaration's `[install]` is not read here: a caller that will install checks it first, before anything is built.
 pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
-    say(&declared.root_sum.said());
-    let (distro_file, profile) =
-        compose_distribution(req, declared.kernel_tag.as_deref(), declared.arch.as_str())?;
+    let root = &req.root;
+    let (built, rootfs) = build_root(root, &declared.device)?;
+    let boot = pack_boot(&req.built, root.run(), declared)?;
+    let ram_root = pack_root(root)?;
+    // a pack that was refused keeps nothing, and leaves no set
+    rootfs::keep(&built)?;
+    let files = [
+        ("rootfs", ROOTFS_FORMAT, &rootfs),
+        ("boot", declared.boot.format.as_str(), &boot),
+        ("root", RAM_ROOT_FORMAT, &ram_root),
+    ];
+    write_set(root.run(), &declared.device, &files)?;
+    Ok(Packed {
+        rootfs,
+        boot,
+        root: ram_root,
+    })
+}
+
+/// The root image alone, byte for byte a pack's: no `[boot]` is asked for and no built file read.
+pub fn make_root(req: &RootRequest, device: &DeclaredDevice) -> Result<(), String> {
+    let (built, rootfs) = build_root(req, device)?;
+    rootfs::keep(&built)?;
+    write_set(req.run(), device, &[("rootfs", ROOTFS_FORMAT, &rootfs)])
+}
+
+/// The boot image alone, byte for byte a pack's.
+pub fn make_boot(req: &BootRequest, declared: &Declared) -> Result<(), String> {
+    if !req.dry_run {
+        fs::create_dir_all(&req.out).map_err(|e| format!("{}: {e}", req.out.display()))?;
+    }
+    let boot = pack_boot(&req.built, req.run(), declared)?;
+    let files = [("boot", declared.boot.format.as_str(), &boot)];
+    write_set(req.run(), &declared.device, &files)
+}
+
+/// The root composed, built and held to the sum declared for its image: what built it, for `rootfs::keep`, and
+/// OUT/rootfs.img.
+fn build_root(
+    req: &RootRequest,
+    device: &DeclaredDevice,
+) -> Result<(rootfs::Request, Measured), String> {
+    say(&device.root_sum.said());
+    let arch = device.arch.as_str();
+    let (distro_file, profile) = compose_distribution(req, device.kernel_tag.as_deref(), arch)?;
     let root = rootfs::Request {
         distro_file,
-        arch: declared.arch.as_str().to_string(),
+        arch: arch.to_string(),
         out: req.out.clone(),
         size_mib: req.size_mib,
         dry_run: req.dry_run,
         kept: req.kept.clone(),
         kept_tools: req.kept_tools,
     };
+    if !req.dry_run {
+        withdraw_set(&req.out)?;
+    }
     // a dry run writes no distribution file: with a kept folder it lists the composed root, its pins included
     if req.dry_run && req.kept.is_some() {
         rootfs::make_of(&root, &profile)?;
     } else {
         rootfs::make(&root)?;
     }
-    let rootfs_sum = rootfs_sum(req)?;
-    hold_root(req, &declared.root_sum, &rootfs_sum)?;
-    let (boot_image, boot_sum) = pack_boot(req, declared)?;
-    let (root_image, root_sum) = pack_root(req)?;
-    // last: a pack that was refused keeps nothing
-    rootfs::keep(&root)?;
-    let file = |p: &Path| p.to_string_lossy().into_owned();
-    Ok(Packed {
-        rootfs: (file(&req.out.join("rootfs.img")), rootfs_sum),
-        boot: (file(&boot_image), boot_sum),
-        root: (file(&root_image), root_sum),
-    })
+    let sum = rootfs_sum(req)?;
+    hold_root(req, &device.root_sum, &sum)?;
+    Ok((root, measured(&req.out.join("rootfs.img"), sum)))
 }
 
 /// Reads the declaration before anything is built, refusing what no image can be made from.
 pub fn read_declaration(file: &Path, image: Option<&str>) -> Result<Declared, String> {
+    let device = read_device(file, image)?;
+    let (_, boot) = relations::packable(&file.display().to_string(), &device.text)?;
+    Ok(Declared { device, boot })
+}
+
+/// Reads of the declaration what the root alone needs: `[boot]` is not asked for.
+pub fn read_device(file: &Path, image: Option<&str>) -> Result<DeclaredDevice, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let (arch, boot) = relations::packable(&file.display().to_string(), &text)?;
-    let decl = declaration::check(&text)?;
+    let (decl, arch) = relations::with_arch(&file.display().to_string(), &text)?;
     let root_sum = RootSum::of(&decl, image);
     let kernel_tag = decl.layer.and_then(|l| l.kernel).map(|k| k.tag);
-    Ok(Declared {
+    Ok(DeclaredDevice {
         file: file.to_path_buf(),
         text,
+        codename: decl.device.codename,
         arch,
-        boot,
         kernel_tag,
         root_sum,
+    })
+}
+
+/// The formats of the two files the root becomes, as the image set names them.
+const ROOTFS_FORMAT: &str = "ext4";
+const RAM_ROOT_FORMAT: &str = "tar+gzip";
+
+/// Takes the image set of an earlier run out of OUT, before any file it lists is written again: a set that is there is
+/// whole.
+pub fn withdraw_set(out: &Path) -> Result<(), String> {
+    let set = out.join(image_set::FILE);
+    match fs::remove_file(&set) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{}: not removed: {e}", set.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// OUT/image-set.json, the last file of a run: what it made (each file's name in the set, its format, the file and its
+/// sum), for which device, and which of its images where the run named one. Written beside itself and renamed, so it is
+/// there whole or not at all.
+fn write_set(
+    run: Run,
+    device: &DeclaredDevice,
+    files: &[(&str, &str, &Measured)],
+) -> Result<(), String> {
+    let at = run.out.join(image_set::FILE);
+    say(&format!("image set: {}", at.display()));
+    if run.dry_run {
+        return Ok(());
+    }
+    let set = ImageSet {
+        schema: Some(image_set::SCHEMA.to_string()),
+        version: image_set::VERSION,
+        compatible: device.codename.clone(),
+        arch: device.arch.as_str().to_string(),
+        image: run.image.map(String::from),
+        made_by: concat!("osfact ", env!("CARGO_PKG_VERSION")).to_string(),
+        files: files
+            .iter()
+            .map(|(name, format, made)| set_file(name, format, made))
+            .collect::<Result<_, _>>()?,
+    };
+    let partial = run.out.join(format!("{}.partial", image_set::FILE));
+    // a set this osfact would not read is never written: a codename of two words, say
+    let text = set.text();
+    ImageSet::read(&text)?;
+    fs::write(&partial, text).map_err(|e| format!("{}: {e}", partial.display()))?;
+    fs::rename(&partial, &at).map_err(|e| format!("{}: {e}", at.display()))
+}
+
+/// One file of the set, with its length as it lies in OUT.
+fn set_file(name: &str, format: &str, (file, sum): &Measured) -> Result<ImageFile, String> {
+    let refused = |e: String| format!("{file}: {e}");
+    let filename = Path::new(file).file_name().unwrap_or_default();
+    let length = fs::metadata(file).map_err(|e| refused(e.to_string()))?;
+    Ok(ImageFile {
+        name: name.to_string(),
+        filename: PlainName::new(&filename.to_string_lossy()).map_err(refused)?,
+        format: format.to_string(),
+        size: length.len(),
+        sha256: Sha256Word::new(sum).map_err(refused)?,
     })
 }
 
 /// The root image, once built, held to the sum the declaration names for the image (a dry run builds nothing and
 /// holds nothing: it has said the sum). A root that differs is removed, so that no OUT with a root of another sum
 /// stands for the image's pack; no plan is written, as every stage after this one is not run.
-fn hold_root(req: &Request, root_sum: &RootSum, packed: &str) -> Result<(), String> {
+fn hold_root(req: &RootRequest, root_sum: &RootSum, packed: &str) -> Result<(), String> {
     if req.dry_run {
         return Ok(());
     }
@@ -185,14 +343,15 @@ fn hold_root(req: &Request, root_sum: &RootSum, packed: &str) -> Result<(), Stri
     }
 }
 
-/// The boot image: the parts packed in the declared format, counted back against the declaration.
-fn pack_boot(req: &Request, d: &Declared) -> Result<(PathBuf, String), String> {
-    let image = req.out.join("boot.img");
+/// The boot image, OUT/boot.img: the parts of `built` packed in the declared format, counted back against the
+/// declaration.
+fn pack_boot(built: &Path, run: Run, d: &Declared) -> Result<Measured, String> {
+    let image = run.out.join("boot.img");
     let format = boot::format(&d.boot.format)?;
     say(&format!(
         "boot image: {} from {} (kernel, ramdisk{}) to {}",
         d.boot.format,
-        req.built.display(),
+        built.display(),
         d.boot
             .dtb
             .as_ref()
@@ -200,12 +359,12 @@ fn pack_boot(req: &Request, d: &Declared) -> Result<(PathBuf, String), String> {
             .unwrap_or_default(),
         image.display()
     ));
-    if req.dry_run {
+    if run.dry_run {
         say("check: the boot image is counted back against the declaration's [boot]");
-        return Ok((image, String::new()));
+        return Ok(measured(&image, String::new()));
     }
     let read = |name: &str| {
-        let p = req.built.join(name);
+        let p = built.join(name);
         fs::read(&p).map_err(|e| format!("the built folder: {}: {e}", p.display()))
     };
     let mut kernel = read("kernel")?;
@@ -222,19 +381,20 @@ fn pack_boot(req: &Request, d: &Declared) -> Result<(PathBuf, String), String> {
     if !bad.is_empty() {
         return Err(format!(
             "{}: the boot image fails the declaration's [boot]: {}",
-            d.file.display(),
+            d.device.file.display(),
             bad.join("; ")
         ));
     }
+    withdraw_set(run.out)?;
     fs::write(&image, &bytes).map_err(|e| format!("{}: {e}", image.display()))?;
     let sum = digest::sha256(&image)?;
     say(&format!("boot.img sha256 {sum}"));
-    Ok((image, sum))
+    Ok(measured(&image, sum))
 }
 
 /// The root image as the device receives it: the root tree's tar (the one the ext4 image was made from), gzipped
 /// without a name or a time in it, so the same tree gives the same bytes. Returns the file and its sha256.
-fn pack_root(req: &Request) -> Result<(PathBuf, String), String> {
+fn pack_root(req: &RootRequest) -> Result<Measured, String> {
     let tar = rootfs::root_tar(&req.out);
     let image = req.out.join("root.tar.gz");
     say(&format!(
@@ -243,7 +403,7 @@ fn pack_root(req: &Request) -> Result<(PathBuf, String), String> {
         image.display()
     ));
     if req.dry_run {
-        return Ok((image, String::new()));
+        return Ok(measured(&image, String::new()));
     }
     // gzipped twice and compared, as the ext4 image is built twice: this host's gzip must give the same bytes
     let (first, second) = (req.out.join("root.tar.gz.1"), req.out.join("root.tar.gz.2"));
@@ -260,7 +420,7 @@ fn pack_root(req: &Request) -> Result<(PathBuf, String), String> {
     }
     fs::rename(&first, &image).map_err(|e| format!("{}: {e}", image.display()))?;
     say(&format!("root.tar.gz sha256 {a}"));
-    Ok((image, a))
+    Ok(measured(&image, a))
 }
 
 /// gzip without a name or a time in it, to a file that is removed if gzip fails.
@@ -282,6 +442,11 @@ fn gzip(tar: &Path, to: &Path) -> Result<(), String> {
 /// One image the plan names: its file and the sha256 the pack measured.
 pub type Measured = (String, String);
 
+/// FILE with its sum, which is empty in a dry run.
+fn measured(file: &Path, sum: String) -> Measured {
+    (file.to_string_lossy().into_owned(), sum)
+}
+
 /// The images the pack made, each with the sha256 install.toml carries.
 pub struct Packed {
     pub rootfs: Measured,
@@ -294,7 +459,7 @@ pub(crate) fn say(line: &str) {
 }
 
 /// The sha256 of rootfs.img, once it is built (a dry run builds nothing).
-fn rootfs_sum(req: &Request) -> Result<String, String> {
+fn rootfs_sum(req: &RootRequest) -> Result<String, String> {
     if req.dry_run {
         return Ok(String::new());
     }
@@ -348,7 +513,7 @@ fn declared_parts(
 }
 
 /// What the request composes, with the pins it names: the image whose profile the root is built from.
-pub fn distribution_of(req: &Request) -> Result<compose::Image, String> {
+pub fn distribution_of(req: &RootRequest) -> Result<compose::Image, String> {
     let mut image = compose_image(&ImageRequest {
         device_file: req.device_file.clone(),
         distro_file: req.distro_file.clone(),
@@ -381,7 +546,7 @@ pub fn distribution_of(req: &Request) -> Result<compose::Image, String> {
 /// way, holds exactly their files, and each is the one its SHA256SUMS lists; the one OUT already has stays as it is, so
 /// a pack that would keep other files is refused. Returns what to say of the named one.
 fn kept_holds_the_pins(
-    req: &Request,
+    req: &RootRequest,
     image: &compose::Image,
     arch: &str,
 ) -> Result<Option<String>, String> {
@@ -417,7 +582,7 @@ fn kept_holds_the_pins(
 /// named ones composed into it, written to OUT/distribution.toml (a dry run writes nothing and lists the root from the
 /// distribution file as it is, saying which parts it would add). Returns that file and the composed profile.
 fn compose_distribution(
-    req: &Request,
+    req: &RootRequest,
     kernel_tag: Option<&str>,
     arch: &str,
 ) -> Result<(PathBuf, distro::Profile), String> {

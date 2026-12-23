@@ -14,7 +14,24 @@ Decided in linux-phone-oco/docs, decision `2026-11-27-osfact-own-rust-in-lab-too
 ## What it does
 
     osfact pack now --device DEVICE.toml --distro DISTRIBUTION.toml --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR] [--image NAME] --out OUT
-    -> OUT/rootfs.img, OUT/root.tar.gz (the root tree gzipped, what a RAM install pushes), OUT/boot.img (the device's boot format), OUT/install.toml, OUT/packages, OUT/kept, and one install command
+    -> OUT/rootfs.img, OUT/root.tar.gz (the root tree gzipped, what a RAM install pushes), OUT/boot.img (the device's boot format), OUT/image-set.json, OUT/install.toml, OUT/packages, OUT/kept, and one install command
+
+The root and the boot image can each be made alone, byte for byte as a pack makes them:
+
+    osfact rootfs now --device DEVICE.toml --distro DISTRIBUTION.toml [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR] [--image NAME] --out OUT
+    -> OUT/rootfs.img, OUT/image-set.json, OUT/packages, OUT/kept; no [boot] is asked for
+    osfact boot now --device DEVICE.toml --built DIR [--image NAME] --out OUT
+    -> OUT/boot.img, OUT/image-set.json
+
+`image-set.json` is what a run hands to whatever puts its files on a device: each file's name, format, size and sha256,
+and the one device they are for (`compatible`, its codename). Nothing else of osfact is needed to install them, and it
+says nothing of where a file goes. It is written last, and an earlier one is removed before a file it lists is written
+again, so a set that is there is whole; it lists what its own run made and no other file of the folder, and two runs at once into one folder are not provided for. Its form is
+`schema/image-set.schema.json` (`src/image_set.rs`); a reader refuses a version it does not know. Proof:
+`tests/image_set.rs`, `tests/pack_kept_packages.rs` (a real build).
+
+How a device is brought back is no fact of its images. A declaration that has neither `[install]` nor `[boot] back_wait`
+is packed without a plan, which the pack says; one that has `[install]` must say `back_wait`, as before.
 
 An image of the device may declare the sum of its root, beside its boot image's: `[images.NAME] root_sha256` of the
 lab's `[images]` (the only key of that table osfact reads), the sha256 of `OUT/rootfs.img` - the raw ext4 image file

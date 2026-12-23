@@ -94,10 +94,11 @@ pub fn composed_distributions(file: &str, text: &str, given: Option<&str>) -> Re
     }
 }
 
-/// What `pack` needs of a declaration to make images, the one place it is said: the making side's tables read,
-/// `[device] arch`, a `[boot]` with `back_wait`, and `partition_size` where `avb_footer` is set. `osfact check
-/// --device` and `osfact pack` both call it, so check passes nothing pack refuses; both read [install] besides.
-pub fn packable(file: &str, text: &str) -> Result<(declaration::Arch, boot::Boot), String> {
+/// What every image needs of a declaration: the making side's tables read, and `[device] arch`.
+pub fn with_arch(
+    file: &str,
+    text: &str,
+) -> Result<(declaration::Declaration, declaration::Arch), String> {
     let d = declaration::check(text).map_err(|e| format!("{file}: {e}"))?;
     let arch = d.device.arch.ok_or_else(|| {
         refusal(
@@ -106,14 +107,15 @@ pub fn packable(file: &str, text: &str) -> Result<(declaration::Arch, boot::Boot
             "the declaration's [device] says no arch (the machine kind of its packages, e.g. arch = \"aarch64\")".into(),
         )
     })?;
+    Ok((d, arch))
+}
+
+/// What `pack` needs of a declaration to make images, the one place it is said: what every image needs (`with_arch`), a
+/// `[boot]`, and `partition_size` where `avb_footer` is set. `osfact check --device` and `osfact pack` both call it, so
+/// check passes nothing pack refuses; both read [install] besides, and what its plan needs.
+pub fn packable(file: &str, text: &str) -> Result<(declaration::Arch, boot::Boot), String> {
+    let (_, arch) = with_arch(file, text)?;
     let b = boot::Boot::from_declaration(text).map_err(|e| refusal(file, "boot", e))?;
-    if b.back_wait.is_none() {
-        return Err(refusal(
-            file,
-            "boot.back_wait",
-            "seconds the way back waits are missing".into(),
-        ));
-    }
     if b.avb_footer && b.partition_size.is_none() {
         return Err(refusal(
             file,

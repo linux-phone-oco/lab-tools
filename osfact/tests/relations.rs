@@ -6,7 +6,7 @@
 
 mod common;
 
-use osfact::plan::plan;
+use osfact::plan::{plan, way_back_waits};
 use osfact::relations::{declaration, profile};
 use std::path::Path;
 
@@ -108,12 +108,17 @@ fn a_declaration_without_arch_is_refused_by_check_naming_the_field() {
     );
 }
 
+/// What a plan needs is asked where [install] is said, and by the plan's side: the images need no way back.
 #[test]
-fn a_boot_without_back_wait_is_refused_by_check_naming_the_field() {
+fn an_install_without_back_wait_is_refused_by_check_naming_the_field() {
     let bad = DEVICE.replace("back_wait = 240", "");
     assert_ne!(bad, DEVICE);
-    let e = declaration("device.toml", &bad, None).unwrap_err();
-    assert!(e.contains("boot.back_wait"), "{e}");
+    declaration("device.toml", &bad, None).expect("its images can be made");
+    let e = way_back_waits("device.toml", &bad).unwrap_err();
+    assert!(
+        e.contains("device.toml") && e.contains("boot.back_wait"),
+        "{e}"
+    );
 }
 
 #[test]

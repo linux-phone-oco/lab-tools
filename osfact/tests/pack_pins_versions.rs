@@ -35,11 +35,10 @@ use std::process::Output;
 
 const INSTALLED: &str = include_str!("fixtures/apk/installed");
 
-fn request(distro: PathBuf, pins: Option<PathBuf>, out: &Path) -> pack::Request {
-    pack::Request {
+fn request(distro: PathBuf, pins: Option<PathBuf>, out: &Path) -> pack::RootRequest {
+    pack::RootRequest {
         device_file: device(),
         distro_file: distro,
-        built: out.join("built"),
         commons: None,
         with: Vec::new(),
         pins,
