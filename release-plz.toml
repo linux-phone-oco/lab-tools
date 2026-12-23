@@ -80,7 +80,9 @@ name = "lpoco-ffs-acm"
 changelog_include = ["lpoco", "lpoco-health", "lpoco-bringup", "lpoco-lab", "lpoco-tone", "lpoco-host", "lpoco-manifest", "lpoco-layer", "osfact"]
 version_group = "lpoco"
 git_tag_name = "lpoco-ffs-acm-v{{ version }}"
-git_release_enable = false
+# the release holds restart2's static aarch64 binary and its sha256, which .github/workflows/assets.yml attaches
+# (proof: ffs-acm/tests/release.rs)
+git_release_enable = true
 
 # lpoco-layer packs a phone's device layer ([layer] in device.toml) into apk, deb, rpm and archlinux packages
 [[package]]
