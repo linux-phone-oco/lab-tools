@@ -4,8 +4,9 @@
 //! the init's own wiring (`initsys`), a file by its path and text, the distribution by the root's os-release - and
 //! answered with one line of the health contract, `pass|fail TEST COMPONENT detail`.
 //!
-//! What it does not say: that the root boots, that a service starts, a file's mode or owner (a tar unpacked by the
-//! host's user keeps neither), or anything of a file no composition names (a user a package script makes, the init's
+//! What it does not say: that the root boots, that a service starts, a file's owner or the rest of its mode beyond
+//! whether it can be run (a tar unpacked by the host's user keeps neither), or anything of a file no composition names
+//! (a user a package script makes, the init's
 //! own program). The distribution's name is taken for its os-release `ID`: the two are one word for every distribution
 //! osfact builds today.
 
@@ -16,6 +17,7 @@ use crate::pkgformat;
 use crate::root_tree::RootTree;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::os::unix::fs::PermissionsExt;
 
 /// The test each kind of line belongs to (the health contract's TEST).
 pub const TEST_OS_RELEASE: &str = "root-os-release";
@@ -146,13 +148,47 @@ fn services_off(kept: &[String], init: &dyn InitSystem, root: &RootTree) -> Vec<
         .collect()
 }
 
-/// A file of the composition is in the root with the text the composition gives it.
+/// A file of the composition is in the root with the text the composition gives it, and can be run only where the
+/// composition's mode says so: a hook a part put out of use by its mode is not in use again.
 fn file(wanted: &File, root: &RootTree) -> Line {
     let found = match root.read(&wanted.path) {
         Err(_) if root.find(&wanted.path).is_none() => Err("not in the root".into()),
         Err(e) => Err(e),
-        Ok(text) if text == wanted.content => Ok("in the root, its text the composition's".into()),
-        Ok(_) => Err("in the root, its text not the composition's".into()),
+        Ok(text) if text != wanted.content => {
+            Err("in the root, its text not the composition's".into())
+        }
+        Ok(_) => {
+            runs_as_wanted(wanted, root).map(|()| "in the root, its text the composition's".into())
+        }
     };
     line(TEST_FILE, &wanted.path, found)
+}
+
+/// Whether anyone may run a file is the part of its mode that a tar unpacked by the host's user keeps under the usual umasks
+/// (022, 077).
+fn runs_as_wanted(wanted: &File, root: &RootTree) -> Result<(), String> {
+    let refused = |e: String| format!("{}: {e}", wanted.path);
+    let mode = u32::from_str_radix(&wanted.mode, 8)
+        .map_err(|e| refused(format!("mode {:?}: {e}", wanted.mode)))?;
+    let at = root
+        .find(&wanted.path)
+        .ok_or_else(|| "not in the root".to_string())?;
+    let there = std::fs::metadata(at)
+        .map_err(|e| refused(e.to_string()))?
+        .permissions()
+        .mode();
+    let runs = |mode: u32| mode & 0o111 != 0;
+    match (runs(there), runs(mode)) {
+        (true, false) => Err(format!(
+            "in the root and can be run (mode {:o}), the composition's cannot ({})",
+            there & 0o7777,
+            wanted.mode
+        )),
+        (false, true) => Err(format!(
+            "in the root and cannot be run (mode {:o}), the composition's can ({})",
+            there & 0o7777,
+            wanted.mode
+        )),
+        _ => Ok(()),
+    }
 }

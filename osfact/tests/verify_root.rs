@@ -228,6 +228,42 @@ fn a_file_taken_away_or_changed_fails_naming_it() {
     );
 }
 
+/// First case: a part's file in the place of a package's hook, which run-parts runs when it can be run.
+#[test]
+fn a_file_that_can_be_run_where_the_composition_s_cannot_fails_and_the_other_way_round() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = unpacked(ALPINE_ROOT, "runs");
+    let hook = root.join("etc/dnsmasq.conf");
+    let set = |mode| fs::set_permissions(&hook, fs::Permissions::from_mode(mode)).expect("set");
+    set(0o755);
+    assert_fails_only(
+        &verify(&root, ALPINE_COMPOSITION),
+        &["fail root-file etc/dnsmasq.conf in the root and can be run (mode 755), the composition's cannot (644)"],
+    );
+    // what a umask of the host takes away is no failure
+    set(0o600);
+    let run = verify(&root, ALPINE_COMPOSITION);
+    assert!(run.status.success(), "{run:?}");
+
+    let mut wanted = composition_of(ALPINE_COMPOSITION);
+    let file = wanted
+        .files
+        .iter_mut()
+        .find(|f| f.path == "etc/dnsmasq.conf");
+    file.expect("captured").mode = "755".into();
+    let lines = osfact::verify::root(&wanted, &RootTree::open(&root).expect("a root"));
+    let failed: Vec<String> = lines
+        .expect("answers")
+        .iter()
+        .map(|l| l.to_string())
+        .filter(|l| l.starts_with("fail"))
+        .collect();
+    assert_eq!(
+        failed,
+        ["fail root-file etc/dnsmasq.conf in the root and cannot be run (mode 600), the composition's can (755)"]
+    );
+}
+
 #[test]
 fn a_root_of_another_distribution_fails_its_os_release() {
     let root = unpacked(ALPINE_ROOT, "os-release");
