@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.63.3...lpoco-tone-v0.64.0) - 2026-12-23
+
+### Added
+
+- *(image-install)* [**breaking**] osfact's device side moves to image-install; osfact makes images only ([#885](https://github.com/linux-phone-oco/lab-tools/pull/885))
+
 ## [0.63.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.63.2...lpoco-tone-v0.63.3) - 2026-12-23
 
 ### Added

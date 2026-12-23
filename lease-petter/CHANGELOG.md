@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lease-petter-v0.1.0...lpoco-lease-petter-v0.2.0) - 2026-12-23
+
+### Added
+
+- *(image-install)* [**breaking**] osfact's device side moves to image-install; osfact makes images only ([#885](https://github.com/linux-phone-oco/lab-tools/pull/885))
+
 ## [0.1.0] - 2026-12-23
 
 ### Added
