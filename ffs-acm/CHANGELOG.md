@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.64.0...lpoco-ffs-acm-v0.64.1) - 2026-12-23
+
+### Fixed
+
+- *(health)* with no declaration the parts say not measured, never failing ([#888](https://github.com/linux-phone-oco/lab-tools/pull/888))
+
 ## [0.64.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.63.3...lpoco-ffs-acm-v0.64.0) - 2026-12-23
 
 ### Added
