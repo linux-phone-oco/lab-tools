@@ -300,6 +300,36 @@ of a packed plan ties the plan's root to this key, not to a file of the lab. Ask
 (`images.named[NAME].root_sha256`) or by osfact (`osfact::declaration::check(..)?.root_sha256(NAME)`: one type,
 `Sha256Word`, for both readers). Proof: `manifest/tests/image_root_sum.rs`, `osfact/tests/pack_root_sum.rs`.
 
+### lpoco bringup initramfs init: the bring-up init, and the programs it starts
+
+    lpoco bringup initramfs init [--device device.toml] [--out FILE] [--net N]
+
+writes the initramfs's `/init` from the device's `[boot.gadget]` (the USB gadget: ACM or FunctionFS console, ECM,
+RNDIS, DHCP, telnet). A program the device wants running in that image is declared, not written into an init of its own:
+
+    [[boot.start]]
+    after = "my-module"                      # optional: a module of the image's /modules.list
+    run = ["/bin/program", "--window", "180"]
+    on_exit = "restart"                      # or "nothing"; no default
+
+The init starts each in the background and knows nothing of what it is for. In order: it mounts /proc, /sys and /dev
+(and the rest); it loads /modules.list, starting each program with `after` once insmod has loaded that module (in any
+folder, compressed or not, `-` and `_` alike); it starts the other programs in the order declared; only then does it
+raise the gadget and wait (for the controller, for usb0, for ever). A module of an `after` that the list did not load
+(not named in it, its insmod failed, built into the kernel) is said, and its program is started after the list, so a
+program is never silently left out.
+
+`run` is an argument vector, not a shell line: its first word is an absolute path, each word reaches the program as
+written, and none holds a control character. When it ends, `on_exit = "nothing"` does nothing, and `"restart"` says
+so in the kernel log and restarts the machine without a device shutdown (the order, and why: `bringup/README.md`).
+
+The program must be in the ramdisk: `lpoco bringup initramfs build` refuses, before it writes anything, a spec whose
+`/init` starts a program that is not a file that can be run there (a `file` line with an execute bit, in a folder the
+spec declares, or a `slink` that leads to one; busybox's applets, made when the init runs, need a `slink` line).
+
+Without `[[boot.start]]` the init is the one it was. Proof: `bringup/tests/start.rs`, and `bringup/tests/start_qemu.rs`
+(the init booted in QEMU on the host's kernel).
+
 ### lpoco bringup image ensure: an image by its sha256, from a store or a recipe
 
     lpoco bringup image ensure NAME [--device device.toml] [--cache DIR] [--seed DIR] [--source DIR] [--dry-run | --rebuild]

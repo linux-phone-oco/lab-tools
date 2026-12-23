@@ -1705,6 +1705,13 @@
             }
           ]
         },
+        "start": {
+          "description": "`[[boot.start]]`: the programs the bring-up init starts, in the order given (osfact reads and checks them only)",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Start"
+          }
+        },
         "device_wait": {
           "description": "Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)",
           "type": [
@@ -1798,6 +1805,55 @@
       "enum": [
         "acm",
         "ffs"
+      ]
+    },
+    "Start": {
+      "description": "`[[boot.start]]`: a program the bring-up init starts in the background, once /proc, /sys and /dev are mounted\nand before it waits for anything. What the program is for is the device's own business.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "a module of the image's /modules.list: the program is started once that module is loaded; when not declared,\nafter all of them. A module the list did not load (not named in it, its insmod failed, built into the kernel)\nis said, and the program is started after all of them",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "description": "the program, by its absolute path in the image, and its arguments: each one word, as written",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "on_exit": {
+          "description": "what the init does when the program ends",
+          "allOf": [
+            {
+              "$ref": "#/definitions/OnExit"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "on_exit"
+      ]
+    },
+    "OnExit": {
+      "description": "What the init does when a program it started ends. It has no default.",
+      "oneOf": [
+        {
+          "description": "say in the kernel log that it ended, then restart the machine: sysrq s, sysrq b, reboot(2) last",
+          "type": "string",
+          "const": "restart"
+        },
+        {
+          "description": "nothing",
+          "type": "string",
+          "const": "nothing"
+        }
       ]
     },
     "ToBootloader": {

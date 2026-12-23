@@ -91,6 +91,19 @@ fn the_init_passes_for_each_console_with_and_without_rndis_and_the_window() {
 }
 
 #[test]
+fn the_init_passes_with_programs_to_start_after_a_module_or_not_and_both_ends() {
+    let d = tmp("start");
+    let g = "[boot.gadget]\nserial = \"s\"\nproduct = \"P\"\n\
+             [[boot.start]]\nrun = [\"/bin/a\", \"x y\", \"it's $HOME\"]\non_exit = \"restart\"\n\
+             [[boot.start]]\nafter = \"some-module\"\nrun = [\"/bin/b\"]\non_exit = \"nothing\"\n\
+             [[boot.start]]\nafter = \"other_module\"\nrun = [\"/bin/c\"]\non_exit = \"restart\"\n";
+    let text = init_text(&d, "start", g);
+    if let Err(e) = shellcheck(&text) {
+        panic!("init with [[boot.start]]:\n{e}\n{text}");
+    }
+}
+
+#[test]
 fn the_files_the_init_reads_pass() {
     let d = tmp("files");
     let o = Command::new(env!("CARGO_BIN_EXE_lpoco-bringup"))

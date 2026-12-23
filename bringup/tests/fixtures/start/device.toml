@@ -1,0 +1,44 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/manifest/device.schema.json
+# google-walleye-lab's device.toml at 1f2f7ae3: its [device] codename, [connection], [boot] and [boot.gadget], copied
+# as they are (comments left out), and the [[boot.start]] table that is not there yet - the petter and its arguments
+# as its hand-written build/initramfs-osfact-lease/init starts it, word for word.
+[device]
+codename = "google-walleye"
+
+[connection]
+user = "user"
+addresses = ["172.16.43.1"]
+shell_address = "172.16.43.1"
+shell_port = 23
+transport = "telnet"
+login = "none"
+
+[boot]
+header_version = 0
+base = 0x0
+kernel_offset = 0x8000
+ramdisk_offset = 0x1000000
+second_offset = 0x0
+tags_offset = 0x100
+pagesize = 4096
+os_version = "15.0.0"
+os_patch_level = "2026-11"
+cmdline = "clk_ignore_unused ignore_loglevel panic=5 androidboot.hardware=walleye androidboot.console=ttyMSM0 androidboot.dtbo_idx=3"
+partition_size = 33554432
+msm_id = [0x124, 0x20001]
+dtb = "qcom/msm8998-google-walleye.dtb"
+kernel_compression = "gzip"
+ramdisk_compression = "xz"
+avb_footer = true
+device_wait = 170
+back_wait = 240
+
+[boot.gadget]
+serial = "walleye-first-boot"
+product = "Pixel 2 walleye (mainline banner shell)"
+label = "walleye-init"
+rndis = false
+
+[[boot.start]]
+run = ["/bin/walleye-petter", "--window", "180", "--hard-limit", "900", "--lease-ahead", "120", "--root", "/mm"]
+on_exit = "restart"

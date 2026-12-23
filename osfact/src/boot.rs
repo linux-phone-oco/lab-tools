@@ -47,6 +47,9 @@ pub struct Boot {
     pub hooks: Option<std::collections::BTreeMap<String, String>>,
     /// the USB gadget the bring-up init (`lpoco-bringup initramfs init`) raises: how the phone names itself on the cable
     pub gadget: Option<BootGadget>,
+    /// `[[boot.start]]`: the programs the bring-up init starts, in the order given (osfact reads and checks them only)
+    #[serde(default)]
+    pub start: Vec<Start>,
     /// Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)
     pub device_wait: Option<u32>,
     /// Seconds the phone takes to come back to its known-good system after a try
@@ -209,6 +212,88 @@ fn default_label() -> ShellWord {
 }
 fn yes() -> bool {
     true
+}
+
+/// `[[boot.start]]`: a program the bring-up init starts in the background, once /proc, /sys and /dev are mounted
+/// and before it waits for anything. What the program is for is the device's own business.
+#[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Start {
+    /// a module of the image's /modules.list: the program is started once that module is loaded; when not declared,
+    /// after all of them. A module the list did not load (not named in it, its insmod failed, built into the kernel)
+    /// is said, and the program is started after all of them
+    pub after: Option<ModuleName>,
+    /// the program, by its absolute path in the image, and its arguments: each one word, as written
+    pub run: Argv,
+    /// what the init does when the program ends
+    pub on_exit: OnExit,
+}
+
+/// What the init does when a program it started ends. It has no default.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OnExit {
+    /// say in the kernel log that it ended, then restart the machine: sysrq s, sysrq b, reboot(2) last
+    Restart,
+    /// nothing
+    Nothing,
+}
+
+/// A program's argument vector: at least the program, named by an absolute path; no word holds a control
+/// character (a line break, a NUL), so an entry is one line of the script that starts it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(try_from = "Vec<String>")]
+#[schemars(with = "Vec<String>", inline, extend("minItems" = 1))]
+pub struct Argv(Vec<String>);
+
+impl Argv {
+    /// The words, the program first.
+    pub fn words(&self) -> &[String] {
+        &self.0
+    }
+
+    pub fn program(&self) -> &str {
+        &self.0[0]
+    }
+}
+
+impl TryFrom<Vec<String>> for Argv {
+    type Error = String;
+    fn try_from(words: Vec<String>) -> Result<Self, String> {
+        let program = words.first().ok_or("run names no program")?;
+        if !program.starts_with('/') {
+            return Err(format!("run: {program:?} is not an absolute path"));
+        }
+        if let Some(word) = words.iter().find(|w| w.chars().any(char::is_control)) {
+            return Err(format!("run: {word:?} holds a control character"));
+        }
+        Ok(Argv(words))
+    }
+}
+
+/// A kernel module's name: letters, digits, `_` and `-` (no path, no `.ko`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(try_from = "String")]
+#[schemars(with = "String", inline)]
+pub struct ModuleName(String);
+
+impl ModuleName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ModuleName {
+    type Error = String;
+    fn try_from(v: String) -> Result<Self, String> {
+        let part_of_a_name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        if v.is_empty() || !v.chars().all(part_of_a_name) {
+            return Err(format!(
+                "after: {v:?} is not a module's name (letters, digits, _ and -; no path, no .ko)"
+            ));
+        }
+        Ok(ModuleName(v))
+    }
 }
 
 #[derive(Deserialize)]

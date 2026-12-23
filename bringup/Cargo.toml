@@ -22,6 +22,8 @@ serde_json = "1"
 argenv-resolve = "0.4"
 # the os-words rule of the boot header is osfact's (one place); osfact depends on no lpoco crate
 osfact = { path = "../osfact" }
+# quoting: a [[boot.start]] word is one literal word of the init (osfact's way)
+shlex = "2"
 flate2 = "1"
 xz2 = "0.1"
 sha2 = "0.11"

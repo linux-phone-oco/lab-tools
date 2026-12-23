@@ -115,3 +115,10 @@ What it does not say: that the root boots or a service starts; the owner of a fi
 names (a user a package's script makes, the init's own program, a file's reader - docs item
 osfact-file-names-its-reader); and for a distribution whose os-release `ID` is not its name here, the first line
 fails until the distribution file says its `ID`. Proof: `tests/verify_root.rs`.
+
+## `[[boot.start]]`: read and checked, not acted on
+
+A declaration's `[boot]` may name programs the bring-up init starts (`after`, `run`, `on_exit`; `boot::Start`).
+osfact reads and checks them with the rest of `[boot]` - an argument vector whose first word is an absolute path, no
+control character in a word, a module's name in `after`, `on_exit` one of `restart` and `nothing` - and does nothing
+else with them: `lpoco bringup initramfs init` writes the lines (the repository README says how).
