@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.55.0...osfact-v0.56.0) - 2026-12-23
+
+### Added
+
+- *(bringup)* [**breaking**] the generated init starts each declared [[boot.start]] program ([#872](https://github.com/linux-phone-oco/lab-tools/pull/872))
+
 ## [0.55.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.54.0...osfact-v0.55.0) - 2026-12-23
 
 ### Added
