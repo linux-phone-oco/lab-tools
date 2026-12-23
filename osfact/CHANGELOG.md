@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.50.0...osfact-v0.51.0) - 2026-12-23
+
+### Added
+
+- *(osfact)* a run writes image-set.json; the root and the boot image can each be made alone ([#852](https://github.com/linux-phone-oco/lab-tools/pull/852))
+
 ## [0.50.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.49.0...osfact-v0.50.0) - 2026-12-23
 
 ### Other
