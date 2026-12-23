@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.62.8...lpoco-bringup-v0.62.9) - 2026-12-23
+
+### Added
+
+- *(lease-petter)* walleye's petter becomes the shared lpoco-lease-petter ([#865](https://github.com/linux-phone-oco/lab-tools/pull/865))
+
 ## [0.62.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.62.7...lpoco-bringup-v0.62.8) - 2026-12-23
 
 ### Fixed
