@@ -750,6 +750,11 @@ fn compose_distribution(
     for line in package_file_lines(&image.profile) {
         say(&line);
     }
+    if let Some(files) = tables_of(&req.device_file)?.package_files {
+        for line in files.other_tables_said(&image.profile.distro.name) {
+            say(&line);
+        }
+    }
     if req.dry_run {
         return Ok((req.distro_file.clone(), image.profile));
     }

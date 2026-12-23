@@ -162,6 +162,21 @@ impl PackageFiles {
         self.of.keys().map(String::as_str)
     }
 
+    /// What a run of DISTRIBUTION's says of each table of another distribution, whose files it does not take: a package a
+    /// part names is then a repository's, though the declaration has a file of that name.
+    pub fn other_tables_said(&self, distribution: &str) -> Vec<String> {
+        let others = self.of.iter().filter(|(name, _)| *name != distribution);
+        others
+            .map(|(name, packages)| {
+                let packages: Vec<&str> = packages.keys().map(PackageName::as_str).collect();
+                format!(
+                    "[package_files.{name}]: not taken, this image is of {distribution} (files for: {})",
+                    packages.join(", ")
+                )
+            })
+            .collect()
+    }
+
     /// The names of the packages files are given for, for DISTRIBUTION.
     pub fn names(&self, distribution: &str) -> impl Iterator<Item = &PackageName> {
         self.of

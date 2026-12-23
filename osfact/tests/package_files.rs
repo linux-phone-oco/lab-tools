@@ -467,9 +467,25 @@ fn a_run_says_each_package_it_takes_from_a_file_and_each_file_it_does_not_take()
             && said.contains("it may not be passed on"),
         "{said}"
     );
+    assert!(!said.contains("[package_files."), "no other table: {said}");
     let (ok, said) = dry(&Lab::new("files-said-not", "\"rmtfs\"", ""));
     assert!(ok, "{said}");
     assert!(said.contains("does not name it: not taken"), "{said}");
+    // item osfact-package-files-other-distribution-said: a table of another distribution osfact knows is named too
+    let alpine =
+        format!("\n[package_files.alpine.neard]\nfile = \"neard.apk\"\nsha256 = \"{SUM}\"\n");
+    let (ok, said) = dry(&Lab::new(
+        "files-said-other",
+        "\"osfact-lab-proof\"",
+        &alpine,
+    ));
+    assert!(ok, "{said}");
+    assert!(
+        said.contains(
+            "[package_files.alpine]: not taken, this image is of debian (files for: neard)"
+        ) && said.contains("package osfact-lab-proof: installed from a file of the lab"),
+        "{said}"
+    );
 }
 
 #[test]
