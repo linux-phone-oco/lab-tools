@@ -23,6 +23,13 @@ const IMAGE: &str = "proven-4-lease";
 /// The tool that takes walleye's images to the bootloader; here a file of known bytes (the stand-in runs nothing).
 const TOOL: &[u8] = b"a tool that restarts into the bootloader";
 
+/// The end of the line that mounts the written root on `partition`, in its order.
+fn mounted_unwritten(partition: &str) -> String {
+    format!(
+        "blockdev --setro \"$node\" || {{ echo \"PARTNAME={partition}: $node could not be set read-only: nothing is mounted\"; exit 1; }}; mount -t ext4 -o ro,noload \"$node\" /mm.lower )"
+    )
+}
+
 /// What walleye's declaration gains for its steps to start the phone from the slot written. As google-walleye-lab's
 /// device.toml says them (at 598e0eec): [install.from_android], [install.root_connection] (its key here a path
 /// nothing reads) and [install.lease.proven-4-lease]; [install.android] from its
@@ -191,9 +198,10 @@ fn the_dry_run_lists_the_start_the_lease_the_entry_and_the_way_to_the_bootloader
         order.is_sorted(),
         "the lines are not in their order:\n{said}"
     );
-    // the partition is mounted read-only, and nothing is unpacked into the root
+    // the node is set read-only and only then mounted, as ext4 and without a replay of its journal, so that nothing is
+    // written to it (slot_start::mount_partition_line says why each); and nothing is unpacked into the root
     assert!(
-        lines[at("PARTNAME=system_{other}")].contains("mount -o ro"),
+        lines[at("PARTNAME=system_{other}")].contains(&mounted_unwritten("system_{other}")),
         "{said}"
     );
     assert!(!said.contains("tar -x"), "{said}");
@@ -236,7 +244,7 @@ fn the_run_starts_the_slot_written_keeps_the_lease_enters_the_partition_and_come
     ];
     assert!(order.is_sorted(), "{order:?}\n{}", phone.said());
     assert!(
-        phone.ops[phone.pos("PARTNAME=system_a")].contains("mount -o ro"),
+        phone.ops[phone.pos("PARTNAME=system_a")].contains(&mounted_unwritten("system_a")),
         "{}",
         phone.said()
     );
@@ -718,7 +726,8 @@ fn a_tool_that_arrives_as_other_bytes_is_not_run() {
 
 #[test]
 fn a_start_is_read_only_after_its_activation_with_what_its_image_needs() {
-    let work = work("refused");
+    // a folder of its own: tests of one binary run together
+    let work = work("read-refused");
     let text = plan_text(&work);
     // no connection: nothing would say the slot started
     let why = refused(&without(&text, "[install.connection]"));

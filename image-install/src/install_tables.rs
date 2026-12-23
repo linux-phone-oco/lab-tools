@@ -8,6 +8,7 @@
 
 use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
 use crate::lease::Lease;
+use crate::partition_write::PartitionWrite;
 use crate::previous_form::PreviousForm;
 use crate::slot::Android;
 use crate::slot_start::{PartitionRoot, ToBootloader};
@@ -43,6 +44,10 @@ pub struct InstallTables {
     /// The root on a partition a declared step wrote, entered once the device is started from that slot (a `start`
     /// step): the partition read-only under a tmpfs overlay, handed over to by switch-root.
     pub partition_root: Option<PartitionRoot>,
+    /// A device without slots: the images written to partitions of declared partlabels by the image booted from RAM,
+    /// each read back, refused without the files of the way back. A boot from RAM alone writes nothing; this table
+    /// makes its own plan (install-write.toml). Not declared beside `[[install.step]]`.
+    pub partition_write: Option<PartitionWrite>,
     pub way_back: Option<WayBackCommand>,
     /// The steps that put an image on the device, in order: each writes one output to one named place by one transport,
     /// activates a slot, or starts the device from it. Refused at read when a step is none or more than one of them.
@@ -348,6 +353,7 @@ pub fn check(text: &str) -> Result<DeclaredInstall, String> {
         i.lease
             .check()
             .map_err(|e| format!("the declaration: {e}"))?;
+        crate::partition_write::check_declared(i).map_err(|e| format!("the declaration: {e}"))?;
     }
     Ok(d)
 }

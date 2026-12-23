@@ -10,16 +10,21 @@
 //! the partition it wrote (`crate::slot_start`).
 //! What a plan does not allow (a write to the slot the device runs from or to a place of no slot, an unknown
 //! transport, an entry it does not run) does not parse: a refused plan fails at `read`, naming the value.
+//! A device without slots has a third kind (`partition_write`, `crate::partition_write`): a writer booted from RAM,
+//! then the image of one partition, named by its partlabel, written and read back (`run_partition`).
 //!
 //! The device is reached through the `Device` trait: `device::Live` is the real one (fastboot, a root shell over
 //! TCP, a pushed stream), a test brings a stand-in.
 
 use crate::declaration::Declaration;
 use crate::lease::{HandedOver, Keeper, Lease};
+use crate::partition_run::{self, Reached, Real};
+use crate::partition_write::{self, PartitionWrite};
 use crate::slot::{self, Android, SlotStep};
 use crate::slot_start::{self, PartitionRoot, ToBootloader};
 use image_set::digest;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 /// Seconds an enter's check may take to hold when the plan does not declare `check_wait`.
@@ -69,6 +74,10 @@ pub struct Install {
     /// (`crate::slot_start`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partition_root: Option<PartitionRoot>,
+    /// The images written to named partitions by the image booted from RAM, on a device without slots
+    /// (`crate::partition_write`). Its plan's one step is that boot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition_write: Option<PartitionWrite>,
     /// The steps of a boot from RAM (nothing written): the boot, the push of the root image, its entry. A plan of
     /// slot steps has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -382,8 +391,13 @@ pub enum WayBackAction {
 pub fn read(text: &str) -> Result<Plan, String> {
     let plan: Plan = toml::from_str(text)
         .map_err(|e| format!("image-install refuses this install.toml: {e}"))?;
-    let refuse = |why: String| Err(format!("image-install refuses this install.toml: {why}"));
     let i = &plan.install;
+    // a refusal names the plan's own file, where the plan says which it is
+    let name = match &i.partition_write {
+        Some(_) => crate::plan::WRITE_PLAN,
+        None => "install.toml",
+    };
+    let refuse = |why: String| Err(format!("image-install refuses this {name}: {why}"));
     if let Some(d) = &i.declaration {
         // a relative path would be looked for from wherever a run stands, not found, and the plan run unchecked
         if !std::path::Path::new(&d.path).is_absolute() {
@@ -393,14 +407,12 @@ pub fn read(text: &str) -> Result<Plan, String> {
             ));
         }
     }
-    if let Err(why) = slot::check(i) {
+    if let Err(why) = slot::check(i).and_then(|()| partition_write::check_plan(i)) {
         return refuse(why);
     }
     match (i.slot_step.is_empty(), i.step.first().map(|s| s.action)) {
         (true, Some(StepAction::BootFromRam)) | (false, None) => {}
-        (true, _) => {
-            return Err("image-install refuses this install.toml: it has no boot step first".into())
-        }
+        (true, _) => return refuse("it has no boot step first".into()),
         (false, Some(_)) => {
             return refuse(
                 "a plan of slot steps has no step of a boot from RAM (`step`): it starts the device from the slot it wrote by a `start` slot step, and enters the root by [install.partition_root]".into(),
@@ -411,7 +423,7 @@ pub fn read(text: &str) -> Result<Plan, String> {
         let at = format!("step {} ({:?} {})", n + 1, s.action, s.write);
         if !i.image.iter().any(|m| m.name == s.write) {
             return refuse(format!(
-                "{at} writes image '{}', which install.toml does not list",
+                "{at} writes image '{}', which {name} does not list",
                 s.write
             ));
         }
@@ -420,7 +432,7 @@ pub fn read(text: &str) -> Result<Plan, String> {
                 Ok(())
             } else {
                 Err(format!(
-                    "image-install refuses this install.toml: {at} needs {what}"
+                    "image-install refuses this {name}: {at} needs {what}"
                 ))
             }
         };
@@ -645,6 +657,7 @@ fn bounds(i: &Install) -> Vec<(String, u32)> {
         }
     }
     v.extend(slot_start::bounds(i));
+    v.extend(partition_write::bounds(i));
     v
 }
 
@@ -655,7 +668,7 @@ fn argv_ok(argv: &[String]) -> bool {
 
 /// One value as one literal word of a device shell line. A newline would end the line the shell reads and a NUL
 /// cannot be said: both are refused.
-fn word(v: &str) -> Result<String, String> {
+pub(crate) fn word(v: &str) -> Result<String, String> {
     if v.is_empty() {
         return Err("it is empty".into());
     }
@@ -717,10 +730,22 @@ pub(crate) fn basename(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
-/// The commands of a plan in order, the way back last.
+/// The commands of a plan in order, the way back last; of a plan of writes, the writes of every partition.
 pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
+    commands_for(plan, None)
+}
+
+/// The commands of a run of a plan of writes that names the partition `label`; of a plan of writes with no name,
+/// those of every partition. A name is refused for another kind of plan, and where the plan writes no such partition.
+pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, String> {
     let i = &plan.install;
-    let mut out = Vec::new();
+    if label.is_some() && i.partition_write.is_none() {
+        return Err(
+            "a partition is named for a plan of writes: this plan writes none by name".into(),
+        );
+    }
+    let mut out = partition_write::said_before(i);
+
     if let Some(f) = &i.from_android {
         out.push(format!(
             "bring the phone to fastboot: if `{}` ends with status 0 (in Android) run `{}`, then wait for `{}` (until status 0, {} s); a phone already in fastboot is left",
@@ -778,7 +803,11 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             }
         }
     }
+    out.extend(partition_run::said(i, label)?);
     out.push(match i.after {
+        After::Stay if i.partition_write.is_some() => {
+            "after the write: the device stays in the image from memory until its lease lapses, then restarts by itself (after = \"stay\")".to_string()
+        }
         After::Stay if i.slot_step.iter().any(SlotStep::starts) => {
             match &i.lease {
                 None => "after the last step: the device stays in the image of the slot written (after = \"stay\")",
@@ -800,15 +829,20 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             "after the last step: the way back below is run (after = \"way-back\")".to_string()
         }
     });
+    // a plan of writes takes the device back only while its storage is as it was
+    let back = match &i.partition_write {
+        Some(_) => "way back, while nothing is written",
+        None => "way back",
+    };
     out.push(match i.way_back.via {
         Transport::Shell => format!(
-            "way back: in the shell `{}` (wait {} s for {})",
+            "{back}: in the shell `{}` (wait {} s for {})",
             i.way_back.command.as_deref().unwrap_or_default(),
             i.way_back.wait,
             i.device
         ),
         _ => format!(
-            "way back: fastboot -s ${} reboot (wait {} s for {})",
+            "{back}: fastboot -s ${} reboot (wait {} s for {})",
             i.serial_env, i.way_back.wait, i.device
         ),
     });
@@ -825,13 +859,56 @@ pub fn commands(plan: &Plan) -> Result<Vec<String>, String> {
             i.way_back.wait
         ));
     }
+    if let Some(w) = &i.partition_write {
+        out.push(format!(
+            "once the storage changed, a failure takes nothing back and sends no restart: the run holds the device in the image from memory, its lease still written, until it stops answering or the lease's hard limit; the way back is then to put on the device, partition by partition: {}",
+            partition_write::way_back_files_said(w, &w.partition)
+        ));
+    }
     Ok(out)
 }
 
-/// What a command said in the device's shell: its exit status and its text.
+/// What a command said in the device's shell: its exit status and its output.
 pub struct Shell {
     pub status: i32,
-    pub text: String,
+    /// The bytes as they came: what a device writes need be no text. The run's log holds them as they are.
+    pub text: Vec<u8>,
+}
+
+impl Shell {
+    /// The output as it is shown to a person or searched for a text of ours: every valid byte kept, another one
+    /// shown as U+FFFD.
+    pub fn shown(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(&self.text)
+    }
+
+    /// The output as a value that is kept: the text it is, or a refusal where it is none.
+    pub fn kept(self) -> Result<String, String> {
+        String::from_utf8(self.text).map_err(|e| {
+            format!(
+                "said bytes that are no text (byte {}): nothing is kept of them",
+                e.utf8_error().valid_up_to()
+            )
+        })
+    }
+}
+
+/// Bytes of a file: `length` of them from `offset`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Part {
+    pub offset: u64,
+    pub length: u64,
+}
+
+/// Asked while a device is waited on: why it is taken to be gone, or nothing while it is not.
+pub type Gone<'a> = &'a mut dyn FnMut() -> Option<String>;
+
+/// How long a send may take: for the port to answer, standing still, and from its first byte to its last.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SendLimits {
+    pub connect_s: u32,
+    pub stall_s: u32,
+    pub total_s: u32,
 }
 
 /// The device as the run sees it. `device::Live` is the real one.
@@ -845,6 +922,26 @@ pub trait Device {
     /// The file's bytes to the device's `port`, the stream closed after the last: the bytes sent. The receiver
     /// may start a moment after the call is made: it is tried for `wait_s` seconds.
     fn send(&mut self, port: u16, file: &str, wait_s: u32) -> Result<u64, String>;
+    /// `part` of the file's bytes to the device's `port`, under `limits`, the stream closed after the last; given up
+    /// once `gone` says why the device is.
+    fn send_part(
+        &mut self,
+        _port: u16,
+        _file: &str,
+        _part: Part,
+        _limits: SendLimits,
+        _gone: Gone,
+    ) -> Result<u64, String> {
+        Err("this device sends no part of a file".into())
+    }
+    /// `shell`, given up once `gone` says why the device is: a wait for a device that left is not sat out.
+    fn shell_unless(&mut self, command: &str, wait_s: u32, _gone: Gone) -> Result<Shell, String> {
+        self.shell(command, wait_s)
+    }
+    /// Whether the shell's connection has ended: nothing more is heard over it.
+    fn lost(&self) -> bool {
+        false
+    }
     /// The declared way back, sent.
     fn way_back(&mut self, back: &WayBack) -> Result<(), String>;
     /// The way back worked: the host command `argv` (`{serial}` the device's serial) ends with status 0 within
@@ -975,6 +1072,10 @@ pub(crate) fn reach_fastboot(f: &FromAndroid, device: &mut dyn Device) -> Result
 /// `say` gets one line per step as it starts.
 pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let i = &plan.install;
+    if let Some(w) = &i.partition_write {
+        return Err(partition_write::name_one(w));
+    }
+
     let handed_over = HandedOver::default();
     let phase = || match handed_over.get() {
         true => Phase::HandedOver,
@@ -1025,6 +1126,156 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
             Ok(())
         }
     }
+}
+
+/// One partition of a plan of writes (`[install.partition_write]`), asked for by its name. In order: the lab machine
+/// holds the way back, the writer and the images; the writer is started from memory and its lease written; the
+/// partition is written (`partition_run::procedure`), which refuses unless those declared before it hold their
+/// images. While nothing on the storage changed a failure takes the way back. From then on a failure takes none: what
+/// happened is said, and the device is held in the writer, its lease still written, until it is repaired or restarted.
+pub fn run_partition(
+    plan: &Plan,
+    label: &str,
+    device: &mut dyn Device,
+    say: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    let i = &plan.install;
+    let w = i
+        .partition_write
+        .as_ref()
+        .ok_or("a partition is named for a plan of writes: this plan writes none by name")?;
+    let before_anything =
+        |why: String| format!("before anything (what the lab machine holds) failed: {why}");
+    let all = partition_write::the_lab_machine_holds(i).map_err(before_anything)?;
+    let (earlier, target) = partition_write::asked(all, w, label).map_err(before_anything)?;
+    let limit = i.lease.as_ref().expect("read checked");
+
+    let handed_over = HandedOver::default();
+    let mut lease = Keeper::of(i.lease.as_ref(), device)
+        .map_err(|why| format!("before step 1 (the lease's own connection) failed: {why}"))?;
+    if let Some(f) = &i.from_android {
+        say("bring the phone to fastboot");
+        reach_fastboot(f, device)
+            .map_err(|why| format!("before step 1 (bring the phone to fastboot) failed: {why}"))?;
+    }
+    // a failure that changes nothing restarts the device, which starts what the storage holds: earlier runs' writes
+    // too, which are named with their way back
+    let kept = &w.partition[..earlier.len()];
+    let before = if kept.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ". Declared before it, and written by earlier runs where they passed: {}; what puts each back: {}",
+            names(kept),
+            partition_write::way_back_files_said(w, kept)
+        )
+    };
+    say("step 1 (boot the writer from memory)");
+    if let Err(why) =
+        step(i, &i.step[0], device, &handed_over).and_then(|()| lease.start(&handed_over))
+    {
+        return Err(taken_back(
+            i,
+            device,
+            &mut lease,
+            format!("step 1 (boot the writer) failed: {why}{before}"),
+        ));
+    }
+
+    say(&format!(
+        "write {} to the partition named {label}",
+        target.partition.write()
+    ));
+    let (done, written_from, reached) = {
+        let mut real = Real {
+            device: &mut *device,
+            write: w,
+            lease: &lease,
+            limit,
+            connect_wait: i.connection.as_ref().expect("read checked").wait,
+            say: &mut *say,
+            began: false,
+            until: Instant::now() + Duration::from_secs(w.wait.into()),
+            seen: None,
+            doing: ("checks", Instant::now()),
+            reached: Reached::Nothing,
+            answered: false,
+        };
+        let connect_wait = real.connect_wait;
+        let done = partition_run::procedure(&mut real, w, connect_wait, &earlier, &target);
+        // a phone that left is said first, by name
+        let done = done.map_err(|why| match real.stopped(label) {
+            Some(stopped) => format!("{stopped}: {why}"),
+            None => why,
+        });
+        // what cannot be undone begins only after the device said its uptime
+        (done, real.seen.filter(|_| real.began), real.reached.clone())
+    };
+    match (done, written_from) {
+        (Ok(()), _) => {
+            if let Some(said) = lease.end() {
+                say(&said);
+            }
+            say(&format!(
+                "the run is done: {label} written and read back; the device stays in the image from memory until its lease lapses, then restarts by itself"
+            ));
+            Ok(())
+        }
+        (Err(why), None) => Err(taken_back(
+            i,
+            device,
+            &mut lease,
+            format!("before {label} was touched, failed: {why}{before}"),
+        )),
+        (Err(why), Some(seen)) => {
+            let report = format!(
+                "writing {label} failed: {why}. {}. Written before and held: {}; not touched: {}. Nothing is undone and no restart is sent. The way back, to put on the device, partition by partition: {}",
+                partition_run::left_on(label, &reached),
+                names(&w.partition[..earlier.len()]),
+                names(&w.partition[earlier.len() + 1..]),
+                // what this run and the ones before it changed
+                partition_write::way_back_files_said(w, &w.partition[..=earlier.len()])
+            );
+            say(&report);
+            let ended = partition_run::hold(limit, &lease, device, seen, say);
+            let lapsed = lease
+                .end()
+                .map_or(String::new(), |said| format!("; {said}"));
+            Err(format!("{report}. {ended}{lapsed}"))
+        }
+    }
+}
+
+/// The labels of `of`, as a report lists them.
+fn names(of: &[partition_write::PartitionImage]) -> String {
+    let all: Vec<&str> = of.iter().map(|p| p.partlabel().as_str()).collect();
+    if all.is_empty() {
+        "none".to_string()
+    } else {
+        all.join(", ")
+    }
+}
+
+/// A plan of writes' failure while this run changed nothing: the way back, and the error says it wrote nothing.
+fn taken_back(i: &Install, device: &mut dyn Device, lease: &mut Keeper, why: String) -> String {
+    let lapsed = lease
+        .end()
+        .map_or(String::new(), |said| format!("; {said}"));
+    let (Ok(back) | Err(back)) = go_back(&i.way_back, device, Phase::InRamdisk);
+    format!("{why}; nothing was written by this run{lapsed}; {back}")
+}
+
+/// `run_partition`, with every operation on the device written to the log file `log`, as `run_logged`.
+pub fn run_partition_logged(
+    plan: &Plan,
+    label: &str,
+    device: &mut dyn Device,
+    log: &std::path::Path,
+    say: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    let mut logged = crate::log::Logged::new(device, Box::new(log_file(log)?));
+    run_partition(plan, label, &mut logged, say)
+        .map_err(|e| format!("{e}; every line sent and answered is in {}", log.display()))
 }
 
 /// A plan's slot steps: the slot read, each step carried out and read back in order, and - where the plan starts
@@ -1217,6 +1468,14 @@ fn set_back_and_restart(
     back.map(with_slot).map_err(with_slot)
 }
 
+fn log_file(log: &std::path::Path) -> Result<std::fs::File, String> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .map_err(|e| format!("the run's log {}: {e}", log.display()))
+}
+
 /// `run`, with every operation on the device written to the log file `log` (created, or appended to: a run again keeps the one before it):
 /// a run that fails says where its device-side text is.
 pub fn run_logged(
@@ -1225,12 +1484,7 @@ pub fn run_logged(
     log: &std::path::Path,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log)
-        .map_err(|e| format!("the run's log {}: {e}", log.display()))?;
-    let mut logged = crate::log::Logged::new(device, Box::new(file));
+    let mut logged = crate::log::Logged::new(device, Box::new(log_file(log)?));
     run(plan, &mut logged, say)
         .map_err(|e| format!("{e}; every line sent and answered is in {}", log.display()))
 }
@@ -1326,7 +1580,7 @@ impl Receiver<'_> {
         let until = Instant::now() + Duration::from_secs(wait.into());
         loop {
             let got = d.shell(&format!("cat {status}"), 5)?;
-            match number_line(&got.text) {
+            match number_line(&got.shown()) {
                 Some(0) => break,
                 Some(n) => return Err(format!("the receiver ended with status {n}")),
                 None if Instant::now() >= until => {
@@ -1338,10 +1592,10 @@ impl Receiver<'_> {
             }
         }
         let got = d.shell(&format!("sha256sum {to}"), 60)?;
-        digest_in(&got.text).ok_or_else(|| {
+        digest_in(&got.shown()).ok_or_else(|| {
             format!(
                 "sha256sum on the device said no digest: {}",
-                got.text.trim()
+                got.shown().trim()
             )
         })
     }
@@ -1423,7 +1677,7 @@ impl Started {
                         "`{}` ended with status {}: {}",
                         self.start,
                         r.status,
-                        r.text.trim()
+                        r.shown().trim()
                     ));
                 }
                 Ok(_) => None,
@@ -1477,7 +1731,7 @@ pub(crate) fn held(d: &mut dyn Device, c: &str, ssh: bool) -> Result<(), String>
         Err(format!(
             "`{c}` ended with status {}: {}",
             r.status,
-            r.text.trim()
+            r.shown().trim()
         ))
     }
 }

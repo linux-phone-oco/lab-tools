@@ -7,14 +7,18 @@
 //! `plan` makes install.toml and the plans of the declared steps from a set and a declaration (`install_tables`), and
 //! each names that `declaration`, so it is run only while the declaration reads as it did;
 //! `install` reads such a plan, lists its commands and runs it (boot from RAM, push the root compressed, enter it;
-//! or write to the slot the device is not on, `slot` and `slot_start`), keeping the boot's `lease` and writing the
-//! run's `log`; `device` is the real device it runs on.
+//! or write to the slot the device is not on, `slot` and `slot_start`; or, on a device without slots, to one
+//! partition of a declared partlabel a run, `partition_write`, `partition_run` and `partlabel`), keeping the boot's
+//! `lease` and writing the run's `log`; `device` is the real device it runs on.
 pub mod declaration;
 pub mod device;
 pub mod install;
 pub mod install_tables;
 pub mod lease;
 pub mod log;
+pub mod partition_run;
+pub mod partition_write;
+pub mod partlabel;
 pub mod plan;
 pub mod previous_form;
 pub mod schema;

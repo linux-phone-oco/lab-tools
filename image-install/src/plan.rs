@@ -10,6 +10,7 @@ use crate::install::{
 };
 use crate::install_tables::{self, DeclaredInstall, Identity, InstallTables, Root};
 use crate::lease::Lease;
+use crate::partition_write;
 use crate::slot::{SlotStep, SlotStepText};
 use crate::slot_start::{PartitionRoot, ToBootloader};
 use image_set::{digest, ImageSet};
@@ -72,8 +73,9 @@ pub fn rehearse(file: &str, declaration: &str, image: Option<&str>) -> Result<()
     if says_no_install(&decl) {
         return Ok(());
     }
-    // the plan is made once, only to refuse a declaration it cannot plan from
+    // the plans are made once, only to refuse a declaration one cannot be planned from
     plan_text_for_image(declaration, &Images::unmeasured(), image)
+        .and_then(|_| write_plan_text_for_image(declaration, &Images::unmeasured()))
         .map_err(|e| format!("{file}: {e}"))?;
     for form in decl.previous_forms() {
         say(&format!("warning: {file}: {}", form.warning()));
@@ -151,8 +153,9 @@ fn lease_said(decl: &DeclaredInstall, image: Option<&str>) -> Result<String, Str
 
 /// install.toml in `out`: the images with their sha256, and the steps the declaration's [install] allows - the boot
 /// from RAM alone, or with [install.connection] the push of the root image and its entry too; then the plans of the
-/// declared steps. Each names the declaration it was made from, `device_file`, whose text is `declaration`.
-/// `image` is the image's name, as the device names its images. A dry run says the files and writes none.
+/// declared steps, and of the writes to named partitions (install-write.toml). Each names the declaration it was
+/// made from, `device_file`, whose text is `declaration`. `image` is the image's name, as the device names its
+/// images. A dry run says the files and writes none.
 pub fn write_plan(
     out: &Path,
     device_file: &Path,
@@ -178,7 +181,104 @@ pub fn write_plan(
     )?;
     fs::write(&plan_file, text).map_err(|e| format!("{}: {e}", plan_file.display()))?;
     say(&format!("install: {command}"));
-    write_steps_plans(out, device_file, declaration, images, image)
+    write_steps_plans(out, device_file, declaration, images, image)?;
+    write_partitions_plan(out, device_file, declaration, images)
+}
+
+/// install-write.toml: the plan that writes the declared images to partitions by name, where the declaration says
+/// `[install.partition_write]`; a declaration that says none is not spoken of.
+fn write_partitions_plan(
+    out: &Path,
+    device_file: &Path,
+    declaration: &str,
+    images: &Images,
+) -> Result<(), String> {
+    let Some(text) = write_plan_text_for_image(declaration, images)? else {
+        return Ok(());
+    };
+    let text = naming(&text, &Declaration::of(device_file, declaration)?)?;
+    let file = out.join(WRITE_PLAN);
+    fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+    say(&format!("partition write plan: {}", file.display()));
+    say(&format!(
+        "write one partition a run, in the declared order: image-install run now --plan {} --partition NAME",
+        file.display()
+    ));
+
+    Ok(())
+}
+
+/// The text of install-write.toml for one declaration and the images of a set: the declared writer booted from RAM,
+/// its lease, and the set's images written to the partitions of their partlabels and read back. None where the
+/// declaration declares no `[install.partition_write]`.
+pub fn write_plan_text_for_image(
+    declaration: &str,
+    images: &Images,
+) -> Result<Option<String>, String> {
+    let decl = install_tables::check(declaration)?;
+    let Some(i) = &decl.install else {
+        return Ok(None);
+    };
+    let Some(partition_write) = i.partition_write.clone() else {
+        return Ok(None);
+    };
+    let back_wait = decl.back_wait()?;
+    let connection = i.connection.clone().ok_or("[install.partition_write] is declared and [install.connection] is not (the image from memory is told over it what to write)")?;
+    let way_back = i.way_back.as_ref().ok_or("[install.partition_write] is declared and [install.way_back] is not (its back_on: what says the device is back)")?;
+    // the writer is started from memory and written nowhere; what is written comes from the set
+    let writer = &partition_write.writer;
+    let writer_image = (writer.file.clone(), writer.sha256.as_str().to_string());
+    let mut image = vec![planned_image(partition_write::WRITER, &writer_image, None)];
+    for p in &partition_write.partition {
+        if image.iter().any(|m| m.name == p.write()) {
+            continue;
+        }
+        image.push(match p.write() {
+            "boot" => planned_image("boot", &images.boot, None),
+            "rootfs" => planned_image("rootfs", &images.rootfs, None),
+            // planned as what it is, and refused by `install::read`: a partition takes no archive
+            "root" => planned_image("root", &images.root, Some(Compression::Gzip)),
+            other => {
+                return Err(format!(
+                    "[install.partition_write] write = {other:?}: the set's images are rootfs, boot and root"
+                ))
+            }
+        });
+    }
+    // the writer's lease, whatever the set's image is named
+    let lease = i.lease.of(Some(&writer.lease))?.cloned();
+    let install = Install {
+        device: decl.device.codename.clone(),
+        serial_env: serial_env_of(&decl.device),
+        declaration: None,
+        connection: Some(connection.without_started_slot()),
+        root_connection: None,
+        from_android: i.from_android.clone(),
+        lease,
+        android: None,
+        image,
+        slot_step: Vec::new(),
+        partition_root: None,
+        partition_write: Some(partition_write),
+        step: vec![Step::boot_from_ram(partition_write::WRITER)],
+
+        // whatever [install] after says of a boot from RAM: a write leaves the device in the image that wrote
+        after: install::After::Stay,
+        way_back: WayBack {
+            via: Transport::Shell,
+            action: WayBackAction::Reboot,
+            wait: back_wait,
+            // image-install's own line, whatever `command` says of a boot from RAM's restart
+            command: Some(partition_write::RESTART.into()),
+            root_command: None,
+            back_on: Some(way_back.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good: the way back is confirmed by it)")?),
+            to_bootloader: None,
+        },
+    };
+    let text =
+        toml::to_string(&Plan { install }).map_err(|e| format!("install-write.toml: {e}"))?;
+    install::read(&text)?; // what is written is what install now reads
+    Ok(Some(text))
 }
 
 /// The plans of the declaration's `[[install.step]]`, written into `out` beside install.toml (which boots the
@@ -246,6 +346,8 @@ fn write_left_to_itself_plan(out: &Path, plan: StepsPlan) -> Result<(), String> 
 pub const STEPS_PLAN: &str = "install-steps.toml";
 /// The file of the plan of the declared steps with their start left to itself, beside the set.
 pub const LEFT_TO_ITSELF_PLAN: &str = "install-steps-left-to-itself.toml";
+/// The file of the plan of the writes to named partitions, beside the set.
+pub const WRITE_PLAN: &str = "install-write.toml";
 
 /// The text of install.toml for one declaration and the images of a set that names no image: refused where an image
 /// of the device declares a lease.
@@ -263,17 +365,8 @@ pub fn plan_text_for_image(
 ) -> Result<String, String> {
     let decl = install_tables::check(declaration)?;
     let back_wait = decl.back_wait()?;
-    let image = |name: &str, (file, sha256): &Measured, compression| Image {
-        name: name.into(),
-        file: file.clone(),
-        sha256: sha256.clone(),
-        compression,
-    };
-    let serial_env = decl
-        .device
-        .serial_env
-        .clone()
-        .unwrap_or_else(|| serial_env(&decl.device.codename));
+    let serial_env = serial_env_of(&decl.device);
+
     if let Some(i) = decl.install.as_ref().filter(|i| i.connection.is_none()) {
         if i.root.is_some() {
             return Err("[install.root] is declared and [install.connection] is not (the push and the entry need the connection)".into());
@@ -307,11 +400,13 @@ pub fn plan_text_for_image(
             lease,
             android: None,
             image: vec![
-                image("rootfs", &images.rootfs, None),
-                image("boot", &images.boot, None),
+                planned_image("rootfs", &images.rootfs, None),
+                planned_image("boot", &images.boot, None),
             ],
             slot_step: Vec::new(),
             partition_root: None,
+            partition_write: None,
+
             step: vec![Step::boot_from_ram("boot")],
             after,
             way_back: WayBack {
@@ -347,11 +442,13 @@ pub fn plan_text_for_image(
                 lease,
                 android: None,
                 image: vec![
-                    image("boot", &images.boot, None),
-                    image("root", &images.root, Some(Compression::Gzip)),
+                    planned_image("boot", &images.boot, None),
+                    planned_image("root", &images.root, Some(Compression::Gzip)),
                 ],
                 slot_step: Vec::new(),
                 partition_root: None,
+                partition_write: None,
+
                 step: vec![
                     Step::boot_from_ram("boot"),
                     push_step(root),
@@ -483,29 +580,25 @@ fn steps_plan_of(
         .as_ref()
         .and_then(|w| w.back_on.clone())
         .ok_or("[[install.step]] is declared and [install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good)")?;
-    let image = |name: &str, (file, sha256): &Measured| Image {
-        name: name.into(),
-        file: file.clone(),
-        sha256: sha256.clone(),
-        compression: None,
-    };
     let started = started_tables(i, &slot_step, image_name)?;
     let install = Install {
         device: device.codename.clone(),
-        serial_env: device
-            .serial_env
-            .clone()
-            .unwrap_or_else(|| serial_env(&device.codename)),
+        serial_env: serial_env_of(device),
         declaration: None,
         connection: started.connection,
         root_connection: started.root_connection,
         from_android: i.from_android.clone(),
         lease: started.lease,
         android: Some(android),
-        image: vec![image("rootfs", &images.rootfs), image("boot", &images.boot)],
+        image: vec![
+            planned_image("rootfs", &images.rootfs, None),
+            planned_image("boot", &images.boot, None),
+        ],
         slot_step,
         partition_root: started.partition_root,
+        partition_write: None,
         step: Vec::new(),
+
         after: i.after.unwrap_or_default(),
         way_back: WayBack {
             via: Transport::Fastboot,
@@ -619,19 +712,33 @@ fn enter_step(r: &Root, how: Enter) -> Step {
     }
 }
 
-/// The codename's words, upper case, then SERIAL: a codename "acme-one" gives ACME_ONE_SERIAL.
-fn serial_env(codename: &str) -> String {
-    let words: String = codename
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_uppercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    format!("{words}_SERIAL")
+/// The variable that holds the device's serial: the declared one, or the codename's words, upper case, then SERIAL
+/// (a codename "acme-one" gives ACME_ONE_SERIAL).
+fn serial_env_of(device: &Identity) -> String {
+    device.serial_env.clone().unwrap_or_else(|| {
+        let words: String = device
+            .codename
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_uppercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        format!("{words}_SERIAL")
+    })
+}
+
+/// One image as a plan names it.
+fn planned_image(name: &str, (file, sha256): &Measured, compression: Option<Compression>) -> Image {
+    Image {
+        name: name.into(),
+        file: file.clone(),
+        sha256: sha256.clone(),
+        compression,
+    }
 }
 
 impl Images {
@@ -709,11 +816,11 @@ fn refusal(file: &str, field: &str, why: String) -> String {
 /// names.
 pub fn check_plan(file: &str, text: &str) -> Result<(), String> {
     let p = install::read(text).map_err(|e| format!("{file}: {e}"))?;
-    say(&declaration::still_reads(
-        file,
-        p.install.declaration.as_ref(),
-    )?);
-    check_images(file, &p)
+    say(&declaration::still_reads(file, &p.install)?);
+    check_images(file, &p)?;
+    partition_write::the_lab_machine_holds(&p.install)
+        .map(drop)
+        .map_err(|e| format!("{file}: {e}"))
 }
 
 /// Each image of a plan is the file whose sha256 the plan names. `run` asks it before it touches a device: a plan made

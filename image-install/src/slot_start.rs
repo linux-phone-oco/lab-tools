@@ -22,6 +22,7 @@
 
 use crate::install::{self, Device, Install, Started};
 use crate::lease::HandedOver;
+use crate::partlabel;
 use crate::slot::{self, Place, Slot};
 use serde::{Deserialize, Serialize};
 
@@ -302,10 +303,10 @@ pub(crate) fn proves_its_slot(
         return Err(format!(
             "`{line}` ended with status {}: {}",
             said.status,
-            said.text.trim()
+            said.shown().trim()
         ));
     }
-    let started = Slot::of_started_image(&said.text).map_err(|why| {
+    let started = Slot::of_started_image(&said.shown()).map_err(|why| {
         format!(
             "{why}; the slot written and activated is slot {}",
             written.letter()
@@ -324,17 +325,21 @@ pub(crate) fn proves_its_slot(
 /// The shell line that prints the device node of every partition the kernel names `partition`, one a line: read
 /// from `sys_block` (`/sys/class/block`), where each block device's `uevent` holds `PARTNAME=` for a named one.
 fn nodes_line(sys_block: &str, partition: &str) -> String {
-    format!(
-        "for u in {sys_block}/*/uevent; do if grep -qxF PARTNAME={partition} \"$u\"; then d=${{u%/uevent}}; echo /dev/${{d##*/}}; fi; done"
-    )
+    partlabel::each_line(sys_block, partition, "echo /dev/${d##*/}")
 }
 
-/// The shell line that mounts the one partition named `partition` read-only at `lower`, and refuses - mounting
-/// nothing, saying what it found - where the kernel names none or more than one. It runs in a subshell: its
-/// refusal does not end the shell it is sent to.
-fn mount_partition_line(sys_block: &str, partition: &str, lower: &str) -> String {
+/// The shell line that mounts the one partition named `partition` read-only at `lower`, so that not one byte of it
+/// changes, and refuses - mounting nothing, saying what it found - where the kernel names none or more than one. It
+/// runs in a subshell: its refusal does not end the shell it is sent to. `sys_block` is `/sys/class/block`.
+///
+/// "Read-only" alone writes. `ro` still replays an ext4 journal that needs it, which `noload` leaves; and with
+/// `noload` too, ext4 cleans up orphan inodes on a read-only mount unless the block device itself is read-only
+/// (fs/ext4/orphan.c, `ext4_orphan_cleanup`, `bdev_read_only`). So the node is set read-only first (`blockdev
+/// --setro`; where that fails, nothing is mounted), then mounted as ext4 alone: a plan carries `rootfs` as ext4 only
+/// and the root entered is one the plan wrote, and a type not known to be left unwritten is not mounted.
+pub fn mount_partition_line(sys_block: &str, partition: &str, lower: &str) -> String {
     format!(
-        "( node=$({}); [ -b \"$node\" ] || {{ echo \"PARTNAME={partition} names no one block device: $node\"; exit 1; }}; mount -o ro \"$node\" {lower} )",
+        "( node=$({}); [ -b \"$node\" ] || {{ echo \"PARTNAME={partition} names no one block device: $node\"; exit 1; }}; blockdev --setro \"$node\" || {{ echo \"PARTNAME={partition}: $node could not be set read-only: nothing is mounted\"; exit 1; }}; mount -t ext4 -o ro,noload \"$node\" {lower} )",
         nodes_line(sys_block, partition)
     )
 }
@@ -534,7 +539,7 @@ impl<'a> Way<'a> {
             Way::RootSsh => {
                 d.root_send(&tool.file, &tool.to, SEND_S)?;
                 let said = self.shell(d, &format!("sha256sum {to}"), LINE_S)?;
-                install::digest_in(&said.text).unwrap_or_default()
+                install::digest_in(&said.shown()).unwrap_or_default()
             }
             Way::ImageShell(receiver) => receiver.take(d, &tool.file)?,
         };
@@ -553,7 +558,7 @@ impl<'a> Way<'a> {
                     "`{}` could not be run (status {}): {}",
                     tool.command,
                     said.status,
-                    said.text.trim()
+                    said.shown().trim()
                 ));
             }
         }
@@ -653,6 +658,37 @@ mod tests {
             );
             assert!(said.trim_end().ends_with("alive 1"), "{said}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The line run by this host's `sh` with `blockdev` and `mount` that only say they were asked: the node is set
+    /// read-only before the mount, and where that fails nothing is mounted. The one change to the line is its `-b`
+    /// (is it a block device) made `-n` (is there a word): the node of a captured partition is none on this host.
+    #[test]
+    fn the_node_is_set_read_only_before_it_is_mounted_and_not_mounted_where_that_fails() {
+        let dir = std::env::temp_dir().join(format!("osfact-uevent-ro-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("nvme0n1p2")).unwrap();
+        std::fs::write(dir.join("nvme0n1p2/uevent"), NAMED).unwrap();
+        let line = mount_partition_line(&dir.display().to_string(), "root", "/lower")
+            .replace("[ -b \"$node\" ]", "[ -n \"$node\" ]");
+        let run = |blockdev_ends: u8| {
+            let script = format!(
+                "blockdev() {{ echo BLOCKDEV \"$@\"; return {blockdev_ends}; }}; mount() {{ echo MOUNT \"$@\"; }}; {line}; echo \"alive $?\""
+            );
+            let out = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output()
+                .expect("sh runs");
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        assert_eq!(
+            run(0),
+            "BLOCKDEV --setro /dev/nvme0n1p2\nMOUNT -t ext4 -o ro,noload /dev/nvme0n1p2 /lower\nalive 0\n"
+        );
+        assert_eq!(
+            run(1),
+            "BLOCKDEV --setro /dev/nvme0n1p2\nPARTNAME=root: /dev/nvme0n1p2 could not be set read-only: nothing is mounted\nalive 1\n"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

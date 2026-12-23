@@ -714,17 +714,19 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// A host command's text when it ended with status 0, or what it said when it did not.
+    /// A host command's text when it ended with status 0, or what it said when it did not. The text is kept, so
+    /// it is the bytes' own or the command fails: a byte that is none is never made one.
     fn ask(&mut self, argv: &[String], limit_s: u32) -> Result<String, String> {
         let said = self.device.said(argv, limit_s)?;
         if said.status == 0 {
-            Ok(said.text)
+            said.kept()
+                .map_err(|why| format!("`{}` {why}", argv.join(" ")))
         } else {
             Err(format!(
                 "`{}` ended with status {}: {}",
                 argv.join(" "),
                 said.status,
-                said.text.trim()
+                said.shown().trim()
             ))
         }
     }

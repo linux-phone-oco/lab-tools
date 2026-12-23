@@ -112,6 +112,17 @@
             }
           ]
         },
+        "partition_write": {
+          "description": "The images written to named partitions by the image booted from RAM, on a device without slots\n(`crate::partition_write`). Its plan's one step is that boot.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallPartitionWrite"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "step": {
           "description": "The steps of a boot from RAM (nothing written): the boot, the push of the root image, its entry. A plan of\nslot steps has none.",
           "type": "array",
@@ -482,6 +493,175 @@
         "overlay_size_mib",
         "command",
         "check"
+      ]
+    },
+    "InstallPartitionWrite": {
+      "description": "`[install.partition_write]` of a declaration and of a plan.",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "The partlabels a write may name on this device: a partition of another is refused.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "port": {
+          "description": "The port of the image from memory an image is streamed to; not one of its shell's.",
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "send_wait": {
+          "description": "Seconds one image's send may take from its first byte to its last.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "stall_wait": {
+          "description": "Seconds a send may stand still before it is given up.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "wait": {
+          "description": "Seconds the clearing of a partition may take, and again what follows the send: the flush, the start written\nlast and the read-backs.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ready_log": {
+          "description": "A text the kernel log of the image from memory holds before anything is written, waited for as long as\n`[install.connection] wait` says: e.g. the line by which its watchdog petter says it guards the boot. A literal\ntext, not a shell line. Not declared, nothing is waited for.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "way_back_files": {
+          "description": "The files of the lab machine that put back what is overwritten, each by its sha256: nothing is booted or sent\nunless every one is there and is the one declared.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/InstallWayBackFile"
+          }
+        },
+        "writer": {
+          "description": "The image started from memory to do the writing.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/InstallWriter"
+            }
+          ]
+        },
+        "partition": {
+          "description": "The partitions written, in this order: `[[install.partition_write.partition]]`. One run writes one of them, by\nname, and only where those before it already hold their images.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/InstallPartitionImage"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "allow",
+        "port",
+        "send_wait",
+        "stall_wait",
+        "wait",
+        "way_back_files",
+        "writer",
+        "partition"
+      ]
+    },
+    "InstallWayBackFile": {
+      "description": "One file of the way back, on the lab machine.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Its absolute path on the lab machine.",
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "partlabel": {
+          "description": "The partition this file puts back: one of those written.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256",
+        "partlabel"
+      ]
+    },
+    "InstallWriter": {
+      "description": "The image booted from memory that writes.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Its absolute path on the lab machine.",
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "lease": {
+          "description": "The lease its init reads, by the name `[install.lease.NAME]` gives it: a write is never made without one.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256",
+        "lease"
+      ]
+    },
+    "InstallPartitionImage": {
+      "description": "One image and the partition it is written to.",
+      "type": "object",
+      "properties": {
+        "write": {
+          "description": "The image written: a name of the image set (rootfs, boot).",
+          "type": "string"
+        },
+        "partlabel": {
+          "description": "The partition's partlabel: exactly one partition of the device has it. Never a path.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$"
+        },
+        "size": {
+          "description": "The partition's size in bytes, as read off the device: another size is another partition.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "discard": {
+          "description": "The whole partition is discarded first, and its last MiB cleared beside its first: what the old content left\nat its end (a partition table's backup) goes too.",
+          "type": "boolean"
+        },
+        "ext4_label": {
+          "description": "The image is an ext4 filesystem of this label: held on the lab machine before anything, and asked of the\ndevice's `blkid` after the read-back. A root (`write = \"rootfs\"`) says it: its image finds it by the label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nothing_puts_it_back": {
+          "description": "No file of `way_back_files` puts this partition back: said, not left out.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "write",
+        "partlabel",
+        "size"
       ]
     },
     "Step": {

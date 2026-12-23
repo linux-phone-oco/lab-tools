@@ -3,7 +3,8 @@
 //! places written, the waits - so `run`, its dry run and `check --plan` ask the file again and refuse a plan whose
 //! declaration reads differently now: a stale way back or partition name is not run without a word.
 
-use crate::install_tables;
+use crate::install::Install;
+use crate::{install_tables, partition_write};
 use image_set::digest::Sha256Word;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -41,34 +42,52 @@ impl Declaration {
 
 /// Whether the declaration a plan names still reads as it did: the line that says how far that was checked, or the
 /// refusal. A plan that names none, or whose declaration's file is not there, is not checked, and the line says so.
-pub fn still_reads(plan_file: &str, named: Option<&Declaration>) -> Result<String, String> {
-    let Some(Declaration {
-        path,
-        values_sha256,
-    }) = named
-    else {
-        return Ok(format!(
-            "warning: {plan_file}: it names no declaration (made by hand, or before a plan named one): it is not checked against a device.toml"
-        ));
-    };
+///
+/// A plan of writes is held to more, what it overwrites being gone: one that cannot be checked is refused, not said,
+/// and it must write what the declaration declares (`partition_write::is_as_declared`): the sum is of the
+/// declaration, not of the plan, which a hand can change.
+pub fn still_reads(plan_file: &str, plan: &Install) -> Result<String, String> {
+    let (named, required) = (plan.declaration.as_ref(), plan.partition_write.is_some());
     let refused = |why: String| {
         format!(
             "{plan_file}: install.declaration: {why}: make the plan again (image-install plan now)"
         )
     };
+    let unchecked = |why: String, said: &str| match required {
+        true => Err(refused(format!(
+            "{why}: a plan of writes is run only where its declaration is read again"
+        ))),
+        false => Ok(format!("warning: {plan_file}: {why}{said}")),
+    };
+    let Some(Declaration {
+        path,
+        values_sha256,
+    }) = named
+    else {
+        return unchecked(
+            "it names no declaration (made by hand, or before a plan named one)".into(),
+            ": it is not checked against a device.toml",
+        );
+    };
     let text = match std::fs::read_to_string(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            return Ok(format!(
-                "warning: {plan_file}: the declaration it was made from, {path}, is not there: it is not checked against it"
-            ))
+            return unchecked(
+                format!("the declaration it was made from, {path}, is not there"),
+                ": it is not checked against it",
+            )
         }
         read => read.map_err(|e| refused(format!("{path}: {e}")))?,
     };
+
     let now = values_sum(&text).map_err(|e| refused(format!("{path}: {e}")))?;
     if now != *values_sha256 {
         return Err(refused(format!(
             "{path} reads differently than when the plan was made"
         )));
+    }
+    if required {
+        partition_write::is_as_declared(plan, &text)
+            .map_err(|e| refused(format!("{path}: {e}")))?;
     }
     Ok(format!(
         "declaration: {path} reads as when the plan was made"
