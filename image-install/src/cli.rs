@@ -1,8 +1,8 @@
 //! image-install's invocation surface, declared once with argenv.
 //!
 //!   image-install plan now --device FILE --set FILE [--dry-run]   make the plans of an image set (image-set.json, beside its image files) as the declaration's [install] says, beside the set: install.toml (boot from RAM, and the push and entry of the root) and, where the declaration declares steps, install-steps.toml and install-steps-left-to-itself.toml
-//!   image-install run now --plan FILE [--dry-run]   run a plan: an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure) or an install-steps.toml (the device's declared steps: write to the slot it is not on, read back, activate); --dry-run lists its commands and changes nothing
-//!   image-install check [--device FILE [--image NAME]] [--plan FILE]   check each file given: the declaration's [install] reads and says how long its way back waits; with --image, a plan of that image can be made of it (asked before anything is built); a plan's images are the files whose sha256 it names; changes nothing
+//!   image-install run now --plan FILE [--dry-run]   run a plan: an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure) or an install-steps.toml (the device's declared steps: write to the slot it is not on, read back, activate); refused where the declaration the plan names reads differently than when it was made; --dry-run lists its commands, says the same of the declaration and changes nothing
+//!   image-install check [--device FILE [--image NAME]] [--plan FILE]   check each file given: the declaration's [install] reads and says how long its way back waits; with --image, a plan of that image can be made of it (asked before anything is built); the declaration a plan names reads as when it was made, and its images are the files whose sha256 it names; changes nothing
 //!   image-install schema --kind install   print the JSON Schema of install.toml, projected from the types that read it
 
 use argenv_resolve::*;
@@ -86,7 +86,7 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Run, Command::Check],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("plan") }),
-        summary: "run, check: the plan (install.toml or install-steps.toml) of the image.",
+        summary: "run, check: the plan (install.toml or install-steps.toml) of the image; refused while the declaration it names reads differently.",
         ..Input::EMPTY
     };
 

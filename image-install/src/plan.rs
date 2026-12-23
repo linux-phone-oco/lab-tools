@@ -3,6 +3,7 @@
 //! `install::read` accepts, with the images' sha256 the set says. What makes the images is not named here: the set
 //! and the declaration are all a plan is made from (`images_of`, `write_plan`).
 
+use crate::declaration::{self, Declaration};
 use crate::install::{
     self, Compression, Connection, Enter, Image, Install, Plan, RootConnection, Step, StepAction,
     Transport, WayBack, WayBackAction,
@@ -150,10 +151,11 @@ fn lease_said(decl: &DeclaredInstall, image: Option<&str>) -> Result<String, Str
 
 /// install.toml in `out`: the images with their sha256, and the steps the declaration's [install] allows - the boot
 /// from RAM alone, or with [install.connection] the push of the root image and its entry too; then the plans of the
-/// declared steps. `image` is the image's name, as the device names its images. A dry run says the files and writes
-/// none.
+/// declared steps. Each names the declaration it was made from, `device_file`, whose text is `declaration`.
+/// `image` is the image's name, as the device names its images. A dry run says the files and writes none.
 pub fn write_plan(
     out: &Path,
+    device_file: &Path,
     declaration: &str,
     images: &Images,
     image: Option<&str>,
@@ -170,10 +172,13 @@ pub fn write_plan(
         say(&format!("install: {command}"));
         return Ok(());
     }
-    let text = plan_text_for_image(declaration, images, image)?;
+    let text = naming(
+        &plan_text_for_image(declaration, images, image)?,
+        &Declaration::of(device_file, declaration)?,
+    )?;
     fs::write(&plan_file, text).map_err(|e| format!("{}: {e}", plan_file.display()))?;
     say(&format!("install: {command}"));
-    write_steps_plans(out, declaration, images, image)
+    write_steps_plans(out, device_file, declaration, images, image)
 }
 
 /// The plans of the declaration's `[[install.step]]`, written into `out` beside install.toml (which boots the
@@ -181,14 +186,25 @@ pub fn write_plan(
 /// declaration's start says the device's second install.
 pub fn write_steps_plans(
     out: &Path,
+    device_file: &Path,
     declaration: &str,
     images: &Images,
     image_name: Option<&str>,
 ) -> Result<(), String> {
-    let steps = steps_plan_text_for_image(declaration, images, image_name)?;
-    let left_to_itself = left_to_itself_plan_text(declaration, images)?;
+    let named = Declaration::of(device_file, declaration)?;
+    let steps = steps_plan_text_for_image(declaration, images, image_name)?.naming(&named)?;
+    let left_to_itself = left_to_itself_plan_text(declaration, images)?.naming(&named)?;
     write_steps_plan(out, steps)?;
     write_left_to_itself_plan(out, left_to_itself)
+}
+
+/// A plan's text with the declaration it was made from named in it, as every plan written to a file does.
+fn naming(text: &str, declaration: &Declaration) -> Result<String, String> {
+    let mut plan = install::read(text)?;
+    plan.install.declaration = Some(declaration.clone());
+    let named = toml::to_string(&plan).map_err(|e| format!("the plan: {e}"))?;
+    install::read(&named)?; // what is written is what `run` reads
+    Ok(named)
 }
 
 /// install-steps.toml: the plan that writes the images to the device. Where none is made, why is said.
@@ -284,6 +300,7 @@ pub fn plan_text_for_image(
         None => Install {
             device: decl.device.codename.clone(),
             serial_env,
+            declaration: None,
             connection: None,
             root_connection: None,
             from_android,
@@ -322,6 +339,7 @@ pub fn plan_text_for_image(
             Install {
                 device: decl.device.codename.clone(),
                 serial_env,
+                declaration: None,
                 // a boot from RAM starts no slot: the line that asks a started image its slot is not its own
                 connection: Some(connection.without_started_slot()),
                 root_connection,
@@ -364,6 +382,16 @@ pub enum StepsPlan {
     Plan(String),
     /// No plan, and why: the declaration declares no step, or not yet what carrying them out needs.
     NotMade(String),
+}
+
+impl StepsPlan {
+    /// The same, its plan naming the declaration it was made from.
+    fn naming(self, declaration: &Declaration) -> Result<StepsPlan, String> {
+        Ok(match self {
+            StepsPlan::Plan(text) => StepsPlan::Plan(naming(&text, declaration)?),
+            not_made => not_made,
+        })
+    }
 }
 
 /// The plan of a declaration's declared steps, of a set that names no image: refused where the steps start the
@@ -468,6 +496,7 @@ fn steps_plan_of(
             .serial_env
             .clone()
             .unwrap_or_else(|| serial_env(&device.codename)),
+        declaration: None,
         connection: started.connection,
         root_connection: started.root_connection,
         from_android: i.from_android.clone(),
@@ -675,9 +704,15 @@ fn refusal(file: &str, field: &str, why: String) -> String {
     format!("{file}: {field}: {why}")
 }
 
-/// An install.toml: read, each image a file (the path as `install` resolves it, from the current folder) whose sha256 is the one the plan names.
+/// An install.toml: read, the declaration it names reading as when it was made (said, as far as it can be checked),
+/// each image a file (the path as `install` resolves it, from the current folder) whose sha256 is the one the plan
+/// names.
 pub fn check_plan(file: &str, text: &str) -> Result<(), String> {
     let p = install::read(text).map_err(|e| format!("{file}: {e}"))?;
+    say(&declaration::still_reads(
+        file,
+        p.install.declaration.as_ref(),
+    )?);
     check_images(file, &p)
 }
 

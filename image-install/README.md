@@ -6,7 +6,7 @@ depends on no osfact and no lpoco crate (`tests/sides`, `tests/boundary.rs`); it
 (`image-install-v*`). The set's types are the crate `image-set`, which both sides use.
 
     image-install check --device DEVICE.toml [--image NAME] [--plan FILE]
-    -> nothing written: [install] reads, its way back has a wait, a plan can be made (of the image named, or of each image that declares a lease), a plan's images are the files whose sha256 it names
+    -> nothing written: [install] reads, its way back has a wait, a plan can be made (of the image named, or of each image that declares a lease), a plan's declaration reads as when it was made and its images are the files whose sha256 it names
     image-install plan now --device DEVICE.toml --set OUT/image-set.json [--dry-run]
     -> OUT/install.toml, and where the device declares [[install.step]], OUT/install-steps.toml and OUT/install-steps-left-to-itself.toml, each with the command that runs it
     image-install run now --plan OUT/install.toml [--dry-run]
@@ -19,6 +19,29 @@ device is refused. The image's name is the set's (`osfact pack --image NAME`), a
 A plan names each file by its path and sha256. `run now` reads every one of them before it touches the device and
 refuses a plan that names other bytes, so make the plan again after every pack.
 
+## The declaration a plan was made from
+
+A plan holds the declaration's values as they were when it was made (the way back, the places written, the waits), so
+it names the declaration:
+
+    [install.declaration]
+    path = "/lab/device.toml"      # the file `plan --device` named, absolute
+    values_sha256 = "..."          # of what image-install reads of it, not of the file's bytes
+
+The sum is of `[device]`, `[boot] back_wait` and `[install]` as JSON with each table's keys in order: a comment, the
+order of keys, another table and another key of `[boot]` change nothing. `run now`, before it touches the device, its
+dry run and `check --plan` read the file again and say which of these holds:
+
+| the file | what happens |
+|---|---|
+| reads as when the plan was made | said; the plan runs |
+| reads differently, or no longer reads | refused: make the plan again |
+| is not there (another host, a removed worktree) | said, **not checked**; the plan runs |
+| is not named (a plan made by hand, or by an image-install before this) | said, **not checked**; the plan runs |
+
+An image-install from before this key refuses a plan that names its declaration (a key it does not know), so plan
+and run by one release.
+
 ## Coming from osfact's install (lab-tools, landing 4 of the cut)
 
 What changes in a lab's procedures and scripts:
@@ -28,7 +51,7 @@ What changes in a lab's procedures and scripts:
 | `osfact pack now ... --out OUT` packed the images and wrote the plans | `osfact pack now ... --out OUT`, then `image-install plan now --device DEVICE.toml --set OUT/image-set.json` |
 | `osfact install now --plan FILE [--dry-run]` | `image-install run now --plan FILE [--dry-run]` |
 | `osfact pack` refused a bad `[install]` before it built | ask `image-install check --device DEVICE.toml [--image NAME]` before the pack; the pack reads no `[install]` |
-| every `osfact pack` wrote the plans again, so a plan never fell behind device.toml | make the plan again after every pack **and after every change to device.toml**: `run now` holds a plan to its images' sha256, not to `[install]`, so an older plan with the same images still runs |
+| every `osfact pack` wrote the plans again, so a plan never fell behind device.toml | make the plan again after every pack and after every change to what image-install reads of device.toml: `run now` refuses the plan until then ([the declaration a plan was made from](#the-declaration-a-plan-was-made-from)) |
 | a plan was made only from a device.toml `osfact check` passes | `image-install plan` reads `[install]` alone: ask `osfact check --device DEVICE.toml` too, as before a pack |
 | `osfact pack` refused to go on without `--image` where a lease is declared | `image-install plan` refuses, after the pack: give the pack its `--image` |
 | `osfact compose`, `verify`, `ramdisk`, `rootfs` and `boot` refused a bad `[install]` | they read none of it |
@@ -37,8 +60,8 @@ What changes in a lab's procedures and scripts:
 | `osfact schema --kind install` | `image-install schema --kind install` |
 | `osfact/schema/declaration.schema.json` described `[install]` | it does not; `manifest/device.schema.json` (lpoco-manifest's) does |
 
-What stays: device.toml as it is, the plan files byte for byte, what a dry run lists, what a run does on the device,
-and `install.log` beside the plan. A lab gets the binary as it got osfact's, from the release `image-install-vX.Y.Z`.
+What stays: device.toml as it is, the plan files byte for byte (but for `[install.declaration]`, added since), what a
+dry run lists, what a run does on the device, and `install.log` beside the plan. A lab gets the binary as it got osfact's, from the release `image-install-vX.Y.Z`.
 
 ## What a plan does
 

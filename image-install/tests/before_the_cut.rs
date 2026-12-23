@@ -1,8 +1,11 @@
 //! The device side moved out of osfact and behaves as it did (item image-install-is-a-tool). Every expected text is
 //! what osfact's own `pack` and `install` wrote and said at lab-tools 459b1f0f, before the move, captured into
 //! fixtures/before-the-cut; the declaration is walleye's present one (google-walleye-lab 588f2790,
-//! fixtures/walleye-present), so this also holds that it still reads. Two things may differ, and only they: the
-//! command a plan is run with (`osfact install now` is `image-install run now`) and the program a refusal names.
+//! fixtures/walleye-present), so this also holds that it still reads. Two things may differ for the cut, and only
+//! they: the command a plan is run with (`osfact install now` is `image-install run now`) and the program a refusal
+//! names. And since a plan names its declaration (item image-install-plan-names-its-declaration): a made plan has
+//! the one table `[install.declaration]` more, and a dry run of a captured plan, which has none, says in one line
+//! that it is not checked.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +28,20 @@ fn captured(name: &str) -> String {
 
 fn walleye() -> String {
     read(&fixtures().join("walleye-present/device.toml"))
+}
+
+/// A made plan without the table that names its declaration, which is there and names the folder's device.toml.
+fn without_declaration(made: &str, folder: &Path) -> String {
+    let (head, rest) = made
+        .split_once("[install.declaration]\n")
+        .expect("a made plan names its declaration");
+    let (table, tail) = rest.split_once("\n\n").expect("more tables follow it");
+    let device = folder.join("device.toml");
+    assert!(
+        table.starts_with(&format!("path = {:?}\n", device.to_str().unwrap())),
+        "{table}"
+    );
+    format!("{head}{tail}")
 }
 
 /// The declaration with no [install] table: each table whose header starts with it is left out.
@@ -113,16 +130,18 @@ fn the_plans_and_what_is_said_of_them_are_the_ones_from_before_the_cut() {
             String::from_utf8_lossy(&out.stderr)
         );
         let here = dir.to_str().unwrap();
+        let made = |name: &str| {
+            without_declaration(&read(&dir.join(name)), &dir).replace(here, CAPTURED_FOLDER)
+        };
         for plan in ["install", "install-steps"] {
-            let made = read(&dir.join(format!("{plan}.toml"))).replace(here, CAPTURED_FOLDER);
             assert_eq!(
-                made,
+                made(&format!("{plan}.toml")),
                 captured(&format!("plans/{case}-{plan}.txt")),
                 "{case}: {plan}.toml"
             );
         }
         assert_eq!(
-            read(&dir.join("install-steps-left-to-itself.toml")).replace(here, CAPTURED_FOLDER),
+            made("install-steps-left-to-itself.toml"),
             captured("plans/left-to-itself.txt"),
             "{case}: the start left to itself"
         );
@@ -156,7 +175,8 @@ fn a_declaration_without_install_makes_the_boot_only_plan_it_made() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let made = read(&dir.join("install.toml")).replace(dir.to_str().unwrap(), CAPTURED_FOLDER);
+    let made = without_declaration(&read(&dir.join("install.toml")), &dir)
+        .replace(dir.to_str().unwrap(), CAPTURED_FOLDER);
     assert_eq!(made, captured("plans/boot-only-install.txt"));
     assert!(!dir.join("install-steps.toml").exists());
     let said = String::from_utf8_lossy(&out.stdout);
@@ -230,7 +250,17 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
             "osfact: osfact refuses",
             "image-install: image-install refuses",
         );
-        assert_eq!(dry_run(&plan), before, "{name}");
+        let said = dry_run(&plan);
+        let not_checked = format!(
+            "warning: {}: it names no declaration (made by hand, or before a plan named one): it is not checked against a device.toml\n",
+            plan.display()
+        );
+        assert_eq!(
+            said.contains(&not_checked),
+            said.starts_with("status 0\n"),
+            "{name}: a plan that reads says it is not checked: {said}"
+        );
+        assert_eq!(said.replace(&not_checked, ""), before, "{name}");
         seen += 1;
     }
     assert_eq!(seen, 11, "dry runs captured");

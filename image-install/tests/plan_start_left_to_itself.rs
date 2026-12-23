@@ -163,21 +163,48 @@ fn a_pack_writes_the_two_plans_side_by_side() {
     let work = work("files");
     let out = work.dir.join("out");
     std::fs::create_dir_all(&out).unwrap();
-    write_steps_plans(&out, &declaration(&work, BOTH), &work.packed(), Some(IMAGE))
-        .expect("the plans are written");
-    let written = |name: &str| {
-        std::fs::read_to_string(out.join(name)).unwrap_or_else(|e| panic!("OUT/{name}: {e}"))
+    let device = work.dir.join("device.toml");
+    write_steps_plans(
+        &out,
+        &device,
+        &declaration(&work, BOTH),
+        &work.packed(),
+        Some(IMAGE),
+    )
+    .expect("the plans are written");
+    // a written plan is the plan's text, and names the declaration it was made from
+    let written = |name: &str| -> toml::Value {
+        let text =
+            std::fs::read_to_string(out.join(name)).unwrap_or_else(|e| panic!("OUT/{name}: {e}"));
+        let mut plan: toml::Value = toml::from_str(&text).unwrap();
+        let named = plan["install"]
+            .as_table_mut()
+            .unwrap()
+            .remove("declaration")
+            .unwrap_or_else(|| panic!("OUT/{name} names no declaration"));
+        assert_eq!(named["path"].as_str(), device.to_str(), "OUT/{name}");
+        plan
     };
+    let made_of = |text: String| -> toml::Value { toml::from_str(&text).unwrap() };
     assert_eq!(STEPS_PLAN, "install-steps.toml");
     assert_eq!(LEFT_TO_ITSELF_PLAN, "install-steps-left-to-itself.toml");
-    assert_eq!(written(STEPS_PLAN), hand_over_plan(&work, BOTH));
-    assert_eq!(written(LEFT_TO_ITSELF_PLAN), left_to_itself_plan(&work));
+    assert_eq!(written(STEPS_PLAN), made_of(hand_over_plan(&work, BOTH)));
+    assert_eq!(
+        written(LEFT_TO_ITSELF_PLAN),
+        made_of(left_to_itself_plan(&work))
+    );
 
     // a declaration that says no second install leaves no second file
     let one = work.dir.join("one");
     std::fs::create_dir_all(&one).unwrap();
-    write_steps_plans(&one, &declaration(&work, ""), &work.packed(), Some(IMAGE))
-        .expect("the plan is written");
+    write_steps_plans(
+        &one,
+        &device,
+        &declaration(&work, ""),
+        &work.packed(),
+        Some(IMAGE),
+    )
+    .expect("the plan is written");
     assert!(one.join(STEPS_PLAN).exists());
     assert!(!one.join(LEFT_TO_ITSELF_PLAN).exists());
 }
