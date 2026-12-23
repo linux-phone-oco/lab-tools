@@ -116,7 +116,10 @@ is how the fixture tests run it on a made-up phone.
 What the phone finds out by itself is a **condition**, worked out at the start of every run by
 `conditions/*.sh` (no SIM card, no modem, no network): a check says `skip_on no-sim TEST COMPONENT && exit 0`
 and reports "not measured: no SIM card". Nothing is written down - put the SIM back and the next run measures
-again. What somebody *chooses* is a **switch**: `lpoco-health off TEST --reason WORDS [--by WHO]`, `lpoco-health
+again. A machine with no `/etc/lpoco-health/health.env` (nothing says what hardware it has: a virtual machine, a
+phone that took the package alone) has the condition `no-declaration`: every check that can fail for a part that is
+not there, and the keep-awake lock's, says "not measured" instead of failing, and the verdict names the condition
+once. With a `health.env` the checks answer as the declaration says. What somebody *chooses* is a **switch**: `lpoco-health off TEST --reason WORDS [--by WHO]`, `lpoco-health
 on TEST`, `lpoco-health list` (tests, switches with who and when, conditions found now), kept in
 `/etc/lpoco-health/switches` on the phone and reported as `skip: switched off: REASON (by WHO, WHEN)`. A test
 is never off without a reason. From the lab: `lpoco lab suite off|on|list`, and the MCP door's

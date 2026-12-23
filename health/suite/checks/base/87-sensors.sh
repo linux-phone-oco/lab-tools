@@ -5,6 +5,7 @@
 # call needs: it turns the screen off at the ear. A reading proves it present and live; near and far
 # when covered is a witnessed test.
 . /usr/lib/lpoco-health/lib.sh
+skip_on no-declaration motion-and-light sensors && { skip_on no-declaration proximity-reads sensors; exit 0; }
 if absent sensors; then say motion-and-light sensors skip "the manifest says this phone has no sensors"; exit 0; fi
 sn=0; for d in /sys/bus/iio/devices/iio:device*; do [ -e "$d/name" ] || continue; case "$(cat "$d/name")" in *adc*) ;; *) sn=$((sn + 1)) ;; esac; done
 has() { busctl --system get-property net.hadess.SensorProxy /net/hadess/SensorProxy net.hadess.SensorProxy "Has$1" 2>/dev/null | grep -q true && echo "$1"; }

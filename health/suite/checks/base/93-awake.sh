@@ -5,6 +5,8 @@
 # Reads only. skip: autosleep is deliberately allowed (/etc/lpoco/allow-autosleep), where the lock follows the
 # USB port and the gates the manifest names - the service being active is then all that is asked.
 . "${LPOCO_HEALTH_LIB:-/usr/lib/lpoco-health/lib.sh}"
+# the lock is for a phone the lab keeps: with no declaration nothing says this machine is one
+skip_on no-declaration awake-wakelock-held deep-sleep && { skip_on no-declaration awake-service-active deep-sleep; exit 0; }
 R="${LPOCO_HEALTH_ROOT:-}"
 act=$(service_state lpoco-awake)
 if [ -e "$R/etc/lpoco/allow-autosleep" ]; then
