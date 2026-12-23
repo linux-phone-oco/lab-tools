@@ -25,6 +25,8 @@ pub struct Request {
     /// The kept folder of an earlier pack (its OUT/kept): the pins are installed from its files and from nowhere else.
     /// `--kept`.
     pub kept: Option<PathBuf>,
+    /// With `kept`: the tool folder the kept folder lists, where it is not the distribution's. `--kept-tools`.
+    pub kept_tools: bool,
     /// The name of the boot image packed, as the device names its images: its plan carries that image's lease
     /// (`[install.lease.IMAGE]`). `--image`.
     pub image: Option<String>,
@@ -112,7 +114,8 @@ impl RootSum {
 /// declaration's `[install]` is not read here: a caller that will install checks it first, before anything is built.
 pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
     say(&declared.root_sum.said());
-    let (distro_file, profile) = compose_distribution(req, declared.kernel_tag.as_deref())?;
+    let (distro_file, profile) =
+        compose_distribution(req, declared.kernel_tag.as_deref(), declared.arch.as_str())?;
     let root = rootfs::Request {
         distro_file,
         arch: declared.arch.as_str().to_string(),
@@ -120,6 +123,7 @@ pub fn make(req: &Request, declared: &Declared) -> Result<Packed, String> {
         size_mib: req.size_mib,
         dry_run: req.dry_run,
         kept: req.kept.clone(),
+        kept_tools: req.kept_tools,
     };
     // a dry run writes no distribution file: with a kept folder it lists the composed root, its pins included
     if req.dry_run && req.kept.is_some() {
@@ -353,8 +357,15 @@ pub fn distribution_of(req: &Request) -> Result<compose::Image, String> {
     })?;
     if let Some(file) = &req.pins {
         let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        image.profile.pinned =
-            crate::pinned::read(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        let refused = |e| format!("{}: {e}", file.display());
+        image.profile.pinned = crate::pinned::read(&text).map_err(refused)?;
+        // the archive the versions were taken from, where the root said its date: the pack is of that date
+        if let (Some(date), Some(snapshot)) = (
+            crate::pinned::date(&text).map_err(refused)?,
+            image.profile.snapshot.as_mut(),
+        ) {
+            snapshot.date = date;
+        }
         // no pin means an unpinned install to the root build: a file given as pins that holds none is refused here
         if image.profile.pinned.is_empty() {
             return Err(format!(
@@ -369,7 +380,11 @@ pub fn distribution_of(req: &Request) -> Result<compose::Image, String> {
 /// The kept folders, held before anything is built. The one the request names is installed at its pins and no other
 /// way, holds exactly their files, and each is the one its SHA256SUMS lists; the one OUT already has stays as it is, so
 /// a pack that would keep other files is refused. Returns what to say of the named one.
-fn kept_holds_the_pins(req: &Request, image: &compose::Image) -> Result<Option<String>, String> {
+fn kept_holds_the_pins(
+    req: &Request,
+    image: &compose::Image,
+    arch: &str,
+) -> Result<Option<String>, String> {
     let format = pkgformat::for_format(&image.profile.distro.format)?;
     let mut said = None;
     if let Some(folder) = &req.kept {
@@ -377,12 +392,9 @@ fn kept_holds_the_pins(req: &Request, image: &compose::Image) -> Result<Option<S
             return Err("--kept installs the versions --pins names: it needs --pins FILE".into());
         }
         let keeps = format.kept()?;
-        let wanted = image
-            .profile
-            .pinned
-            .iter()
-            .map(|p| keeps.file_name(p))
-            .collect();
+        // a folder that does not read holds no file: the check says why it does not
+        let present = kept::files(folder).unwrap_or_default();
+        let wanted = keeps.files(&image.profile, arch, &image.profile.pinned, &present);
         kept::check(folder, &wanted)?;
         said = Some(format!(
             "kept: {} package files from {}, each held to its {}: the root installs from them and from no repository",
@@ -391,7 +403,13 @@ fn kept_holds_the_pins(req: &Request, image: &compose::Image) -> Result<Option<S
             kept::SUMS
         ));
     }
-    rootfs::kept_stands(&*format, &image.profile, &req.out, req.kept.as_deref())?;
+    rootfs::kept_stands(
+        &*format,
+        &image.profile,
+        arch,
+        &req.out,
+        req.kept.as_deref(),
+    )?;
     Ok(said)
 }
 
@@ -401,6 +419,7 @@ fn kept_holds_the_pins(req: &Request, image: &compose::Image) -> Result<Option<S
 fn compose_distribution(
     req: &Request,
     kernel_tag: Option<&str>,
+    arch: &str,
 ) -> Result<(PathBuf, distro::Profile), String> {
     let mut image = distribution_of(req)?;
     say(&add_composition(&mut image, kernel_tag)?);
@@ -411,10 +430,16 @@ fn compose_distribution(
             file.display()
         ));
         if req.dry_run && req.kept.is_none() {
-            say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one: the real run makes the database, writes the world, installs the pins and checks the root holds exactly them)");
+            say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one: the real run installs the pins and checks the root holds exactly them)");
         }
     }
-    if let Some(said) = kept_holds_the_pins(req, &image)? {
+    if let Some(snapshot) = &image.profile.snapshot {
+        say(&format!(
+            "date: the root's packages are the archive's as of {}",
+            snapshot.date
+        ));
+    }
+    if let Some(said) = kept_holds_the_pins(req, &image, arch)? {
         say(&said);
     }
     say(&format!(

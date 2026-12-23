@@ -31,11 +31,33 @@ pub fn text(versions: &BTreeMap<String, String>) -> String {
         .collect()
 }
 
-/// The pins a packages file holds, in its order. A line that is not `package NAME VERSION`, or a package named
-/// twice, is refused: a pin is never guessed.
+/// The line that says the date a root's packages were taken at, where its format pins by date.
+const DATE: &str = "date ";
+
+/// The packages file of a root taken from the archive as of DATE: that date, then `text`.
+pub fn dated(date: Option<&str>, versions: &BTreeMap<String, String>) -> String {
+    let said = date.map(|d| format!("{DATE}{d}\n")).unwrap_or_default();
+    said + &text(versions)
+}
+
+/// The date a packages file says, none for a root that pins by its versions alone. Two dates, or one that is not a
+/// date, are refused.
+pub fn date(text: &str) -> Result<Option<String>, String> {
+    let mut said = text.lines().filter_map(|l| l.strip_prefix(DATE));
+    let date = said.next();
+    if said.next().is_some() {
+        return Err("a packages file says one date".into());
+    }
+    date.map(|d| crate::distro::check_date(d).map(|()| d.to_string()))
+        .transpose()
+}
+
+/// The pins a packages file holds, in its order. A line that is not `package NAME VERSION` (or its one `date` line), or
+/// a package named twice, is refused: a pin is never guessed.
 pub fn read(text: &str) -> Result<Vec<PackageVersion>, String> {
+    date(text)?;
     let mut pins: Vec<PackageVersion> = Vec::new();
-    for line in text.lines() {
+    for line in text.lines().filter(|l| !l.starts_with(DATE)) {
         let words: Vec<&str> = line.split_whitespace().collect();
         let ["package", name, version] = words[..] else {
             return Err(format!(

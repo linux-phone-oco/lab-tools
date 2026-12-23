@@ -22,7 +22,8 @@ pub fn distribution_file(name: &str) -> PathBuf {
         .join("distribution.toml")
 }
 
-/// The one command a format installs an unpinned profile with (a pinned profile takes more, or is refused).
+/// The one command a format installs an unpinned profile with, where that is all it takes (apk; a pinned profile takes
+/// more, or is refused): a step beside it is a failure.
 pub fn install_command(
     format: &dyn osfact::pkgformat::PackageFormat,
     profile: &osfact::distro::Profile,
@@ -35,6 +36,34 @@ pub fn install_command(
         .expect("an unpinned profile installs");
     let [osfact::pkgformat::InstallStep::Run(one)] = steps.as_slice() else {
         panic!("one command: {steps:?}")
+    };
+    one.clone()
+}
+
+/// The one command that runs the format's installer among the steps of an install that takes several (deb): the
+/// installer's own words, whatever it is run through.
+pub fn installer_command(
+    format: &dyn osfact::pkgformat::PackageFormat,
+    profile: &osfact::distro::Profile,
+    tools: &osfact::pkgformat::Tools,
+    tree: &str,
+    arch: &str,
+) -> Vec<String> {
+    let steps = format
+        .root_tree(profile, tools, Path::new(tree), arch, archive())
+        .expect("an unpinned profile installs");
+    let runs: Vec<Vec<String>> = steps
+        .iter()
+        .filter_map(|step| match step {
+            osfact::pkgformat::InstallStep::Run(command) => command
+                .iter()
+                .position(|word| Path::new(word) == tools.installer)
+                .map(|at| command[at..].to_vec()),
+            _ => None,
+        })
+        .collect();
+    let [one] = runs.as_slice() else {
+        panic!("one command of the installer: {steps:?}")
     };
     one.clone()
 }

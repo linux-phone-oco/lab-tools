@@ -3,7 +3,7 @@
 //!   osfact install now --plan FILE [--dry-run]   run an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure) or an install-steps.toml (the device's declared steps: write to the slot it is not on, read back, activate); --dry-run lists its commands and changes nothing
 //!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image, built twice and compared
 //!   osfact tree now --distro FILE --arch ARCH --work DIR --tree DIR --tarball FILE [--source DIR]   (run inside the build's user namespace by rootfs, not by hand) the root tree with its packages' scripts run, tidied, and its tar
-//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts, OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those) and OUT/kept (those packages' files and their SHA256SUMS; given back as --kept, the later pack installs from them and from no repository)
+//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR [--kept-tools]] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image, the boot image and install.toml of one distribution built for one device from its parts, OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those) and OUT/kept (those packages' files and their SHA256SUMS; given back as --kept, the later pack installs from them and from no repository)
 //!   osfact init now (--device NAME | --distribution NAME) --out DIR   write the tree of a new device or distribution: its file, parts/core.toml, each with its #:schema line; refuses a file that exists
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, install, part), projected from the types that read it
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
@@ -234,6 +234,15 @@ contract! {
         subcommands: &[Command::Pack],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("kept") }),
         summary: "pack: the kept package files of an earlier pack (its OUT/kept, with SHA256SUMS): every package --pins names is installed from them, each held to its sha256 and to the keys the distribution trusts, and nothing is taken from a repository. Needs --pins.",
+        ..Input::EMPTY
+    };
+
+    KEPT_TOOLS: bool, Command = Input {
+        key: "kept_tools",
+        ty: Type::Bool,
+        subcommands: &[Command::Pack],
+        arg: Some(Arg::long("kept-tools")),
+        summary: "pack: with --kept, make the root with the tool folder the kept folder lists (kept/tools/tools.toml) where it is not the one the distribution pins: said, with each file that differs. Without it such a folder is refused.",
         ..Input::EMPTY
     };
 

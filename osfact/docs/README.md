@@ -28,8 +28,9 @@ The root says the version of every package it holds: `usr/share/osfact/packages`
 read from the format's own database once the install ran, and kept beside the images as `OUT/packages`. Kept with a
 proven root's other inputs and given back (`--pins FILE`), it makes a later pack install exactly those versions: the
 same inputs pack to the same bytes whatever the repositories gained since, and a version no repository holds any more
-stops the pack naming it. A pack without `--pins` takes each package's newest, as before. apk installs pins today;
-a deb distribution refuses them until its adapter does (docs item osfact-deb-pack-installs-pinned-versions).
+stops the pack naming it. A pack without `--pins` takes each package's newest, as before. A deb root is pinned by date
+instead: its file starts with `date YYYYMMDDTHHMMSSZ`, a pack given it takes the archive of that date, and what apt
+lists there is held to the pins before anything is installed.
 
 An archive drops a version when the next one comes, so a pack also keeps the package files its root was installed
 from, each as the archive served it, with their `SHA256SUMS` (`sha256sum -c` reads it), as `OUT/kept`: exactly the
@@ -44,12 +45,22 @@ is named, all at once, before anything is built. Then `apk verify` holds each fi
 and its `[[repository]]` entries trust, and its architecture must be the root's or `noarch`. apk installs from a
 repository, so one is made of the folder under `OUT/work/source` the way Alpine makes its own (`apk index
 --rewrite-arch`), signed with a key that lives for that one pack - the root it makes is the bytes the archive's install
-makes. It needs `openssl` on the host. A deb distribution keeps no files yet and refuses `--kept` (the same docs item).
+makes. It needs `openssl` on the host.
 
 The archive drops the pinned build tools (apk.static, the keys package, the emulator) too. They are not the root's
 packages, so `OUT/kept` holds them in `tools/`, with a `SHA256SUMS` of its own. A pack given `--kept` takes each one it
 holds, checked against the distribution's pin as a download is; one it does not hold is fetched as before (from the
 mirror or the pin's `kept` address), and the pack says so.
+
+A deb root is kept by the same rules, with three differences (`src/deb.rs`). Its install reads the files from a
+folder, so osfact fetches each one itself and holds it to the sha256 the archive's signed index says before anything
+reads it: what is kept is those files, nothing is fetched after the builds, and there is no record in the root to
+hold them to beyond their names and versions. Its folder also holds the signed `InRelease` and `Packages.xz` it was
+resolved from (`N.SUITE.InRelease`, `N.SUITE.COMPONENT.ARCH.Packages.xz`), so apt reads it as it read the archive:
+no index is made and no key of ours signs one. And its `tools/` holds the whole tool folder - the base, every package
+added to it, the keys package, the emulator - with `tools.toml`, the list that names them. A pack given `--kept` is
+held to the distribution's `[tools]` pins: where the list names other files it is refused, naming them, unless
+`--kept-tools` asks for the kept ones, which the pack then says.
 
 The kept folder may be the only copy of a dropped version, so one already in OUT is never changed. A pack into an OUT
 that has one is refused before anything is built unless its `--pins` name exactly those files (and, with `--kept`, its

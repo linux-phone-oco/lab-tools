@@ -84,16 +84,12 @@ land-check-osfact-scripts: runner-userns $(TOOLS)/bin/mke2fs
 	cargo test -p osfact --test pack_pins_versions -- --ignored --nocapture
 	cargo test -p osfact --test pack_kept_packages -- --ignored --nocapture
 
-# CI job "osfact builds a Debian root (mmdebstrap in a user namespace)". The lab host has no mmdebstrap, apt or dpkg
-# and stays clean; the runner gets them by apt. The archive keys are not the runner's: osfact takes them from the
-# pinned keyring package. Proof: osfact/tests/rootfs_deb.rs, osfact/tests/index_holds.rs.
+# CI job "osfact builds a Debian root (mmdebstrap in a user namespace)". Nothing is installed for it, on the runner or
+# on the lab host: osfact brings the small Debian mmdebstrap runs in (the distribution file's [tools]) and takes the
+# root's packages from snapshot.debian.org at its [snapshot] date. Proof: osfact/tests/rootfs_deb.rs,
+# osfact/tests/index_holds.rs.
 land-check-osfact-deb: runner-userns $(TOOLS)/bin/mke2fs
-ifeq ($(ON_RUNNER),true)
-	sudo apt-get update -qq
-	sudo apt-get install -y -qq mmdebstrap
-endif
-	mmdebstrap --version
-	dpkg --version | head -1
+	command -v newuidmap && command -v ar && command -v xz && command -v curl && command -v debugfs
 	cargo test -p osfact --test rootfs_deb -- --ignored --nocapture || { \
 	  for d in /tmp/osfact-rootfs-deb-real-*/work; do \
 	    unshare --map-auto --map-root-user --mount -- diff -rq "$$d/tree-1" "$$d/tree-2" | head -60; \

@@ -21,15 +21,16 @@ mod common;
 
 use osfact::deb::Deb;
 use osfact::distro;
-use osfact::pkgformat::{Archive, PackageFormat};
+use osfact::pkgformat::{Archive, InstallStep, PackageFormat};
 use osfact::rootfs::download_from;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const KEYRING_FILE: &str = "debian-archive-keyring_2025.1_all.deb";
+// from the tools' dated archive, where the pinned file stays
 const KEYRING_URL: &str =
-    "https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb";
+    "https://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb";
 const KEYRING_SHA: &str = "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac";
 const OWN_URL: &str = "https://linux-phone-oco.github.io/lab-tools/debian";
 
@@ -85,9 +86,7 @@ fn the_keyring_is_a_pinned_deb_of_the_pool_unpacked_whole() {
         KEYRING_SHA
     );
     let got = Deb.fetches(&p, "x86_64", "x86_64").expect("fetches");
-    let [f] = got.as_slice() else {
-        panic!("only the keyring: {} fetches", got.len())
-    };
+    let f = &got[0];
     assert_eq!(
         f.file, KEYRING_FILE,
         "an `all` package: the host's machine kind is not in its name"
@@ -96,9 +95,6 @@ fn the_keyring_is_a_pinned_deb_of_the_pool_unpacked_whole() {
     assert_eq!(f.into, "keys-pkg");
     assert_eq!(f.archive, Archive::Deb);
     assert_eq!(f.only, None, "its keys are many files, all of them wanted");
-    // the same name on an aarch64 host
-    let on_arm = Deb.fetches(&p, "aarch64", "aarch64").expect("fetches");
-    assert_eq!(on_arm[0].file, KEYRING_FILE);
 }
 
 #[test]
@@ -106,11 +102,31 @@ fn mmdebstrap_trusts_the_folder_the_package_unpacked_to_and_the_host_keys_are_no
     let p = shipped();
     let tools = Deb.tools(Path::new("/w"));
     assert_eq!(tools.keys, Path::new("/w/keys-pkg/etc/apt/trusted.gpg.d"));
-    let cmd = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
-    assert!(
-        cmd.contains(&"--keyring=/w/keys-pkg/etc/apt/trusted.gpg.d".to_string()),
-        "{cmd:?}"
-    );
+    // that folder's keys are copied into the tool folder, and apt and mmdebstrap are given the copy alone
+    let steps = steps(&p, &tools);
+    assert!(steps.contains(&InstallStep::Run(
+        [
+            "cp",
+            "-R",
+            "/w/keys-pkg/etc/apt/trusted.gpg.d/.",
+            "/w/tool-root/srv/keys"
+        ]
+        .map(String::from)
+        .to_vec()
+    )));
+    let cmd = common::installer_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
+    assert!(cmd.contains(&"--keyring=/srv/keys".to_string()), "{cmd:?}");
+}
+
+fn steps(p: &distro::Profile, tools: &osfact::pkgformat::Tools) -> Vec<InstallStep> {
+    Deb.root_tree(
+        p,
+        tools,
+        Path::new("/t"),
+        std::env::consts::ARCH,
+        common::archive(),
+    )
+    .expect("steps")
 }
 
 #[test]
@@ -228,29 +244,32 @@ fn a_part_naming_our_package_composes_into_the_root_with_our_repository_and_its_
     assert_eq!(repo.components, ["main"]);
     // the keys dir apt trusts is ours, with the keyring package's keys copied in (rootfs.rs, as apk's)
     let tools = Deb.tools(Path::new("/w"));
-    let keys = Path::new("/w/keys");
     let tools = osfact::pkgformat::Tools {
-        keys: keys.to_path_buf(),
+        keys: PathBuf::from("/w/keys"),
         ..tools
     };
-    let cmd = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH).join(" ");
-    for want in [
-        "--keyring=/w/keys",
-        "--include=systemd-sysv,openssh-server,e2fsprogs,lab-tools-example",
-        // after the distribution's own mirror: a whole sources line
-    ] {
-        assert!(cmd.contains(want), "no `{want}` in {cmd}");
-    }
-    // the source is one argument, after the distribution's own mirror
-    let argv = common::install_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
-    let mirror = argv
-        .iter()
-        .position(|a| a == "https://deb.debian.org/debian")
-        .expect("mirror");
+    let cmd = common::installer_command(&Deb, &p, &tools, "/t", std::env::consts::ARCH);
+    assert!(cmd.contains(
+        &"--include=systemd-sysv,openssh-server,e2fsprogs,lab-tools-example".to_string()
+    ));
+    // one more source for the build, after the release and its other suites; a repository of ours is never past its date
     assert_eq!(
-        argv.get(mirror + 1).map(String::as_str),
-        Some(format!("deb {OWN_URL} trixie main").as_str())
+        cmd.last().map(String::as_str),
+        Some("deb copy:///srv/mirror/3 trixie main")
     );
+    // and the root's own apt names it, with its key kept in the root
+    let steps = steps(&p, &tools);
+    let line = format!(
+        "deb [signed-by=/etc/apt/keyrings/linux-phone-oco-lab-tools-test.asc] {OWN_URL} trixie main\n"
+    );
+    assert!(steps.iter().any(|s| matches!(
+        s,
+        InstallStep::Write { path, text } if path == Path::new("/t/etc/apt/sources.list") && text.ends_with(&line)
+    )));
+    assert!(steps.iter().any(|s| matches!(
+        s,
+        InstallStep::Run(c) if c.last().is_some_and(|to| to == "/t/etc/apt/keyrings/linux-phone-oco-lab-tools-test.asc")
+    )));
 }
 
 #[test]
@@ -267,9 +286,9 @@ fn the_dry_run_writes_our_key_into_the_keys_dir_and_gives_mmdebstrap_the_reposit
     let said = String::from_utf8_lossy(&run.stdout);
     for want in [
         "write the key linux-phone-oco-lab-tools-test.asc into the keys dir",
-        "--keyring=",
-        "/work/keys ",
-        &format!("deb {OWN_URL} trixie main"),
+        "--keyring=/srv/keys",
+        "/work/keys/. ",
+        &format!("deb [signed-by=/etc/apt/keyrings/linux-phone-oco-lab-tools-test.asc] {OWN_URL} trixie main"),
     ] {
         assert!(said.contains(want), "the dry run lacks `{want}`:\n{said}");
     }

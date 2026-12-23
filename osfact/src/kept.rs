@@ -2,9 +2,10 @@
 //! SHA256SUMS in sha256sum's own form (`sha256sum -c` reads it), and in a folder of their own the pinned build tools
 //! the pack downloaded (they are not the root's packages), with a SHA256SUMS of the same form. A pack writes one beside
 //! its images (OUT/kept); a later pack is given one (`pack now --pins FILE --kept DIR`). Either way it holds exactly the
-//! files of the root's packages: what is missing, what is extra, what is not the file listed and what is no regular file
-//! are each named, all at once. What it holds may be the only copy of a version its archive dropped, so a folder that
-//! is there is never changed. What a file is named, and whether a key signed it, is its format's to say (pkgformat.rs).
+//! files of the root's packages, and what its format installs them by (deb: the archive's signed indexes): what is
+//! missing, what is extra, what is not the file listed and what is no regular file are each named, all at once. What it
+//! holds may be the only copy of a version its archive dropped, so a folder that is there is never changed. Which files
+//! those are, what each is named, and whether a key signed it, is its format's to say (pkgformat.rs).
 
 use crate::digest::sha256;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +18,8 @@ pub const DIR: &str = "kept";
 pub const SUMS: &str = "SHA256SUMS";
 /// The folder of a kept folder that holds the build tools' pinned downloads.
 pub const TOOLS: &str = "tools";
+/// In the tools folder, the list that names the files of a format's tool folder, where it has one.
+pub const TOOL_LIST: &str = "tools.toml";
 /// What a kept folder is written through, beside it: renamed to it once it is whole.
 const PARTIAL: &str = ".partial";
 

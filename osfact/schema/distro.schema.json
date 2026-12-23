@@ -88,6 +88,42 @@
       "items": {
         "$ref": "#/definitions/PackageVersion"
       }
+    },
+    "snapshot": {
+      "description": "deb: the archive as it stood at one date, which a root is built from and pinned to.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Snapshot"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tools": {
+      "description": "deb: the small system the package tool runs in, so the host needs none of the distribution's tools.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ToolFolder"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "release_suite": {
+      "description": "deb: the release's other suites, taken whole beside it (its updates, its security fixes): by the build at the\nsnapshot's date, and by the finished root's apt.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ReleaseSuite"
+      }
+    },
+    "from_suite": {
+      "description": "deb: other suites of the same archive, each taken for the packages it names and no other.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/FromSuite"
+      }
     }
   },
   "additionalProperties": false,
@@ -684,6 +720,148 @@
       "required": [
         "name",
         "version"
+      ]
+    },
+    "Snapshot": {
+      "description": "`[snapshot]`: the distribution's archive as it was at one moment.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "description": "The service that keeps every state of the archive (https): below it, one folder for each date.",
+          "type": "string"
+        },
+        "date": {
+          "description": "The date the root's packages are taken at (`YYYYMMDDTHHMMSSZ`): the one place it is said. A pack given the\npackages file of an earlier one takes that file's date.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "date"
+      ]
+    },
+    "ToolFolder": {
+      "description": "`[tools]`: a base system and the packages added to it, each file pinned by its sha256.",
+      "type": "object",
+      "properties": {
+        "arch": {
+          "description": "The machine kind the tool folder's programs run on (the host's, as `--arch` spells one).",
+          "type": "string"
+        },
+        "mirror": {
+          "description": "The archive the tool packages, the keys package and the emulator are fetched from (https): a dated one, so the\npinned files stay there. Its date is this list's, not the root's.",
+          "type": "string"
+        },
+        "base": {
+          "$ref": "#/definitions/ToolBase"
+        },
+        "packages": {
+          "description": "The packages added to the base, one a line.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ToolFile"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "arch",
+        "mirror",
+        "base",
+        "packages"
+      ]
+    },
+    "ToolBase": {
+      "description": "The base system of a tool folder, a gzip tar of its tree.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "sha256"
+      ]
+    },
+    "ToolFile": {
+      "description": "One package file added to the base.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Its path below the tools' mirror, as the archive's index says it (`Filename:`): the name in it holds the\npackage and its version (`pool/.../NAME_VERSION_ARCH.deb`).",
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256"
+      ]
+    },
+    "ReleaseSuite": {
+      "description": "`[[release_suite]]`: a suite of the release itself, `RELEASE-SUFFIX`, with the release's components. It names a\nsuffix only, so it can name no other release.",
+      "type": "object",
+      "properties": {
+        "suffix": {
+          "description": "What follows the release and its hyphen (`updates`, `security`).",
+          "type": "string"
+        },
+        "mirror": {
+          "description": "The real server a root's own sources name for it, where it is not `[distro] mirror`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "snapshot": {
+          "description": "The service that keeps every state of its archive (https), where it is not `[snapshot] url`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "suffix"
+      ]
+    },
+    "FromSuite": {
+      "description": "`[[from_suite]]`: another suite of the distribution's own archive, at the same date. Everything in it is forbidden\nbut the names in `only`, at the build and on the device, so a dependency only it can meet stops the build.",
+      "type": "object",
+      "properties": {
+        "suite": {
+          "description": "Its name, best its codename: a codename stays on one release, a name like `testing` moves to the next.",
+          "type": "string"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "suite",
+        "components",
+        "only"
       ]
     }
   }

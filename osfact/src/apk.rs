@@ -6,7 +6,8 @@
 use crate::distro::Profile;
 use crate::pinned::PackageVersion;
 use crate::pkgformat::{
-    self, Archive, Fetch, InstallStep, KeptPackages, PackageFormat, Source, Tools, EMULATOR_DIR,
+    self, AfterBuild, Archive, Fetch, FetchKept, InstallStep, KeptPackages, PackageFormat, Source,
+    Tools, EMULATOR_DIR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ impl PackageFormat for Apk {
                 );
                 Ok(Fetch {
                     url: format!("{base}/{file}"),
+                    sha256: pin.sha256.clone(),
+                    kept: pin.kept.clone(),
                     package,
                     file,
                     into,
@@ -86,6 +89,7 @@ impl PackageFormat for Apk {
         Tools {
             installer: work.join("tools/sbin/apk.static"),
             keys: work.join("keys-pkg/usr/share/apk/keys"),
+            work: work.to_path_buf(),
         }
     }
 
@@ -193,11 +197,7 @@ const SOURCE_KEY_NAME: &str = "osfact-kept.rsa.pub";
 /// form the archive serves its own, made by the command it is made with (abuild.in). That index is signed as
 /// abuild-sign.in signs it (a tar of the signature with no end records, gzipped, before the index), which `apk` offers
 /// no command for; RSA256 is its `-t RSA256`.
-impl KeptPackages for Apk {
-    fn file_name(&self, package: &PackageVersion) -> String {
-        format!("{}-{}.apk", package.name, package.version)
-    }
-
+impl FetchKept for Apk {
     /// An install downloads no package of installed size 0 and keeps none (`--cache-packages` neither), so the files
     /// are fetched: `--recursive` is the form of `apk fetch` that takes versions.
     fn fetch(
@@ -257,9 +257,28 @@ impl KeptPackages for Apk {
             })
         }))
     }
+}
 
+impl KeptPackages for Apk {
+    fn files(
+        &self,
+        _profile: &Profile,
+        _arch: &str,
+        packages: &[PackageVersion],
+        _present: &BTreeSet<String>,
+    ) -> BTreeSet<String> {
+        // the name the archive serves each package under
+        packages
+            .iter()
+            .map(|p| format!("{}-{}.apk", p.name, p.version))
+            .collect()
+    }
     fn files_dir(&self, source: &Path, arch: &str) -> PathBuf {
         source.join(SOURCE_REPOSITORY).join(arch)
+    }
+
+    fn after_build(&self, _work: &Path) -> AfterBuild<'_> {
+        AfterBuild::Fetch(self)
     }
 
     fn source(

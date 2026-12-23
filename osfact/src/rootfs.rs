@@ -6,7 +6,10 @@
 
 use crate::digest::sha256;
 use crate::distro::{self, PerMachineForm, Profile};
-use crate::pkgformat::{self, Archive, InstallStep, PackageFormat, Source, Tools};
+use crate::pkgformat::{
+    self, AfterBuild, Archive, Get, Indexed, InstallStep, PackageFormat, Place, Source, Tools,
+    FILE_EPOCH,
+};
 use crate::{after_scripts, initsys, kept, namespace, pinned, root_links};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -15,9 +18,6 @@ use std::process::Command;
 
 /// In OUT, the versions the root holds: the root's own packages file, kept outside the image.
 pub const PACKAGES_FILE: &str = "packages";
-
-/// Every file's time, so the image is the same twice (2026-01-01 UTC).
-const FILE_EPOCH: &str = "1767225600";
 /// The image's file system id and hash seed: fixed, so the image is the same twice.
 const FS_UUID: &str = "7e1c3a52-0b6d-4f0e-9a41-2d8a6c1e5b90";
 
@@ -29,6 +29,8 @@ pub struct Request {
     pub dry_run: bool,
     /// A kept folder: the distribution's pinned packages are installed from its files, and from nowhere else.
     pub kept: Option<PathBuf>,
+    /// The tool folder the kept folder lists, in place of the distribution's pins: asked by a person, never assumed.
+    pub kept_tools: bool,
 }
 
 /// What the procedure does, in order; each step is one named call below. The files the root was installed from are
@@ -42,10 +44,15 @@ pub fn make_of(req: &Request, profile: &Profile) -> Result<(), String> {
     let format = pkgformat::for_format(&profile.distro.format)?;
     let sh = Shell { dry: req.dry_run };
     if !req.dry_run {
-        kept_stands(&*format, profile, &req.out, req.kept.as_deref())?;
+        kept_stands(&*format, profile, &req.arch, &req.out, req.kept.as_deref())?;
     }
     let work = req.out.join("work");
     sh.run(&["mkdir", "-p", path(&work)], &[])?;
+    let (profile, said) = with_the_kept_tools(&*format, profile.clone(), req)?;
+    if let Some(said) = said {
+        say(&said);
+    }
+    let profile = &profile;
     fetch_tools(
         &sh,
         &*format,
@@ -56,9 +63,43 @@ pub fn make_of(req: &Request, profile: &Profile) -> Result<(), String> {
     )?;
     let source = source_of_kept(&sh, &*format, profile, req, &work)?;
     let source = source.as_deref();
-    let first = build_image(&sh, &*format, profile, req, source, 1)?;
-    let second = build_image(&sh, &*format, profile, req, source, 2)?;
-    publish(&sh, req, &first, &second)
+    if let Some(indexes) = format.indexes(&work) {
+        sh.run(&["rm", "-rf", path(&indexes)], &[])?;
+    }
+    let built = build_image(&sh, &*format, profile, req, source, 1).and_then(|first| {
+        let second = build_image(&sh, &*format, profile, req, source, 2)?;
+        Ok((first, second))
+    });
+    // what an install made under the namespace's other ids goes, whether it ended well or not; a format that leaves none
+    // leaves a failed build's trees to be looked at
+    let mut left = format.build_folders(&work);
+    if built.is_err() && !left.is_empty() {
+        left.extend(["tree-1", "tree-2"].map(|tree| work.join(tree)));
+    }
+    let removed = remove_as_the_namespace_s_root(&sh, &left);
+    let (first, second) = match (built, removed) {
+        (Ok(built), Ok(())) => built,
+        (Ok(_), Err(e)) | (Err(e), Ok(())) => return Err(e),
+        (Err(e), Err(left)) => return Err(format!("{e}; and {left}")),
+    };
+    publish(&sh, req, &first, &second)?;
+    for warning in format.warnings(profile) {
+        say(&warning);
+    }
+    Ok(())
+}
+
+/// Removes FOLDERS as the root of a namespace of the build: they hold files of its other ids, which the caller cannot
+/// remove. Nothing under another file system is removed.
+fn remove_as_the_namespace_s_root(sh: &Shell, folders: &[PathBuf]) -> Result<(), String> {
+    if folders.is_empty() {
+        return Ok(());
+    }
+    let mut rm = ["rm", "-rf", "--one-file-system"]
+        .map(String::from)
+        .to_vec();
+    rm.extend(folders.iter().map(|f| f.to_string_lossy().into_owned()));
+    sh.run_all(&namespace::enter(&rm), &[])
 }
 
 fn read_profile(file: &Path) -> Result<Profile, String> {
@@ -71,18 +112,61 @@ fn read_profile(file: &Path) -> Result<Profile, String> {
 pub fn kept_stands(
     format: &dyn PackageFormat,
     profile: &Profile,
+    arch: &str,
     out: &Path,
     given: Option<&Path>,
 ) -> Result<(), String> {
     let Ok(keeps) = format.kept() else {
         return Ok(());
     };
-    let wanted: BTreeSet<String> = profile.pinned.iter().map(|p| keeps.file_name(p)).collect();
-    kept::stands(
-        &out.join(kept::DIR),
-        Some(&wanted).filter(|w| !w.is_empty()),
-        given,
-    )
+    let folder = out.join(kept::DIR);
+    // a folder that is not there holds no file
+    let present = kept::files(&folder).unwrap_or_default();
+    let wanted =
+        (!profile.pinned.is_empty()).then(|| keeps.files(profile, arch, &profile.pinned, &present));
+    kept::stands(&folder, wanted.as_ref(), given)
+}
+
+/// The profile whose tool folder the root is made with, and what is said of it. A kept folder that lists a tool folder
+/// is held to the profile's pins: where the two name other files the build is refused, unless a person asks for the
+/// kept ones (`kept_tools`), and then what differs is said.
+fn with_the_kept_tools(
+    format: &dyn PackageFormat,
+    mut profile: Profile,
+    req: &Request,
+) -> Result<(Profile, Option<String>), String> {
+    let list = req
+        .kept
+        .as_deref()
+        .and_then(|folder| kept::tool(folder, kept::TOOL_LIST));
+    let (Ok(keeps), Some(list)) = (format.kept(), list) else {
+        if req.kept_tools {
+            return Err("--kept-tools: no kept folder that lists a tool folder was given".into());
+        }
+        return Ok((profile, None));
+    };
+    let text = fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?;
+    let differ = keeps.tool_differences(&profile, &text)?.join("; ");
+    if !req.kept_tools {
+        if differ.is_empty() {
+            return Ok((profile, None));
+        }
+        return Err(format!(
+            "{} names other tool files than the distribution's [tools] pins: {differ}. To make the root with the kept ones all the same, say --kept-tools",
+            list.display()
+        ));
+    }
+    keeps.use_tool_list(&mut profile, &text)?;
+    let differ = if differ.is_empty() {
+        "the files the distribution pins".to_string()
+    } else {
+        format!("not the distribution's pins: {differ}")
+    };
+    let said = format!(
+        "tools: --kept-tools: the tool folder {} lists, {differ}",
+        list.display()
+    );
+    Ok((profile, Some(said)))
 }
 
 /// Where a kept folder was given: the source the format makes of its files, under WORK/source, for both builds.
@@ -102,7 +186,9 @@ fn source_of_kept(
             "a kept folder is installed at its pins, and the distribution pins no package".into(),
         );
     }
-    let wanted: BTreeSet<String> = profile.pinned.iter().map(|p| keeps.file_name(p)).collect();
+    // a folder that does not read holds no file: `take` says why it does not
+    let present = kept::files(folder).unwrap_or_default();
+    let wanted = keeps.files(profile, &req.arch, &profile.pinned, &present);
     let source = work.join("source");
     let files_dir = keeps.files_dir(&source, &req.arch);
     sh.run(&["rm", "-rf", path(&source)], &[])?;
@@ -119,6 +205,7 @@ fn source_of_kept(
     let tools = trust_our_repositories(sh, profile, format.tools(work), work)?;
     make_source(
         sh,
+        format,
         &source,
         keeps.source(&files, &tools, &source, &req.arch),
     )?;
@@ -126,9 +213,14 @@ fn source_of_kept(
 }
 
 /// The steps that make SOURCE, in order. A step that fails takes SOURCE with it: a key made to sign it never stays.
-fn make_source(sh: &Shell, source: &Path, steps: Vec<InstallStep>) -> Result<(), String> {
+fn make_source(
+    sh: &Shell,
+    format: &dyn PackageFormat,
+    source: &Path,
+    steps: Vec<InstallStep>,
+) -> Result<(), String> {
     for step in steps {
-        if let Err(e) = install_step(sh, step) {
+        if let Err(e) = install_step(sh, format, step) {
             return Err(match fs::remove_dir_all(source) {
                 Ok(()) => e,
                 Err(kept) => format!("{e}; and {} is not removed: {kept}", source.display()),
@@ -150,9 +242,9 @@ fn fetch_tools(
 ) -> Result<(), String> {
     let dl = work.join("dl");
     sh.run(&["mkdir", "-p", path(&dl)], &[])?;
+    let mut emptied = BTreeSet::new();
     for f in format.fetches(profile, std::env::consts::ARCH, arch)? {
         let file = dl.join(&f.file);
-        let pin = profile.pinned(&f.package)?;
         let kept = given.and_then(|folder| kept::tool(folder, &f.file));
         if let (Some(folder), None) = (given, &kept) {
             say(&format!(
@@ -168,54 +260,107 @@ fn fetch_tools(
                     f.file,
                     kept.parent().map(path).unwrap_or_default()
                 ),
-                || {
-                    fs::copy(&kept, &file)
-                        .map(drop)
-                        .map_err(|e| format!("{}: {e}", kept.display()))
-                },
+                || copy(&kept, &file),
             )?;
-        } else if !sh.dry && file.exists() && sha256(&file)? == pin.sha256 {
+        } else if !sh.dry && file.exists() && sha256(&file)? == f.sha256 {
             say(&format!("pinned: {} already downloaded", f.file));
         } else {
             let mut urls = vec![f.url.as_str()];
-            urls.extend(pin.kept.as_deref());
+            urls.extend(f.kept.as_deref());
             if let [_, kept] = urls[..] {
                 if sh.dry {
                     say(&format!("(if the mirror no longer has {}: {kept})", f.file));
                 }
             }
-            download_from(&urls, |url| {
-                sh.run(
-                    &[
-                        "curl",
-                        "-sSfL",
-                        "--proto",
-                        "=https",
-                        "--proto-redir",
-                        "=https",
-                        "--retry",
-                        "3",
-                        url,
-                        "-o",
-                        path(&file),
-                    ],
-                    &[],
-                )
-            })?;
+            download_from(&urls, |url| curl(sh, url, &file))?;
         }
-        sh.check(&format!("{} sha256 is {}", f.file, pin.sha256), || {
-            let got = sha256(&file)?;
-            (got == pin.sha256).then_some(()).ok_or(format!(
-                "{}: sha256 is {got}, the profile pins {}",
-                f.file, pin.sha256
-            ))
+        sh.check(&format!("{} sha256 is {}", f.file, f.sha256), || {
+            held_to(&file, &f.sha256)
         })?;
         let into = work.join(&f.into);
-        sh.run(&["rm", "-rf", path(&into)], &[])?;
-        sh.run(&["mkdir", "-p", path(&into)], &[])?;
+        // several downloads may share a folder: it is emptied before the first, of what an earlier run left
+        if emptied.insert(f.into.clone()) {
+            sh.run(&["rm", "-rf", path(&into)], &[])?;
+            sh.run(&["mkdir", "-p", path(&into)], &[])?;
+        }
         unpack(sh, f.archive, &file, &into, f.only.as_deref())?;
     }
     Ok(())
+}
+
+fn curl(sh: &Shell, url: &str, into: &Path) -> Result<(), String> {
+    sh.run(
+        &[
+            "curl",
+            "-sSfL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--retry",
+            "3",
+            url,
+            "-o",
+            path(into),
+        ],
+        &[],
+    )
+}
+
+fn held_to(file: &Path, sum: &str) -> Result<(), String> {
+    let got = sha256(file)?;
+    (got == sum).then_some(()).ok_or(format!(
+        "{}: sha256 is {got}, not the pinned {sum}",
+        file.display()
+    ))
+}
+
+fn copy(from: &Path, to: &Path) -> Result<(), String> {
+    fs::copy(from, to)
+        .map(drop)
+        .map_err(|e| format!("{} to {}: {e}", from.display(), to.display()))
+}
+
+/// One file of a source into its place (`Get`): from where the pack holds it, from an earlier fetch of the pack, or
+/// fetched; a file whose signed index says a sha256 is held to it, whichever it came from.
+fn get(sh: &Shell, file: &Get) -> Result<(), String> {
+    let from = file.url.as_deref().unwrap_or_else(|| path(&file.held));
+    sh.step(&format!("get {from} to {}", file.to.display()), || {
+        if !file.held.exists() {
+            let url = file
+                .url
+                .as_deref()
+                .ok_or_else(|| format!("{} is not in the kept folder", file.held.display()))?;
+            let stays = file.once.as_deref().unwrap_or(&file.held);
+            let whole = match &file.sha256 {
+                Some(sum) => stays.exists() && sha256(stays)? == *sum,
+                None => stays.exists(),
+            };
+            if !whole {
+                fetch(sh, url, stays)?;
+            }
+            if stays != file.held {
+                copy(stays, &file.held)?;
+            }
+        }
+        if let Some(sum) = &file.sha256 {
+            held_to(&file.held, sum)?;
+        }
+        if let Some(dir) = file.to.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        copy(&file.held, &file.to)
+    })
+}
+
+/// URL into FILE, whole or not at all.
+fn fetch(sh: &Shell, url: &str, file: &Path) -> Result<(), String> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let part = PathBuf::from(format!("{}.part", file.display()));
+    curl(sh, url, &part)?;
+    fs::rename(&part, file).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// One download from the first URL that answers: the distribution's mirror, then our kept copy when the pin names one.
@@ -259,6 +404,7 @@ fn unpack(
             file.display()
         )),
         Archive::TarGz => sh.run(&["tar", "-xzf", path(file), "-C", path(into)], &[]),
+        Archive::Copy => sh.run(&["cp", path(file), path(into)], &[]),
         Archive::Deb => {
             sh.run(
                 &["ar", "x", path(file), "--output", path(into), DEB_DATA],
@@ -399,7 +545,7 @@ fn make_tree(
         None => Source::Archive,
     };
     for step in format.root_tree(profile, &tools, &job.tree, &job.arch, from)? {
-        install_step(sh, step)?;
+        install_step(sh, format, step)?;
     }
     tidy_after_scripts(sh, format, profile, &job.tree)?;
     link_what_the_profile_declares(sh, profile, &job.tree, &switch_on)?;
@@ -408,7 +554,7 @@ fn make_tree(
 }
 
 /// One step a format asked for.
-fn install_step(sh: &Shell, step: InstallStep) -> Result<(), String> {
+fn install_step(sh: &Shell, format: &dyn PackageFormat, step: InstallStep) -> Result<(), String> {
     // a fixed environment for the scripts: the same bytes whoever builds
     let env = [
         ("SOURCE_DATE_EPOCH", FILE_EPOCH),
@@ -448,7 +594,121 @@ fn install_step(sh: &Shell, step: InstallStep) -> Result<(), String> {
                 || only(&said, field, &allowed).map_err(|e| format!("{}: {e}", command.join(" "))),
             )
         }
+        InstallStep::Get(file) => get(sh, &file),
+        InstallStep::Needed {
+            mut command,
+            names,
+            indexes,
+            places,
+            held,
+            once,
+            pins,
+        } => {
+            if sh.dry {
+                command.extend(names);
+                sh.listing(&command, &env)?;
+                say("get each file it lists, each held to the sha256 it says");
+                return Ok(());
+            }
+            let mut texts = Vec::new();
+            for index in &indexes {
+                texts.push((index, sh.output(&index.print, &env)?));
+            }
+            let (ungiven, missing) = lacking(format, &texts, &names)?;
+            command.extend(names.into_iter().filter(|name| !ungiven.contains(name)));
+            let said = with_the_rest(missing, sh.listing(&command, &env))?;
+            for file in needed(format, &said, &places, &held, &once, &pins)? {
+                get(sh, &file)?;
+            }
+            Ok(())
+        }
     }
+}
+
+/// What of NAMES no source gives, and the words for it and for each name a source's `only` lists that its suite does
+/// not hold, from the TEXT of each source's indexes: a whole source gives all it holds, one with `only` those names.
+fn lacking(
+    format: &dyn PackageFormat,
+    sources: &[(&Indexed, String)],
+    names: &[String],
+) -> Result<(Vec<String>, Option<String>), String> {
+    let mut given = BTreeSet::new();
+    let mut absent = Vec::new();
+    for (source, text) in sources {
+        let held = format.index_names(text)?;
+        let Some(only) = &source.only else {
+            given.extend(held);
+            continue;
+        };
+        let (there, not): (Vec<&String>, Vec<&String>) =
+            only.iter().partition(|name| held.contains(*name));
+        given.extend(there.into_iter().cloned());
+        absent.extend(not.into_iter().map(|name| {
+            format!(
+                "suite {} holds no {name}, which its only names",
+                source.suite
+            )
+        }));
+    }
+    let ungiven: Vec<String> = names
+        .iter()
+        .filter(|name| !given.contains(*name))
+        .cloned()
+        .collect();
+    if !ungiven.is_empty() {
+        absent.insert(0, format!("no source gives {}", ungiven.join(", ")));
+    }
+    let said = (!absent.is_empty()).then(|| absent.join("; "));
+    Ok((ungiven, said))
+}
+
+/// The listing of what there is, and what is MISSING beside it: both are said at once.
+fn with_the_rest(
+    missing: Option<String>,
+    listed: Result<String, String>,
+) -> Result<String, String> {
+    match (missing, listed) {
+        (None, listed) => listed,
+        (Some(missing), Ok(_)) => Err(missing),
+        (Some(missing), Err(e)) => Err(format!("{missing}; and of the rest: {e}")),
+    }
+}
+
+/// The files the listing SAID names, each to be got; when there are pins, the versions listed are exactly those, before
+/// anything is installed.
+fn needed(
+    format: &dyn PackageFormat,
+    said: &str,
+    places: &[Place],
+    held: &Path,
+    once: &Path,
+    pins: &[pinned::PackageVersion],
+) -> Result<Vec<Get>, String> {
+    let prefixes: Vec<String> = places.iter().map(|p| p.prefix.clone()).collect();
+    let listed = format.listed(said, &prefixes)?;
+    if !pins.is_empty() {
+        let versions = listed
+            .iter()
+            .map(|f| (f.package.name.clone(), f.package.version.clone()))
+            .collect();
+        pinned::held(pins, &versions)
+            .map_err(|e| format!("the archive's packages at this date are not the pins: {e}"))?;
+    }
+    say(&format!("the root needs {} package files", listed.len()));
+    listed
+        .into_iter()
+        .map(|file| {
+            let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+            let place = &places[file.place];
+            Ok(Get {
+                url: place.url.as_ref().map(|url| format!("{url}/{}", file.path)),
+                sha256: Some(file.sha256.clone()),
+                held: held.join(name),
+                once: Some(once.join(name)),
+                to: place.dir.join(&file.path),
+            })
+        })
+        .collect()
 }
 
 fn join(parts: &[PathBuf], into: &Path) -> Result<(), String> {
@@ -476,11 +736,12 @@ fn only(text: &str, field: &str, allowed: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The package files of the root `make` built, as the archive serves them, into OUT/kept with their SHA256SUMS: exactly
-/// those of the packages the root holds (OUT/packages), each held to a key the build trusts and to the checksum the
-/// root records for it, and the pinned build tools in a folder of their own. From a kept folder they are its files;
-/// else they are fetched from the repositories, once the root is made. An OUT/kept that is there stays as it is. A
-/// format that keeps none yet says why.
+/// The package files of the root `make` built into OUT/kept with their SHA256SUMS: exactly those of the packages the
+/// root holds (OUT/packages), with what the format installs them by, and the pinned build tools in a folder of their
+/// own, with the list that names them where the format has one. From a kept folder they are its files; else the files
+/// the builds installed from, where the format's install held each to its signed index; else they are fetched from the
+/// repositories once the root is made, each held to a key the build trusts and to the checksum the root records. An
+/// OUT/kept that is there stays as it is. A format that keeps none yet says why.
 pub fn keep(req: &Request) -> Result<(), String> {
     let profile = read_profile(&req.distro_file)?;
     let format = pkgformat::for_format(&profile.distro.format)?;
@@ -492,55 +753,80 @@ pub fn keep(req: &Request) -> Result<(), String> {
             return Ok(());
         }
     };
+    let (profile, _) = with_the_kept_tools(&*format, profile, req)?;
     let work = req.out.join("work");
-    let build_tools: BTreeMap<String, PathBuf> = format
+    let mut build_tools: BTreeMap<String, PathBuf> = format
         .fetches(&profile, std::env::consts::ARCH, &req.arch)?
         .into_iter()
         .map(|f| (f.file.clone(), work.join("dl").join(f.file)))
         .collect();
     let folder = req.out.join(kept::DIR);
+    let after = keeps.after_build(&work);
+    let held_to = match after {
+        AfterBuild::Held(_) => "the sha256 its signed index says",
+        AfterBuild::Fetch(_) => "a trusted key and to the checksum the root records",
+    };
+    let from = match (&req.kept, &after) {
+        (Some(given), _) => format!("those of {}", given.display()),
+        (None, AfterBuild::Held(_)) => "those the builds installed from".to_string(),
+        (None, AfterBuild::Fetch(_)) => {
+            "fetched from the repositories at the root's versions".to_string()
+        }
+    };
     sh.step(
         &format!(
-            "keep the package files of the root in {}, {}, each held to a trusted key and to the checksum the root records, with their {}, and the build tools in its {}",
+            "keep the package files of the root in {}, {from}, each held to {held_to}, with their {}, and the build tools in its {}",
             folder.display(),
-            match &req.kept {
-                Some(given) => format!("those of {}", given.display()),
-                None => "fetched from the repositories at the root's versions".to_string(),
-            },
             kept::SUMS,
             kept::TOOLS
         ),
         || {
+            if let Some(list) = keeps.tool_list(&profile) {
+                let file = work.join("dl").join(kept::TOOL_LIST);
+                fs::write(&file, list?).map_err(|e| format!("{}: {e}", file.display()))?;
+                build_tools.insert(kept::TOOL_LIST.to_string(), file);
+            }
             let packages = req.out.join(PACKAGES_FILE);
             let said = fs::read_to_string(&packages)
                 .map_err(|e| format!("{}: {e}", packages.display()))?;
             let versions = pinned::read(&said)?;
-            let wanted: BTreeSet<String> = versions.iter().map(|p| keeps.file_name(p)).collect();
             let tools = trust_our_repositories(&sh, &profile, format.tools(&work), &work)?;
-            let found: BTreeMap<String, PathBuf> = if req.kept.is_some() {
-                let taken = keeps.files_dir(&work.join("source"), &req.arch);
-                wanted.iter().map(|n| (n.clone(), taken.join(n))).collect()
-            } else {
-                let (root, into) = (work.join("fetch-root"), work.join("fetched"));
-                sh.run(&["rm", "-rf", path(&into)], &[])?;
-                sh.run(&["mkdir", "-p", path(&root), path(&into)], &[])?;
-                let fetch = keeps.fetch(&profile, &tools, &versions, &req.arch, &root, &into);
-                fetched(&sh, &fetch, &into, &wanted)?
+            let taken = keeps.files_dir(&work.join("source"), &req.arch);
+            let present = match (&req.kept, &after) {
+                (Some(_), _) => kept::files(&taken)?,
+                (None, AfterBuild::Held(held)) => kept::files(held)?,
+                (None, AfterBuild::Fetch(_)) => BTreeSet::new(),
             };
-            let files: Vec<PathBuf> = found.values().cloned().collect();
-            let (steps, print) = keeps.index(&files, &tools, &work.join("held.tar.gz"));
-            for step in steps {
-                install_step(&sh, step)?;
+            let wanted = keeps.files(&profile, &req.arch, &versions, &present);
+            let found = match (&req.kept, &after) {
+                (Some(_), _) => named(&taken, &wanted),
+                // all of them: one the root does not hold is said, not left out
+                (None, AfterBuild::Held(held)) => named(held, &present),
+                (None, AfterBuild::Fetch(fetch)) => {
+                    let (root, into) = (work.join("fetch-root"), work.join("fetched"));
+                    sh.run(&["rm", "-rf", path(&into)], &[])?;
+                    sh.run(&["mkdir", "-p", path(&root), path(&into)], &[])?;
+                    let command =
+                        fetch.fetch(&profile, &tools, &versions, &req.arch, &root, &into);
+                    fetched(&sh, &command, &into, &wanted)?
+                }
+            };
+            if let AfterBuild::Fetch(fetch) = &after {
+                let files: Vec<PathBuf> = found.values().cloned().collect();
+                let (steps, print) = fetch.index(&files, &tools, &work.join("held.tar.gz"));
+                for step in steps {
+                    install_step(&sh, &*format, step)?;
+                }
+                let database = format!("./{}", format.database());
+                let root = sh.output(
+                    &["tar", "-xOf", path(&root_tar(&req.out)), &database].map(String::from),
+                    &[],
+                )?;
+                vouched(
+                    &fetch.checksums(&root)?,
+                    &fetch.checksums(&sh.output(&print, &[])?)?,
+                )?;
             }
-            let database = format!("./{}", format.database());
-            let root = sh.output(
-                &["tar", "-xOf", path(&root_tar(&req.out)), &database].map(String::from),
-                &[],
-            )?;
-            vouched(
-                &keeps.checksums(&root)?,
-                &keeps.checksums(&sh.output(&print, &[])?)?,
-            )?;
             if !kept::write(&folder, &wanted, &found, &build_tools)? {
                 say(&format!(
                     "{} holds these package files already: left as it is",
@@ -550,6 +836,14 @@ pub fn keep(req: &Request) -> Result<(), String> {
             Ok(())
         },
     )
+}
+
+/// The files of FOLDER under NAMES.
+fn named(folder: &Path, names: &BTreeSet<String>) -> BTreeMap<String, PathBuf> {
+    names
+        .iter()
+        .map(|name| (name.clone(), folder.join(name)))
+        .collect()
 }
 
 /// The files a fetch left in INTO, by name. The command may end well having fetched nothing: each file of WANTED must
@@ -632,7 +926,8 @@ fn say_the_versions_held(
             pinned::PACKAGES_PATH
         ),
         || {
-            let said = pinned::text(&versions);
+            let date = profile.snapshot.as_ref().map(|s| s.date.as_str());
+            let said = pinned::dated(date, &versions);
             let in_root = job.tree.join(pinned::PACKAGES_PATH);
             let beside = packages_beside(&job.tarball);
             if let Some(dir) = in_root.parent() {
@@ -980,7 +1275,15 @@ impl Shell {
     /// Runs a command and gives what it printed (a dry run runs none and prints nothing).
     fn output(&self, argv: &[String], env: &[(&str, &str)]) -> Result<String, String> {
         Ok(self
-            .ran(argv, env)?
+            .ran(argv, env, false)?
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+            .unwrap_or_default())
+    }
+
+    /// `output` of a command whose failure is explained in what it prints as well as in its errors: both are said.
+    fn listing(&self, argv: &[String], env: &[(&str, &str)]) -> Result<String, String> {
+        Ok(self
+            .ran(argv, env, true)?
             .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
             .unwrap_or_default())
     }
@@ -988,16 +1291,18 @@ impl Shell {
     /// Runs a command and gives all it said, on both streams: for one whose ending does not say whether it did.
     fn said(&self, argv: &[String]) -> Result<String, String> {
         Ok(self
-            .ran(argv, &[])?
+            .ran(argv, &[], false)?
             .map(|out| String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned())
             .unwrap_or_default())
     }
 
-    /// Runs a command that must end well; a dry run prints it and runs none.
+    /// Runs a command that must end well; a dry run prints it and runs none. A failure says its errors, or what it
+    /// printed where it gave none; BOTH where the command explains itself in the two.
     fn ran(
         &self,
         argv: &[String],
         env: &[(&str, &str)],
+        both: bool,
     ) -> Result<Option<std::process::Output>, String> {
         let prefix: String = env.iter().map(|(k, v)| format!("{k}={v} ")).collect();
         if self.dry {
@@ -1015,10 +1320,11 @@ impl Shell {
         }
         Err(format!("{} failed ({}): {}", argv.join(" "), out.status, {
             let err = String::from_utf8_lossy(&out.stderr);
-            let said = if err.trim().is_empty() {
-                String::from_utf8_lossy(&out.stdout)
-            } else {
-                err
+            let printed = String::from_utf8_lossy(&out.stdout);
+            let said = match (both, err.trim().is_empty()) {
+                (true, false) => format!("{printed}{err}"),
+                (_, true) => printed.into_owned(),
+                (false, false) => err.into_owned(),
             };
             said.trim().to_string()
         }))
@@ -1076,7 +1382,8 @@ mod tests {
             InstallStep::Run(vec!["false".into()]),
             InstallStep::Run(vec!["rm".into(), "never-run".into()]),
         ];
-        let err = make_source(&Shell { dry: false }, &source, steps).expect_err("false fails");
+        let err = make_source(&Shell { dry: false }, &crate::apk::Apk, &source, steps)
+            .expect_err("false fails");
         assert!(err.starts_with("false failed"), "{err}");
         assert!(!source.exists(), "the source and its key stay");
     }
@@ -1105,6 +1412,61 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// apt's list is the captured one of tests/deb_dated_root.rs (its header).
+    #[test]
+    fn what_apt_lists_is_held_to_the_pins_before_anything_is_got() {
+        let listed = include_str!("../tests/fixtures/deb/apt-print-uris.txt");
+        let places = [Place {
+            prefix: "copy:/mnt/repo/".into(),
+            url: Some("https://archive.test/at".into()),
+            dir: "/w/mirror".into(),
+        }];
+        let ask = |pins: &[pinned::PackageVersion]| {
+            let (held, once) = (Path::new("/w/cache"), Path::new("/w/fetched"));
+            needed(&crate::deb::Deb, listed, &places, held, once, pins)
+        };
+        let got = ask(&[]).expect("no pins");
+        let one = got
+            .iter()
+            .find(|g| g.held.ends_with("libqrtr1_1.1-2+b1_arm64.deb"))
+            .expect("libqrtr1");
+        assert_eq!(
+            one.url.as_deref(),
+            Some("https://archive.test/at/pool/main/q/qrtr/libqrtr1_1.1-2+b1_arm64.deb")
+        );
+        assert!(one.sha256.is_some() && one.to.starts_with("/w/mirror/pool"));
+        let pins = pinned::read("package libqrtr1 1.0-1\n").expect("a pin");
+        let err = ask(&pins).expect_err("another version");
+        assert!(
+            err.contains("not the pins") && err.contains("libqrtr1 1.1-2+b1 (pinned 1.0-1)"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_file_of_a_kept_source_is_never_fetched_and_a_held_one_is_held_to_its_sum() {
+        let dir = std::env::temp_dir().join(format!("osfact-get-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut file = Get {
+            url: None,
+            sha256: Some("0".repeat(64)),
+            held: dir.join("a.deb"),
+            once: None,
+            to: dir.join("mirror/pool/a.deb"),
+        };
+        let sh = Shell { dry: false };
+        let err = get(&sh, &file).expect_err("not there");
+        assert!(err.contains("not in the kept folder"), "{err}");
+        fs::write(&file.held, "x").unwrap();
+        let err = get(&sh, &file).expect_err("another file");
+        assert!(err.contains("not the pinned"), "{err}");
+        file.sha256 = None;
+        get(&sh, &file).expect("an index is apt's to hold to its signature");
+        assert_eq!(fs::read_to_string(&file.to).unwrap(), "x");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_file_whose_checksum_is_not_the_one_the_root_records_is_named() {
         let sums = |of: &[(&str, &str)]| -> BTreeMap<String, String> {
@@ -1120,6 +1482,46 @@ mod tests {
             "{err}"
         );
         vouched(&root, &root).expect("the same");
+    }
+
+    /// A whole source gives all its index holds and provides; one with `only` gives those names, and each must be in
+    /// it. Everything that is not there is said at once, with what apt says of the rest.
+    #[test]
+    fn what_no_source_gives_is_named_all_at_once_with_what_the_listing_says_of_the_rest() {
+        let source = |suite: &str, only: Option<&[&str]>| Indexed {
+            suite: suite.into(),
+            print: Vec::new(),
+            only: only.map(|o| o.iter().map(|n| n.to_string()).collect()),
+        };
+        let release = source("one", None);
+        let other = source("two", Some(&["named", "absent"]));
+        let texts = [
+            (&release, "Package: base\nProvides: virtual\n".to_string()),
+            (&other, "Package: named\n\nPackage: unnamed\n".to_string()),
+        ];
+        let names = ["base", "virtual", "named", "unnamed", "gone"].map(String::from);
+        let (dropped, said) = lacking(&crate::deb::Deb, &texts, &names).expect("reads");
+        assert_eq!(dropped, ["unnamed", "gone"]);
+        let said = said.expect("something is missing");
+        assert!(
+            said.contains("no source gives unnamed, gone")
+                && said.contains("suite two holds no absent"),
+            "{said}"
+        );
+        let err = with_the_rest(Some(said.clone()), Err("libssc2 is not installable".into()))
+            .expect_err("both");
+        assert!(
+            err.contains(&said) && err.contains("libssc2 is not installable"),
+            "{err}"
+        );
+        assert_eq!(
+            with_the_rest(Some(said.clone()), Ok(String::new())),
+            Err(said)
+        );
+        assert_eq!(
+            with_the_rest(None, Ok("listed".into())),
+            Ok("listed".into())
+        );
     }
 
     /// The stanzas are a root's database as apk wrote it (tests/fixtures/apk/installed), the index format with the files
