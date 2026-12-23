@@ -18,6 +18,9 @@ on:
       osfact_tag:
         description: osfact tag to attach its binary to (default - the osfact-v tag on main's head)
         required: false
+      lease_petter_tag:
+        description: lpoco-lease-petter tag to attach its binary to (default - the lpoco-lease-petter-v tag on main's head)
+        required: false
 
 permissions:
   contents: write
@@ -135,3 +138,67 @@ jobs:
           # the hash first: a host that fetches between the two sees a missing hash, never a stale one
           gh release upload "osfact-v$V" dist/osfact-x86_64.sha256 --clobber
           gh release upload "osfact-v$V" dist/osfact-x86_64 --clobber
+
+  # lpoco-lease-petter is released on its own (release-plz.toml): when the commit carries its tag, the static aarch64
+  # binary a phone's ramdisk runs is built by packaging/build-static.sh (its tests first) and attached to that release as
+  # lpoco-lease-petter-aarch64-unknown-linux-gnu with .sha256 beside it (proof: lease-petter/tests/release.rs).
+  # A device pins the binary by its sha256, so nothing here replaces an asset: on a run again for a tag that has them,
+  # gh refuses the first upload, the job fails and the release is as it was. A release left with the hash alone (the
+  # binary's upload failed) is completed by a person: delete that hash asset, then run again.
+  # The token is given to the attach step alone, and the checkout does not keep it: the build runs tests.
+  lease-petter:
+    name: lease-petter build and attach
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: which lease-petter release?
+        id: tag
+        env:
+          TAG_IN: ${{ inputs.lease_petter_tag }}
+        run: |
+          tag="$TAG_IN"
+          if [ -z "$tag" ]; then
+            tag=$(git tag --points-at HEAD --list 'lpoco-lease-petter-v*' | head -n 1)
+          fi
+          if [ -z "$tag" ]; then
+            echo "no lpoco-lease-petter-v tag on this commit: nothing released, nothing to attach"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! printf '%s\n' "$tag" | grep -Eqx 'lpoco-lease-petter-v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "not a lease-petter tag: $tag"
+            exit 1
+          fi
+          git checkout --quiet "$tag"
+          echo "version=${tag#lpoco-lease-petter-v}" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.tag.outputs.version != ''
+        with:
+          components: rust-src
+      - name: the aarch64 linker and its static libc
+        if: steps.tag.outputs.version != ''
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: build
+        if: steps.tag.outputs.version != ''
+        run: packaging/build-static.sh lpoco-lease-petter lpoco-lease-petter "$RUNNER_TEMP/lease-petter"
+      - name: attach
+        if: steps.tag.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.tag.outputs.version }}
+        run: |
+          mkdir -p dist
+          f="lpoco-lease-petter-aarch64-unknown-linux-gnu"
+          cp "$RUNNER_TEMP/lease-petter/lpoco-lease-petter" "dist/$f"
+          (cd dist && sha256sum "$f" > "$f.sha256")
+          # the hash first: a host that fetches between the two sees a missing hash, never a stale one
+          gh release upload "lpoco-lease-petter-v$V" "dist/$f.sha256"
+          gh release upload "lpoco-lease-petter-v$V" "dist/$f"

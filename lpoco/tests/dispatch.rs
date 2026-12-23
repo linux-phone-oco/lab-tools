@@ -162,3 +162,29 @@ fn lpoco_manifest_runs_at_its_own_version() {
     assert_eq!(o.status.code(), Some(7), "{}", text(&o.stderr));
     assert_eq!(text(&o.stdout), "manifest got: schema\n");
 }
+
+/// lpoco-lease-petter is tagged only when lease-petter/ changes (release-plz.toml), so its version is its own:
+/// `lpoco list` shows it without refusing it.
+#[test]
+fn list_shows_lpoco_lease_petter_at_its_own_version_without_a_refusal() {
+    let d = tmp("lease-petter-list");
+    let p = d.join("lpoco-lease-petter");
+    fs::write(&p, "#!/bin/sh\necho 'lpoco-lease-petter 0.1.0'\n").unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    let own = d.join("lpoco");
+    link_lpoco(&own);
+    let o = Command::new(&own)
+        .arg("list")
+        .env("PATH", &d)
+        .output()
+        .unwrap();
+    let out = text(&o.stdout);
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("lease-petter"))
+        .expect(&out);
+    assert!(
+        line.contains("0.1.0") && !line.contains("refuses"),
+        "{line}"
+    );
+}

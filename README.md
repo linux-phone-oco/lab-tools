@@ -28,6 +28,7 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `osfact/` | osfact (os-factory): one distribution built for one device from parts - the device's declaration, the distribution file and the parts composed into the image; depends on no lpoco crate, extractable (its own docs/) |
 | `parts/` | osfact parts shared by many phones (data, not a crate): one file is one part, its name its path (`qcom/modem-userland`); a device's own parts are in its lab's `parts/` |
 | `ffs-acm/` | phone-side helpers: a serial console through FunctionFS (`ffs-acm`), `restart2`, which restarts the phone into its bootloader, and `console-scale`, which sets the console font from the panel's own size |
+| `lease-petter/` | `lpoco-lease-petter`, run by a phone's ramdisk: pets the hardware watchdog of the named driver while the boot's window or the host's lease holds, then restarts the phone; released on its own tag as a static aarch64 binary with its sha256 |
 | `packaging/` | the Alpine package and signed repository key; the release conveyor |
 
 One crate per folder, each with its README and CHANGELOG, and `parts/`: osfact parts shared by many phones. Never at the top: run outputs, recordings, worktrees.
@@ -260,7 +261,7 @@ script that needs more sources it. The user manager keeps its units after logout
 
 `lpoco NAME args...` finds `lpoco-NAME` beside itself or on PATH and runs it, returning its exit code
 (`lpoco health latest`). The family is released together under one version (release-plz `version_group`):
-a program whose `--version` differs from lpoco's is refused, naming both (`lpoco-attended` and `lpoco-manifest` are the exceptions: tagged only when they change, at their own version). `lpoco list` shows the
+a program whose `--version` differs from lpoco's is refused, naming both (`lpoco-attended`, `lpoco-lease-petter` and `lpoco-manifest` are the exceptions: tagged only when they change, at their own version). `lpoco list` shows the
 programs found with versions; `lpoco completions SHELL` and `lpoco man` come from the argenv declaration.
 Lab-side only: the phone runs `lpoco-health` directly and gets no dispatcher.
 

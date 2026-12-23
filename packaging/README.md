@@ -1,5 +1,8 @@
 # packaging - how the lpoco family is packaged
 
+`build-static.sh PACKAGE BINARY OUT_DIR`: a program a phone runs, built static for aarch64 with its sha256, the
+package's tests first; the Assets workflow attaches what it writes to the package's release.
+
 `alpine/`: the APKBUILD of lpoco-health and the public key of the signed repository the phones install from;
 `conveyor.toml`: the release conveyor's declaration for it.
 
