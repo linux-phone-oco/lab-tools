@@ -215,6 +215,13 @@
             "type": "string"
           }
         },
+        "made_at_first_boot_by": {
+          "description": "The service that makes them, by the init's name for it: it is made to run at a boot that finds none of them.\nLeft out where the service that needs them makes them itself.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "unpackaged": {
           "description": "Names a part may want that this distribution has no package for yet (not in its index, not mapped): a part that\nwants one is refused naming the part and the distribution, before any build.",
           "type": "array",

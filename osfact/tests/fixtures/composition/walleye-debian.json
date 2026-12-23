@@ -128,6 +128,11 @@
   ],
   "files": [
     {
+      "path": "etc/systemd/system/sshd-keygen.service.d/50-osfact.conf",
+      "mode": "644",
+      "content": "[Unit]\nConditionFirstBoot=\nConditionPathExists=!/etc/ssh/ssh_host_ecdsa_key\nConditionPathExists=!/etc/ssh/ssh_host_ecdsa_key.pub\nConditionPathExists=!/etc/ssh/ssh_host_ed25519_key\nConditionPathExists=!/etc/ssh/ssh_host_ed25519_key.pub\nConditionPathExists=!/etc/ssh/ssh_host_rsa_key\nConditionPathExists=!/etc/ssh/ssh_host_rsa_key.pub\n"
+    },
+    {
       "path": "etc/systemd/system-preset/50-osfact.preset",
       "mode": "644",
       "content": "enable ModemManager.service\nenable rmtfs.service\nenable tqftpserv.service\n"
