@@ -89,6 +89,10 @@ pub struct Part {
     /// it). One that no package brings is refused when the root is built.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services_off: Vec<String>,
+    /// Interfaces and the fixed address of each: the program the distribution names sets them, so a part places no file
+    /// for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub network: Vec<crate::netsys::Address>,
     /// Health checks of lab-tools' suite, by id, run after the install: the part's proof.
     #[serde(default)]
     pub health: Vec<String>,

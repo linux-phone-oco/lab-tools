@@ -13,6 +13,8 @@ release = "trixie"
 mirror = "http://deb.debian.org/debian"
 repositories = ["main", "non-free-firmware"]
 init = "systemd"
+# what gives an interface its address: networkd, which is in the systemd package
+network = "networkd"
 packages = ["systemd-sysv", "openssh-server", "e2fsprogs"]
 # The package that carries the archive's signing keys (apt trusts the ones it ships, nothing of the host's): a pinned .deb of the pool.
 keys_package = "debian-archive-keyring"

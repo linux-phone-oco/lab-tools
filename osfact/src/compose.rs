@@ -6,6 +6,7 @@
 use crate::declaration::DeclaredPart;
 use crate::distro::{self, Names, Profile};
 use crate::initsys::{self, Wired, Wiring};
+use crate::netsys::{self, Address, Interface, Reader};
 use crate::part::{KernelNeeds, PartName};
 use crate::pkgformat::Index;
 use crate::ramdisk::Ramdisk;
@@ -117,9 +118,10 @@ pub fn image_declared(
     let mut files = Files::of(&image.profile);
     let mut wires = Wires::default();
     base_services(&mut image.profile, &mut wires, &mut refused);
-    for l in order {
+    for l in &order {
         add_part(&mut image, &mut files, &mut wires, l, &mut refused);
     }
+    network(&mut image, &mut files, &mut wires, &order, &mut refused);
     preset_file(&mut image.profile, &wires, &mut refused);
     services_off(&mut image.profile, &wires, &mut refused);
     image.wired = wires.wired;
@@ -266,6 +268,126 @@ impl Files {
     }
 }
 
+/// Puts a file WHO wants in the profile, once: whether it is there as WHO wants it. One that another set another way is
+/// refused naming both.
+fn place(
+    profile: &mut Profile,
+    files: &mut Files,
+    who: &str,
+    file: &File,
+    refused: &mut Vec<String>,
+) -> bool {
+    match files.by_path.get(&file.path) {
+        Some((other, there)) if there.content != file.content || there.mode != file.mode => {
+            refused.push(format!(
+                "file {} is set two ways: by {other} and by {who}",
+                file.path
+            ));
+            false
+        }
+        Some(_) => true,
+        None => {
+            files
+                .by_path
+                .insert(file.path.clone(), (who.to_string(), file.clone()));
+            profile.file.push(file.clone());
+            true
+        }
+    }
+}
+
+/// The addresses the parts say, set by the program the distribution names: its files, and the service that reads them. An
+/// interface two parts give different addresses is refused naming both, and so is an address in a distribution that
+/// names no program or does not run it.
+fn network(
+    image: &mut Image,
+    files: &mut Files,
+    wires: &mut Wires,
+    order: &[&Loaded],
+    refused: &mut Vec<String>,
+) {
+    let mut said: BTreeMap<&Interface, (String, &Address)> = BTreeMap::new();
+    for l in order {
+        for address in &l.part.network {
+            let who = format!("part {} ({})", l.name.as_str(), l.file);
+            match said.get(&address.interface) {
+                Some((other, first)) if *first != address => refused.push(format!(
+                    "interface {} is given two addresses: by {other} and by {who}",
+                    address.interface.as_str()
+                )),
+                Some(_) => {}
+                None => {
+                    said.insert(&address.interface, (who, address));
+                }
+            }
+        }
+    }
+    if said.is_empty() {
+        return;
+    }
+    let who: Vec<&str> = said.values().map(|(who, _)| who.as_str()).collect();
+    let who = who.join(", ");
+    let distro = &image.profile.distro;
+    let Some(name) = distro.network.clone() else {
+        refused.push(format!(
+            "{who} says an address, and the {} distribution names no program that sets one ([distro] network)",
+            distro.name
+        ));
+        return;
+    };
+    let system = match netsys::for_network(&name) {
+        Ok(system) => system,
+        Err(e) => {
+            refused.push(format!("{}: {e}", distro.name));
+            return;
+        }
+    };
+    let addresses: Vec<Address> = said.values().map(|(_, a)| (*a).clone()).collect();
+    let setting = system.set(&addresses);
+    for set in &setting.files {
+        if !place(&mut image.profile, files, &who, &set.file, refused) {
+            continue;
+        }
+        for part in order {
+            let gives = |a: &Address| set.of.contains(&a.interface);
+            let of_it = |r: &&mut Resolved| r.name == part.name.as_str();
+            if part.part.network.iter().any(gives) {
+                let resolved = image.resolved.iter_mut().find(of_it);
+                resolved
+                    .expect("every part of the order is resolved")
+                    .files
+                    .push(set.file.path.clone());
+            }
+        }
+    }
+    match setting.reader {
+        Reader::TheDistributions(service) => {
+            if !wires.by_service.contains_key(service) {
+                refused.push(format!(
+                    "{who} says an address, which {name} sets when service {service} runs it: the {} distribution runs none ([services])",
+                    image.profile.distro.name
+                ));
+            }
+        }
+        Reader::SwitchedOn {
+            service,
+            package,
+            off,
+        } => {
+            let wiring = initsys::for_init(&image.profile.distro.init)
+                .and_then(|init| init.enable(service, package, initsys::PART_LEVEL));
+            match wiring {
+                Ok(wiring) => {
+                    wires.wire(service, &who, false, &wiring, refused);
+                    add_wiring(&mut image.profile, wires, wiring);
+                }
+                Err(e) => refused.push(format!("{who}: {e}")),
+            }
+            wires.off.entry(off.to_string()).or_insert(who);
+        }
+    }
+}
+
 fn add_part(
     image: &mut Image,
     files: &mut Files,
@@ -349,21 +471,24 @@ fn add_part(
             ));
             continue;
         }
-        match files.by_path.get(&f.path) {
-            Some((other, existing)) if existing.content != f.content || existing.mode != f.mode => {
-                refused.push(format!(
-                    "file {} is set two ways: by {other} and by {who} ({})",
-                    f.path, l.file
-                ))
-            }
-            Some(_) => resolved.files.push(f.path.clone()),
-            None => {
-                files
-                    .by_path
-                    .insert(f.path.clone(), (who.clone(), f.clone()));
-                image.profile.file.push(f.clone());
-                resolved.files.push(f.path.clone());
-            }
+        let network = image.profile.distro.network.as_deref();
+        if let Some((own, other)) =
+            network.and_then(|own| Some((own, netsys::only_another(own, &f.path)?)))
+        {
+            refused.push(format!(
+                "{who} ({}) has file {}: only {other} reads it, and {dist} sets its network with {own}: say the address as [[network]] interface and address, in no file",
+                l.file, f.path
+            ));
+            continue;
+        }
+        if place(
+            &mut image.profile,
+            files,
+            &format!("{who} ({})", l.file),
+            f,
+            refused,
+        ) {
+            resolved.files.push(f.path.clone());
         }
     }
     image.resolved.push(resolved);

@@ -39,6 +39,7 @@ const MAKING_SIDE: &[&str] = &[
     "layer",
     "mechanism",
     "namespace",
+    "netsys",
     "nfpm",
     "pack",
     "part",

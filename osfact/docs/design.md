@@ -181,6 +181,24 @@ services_off = ["qbootctl"]                   # marks an A/B slot good: this pho
   executables only. dpkg keeps such a changed file under `/etc` when the package is upgraded, and asks first where it can;
   a file outside `/etc` comes back with the next upgrade.
 
+### An interface's address
+
+A part says the fact, never the file of the program that sets it:
+
+```toml
+[[network]]
+interface = "usb0"
+address = "172.16.43.1/24"
+```
+
+The distribution names that program (`[distro] network`: `ifupdown`, `networkd`) and its adapter (`src/netsys.rs`) writes
+the file: `etc/network/interfaces`, one for all, or `etc/systemd/network/50-NAME.network`, one an interface, with
+`systemd-networkd` switched on and its wait-online unit kept off (it would hold a boot two minutes for a link that must be
+online, and fail). Two parts may say the same address of an interface; two different ones are refused naming
+both. A part that places a file only another distribution's program reads (`etc/network/interfaces` where networkd sets the
+network) is refused by name: it would lie in the root and set nothing. A distribution that names no program is judged on
+nothing, and refuses a part that says an address. One fixed IPv4 address an interface is all it can say so far.
+
 The same parts in each distribution (only what concerns them shown):
 
 ```toml

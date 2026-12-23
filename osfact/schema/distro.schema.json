@@ -163,6 +163,13 @@
         "init": {
           "type": "string"
         },
+        "network": {
+          "description": "The program that gives its interfaces their addresses (`ifupdown`, `networkd`): what a part's `[[network]]` is\nwritten for. Without it a part that says an address is refused.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "packages": {
           "type": "array",
           "items": {

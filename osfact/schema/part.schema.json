@@ -38,6 +38,13 @@
         "type": "string"
       }
     },
+    "network": {
+      "description": "Interfaces and the fixed address of each: the program the distribution names sets them, so a part places no file\nfor it.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Address"
+      }
+    },
     "health": {
       "description": "Health checks of lab-tools' suite, by id, run after the install: the part's proof.",
       "type": "array",
@@ -101,6 +108,25 @@
     "PartName": {
       "description": "A part's name: its path under `parts/` without `.toml`, plain lower-case words joined by `-` and `/`.",
       "type": "string"
+    },
+    "Address": {
+      "description": "One interface and the fixed address it has.",
+      "type": "object",
+      "properties": {
+        "interface": {
+          "description": "The interface's name, as the kernel gives it (`usb0`).",
+          "type": "string"
+        },
+        "address": {
+          "description": "Its IPv4 address and the length of its network's prefix (`172.16.43.1/24`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "interface",
+        "address"
+      ]
     },
     "KernelNeeds": {
       "description": "What a part asks of the kernel: topic branches (the device's list says their order), config fragments and device-tree\noverlays, each named by its path in the lab.",

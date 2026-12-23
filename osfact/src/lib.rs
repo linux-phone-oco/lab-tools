@@ -29,6 +29,7 @@ pub mod lease;
 pub mod log;
 pub mod mechanism;
 pub mod namespace;
+pub mod netsys;
 pub mod nfpm;
 pub mod pack;
 pub mod part;

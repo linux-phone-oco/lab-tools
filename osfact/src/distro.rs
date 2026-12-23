@@ -644,6 +644,10 @@ pub struct Distro {
     pub mirror: String,
     pub repositories: Vec<String>,
     pub init: String,
+    /// The program that gives its interfaces their addresses (`ifupdown`, `networkd`): what a part's `[[network]]` is
+    /// written for. Without it a part that says an address is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<String>,
     pub packages: Vec<String>,
     /// The package that carries the distro's signing keys, for formats that check packages against keys.
     pub keys_package: Option<String>,
@@ -743,6 +747,10 @@ pub fn read(text: &str) -> Result<Profile, String> {
         .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
     crate::initsys::for_init(&profile.distro.init)
         .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    if let Some(network) = &profile.distro.network {
+        crate::netsys::for_network(network)
+            .map_err(|e| format!("osfact refuses this distro profile: {e}"))?;
+    }
     Ok(profile)
 }
 
