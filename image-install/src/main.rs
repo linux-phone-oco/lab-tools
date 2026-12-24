@@ -1,6 +1,7 @@
 //! image-install: the command. See cli.rs for the invocation surface.
 
 mod cli;
+mod outside;
 
 use argenv_resolve::{InputResolveExt, OnProblems, Resolution};
 use cli::{Command, Contract};
@@ -79,6 +80,9 @@ fn plan_images(r: &Resolution) -> Result<(), String> {
 }
 
 fn run_plan(r: &Resolution) -> Result<(), String> {
+    if !Contract::DRY_RUN.get_from(r).unwrap_or(false) {
+        outside::step_outside();
+    }
     let plan_file = Contract::PLAN.get_from(r).ok_or("run needs --plan FILE")?;
     let plan = install::read(&read(&plan_file)?)?;
     for line in install::commands(&plan)? {

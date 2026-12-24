@@ -37,6 +37,7 @@ mod group;
 pub mod install;
 mod log;
 mod notify;
+mod outside;
 mod phone;
 mod procedure;
 pub(crate) mod prompt;

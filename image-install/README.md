@@ -42,6 +42,18 @@ dry run and `check --plan` read the file again and say which of these holds:
 An image-install from before this key refuses a plan that names its declaration (a key it does not know), so plan
 and run by one release.
 
+## Where `run now` runs
+
+A run holds a phone, so it does not wait behind builds. A host may keep the agents' processes to some of its CPUs
+(lab-machine's `systemd/agents.slice`, or an affinity set on the app running). A `run now` so held first takes its own
+place in a scope of its own, `systemd-run --user --scope --slice=app.slice`, with `taskset` on every CPU online, and
+says so in one line. Its process id and group, input, output, exit status, signals and environment are as before
+(but systemd's `INVOCATION_ID`, the new scope's, and `IMAGE_INSTALL_STEPPED_OUT`, its own mark against doing it
+twice). A stop of whatever started it by its cgroup no longer reaches it; a signal to its process id or group does.
+Where it cannot (no user systemd, as in a container) it says
+`cannot step outside (why)` and runs where it is. A run that is not held stays, a `devlab job`'s unit included, and so
+do `--dry-run`, `check`, `plan`, `schema` and `--help`. Proof: `tests/outside.rs`.
+
 ## Coming from osfact's install (lab-tools, landing 4 of the cut)
 
 What changes in a lab's procedures and scripts:
