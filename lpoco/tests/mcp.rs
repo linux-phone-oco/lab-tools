@@ -13,12 +13,18 @@ fn family_dir() -> PathBuf {
         .unwrap()
         .to_path_buf();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    // every target, so the programs are built with the features the tests' own build resolved: after `cargo test
+    // --workspace` this compiles nothing, where --bins alone, which leaves the dev-dependencies' features out,
+    // built the dependencies a second time
     let built = Command::new(cargo)
-        .args(["build", "--workspace", "--bins"])
+        .args(["build", "--workspace", "--all-targets"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .unwrap();
-    assert!(built.success(), "cargo build --workspace --bins failed");
+    assert!(
+        built.success(),
+        "cargo build --workspace --all-targets failed"
+    );
     dir
 }
 

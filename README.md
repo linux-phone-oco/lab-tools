@@ -37,6 +37,23 @@ them live in its lab (linux-phone-oco/surya-lab).
 
 One crate per folder, each with its README and CHANGELOG, and `parts/`: osfact parts shared by many phones. Never at the top: run outputs, recordings, worktrees.
 
+## The checks: `make land-check`
+
+CI runs the whole workspace's tests on every pull request and on main. On the lab machine, where a landing waits
+for it, the check runs what the change can break (`.github/land-check`, a tool of the checks, never released):
+the crates whose files changed against origin's default branch, every crate that depends on them, the
+virtual-machine tests always, and the whole workspace as soon as `Cargo.lock`, a crate's manifest, the toolchain,
+a file in no crate's folder or anything else it cannot tell apart changed. What cargo's graph does not show -
+who reads or runs another crate's files, which tests share a folder or lean on time - is declared in
+`.github/land-check/rules.toml`. Test binaries run two side by side, at the lowest priority. Every test is still
+built. Its last line says what ran and why; `target/debug/land-check plan` says it without running anything, and
+`LAND_CHECK_WHOLE=1` runs the whole.
+
+The install from the release tags (`lpoco/tests/install_from_tag.rs`) is MOVED, not dropped: it asks about a
+release, not about the change in hand. It runs after each release (`.github/workflows/assets.yml`, job
+`install-from-tag`: red there turns the Assets run of main red), in CI on every pull request, and in this check
+when the install path changes (`[[elsewhere]]` in rules.toml names it).
+
 ## devlab (lpoco lab)
 
 One program under two names: `lpoco lab` (the program `lpoco-lab`) and `devlab` run the same code; likewise `lpoco tone` (`lpoco-tone`) and `tone`. The family has one version (`lpoco list`). The old names stay.

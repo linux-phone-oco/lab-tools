@@ -463,3 +463,36 @@ jobs:
             gh release upload "lpoco-health-v$V" "dist/$f.sha256"
             gh release upload "lpoco-health-v$V" "dist/$f"
           done
+
+  # What a lab host does with a release: `cargo install` of lpoco and lpoco-bringup from their tags, nothing else
+  # (lpoco/tests/install_from_tag.rs). It asks about the release, not about a change in hand, so the lab machine's
+  # land-check runs it only when the install path changes (.github/land-check/rules.toml, [[elsewhere]]); this job
+  # asks it of every family release. A failure here turns the Assets run of main red: the lab-tools owner reads it
+  # after a release.
+  install-from-tag:
+    name: the released family installs from its tags
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: which release?
+        id: tag
+        run: |
+          tag=$(git tag --points-at HEAD --list 'lpoco-v*' | head -n 1)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          [ -n "$tag" ] || echo "no lpoco-v tag on this commit: nothing released, nothing to install"
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.tag.outputs.tag != ''
+      - name: install from the tags
+        if: steps.tag.outputs.tag != ''
+        run: cargo test --locked -p lpoco --test install_from_tag
+      - name: say what failed
+        if: failure()
+        run: echo "::error title=The released family does not install from its tags::${{ steps.tag.outputs.tag }} - lab-tools owner, b-lt-o--builder--lab-tools--owner"
