@@ -6,10 +6,10 @@
 
 use crate::clock_floor::{self, ClockFloor};
 use crate::distro::{self, PerMachineForm, Profile};
-use crate::package_file::{self, GivenPackage};
+use crate::package_file::{self, GivenPackage, PackageName};
 use crate::pkgformat::{
-    self, AfterBuild, Archive, Get, GivenSource, Indexed, InstallStep, Listed, OfFiles,
-    PackageFormat, Place, Source, Tools, FILE_EPOCH,
+    self, AfterBuild, Archive, Get, GivenSource, Indexed, InstallStep, KeptPackages, Listed,
+    OfFiles, PackageFormat, Place, Source, Tools, FILE_EPOCH,
 };
 use crate::root_tree::RootTree;
 use crate::{after_scripts, initsys, kept, namespace, pinned, root_links};
@@ -206,7 +206,14 @@ fn source_of_kept(
         ),
         || kept::take(folder, &wanted, &files_dir),
     )?;
-    let files: Vec<PathBuf> = wanted.iter().map(|name| files_dir.join(name)).collect();
+    let apart = match keeps.lab_files_held(work) {
+        Some(_) => lab_names(keeps, profile, &req.arch, &profile.pinned, &present),
+        None => BTreeSet::new(),
+    };
+    let files: Vec<PathBuf> = wanted
+        .difference(&apart)
+        .map(|name| files_dir.join(name))
+        .collect();
     let tools = trust_our_repositories(sh, profile, format.tools(work), work)?;
     make_source(
         sh,
@@ -215,6 +222,26 @@ fn source_of_kept(
         keeps.source(&files, &tools, &source, &req.arch),
     )?;
     Ok(Some(source))
+}
+
+/// The names of the files, among those of PACKAGES, that hold the lab's (PROFILE's package files).
+fn lab_names(
+    keeps: &dyn KeptPackages,
+    profile: &Profile,
+    arch: &str,
+    packages: &[pinned::PackageVersion],
+    present: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let lab: Vec<pinned::PackageVersion> = packages
+        .iter()
+        .filter(|p| of_the_lab(profile, &p.name))
+        .cloned()
+        .collect();
+    keeps.files(profile, arch, &lab, present)
+}
+
+fn of_the_lab(profile: &Profile, name: &str) -> bool {
+    profile.package_file.iter().any(|g| g.name.as_str() == name)
 }
 
 /// The steps that make SOURCE, in order. A step that fails takes SOURCE with it: a key made to sign it never stays.
@@ -630,7 +657,78 @@ fn install_step(sh: &Shell, format: &dyn PackageFormat, step: InstallStep) -> Re
             Ok(())
         }
         InstallStep::GivenSource(source) => given_source(sh, format, &source),
+        InstallStep::NotCarried { mut command, name } => {
+            command.push(name.to_string());
+            let listed = sh.found(&command)?;
+            not_carried(&name, &listed)
+        }
+        InstallStep::HoldGiven {
+            add,
+            index,
+            database,
+            names,
+            not_named,
+        } => {
+            let held = hold_given(sh, format, add, &index, &database, &names, &not_named)?;
+            if held.is_empty() {
+                return Ok(());
+            }
+            sh.run_all(&held, &env)
+        }
     }
+}
+
+/// LISTED is what the other sources hold under NAME: any line is a package that could stand in the lab's place.
+fn not_carried(name: &PackageName, listed: &str) -> Result<(), String> {
+    if listed.trim().is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "package {name}: [package_files] gives it as a file, and a source of the root carries it too ({}): one name is one source's",
+        listed.split_whitespace().collect::<Vec<_>>().join(", ")
+    ))
+}
+
+/// After the install (`InstallStep::HoldGiven`): none of NOT_NAMED is installed, and each of NAMES is the lab's
+/// package. Returns the command that holds them at their versions; none where there is none to hold.
+fn hold_given(
+    sh: &Shell,
+    format: &dyn PackageFormat,
+    mut add: Vec<String>,
+    index: &[String],
+    database: &Path,
+    names: &[PackageName],
+    not_named: &[PackageName],
+) -> Result<Vec<String>, String> {
+    if sh.dry {
+        for name in not_named {
+            say(&format!(
+                "check: package {name} is not installed: given a file that no part names"
+            ));
+        }
+        for name in names {
+            say(&format!(
+                "hold package {name} at the version of the lab's file"
+            ));
+        }
+        return Ok(Vec::new());
+    }
+    let installed =
+        fs::read_to_string(database).map_err(|e| format!("{}: {e}", database.display()))?;
+    let versions = format.installed_versions(&installed)?;
+    for name in not_named {
+        if let Some(version) = versions.get(name.as_str()) {
+            return Err(format!(
+                "package {name}: [package_files] gives a file for it and no part names it, and the install took {name} {version} from a repository: name it in a part"
+            ));
+        }
+    }
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let index = sh.output(index, &[])?;
+    add.extend(format.held_names(&index, &installed, names)?);
+    Ok(add)
 }
 
 /// The lab's files made a source (`InstallStep::GivenSource`): each held to its sum, asked what it is, served under the
@@ -653,7 +751,8 @@ fn given_source(
     }
     let refused = |at: &Path, e: std::io::Error| format!("{}: {e}", at.display());
     fs::create_dir_all(&source.dir).map_err(|e| refused(&source.dir, e))?;
-    let mut index = Vec::new();
+    fs::create_dir_all(&source.held).map_err(|e| refused(&source.held, e))?;
+    let (mut files, mut index) = (Vec::new(), Vec::new());
     for given in &source.files {
         let from = given_file(given, source.kept.as_deref())?;
         // a name the format's tool reads the file by before its own name is known
@@ -680,9 +779,15 @@ fn given_source(
         if held != from {
             copy(&served, &held)?;
         }
+        files.push(served);
         index.push(stanza);
     }
-    fs::write(&source.index, index.join("\n")).map_err(|e| refused(&source.index, e))
+    make_source(
+        sh,
+        format,
+        &source.scratch,
+        format.given_index(source, &files, &index),
+    )
 }
 
 /// The file of a package of the lab: the kept folder's of its sum where the root is built from one, which is then the
@@ -694,10 +799,11 @@ fn given_file(given: &GivenPackage, kept: Option<&Path>) -> Result<PathBuf, Stri
             format!("package {name}: the composed distribution says no file for it")
         });
     };
-    let of_it = format!("{name}_");
+    // a deb's file is NAME_VERSION_ARCH.deb, an apk's NAME-VERSION.apk; its sum says which it is
+    let of_it = [format!("{name}_"), format!("{name}-")];
     for file in kept::files(folder)?
         .iter()
-        .filter(|f| f.starts_with(&of_it))
+        .filter(|f| of_it.iter().any(|start| f.starts_with(start)))
     {
         let file = folder.join(file);
         if sha256(&file)? == sum {
@@ -916,6 +1022,17 @@ pub fn keep(req: &Request) -> Result<(), String> {
                 (None, AfterBuild::Fetch(_)) => BTreeSet::new(),
             };
             let wanted = keeps.files(&profile, &req.arch, &versions, &present);
+            // the lab's files, where no repository vouches for them: kept from the lab's own source, held to their sums
+            let apart = keeps.lab_files_held(&work);
+            let lab = match &apart {
+                Some(_) => lab_names(keeps, &profile, &req.arch, &versions, &present),
+                None => BTreeSet::new(),
+            };
+            let of_repositories: Vec<pinned::PackageVersion> = versions
+                .iter()
+                .filter(|p| apart.is_none() || !of_the_lab(&profile, &p.name))
+                .cloned()
+                .collect();
             let found = match (&req.kept, &after) {
                 (Some(_), _) => named(&taken, &wanted),
                 // all of them: one the root does not hold is said, not left out
@@ -925,12 +1042,24 @@ pub fn keep(req: &Request) -> Result<(), String> {
                     sh.run(&["rm", "-rf", path(&into)], &[])?;
                     sh.run(&["mkdir", "-p", path(&root), path(&into)], &[])?;
                     let command =
-                        fetch.fetch(&profile, &tools, &versions, &req.arch, &root, &into);
-                    fetched(&sh, &command, &into, &wanted)?
+                        fetch.fetch(&profile, &tools, &of_repositories, &req.arch, &root, &into);
+                    let repository = wanted.difference(&lab).cloned().collect();
+                    let mut found = fetched(&sh, &command, &into, &repository)?;
+                    if let Some(held) = &apart {
+                        found.extend(named(held, &lab));
+                    }
+                    found
                 }
             };
             if let AfterBuild::Fetch(fetch) = &after {
-                let files: Vec<PathBuf> = found.values().cloned().collect();
+                if apart.is_some() {
+                    held_each_to_its_sum(keeps, &profile, &req.arch, &versions, &found)?;
+                }
+                let files: Vec<PathBuf> = found
+                    .iter()
+                    .filter(|(name, _)| !lab.contains(*name))
+                    .map(|(_, file)| file.clone())
+                    .collect();
                 let (steps, print) = fetch.index(&files, &tools, &work.join("held.tar.gz"));
                 for step in steps {
                     install_step(&sh, &*format, step)?;
@@ -940,10 +1069,9 @@ pub fn keep(req: &Request) -> Result<(), String> {
                     &["tar", "-xOf", path(&root_tar(&req.out)), &database].map(String::from),
                     &[],
                 )?;
-                vouched(
-                    &fetch.checksums(&root)?,
-                    &fetch.checksums(&sh.output(&print, &[])?)?,
-                )?;
+                let mut root = fetch.checksums(&root)?;
+                root.retain(|name, _| apart.is_none() || !of_the_lab(&profile, name));
+                vouched(&root, &fetch.checksums(&sh.output(&print, &[])?)?)?;
             }
             let may_not = package_file::sums_not_passed_on(&profile.package_file);
             if !kept::write(&folder, &wanted, &found, &build_tools, &may_not)? {
@@ -955,6 +1083,32 @@ pub fn keep(req: &Request) -> Result<(), String> {
             Ok(())
         },
     )
+}
+
+/// Refuses the file of FOUND that holds a package of the lab where it is not there, or its sha256 is not the one
+/// `[package_files]` gives that package (PROFILE's package files; PACKAGES are the root's versions).
+fn held_each_to_its_sum(
+    keeps: &dyn KeptPackages,
+    profile: &Profile,
+    arch: &str,
+    packages: &[pinned::PackageVersion],
+    found: &BTreeMap<String, PathBuf>,
+) -> Result<(), String> {
+    for given in &profile.package_file {
+        let of_it: Vec<pinned::PackageVersion> = packages
+            .iter()
+            .filter(|p| p.name == given.name.as_str())
+            .cloned()
+            .collect();
+        for name in keeps.files(profile, arch, &of_it, &BTreeSet::new()) {
+            let file = found
+                .get(&name)
+                .ok_or_else(|| format!("package {}: {name} is not there to keep", given.name))?;
+            held_to(file, given.sha256.as_str())
+                .map_err(|e| format!("package {}: {e}", given.name))?;
+        }
+    }
+    Ok(())
 }
 
 /// The files of FOLDER under NAMES.
@@ -1458,6 +1612,31 @@ impl Shell {
             .map_or(Ok(String::new()), |out| printed(argv, out.stdout))
     }
 
+    /// What a search listed. `apk search` ends with 1 and says nothing where it finds nothing, which is no failure;
+    /// but it ends so too where it could not read a source, with a warning on its errors: an empty list counts only
+    /// where the search said nothing there. A dry run prints the command.
+    fn found(&self, argv: &[String]) -> Result<String, String> {
+        if self.dry {
+            say(&argv.join(" "));
+            return Ok(String::new());
+        }
+        let (program, args) = argv.split_first().ok_or("an empty command")?;
+        let out = Command::new(program)
+            .args(args)
+            .output()
+            .map_err(|e| format!("{program}: {e}"))?;
+        let answered = matches!(out.status.code(), Some(0 | 1));
+        if answered && (!out.stdout.is_empty() || out.stderr.is_empty()) {
+            return printed(argv, out.stdout);
+        }
+        Err(format!(
+            "{} did not answer ({}): {}",
+            argv.join(" "),
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+
     /// Runs a command and gives all it said, on both streams: for one whose ending does not say whether it did.
     fn said(&self, argv: &[String]) -> Result<String, String> {
         Ok(self
@@ -1792,6 +1971,8 @@ mod tests {
             index: dir.join("lab/Packages"),
             held: held.to_path_buf(),
             arch: "arm64".into(),
+            installer: "dpkg-deb".into(),
+            scratch: dir.join("lab"),
         };
         let make = |s: GivenSource| given_source(&Shell { dry: false }, &crate::deb::Deb, &s);
         let held = dir.join("held");
@@ -1815,6 +1996,54 @@ mod tests {
         assert_eq!(sha256(&held.join(name)).expect("there"), sum);
         let err = make(source(&"0".repeat(64), Some(&held), &held)).expect_err("none kept");
         assert!(err.contains("kept folder holds no file"), "{err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// What `apk search -x` answers: exit 1 and nothing where no source carries a name; and, where it cannot read a
+    /// source, the same exit and empty list with a warning (captured from apk-tools-static 3.0.9, 2026-12-24).
+    #[test]
+    fn a_search_that_could_not_read_a_source_is_no_answer() {
+        let sh = Shell { dry: false };
+        let ask = |script: &str| sh.found(&["sh", "-c", script].map(String::from));
+        assert_eq!(ask("exit 1").expect("nobody's"), "");
+        assert_eq!(
+            ask("echo tree-2.2.1-r0").expect("listed"),
+            "tree-2.2.1-r0\n"
+        );
+        let warning = "WARNING: fetching https://localhost:9/v3.24/main/x86_64/APKINDEX.tar.gz: Connection refused";
+        let e = ask(&format!("echo '{warning}' >&2; exit 1")).expect_err("not asked");
+        assert!(e.contains("Connection refused"), "{e}");
+        let e = not_carried(&named("tree"), "tree-2.2.1-r0\n").expect_err("carried");
+        assert!(
+            e.contains("package tree:") && e.contains("tree-2.2.1-r0"),
+            "{e}"
+        );
+        not_carried(&named("tree"), "").expect("nobody's");
+    }
+
+    #[test]
+    fn a_package_no_part_names_is_refused_when_the_install_took_it_all_the_same() {
+        let dir = std::env::temp_dir().join(format!("osfact-unnamed-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let database = dir.join("installed");
+        fs::write(&database, "C:Q1aaaa=\nP:busybox\nV:1.37.0-r35\n\n").expect("database");
+        let after = |not_named: &str| {
+            hold_given(
+                &Shell { dry: false },
+                &crate::apk::Apk,
+                Vec::new(),
+                &[],
+                &database,
+                &[],
+                &[named(not_named)],
+            )
+        };
+        let e = after("busybox").expect_err("taken from a repository");
+        assert!(
+            e.contains("busybox 1.37.0-r35") && e.contains("name it in a part"),
+            "{e}"
+        );
+        after("another").expect("not installed");
         let _ = fs::remove_dir_all(&dir);
     }
 

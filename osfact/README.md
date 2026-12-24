@@ -72,13 +72,25 @@ dir = "packages"                  # relative to device.toml's folder; a link kep
 file = "firmware-vendor-model_1_all.deb"
 sha256 = "..."
 may_be_passed_on = false          # left out, it is not said, which counts as may not
+
+[package_files.alpine.own-program]
+file = "own-program-1.0.0-r0.apk" # as the lab packs it (nfpm, lpoco layer); it needs no signature, its sum is the trust
+sha256 = "..."
 ```
 
 Of a package the image names, the pack holds the file to its sha256 and stops naming it where it is not there or is
-another, so no root is built without it. It reads what the file says of itself (`dpkg-deb --field` in the tool folder),
-serves it from a source of its own that only the build sees (`copy:///srv/lab`), and installs it with the others: a
-repository that would give the package in its place stops the build. No source of the finished root names that source,
-this machine or a folder. The file is kept with the others in `OUT/kept`, so `--kept` needs the lab's folder no more.
+another, so no root is built without it. It serves the lab's files from a source of their own that only the build sees,
+and installs them with the others. No source of the finished root names that source, this machine or a folder. The files
+are kept with the others in `OUT/kept`, so `--kept` needs the lab's folder no more.
+
+- **deb:** it reads what the file says of itself (`dpkg-deb --field` in the tool folder) and serves it at
+  `copy:///srv/lab`; a repository that would give the package in its place stops the build.
+- **apk:** it reads the file's `.PKGINFO`, makes a repository of the lab's files alone for each build, indexed by apk
+  (`--allow-untrusted` for that one command) and signed with a key made for it and removed. A name that any other source
+  of the root carries, or provides, is refused before anything is installed. After the install the root's world holds
+  each at its version (`NAME=VERSION`), which `apk upgrade` and `apk upgrade -a` keep to; `-a` would still take a
+  repository that later publishes the very same name and version. A service's script is asked for as `NAME-openrc`, so
+  a lab packs each service's script under that name.
 
 What may not be passed on is said in three places. For whatever publishes an image to refuse it: the root's packages file
 (`file NAME SHA256 may-not-be-passed-on`) and `image-set.json` (`may_not_be_passed_on`, the names). For whoever copies
@@ -87,9 +99,10 @@ it is refused; a kept folder of an osfact from before the marks is still install
 package the image does not name is not taken, which the pack says; a package that needs it as a dependency stops the
 build rather than take a repository's, so name it in a part. A table of another distribution is not taken, which the pack
 says, naming its packages; one of a distribution osfact does not know is
-refused, as are pins that have the package from a repository. `check --index` asks no index for a given package. Only a
-deb root takes files yet. A root that goes where the file may not (a CI's) is a composition without the part that names
-the package. Proof: `tests/package_files.rs`, and of the marks `tests/pack_kept_packages.rs`.
+refused, as are pins that have the package from a repository. `check --index` asks no index for a given package. A root
+that goes where the file may not (a CI's) is a composition without the part that names the package. Proof:
+`tests/package_files.rs` (deb), `tests/package_files_apk.rs` (apk, its ignored test the real one), and of the marks
+`tests/pack_kept_packages.rs`.
 
 ## Asking osfact what an image holds
 

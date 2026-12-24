@@ -331,25 +331,6 @@ fn a_deb_index_line_of_a_file_is_its_control_with_its_name_size_and_sum() {
 }
 
 #[test]
-fn an_apk_root_takes_no_package_file_yet_and_says_so() {
-    let lab = Lab::new("files-apk", "\"osfact-lab-proof\"", "");
-    let mut profile =
-        distro::read(&fs::read_to_string(common::alpine_file()).expect("alpine")).expect("reads");
-    profile.package_file = lab.composed().expect("composes").package_file;
-    let apk = osfact::apk::Apk;
-    let e = apk
-        .root_tree(
-            &profile,
-            &apk.tools(Path::new("/w")),
-            Path::new("/t"),
-            "aarch64",
-            Source::Archive,
-        )
-        .expect_err("refused");
-    assert!(e.contains(NAME) && e.contains("deb"), "{e}");
-}
-
-#[test]
 fn a_root_says_each_package_it_took_from_a_file_and_whether_it_may_be_passed_on() {
     let files = [
         pinned::FromFile {
