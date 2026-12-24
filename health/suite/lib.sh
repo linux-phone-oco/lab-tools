@@ -57,7 +57,7 @@ no_sim() { condition no-sim; }
 # switched_off TEST COMPONENT - a test somebody switched off (lpoco-health off TEST --reason ...) says so and
 # succeeds: a check that costs something or makes noise asks it first.  switched_off mobile-data modem-data && exit 0
 switched_off() {
-	_l=$(awk -F'\t' -v t="$1" '$1 !~ /^#/ && $1 == t { print; exit }' /etc/lpoco-health/switches 2>/dev/null)
+	_l=$(awk -F'\t' -v t="$1" '$1 !~ /^#/ && $1 == t { print; exit }' "${LPOCO_HEALTH_ROOT:-}/etc/lpoco-health/switches" 2>/dev/null)
 	[ -n "$_l" ] || return 1
 	say "$1" "$2" skip "switched off: $(printf '%s' "$_l" | cut -f2) (by $(printf '%s' "$_l" | cut -f3), $(printf '%s' "$_l" | cut -f4))"
 }

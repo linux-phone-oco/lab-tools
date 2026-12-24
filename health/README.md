@@ -2,6 +2,27 @@
 
 A Rust crate of the lpoco family; how to use it is in the repository README, its changes in CHANGELOG.md.
 
+## What a report's clock rests on
+
+Every line of a report says what its `at` (and the run's name, a date too) rests on:
+
+| field | value |
+|---|---|
+| `clock` | `measured`: somebody set the clock or it was synchronised. `floor`: neither is said, so no stamp of this report is a measured time |
+| `clock_source` | only when measured: the mark's first line, or `systemd-timesyncd` |
+| `clock_set_at` | only when measured: when, `YYYY-MM-DDTHH:MM:SSZ` |
+
+**The mark**, for whoever sets a root's clock: `/run/clock-measured`, written after the clock is set. Its first
+line names the source; its modification time is the when. In `/run`, so gone at the restart; an empty first
+line is no mark.
+
+```sh
+date -u -s @SECONDS && echo 'the lab machine' > /run/clock-measured
+```
+
+Without a mark, `/run/systemd/timesync/synchronized` counts (the mark is said before it). A time from a source
+that leaves neither - the kernel's own RTC, another time daemon - reads `floor`.
+
 ## The arm64 .debs on a release
 
 For a phone's Debian (trixie) root, an `lpoco-health-vX.Y.Z` release carries these (releases made before the assets
