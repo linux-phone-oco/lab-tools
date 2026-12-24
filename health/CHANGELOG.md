@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.65.8...lpoco-health-v0.65.9) - 2026-12-24
+
+### Added
+
+- *(text-tidy)* a check that tracked text uses stand-ins
+- *(root-finder)* lpoco-root-finder, is there a root of ours on the partition of a name
+- *(devlab)* lpoco lab phone outside-login reads what a phone's sshd offers
+- *(devlab)* lpoco lab judge says whether a composition is proven, no worse than N
+
+### Other
+
+- *(bringup)* each probe of the root writes its init in a folder of its own
+
 ## [0.65.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.65.7...lpoco-health-v0.65.8) - 2026-12-24
 
 ### Fixed
