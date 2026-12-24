@@ -456,7 +456,7 @@ fn a_run_with_an_ask_inside_an_images_window_says_and_files_the_same_words() {
     let dir = window_repo("held", "self_reboot_hold = \"date +%s > <DIR>/hold\"\n");
     let c = window_run(&dir, &[]);
     let prompt = dir.join("prompts").join(DEVICE).join("prompt");
-    let until = Instant::now() + Duration::from_secs(120);
+    let until = Instant::now() + common::FIRST_SIGN;
     while !prompt.exists() {
         assert!(Instant::now() < until, "the run never asked");
         std::thread::sleep(Duration::from_millis(100));
