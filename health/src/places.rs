@@ -14,6 +14,8 @@ pub struct Places {
     pub env: PathBuf,
     /// The tests switched off.
     pub switches: PathBuf,
+    /// The kernel's name of this start.
+    pub boot_id: PathBuf,
 }
 
 impl Places {
@@ -26,6 +28,7 @@ impl Places {
             out: at("/var/lib/lpoco-health"),
             env: at("/etc/lpoco-health/health.env"),
             switches: at(crate::switches::FILE),
+            boot_id: at("/proc/sys/kernel/random/boot_id"),
         }
     }
 }
@@ -41,6 +44,7 @@ mod tests {
         assert_eq!(p.lib, Path::new("/usr/lib/lpoco-health"));
         assert_eq!(p.env, Path::new("/etc/lpoco-health/health.env"));
         assert_eq!(p.switches, Path::new("/etc/lpoco-health/switches"));
+        assert_eq!(p.boot_id, Path::new("/proc/sys/kernel/random/boot_id"));
         assert_eq!(
             Places::under("/x").out,
             Path::new("/x/var/lib/lpoco-health")

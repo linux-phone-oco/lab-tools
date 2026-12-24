@@ -14,6 +14,7 @@
 //!
 //!   lpoco-health           run every check now; exit 1 when unhealthy
 //!   lpoco-health latest    print the latest report
+//!   lpoco-health verdict   exit by the verdict of this start's latest report (src/latest.rs)
 //!   lpoco-health tone make|find ...   a test tone made, and found in a recording (src/tone.rs) -
 //!                           what a check computes, it asks of this one binary, not of awk
 //!   lpoco-health data plan|spent ...   the month's mobile data: what a check may spend, what it spent (src/data.rs)
@@ -23,6 +24,7 @@ mod awake;
 mod cli;
 mod clock;
 mod data;
+mod latest;
 mod places;
 mod suspend;
 mod switches;
@@ -44,7 +46,7 @@ const CHECK_SECS: u64 = 120;
 const KEEP_RUNS: usize = 60;
 
 /// One test's finding, as a check said it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 struct Finding {
     layer: String,
     component: String,
@@ -115,6 +117,14 @@ fn read_env(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The known gaps the declaration names (GAPS in health.env): components this phone never had working.
+fn gaps(env: &[(String, String)]) -> Vec<String> {
+    env.iter()
+        .find(|(k, _)| k == "GAPS")
+        .map(|(_, v)| v.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
 /// Days since 1970-01-01 to (year, month, day) - Howard Hinnant's civil_from_days.
 fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
@@ -148,7 +158,7 @@ fn sh(cmd: &str) -> String {
         .unwrap_or_default()
 }
 
-fn read(path: &str) -> String {
+fn read(path: impl AsRef<Path>) -> String {
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .trim()
@@ -487,7 +497,7 @@ fn main() {
     }
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, tone make|find, data plan|spent, suspend plan|cycle, awake."));
+        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake."));
         return;
     }
     if cli::Contract::VERSION.get_from(&r).unwrap_or(false) {
@@ -504,6 +514,16 @@ fn main() {
             );
             return;
         }
+        Some(cli::Command::Verdict) => match latest::answer(&places) {
+            Ok(a) => {
+                println!("{}", a.words());
+                std::process::exit(a.code());
+            }
+            Err(e) => {
+                eprintln!("lpoco-health: {e}");
+                std::process::exit(2);
+            }
+        },
         Some(cli::Command::List) => return list(&places),
         Some(cli::Command::Conditions) => return print!("{}", conditions(&places)),
         Some(cmd @ (cli::Command::Off | cli::Command::On)) => {
@@ -611,7 +631,7 @@ fn run(places: &Places) {
     let facts = json!(Facts {
         run: run.clone(),
         device,
-        boot: read("/proc/sys/kernel/random/boot_id"),
+        boot: read(&places.boot_id),
         at,
         kernel: read("/proc/sys/kernel/osrelease"),
         shell,
@@ -651,20 +671,15 @@ fn run(places: &Places) {
         eprintln!("lpoco-health: cannot write {}: {e}", file.display());
         std::process::exit(2);
     }
-    let latest = out.join("latest.jsonl");
-    let _ = std::fs::remove_file(&latest);
-    let _ = std::os::unix::fs::symlink(format!("{run}.jsonl"), &latest);
-
     let evidence = out.join(format!("{run}.evidence"));
-    let gaps: Vec<String> = env
-        .iter()
-        .find(|(k, _)| k == "GAPS")
-        .map(|(_, v)| v.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default();
-    let (said, well) = verdict(&findings, &gaps, &evidence.display().to_string());
+    let (said, well) = verdict(&findings, &gaps(&env), &evidence.display().to_string());
     if !well {
         keep_evidence(&evidence);
     }
+    // only now the latest: an unhealthy `verdict` may end a try and restart the phone at once
+    let latest = out.join("latest.jsonl");
+    let _ = std::fs::remove_file(&latest);
+    let _ = std::os::unix::fs::symlink(format!("{run}.jsonl"), &latest);
     let said = if found.is_empty() {
         said
     } else {

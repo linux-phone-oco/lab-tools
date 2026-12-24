@@ -2,6 +2,25 @@
 
 A Rust crate of the lpoco family; how to use it is in the repository README, its changes in CHANGELOG.md.
 
+## Asking for the verdict: `lpoco-health verdict`
+
+For a check that must not read words written for people (a plan's install check): it reads the latest report of
+this start and answers by the exit code. The line it prints is for people.
+
+| exit | says |
+|---|---|
+| 0 | healthy (known gaps as health.env's `GAPS` names them when asked) |
+| 3 | unhealthy, its evidence already kept: only a new run can answer otherwise |
+| 4 | no report of this start yet: ask again (a report kept from an earlier start does not count) |
+| 2 | cannot tell: the report or health.env cannot be read, or the kernel names no start |
+
+Any other code is not an answer: a refused argument is 1 (so an lpoco-health without `verdict`), a missing
+program 127.
+
+```sh
+ssh root@PHONE lpoco-health verdict
+```
+
 ## What a report's clock rests on
 
 Every line of a report says what its `at` (and the run's name, a date too) rests on:
