@@ -1,42 +1,32 @@
 //! text-tidy: tracked text holds only stand-ins. `check` refuses anything else and names file, line and kind,
-//! never the value (CI logs are public); `mask` puts the stand-ins in.
+//! never the value (CI logs are public); `mask` puts the stand-ins in. Exit 0: nothing left; 1: something is;
+//! 2: it could not be done.
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::io::Write as _;
 use std::os::unix::ffi::OsStringExt as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use argenv_resolve::InputResolveExt;
 use regex::Regex;
+use text_tidy::allow::{self, Exceptions};
+use text_tidy::map::{self, Start};
 use text_tidy::standins::StandIns;
-use text_tidy::{allow, find, Found, Value};
+use text_tidy::{find, Kind};
 
-use cli::Contract as C;
+use cli::Command;
 
 mod cli;
 
 fn main() -> ExitCode {
-    let r = C::parse_and_lint(argenv_resolve::OnProblems::FailOnError);
-    if C::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage());
-        return ExitCode::SUCCESS;
-    }
-    if C::VERSION.get_from(&r).unwrap_or(false) {
-        println!("text-tidy {}", env!("CARGO_PKG_VERSION"));
-        return ExitCode::SUCCESS;
-    }
-    let repo = PathBuf::from(C::REPO.get_from(&r).unwrap_or_else(|| ".".into()));
-    let done = match C::COMMAND.get_from(&r).as_deref() {
-        Some("check") => check(&repo),
-        Some("mask") => match C::MAP.get_from(&r) {
-            Some(map) => mask(&repo, Path::new(&map)),
-            None => Err("mask takes --map FILE".into()),
-        },
-        _ => Err(cli::usage()),
-    };
+    let done = cli::read(std::env::args().skip(1).collect()).and_then(|command| match command {
+        Command::Say(text) => {
+            print!("{text}");
+            Ok(true)
+        }
+        Command::Check { repo, map } => check(&top_of(&repo)?, map.as_deref()),
+        Command::Mask { repo, map, start } => mask(&top_of(&repo)?, &map, start),
+    });
     match done {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
@@ -47,35 +37,148 @@ fn main() -> ExitCode {
     }
 }
 
-fn check(repo: &Path) -> Result<bool, String> {
-    let allowed = allowed(repo)?;
+/// One thing found in a file: the line (0: the name itself) and the kind.
+struct At {
+    line: usize,
+    kind: Kind,
+}
+
+/// Every value in one text that is not harmless, and every name of the map.
+fn refused(text: &str, names: Option<&StandIns>, first_line: usize) -> Vec<At> {
+    let mut found = Vec::new();
+    for (number, line) in text.lines().enumerate() {
+        let line_number = number + first_line;
+        found.extend(
+            find(line)
+                .into_iter()
+                .filter(|f| !f.value.is_harmless())
+                .map(|f| At {
+                    line: line_number,
+                    kind: f.value.kind(),
+                }),
+        );
+        let names = names.map_or(0, |m| m.names_in(line));
+        found.extend((0..names).map(|_| At {
+            line: line_number,
+            kind: Kind::Name,
+        }));
+    }
+    found
+}
+
+/// A tracked file as the check reads it.
+struct Tracked {
+    name: OsString,
+    path: String,
+    shown: String,
+    /// Its bytes; a link's target; none for what is no file here.
+    bytes: Option<Vec<u8>>,
+    link: bool,
+}
+
+fn files(repo: &Path) -> Result<Vec<Tracked>, String> {
+    tracked(repo)?
+        .into_iter()
+        .map(|name| {
+            let shown = shown(&name);
+            let at = repo.join(&name);
+            // a link's target is tracked text too
+            let (bytes, link) = match std::fs::read_link(&at) {
+                Ok(target) => (Some(target.into_os_string().into_vec()), true),
+                Err(_) => (read(&at, &shown)?, false),
+            };
+            Ok(Tracked {
+                path: name.to_string_lossy().into_owned(),
+                name,
+                shown,
+                bytes,
+                link,
+            })
+        })
+        .collect()
+}
+
+/// What one file holds: in its name, then in its text.
+fn held(file: &Tracked, names: Option<&StandIns>) -> Vec<At> {
+    let mut found = refused(&file.path, names, 0);
+    found.iter_mut().for_each(|at| at.line = 0);
+    if let Some(bytes) = &file.bytes {
+        found.extend(refused(&decoded(bytes), names, 1));
+    }
+    found
+}
+
+fn counted(found: &[At]) -> BTreeMap<Kind, usize> {
     let mut counts = BTreeMap::new();
-    let files = tracked(repo)?;
-    for name in &files {
-        let shown = shown(name);
-        for found in refused(&name.to_string_lossy(), &allowed) {
-            println!(
-                "{shown}:0: {} in the file's name",
-                found.value.kind().word()
-            );
-            *counts.entry(found.value.kind()).or_insert(0) += 1;
-        }
-        let path = repo.join(name);
-        // a link's target is tracked text too
-        let text = match std::fs::read_link(&path) {
-            Ok(target) => Some(target.into_os_string().into_vec()),
-            Err(_) => read(&path, &shown)?,
-        };
-        let Some(text) = text else { continue };
-        for (number, line) in decoded(&text).lines().enumerate() {
-            for found in refused(line, &allowed) {
-                println!("{shown}:{}: {}", number + 1, found.value.kind().word());
-                *counts.entry(found.value.kind()).or_insert(0) += 1;
+    for at in found {
+        *counts.entry(at.kind).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn say(shown: &str, at: &At) {
+    let where_ = if at.line == 0 {
+        " in the file's name"
+    } else {
+        ""
+    };
+    println!("{shown}:{}: {}{where_}", at.line, at.kind.word());
+}
+
+fn check(repo: &Path, map_file: Option<&Path>) -> Result<bool, String> {
+    let excused = exceptions(repo)?;
+    let names = match map_file {
+        Some(path) => {
+            let names = map::read(path)?;
+            if names.is_none() {
+                println!("text-tidy: no map here, names are not checked");
             }
+            names
+        }
+        None => None,
+    };
+    let files = files(repo)?;
+    let mut totals = BTreeMap::new();
+    let mut used = HashSet::new();
+    let mut stale = 0;
+    for file in &files {
+        let found = held(file, names.as_ref());
+        let counts = counted(&found);
+        for (&kind, &count) in &counts {
+            let key = (file.path.clone(), kind);
+            let allowed = excused.get(&key).copied();
+            used.insert(key);
+            if allowed == Some(count) {
+                continue;
+            }
+            found
+                .iter()
+                .filter(|at| at.kind == kind)
+                .for_each(|at| say(&file.shown, at));
+            if let Some(allowed) = allowed {
+                println!(
+                    "{}: {}: {allowed} excused, {count} found",
+                    file.shown,
+                    kind.word()
+                );
+            }
+            *totals.entry(kind).or_insert(0) += count;
         }
     }
-    let total: usize = counts.values().sum();
-    let by_kind: Vec<String> = counts
+    // without the map no name is seen, so an exception for one cannot be judged
+    for (path, kind) in excused.keys() {
+        if !used.contains(&(path.clone(), *kind)) && (*kind != Kind::Name || names.is_some()) {
+            println!(
+                "{}: an exception for {} {}, and none is there",
+                allow::FILE,
+                kind.word(),
+                shown(OsStr::new(path))
+            );
+            stale += 1;
+        }
+    }
+    let total: usize = totals.values().sum();
+    let by_kind: Vec<String> = totals
         .iter()
         .map(|(kind, n)| format!("{} {n}", kind.word()))
         .collect();
@@ -84,65 +187,90 @@ fn check(repo: &Path) -> Result<bool, String> {
         files.len(),
         by_kind.join(", ")
     );
-    Ok(total == 0)
+    Ok(total == 0 && stale == 0)
 }
 
-/// Every tracked file with the stand-ins put in; bytes outside the values are kept as they are. A file holding NUL
-/// bytes is never rewritten: it is named, and the run fails.
-fn mask(repo: &Path, map_file: &Path) -> Result<bool, String> {
-    refuse_inside(repo, map_file)?;
-    let allowed = allowed(repo)?;
-    let kept = optional(map_file, "the map")?;
-    if kept.is_empty() {
-        println!("text-tidy: a new map");
-    }
-    let mut map = StandIns::parse(&kept)?;
-    let files = tracked(repo)?;
-    // every file is read once first, so that an address written without separators in one file is known from another
-    for name in &files {
-        if let Some(text) = read(&repo.join(name), &shown(name))? {
-            map.mask(&text, &allowed)?;
+/// Every tracked file with the stand-ins put in; bytes outside the values are kept as they are. What cannot be
+/// rewritten is named and fails the run: a file holding NUL bytes or in UTF-16, a link, a value in a file's name,
+/// and a file whose exceptions no longer count what is there.
+fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
+    let excused = exceptions(repo)?;
+    let files = files(repo)?;
+    // which kinds of each file stay as they are
+    let skips = |file: &Tracked, found: &BTreeMap<Kind, usize>| -> (HashSet<Kind>, Vec<Kind>) {
+        let mut skip = HashSet::new();
+        let mut off = Vec::new();
+        for ((path, kind), count) in &excused {
+            if path == &file.path {
+                skip.insert(*kind);
+                if found.get(kind) != Some(count) {
+                    off.push(*kind);
+                }
+            }
         }
-    }
-    save(map_file, &map.text())?;
-    let (mut changed, mut left) = (0, 0);
-    for name in &files {
-        let path = repo.join(name);
-        let shown = shown(name);
-        let Some(before) = read(&path, &shown)? else {
-            continue;
-        };
-        let masked = map.mask(&before, &allowed)?;
-        if masked == before {
-            continue;
+        (skip, off)
+    };
+    // the map is written before any file: a stopped run leaves no stand-in without its value
+    map::locked(map_file, start, |map| {
+        for file in &files {
+            if let Some(bytes) = &file.bytes {
+                let (skip, _) = skips(file, &BTreeMap::new());
+                map.mask(bytes, &skip)?;
+            }
         }
-        if before.contains(&0) {
-            println!("not rewritten, it holds NUL bytes: {shown}");
-            left += 1;
-            continue;
+        Ok(())
+    })?;
+    let (changed, left) = map::locked(map_file, Start::Existing, |map| {
+        let (mut changed, mut left) = (0, 0);
+        for file in &files {
+            let found = held(file, Some(map));
+            let (skip, off) = skips(file, &counted(&found));
+            for kind in &off {
+                println!(
+                    "not masked, its exception counts another number of {}: {}",
+                    kind.word(),
+                    file.shown
+                );
+            }
+            left += off.len();
+            let open: Vec<&At> = found.iter().filter(|at| !skip.contains(&at.kind)).collect();
+            if open.is_empty() {
+                continue;
+            }
+            if open.iter().any(|at| at.line == 0) {
+                println!("not renamed, a value is in the name: {}", file.shown);
+                left += 1;
+            }
+            if open.iter().all(|at| at.line == 0) {
+                continue;
+            }
+            let Some(before) = &file.bytes else { continue };
+            let cannot = if file.link {
+                Some("it is a link")
+            } else if matches!(before[..], [0xff, 0xfe, ..] | [0xfe, 0xff, ..]) {
+                Some("it is UTF-16")
+            } else if before.contains(&0) {
+                Some("it holds NUL bytes")
+            } else {
+                None
+            };
+            if let Some(why) = cannot {
+                println!("not rewritten, {why}: {}", file.shown);
+                left += 1;
+                continue;
+            }
+            let masked = map.mask(before, &skip)?;
+            if &masked != before {
+                std::fs::write(repo.join(&file.name), masked)
+                    .map_err(|e| format!("{}: {e}", file.shown))?;
+                println!("masked {}", file.shown);
+                changed += 1;
+            }
         }
-        std::fs::write(&path, masked).map_err(|e| format!("{shown}: {e}"))?;
-        println!("masked {shown}");
-        changed += 1;
-    }
+        Ok((changed, left))
+    })?;
     println!("text-tidy: {changed} files changed, {left} left");
     Ok(left == 0)
-}
-
-/// The map is the key back to the values: never a file of the repository it masks.
-fn refuse_inside(repo: &Path, map_file: &Path) -> Result<(), String> {
-    let folder = match map_file.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => Path::new("."),
-    };
-    let real = |p: &Path| {
-        p.canonicalize()
-            .map_err(|e| format!("the map's or the repository's folder: {e}"))
-    };
-    match real(folder)?.starts_with(real(repo)?) {
-        true => Err("the map is inside the repository; keep it outside".into()),
-        false => Ok(()),
-    }
 }
 
 /// A file's text: UTF-16 by its byte order mark, else UTF-8 with what is not kept readable around it.
@@ -158,37 +286,31 @@ fn decoded(bytes: &[u8]) -> String {
     }
 }
 
-fn refused(line: &str, allowed: &HashSet<Value>) -> Vec<Found> {
-    find(line)
-        .into_iter()
-        .filter(|f| !f.value.is_harmless() && !allowed.contains(&f.value))
-        .collect()
-}
-
 /// A file's name as it may be printed: all that has the shape of a value is covered, whatever stands around it.
 fn shown(name: &OsStr) -> String {
     let shapes = Regex::new(
-        r"[0-9A-Fa-f]{2}(?:[:_-][0-9A-Fa-f]{2}){5,}|[0-9A-Fa-f]{12,}|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,}",
+        r"[0-9A-Fa-f]{1,2}(?:[:_-][0-9A-Fa-f]{1,2}){5,}|[0-9A-Fa-f]{4}(?:\.[0-9A-Fa-f]{4}){2}|[0-9A-Fa-f]{12,}|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,}",
     )
     .expect("a fixed pattern");
-    shapes
-        .replace_all(&name.to_string_lossy(), "***")
-        .into_owned()
+    let name = name.to_string_lossy();
+    let mut covered = shapes.replace_all(&name, "***").into_owned();
+    for found in find(&covered).into_iter().rev() {
+        if !found.value.is_harmless() {
+            covered.replace_range(found.start..found.end, "***");
+        }
+    }
+    covered
 }
 
-fn allowed(repo: &Path) -> Result<HashSet<Value>, String> {
-    allow::parse(&optional(&repo.join(allow::FILE), allow::FILE)?)
-}
-
-fn optional(path: &Path, called: &str) -> Result<String, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(format!("{called}: {e}")),
+fn exceptions(repo: &Path) -> Result<Exceptions, String> {
+    match std::fs::read_to_string(repo.join(allow::FILE)) {
+        Ok(text) => allow::parse(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Exceptions::new()),
+        Err(e) => Err(format!("{}: {e}", allow::FILE)),
     }
 }
 
-/// A tracked file's bytes; none for what is no file here (a link, a submodule, a file deleted and not yet staged).
+/// A tracked file's bytes; none for what is no file here (a submodule, a file deleted and not yet staged).
 fn read(path: &Path, called: &str) -> Result<Option<Vec<u8>>, String> {
     let fail = |e: std::io::Error| format!("{called}: {e}");
     match path.symlink_metadata() {
@@ -199,43 +321,32 @@ fn read(path: &Path, called: &str) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-fn tracked(repo: &Path) -> Result<Vec<OsString>, String> {
+fn git(repo: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(repo)
-        .args(["ls-files", "-z"])
+        .args(args)
         .output()
         .map_err(|e| format!("git: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git ls-files: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+    match out.status.success() {
+        true => Ok(out.stdout),
+        false => Err("git: the folder is no work tree of a repository".into()),
     }
-    Ok(out
-        .stdout
+}
+
+/// The work tree's top, wherever inside it the run was asked for.
+fn top_of(repo: &Path) -> Result<PathBuf, String> {
+    let mut said = git(repo, &["rev-parse", "--show-toplevel"])?;
+    if said.last() == Some(&b'\n') {
+        said.pop();
+    }
+    Ok(PathBuf::from(OsString::from_vec(said)))
+}
+
+fn tracked(repo: &Path) -> Result<Vec<OsString>, String> {
+    Ok(git(repo, &["ls-files", "-z"])?
         .split(|&b| b == 0)
         .filter(|name| !name.is_empty())
         .map(|name| OsString::from_vec(name.to_vec()))
         .collect())
-}
-
-/// Written beside and renamed over: a stopped run loses no stand-in.
-fn save(path: &Path, text: &str) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("the map: {e}");
-    let mut beside = path.as_os_str().to_owned();
-    beside.push(".new");
-    let beside = PathBuf::from(beside);
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&beside)
-        .map_err(fail)?;
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))
-        .map_err(fail)?;
-    file.write_all(text.as_bytes()).map_err(fail)?;
-    file.sync_all().map_err(fail)?;
-    std::fs::rename(&beside, path).map_err(fail)
 }
