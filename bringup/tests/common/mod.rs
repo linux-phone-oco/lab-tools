@@ -89,6 +89,54 @@ pub fn parts(wanted: &[&str]) -> Option<Parts> {
     })
 }
 
+/// A program of this workspace, built beside this crate's programs.
+pub fn built(package: &str, bin: &str) -> PathBuf {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut build = Command::new(cargo);
+    build.args(["build", "-q", "-p", package, "--bin", bin]);
+    if !cfg!(debug_assertions) {
+        build.arg("--release");
+    }
+    assert!(build.status().unwrap().success(), "{bin} did not build");
+    Path::new(env!("CARGO_BIN_EXE_lpoco-bringup")).with_file_name(bin)
+}
+
+/// The spec lines of the folders `path` lies in that are not among `made` yet.
+pub fn folders(path: &str, made: &mut Vec<String>) -> String {
+    let mut lines = String::new();
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    for end in 1..parts.len() {
+        let folder = format!("/{}", parts[..end].join("/"));
+        if !made.contains(&folder) {
+            lines.push_str(&format!("dir {folder} 755 0 0\n"));
+            made.push(folder);
+        }
+    }
+    lines
+}
+
+/// The host's libraries these programs load, copied into `folder`: their spec lines, at the paths the host has them.
+pub fn libraries(programs: &[&Path], folder: &Path, made: &mut Vec<String>) -> String {
+    let mut needed: Vec<PathBuf> = Vec::new();
+    for program in programs {
+        let ldd = Command::new("ldd").arg(program).output().unwrap();
+        for word in String::from_utf8_lossy(&ldd.stdout).split_whitespace() {
+            let library = PathBuf::from(word);
+            if word.starts_with('/') && !needed.contains(&library) {
+                needed.push(library);
+            }
+        }
+    }
+    let mut spec = String::new();
+    for (n, library) in needed.iter().enumerate() {
+        let to = library.to_str().unwrap();
+        fs::copy(library, folder.join(format!("library-{n}"))).unwrap();
+        spec.push_str(&folders(to, made));
+        spec.push_str(&format!("file {to} library-{n} 755 0 0\n"));
+    }
+    spec
+}
+
 /// The modules unpacked into `folder` (busybox's insmod reads a plain module on every host): their spec lines and
 /// their lines of /modules.list, in the order of loading.
 pub fn modules(parts: &Parts, folder: &Path) -> (String, Vec<String>) {

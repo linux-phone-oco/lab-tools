@@ -4,7 +4,8 @@
 //! and the hand-over were that lab's own files and the petter line its image's init's: here the stand-in init holds
 //! both, the line in the same shape.
 //! Sources of what is expected: the rule's values are this test's own (window 8, lease reach 4, beat 1); that a
-//! process the ramdisk started is left in the emptied ramdisk is research walleye-petter-is-stranded-after-switch-root.
+//! process the ramdisk started is left in the emptied ramdisk is research walleye-petter-is-stranded-after-switch-root;
+//! the petter's two processes and every end of either are item lease-petter-guard's.
 //! Needs qemu-system-x86_64, cpio, ldd, the host's kernel image and the recorded busybox built for the host
 //! (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one it says so and is not known yet -
 //! LEASE_PETTER_HANDOVER=required makes that a failure.
@@ -39,8 +40,11 @@ struct Scenario {
     driver: &'static str,
     /// What the init does to the stand-in's sysfs entry (`$w`) before it starts the petter.
     sysfs: &'static str,
-    /// The petter's arguments when they are not the scenario's bounds: a line the program refuses.
+    /// The petter's arguments when they are not the scenario's bounds: a line the program refuses, or one that
+    /// chooses its fall back.
     args: Option<&'static str>,
+    /// What the init runs the petter under.
+    under: &'static str,
 }
 
 /// A boot whose install is done well inside the window, with no lease: what every scenario starts from.
@@ -55,8 +59,12 @@ fn scenario(name: &'static str) -> Scenario {
         driver: DRIVER,
         sysfs: "",
         args: None,
+        under: "",
     }
 }
+
+/// A default boot's line: no hard limit, and the fall back carries the word.
+const BY_THE_WORD: &str = "--window 8 --hard-limit none --lease-ahead 4 --beat 1 --lease /run/lease-petter/lease --watchdog /dev/watchdog0 --watchdog-driver stand_in_wdt --root /mm --fall-back bootloader";
 
 /// A line the program refuses; the install waits, so the refusal's restart comes before any root is up.
 fn refused_line(name: &'static str, args: &'static str) -> Scenario {
@@ -86,6 +94,20 @@ impl Seen {
         (at.parse().unwrap(), why.trim().to_string())
     }
 
+    /// One restart of the kernel's, with the word, and no sysrq b beside it.
+    fn restarted_by_the_word_once(&self) {
+        let restarts: Vec<&str> = self
+            .console
+            .lines()
+            .filter(|l| l.contains("Restarting system") || l.contains("sysrq: Resetting"))
+            .collect();
+        assert!(
+            matches!(restarts[..], [line] if line.contains("Restarting system with command 'bootloader'")),
+            "{restarts:?}\n{}",
+            self.console
+        );
+    }
+
     /// The petter's GUARDED and UNGUARDED lines, in order.
     fn contract_lines(&self) -> Vec<&str> {
         self.console
@@ -110,9 +132,202 @@ fn renew_until(uptime: u64) -> String {
     )
 }
 
+/// In the guest: `$C` is the petter's process that pets, `$P` the one that waits for it (the parent of `$C`).
+const PIDS: &str = "for p in $(pidof lpoco-lease-petter); do read -r x x x pp x < /proc/$p/stat; if [ \"$(cat /proc/$pp/comm)\" = lpoco-lease-pet ]; then C=$p; P=$pp; fi; done";
+
+/// What the waiting process holds and how it is kept, said on the console.
+const SAY_THE_WAITER: &str = "echo \"waiter-oom: $(cat /proc/$P/oom_score_adj)\" > /dev/console; grep VmLck /proc/$P/status > /dev/console; for f in /proc/$P/fd/*; do echo \"waiter-holds: $(readlink $f)\" > /dev/console; done";
+
+/// The pushed root's doing, a second after it is up (the petter has entered it): `what`, to the two processes.
+fn in_the_root(name: &'static str, what: &str) -> Scenario {
+    Scenario {
+        args: Some(BY_THE_WORD),
+        renew: format!("sleep 1; {PIDS}; {what}"),
+        ..scenario(name)
+    }
+}
+
+/// Every way the petting process or the one that waits for it ends by another's hand leaves a phone that restarts
+/// by the line's choice (item lease-petter-guard). The kernel says the word it was restarted with.
+#[test]
+fn the_petter_restarts_by_the_line_however_it_ends() {
+    let Some(parts) = parts("lease-petter-ends") else {
+        return;
+    };
+    let scenarios = [
+        // the install waits, so the restart comes before any root is up
+        Scenario {
+            args: Some(BY_THE_WORD),
+            install: format!("sleep 3; {PIDS}; kill -KILL $C; sleep 30"),
+            ..scenario("killed-before-the-hand-over")
+        },
+        in_the_root(
+            "killed-after-the-hand-over",
+            &format!("{SAY_THE_WAITER}; kill -KILL $C"),
+        ),
+        in_the_root("aborted", "kill -ABRT $C"),
+        // the OOM killer's own choice, made sure: the petting process is the likeliest there is, then it is called
+        in_the_root(
+            "killed-out-of-memory",
+            "echo 1000 > /proc/$C/oom_score_adj; echo f > /proc/sysrq-trigger",
+        ),
+        in_the_root("stopped", "kill -STOP $C"),
+        in_the_root("waiter-killed", "kill -KILL $P"),
+        // the one that waits cannot act (stopped), then dies while the petting one is stopped too
+        in_the_root(
+            "waiter-killed-while-both-are-stopped",
+            "kill -STOP $P; kill -STOP $C; kill -KILL $P",
+        ),
+        Scenario {
+            renew: format!("sleep 1; {PIDS}; kill -KILL $C"),
+            ..scenario("killed-under-restart")
+        },
+        // reboot(2) is refused in a user namespace and the sysrq trigger is a file: the decided fall back of the
+        // petting process restarts nothing, so it ends with its declared status while the machine is still up
+        Scenario {
+            args: Some(BY_THE_WORD),
+            sysfs: ": > /tmp/trigger; mount --bind /tmp/trigger /proc/sysrq-trigger",
+            under: "unshare -r",
+            install: "sleep 60".into(),
+            ..scenario("decided-and-nothing-restarted")
+        },
+        Scenario {
+            args: Some(BY_THE_WORD),
+            install: format!("sleep 3; {PIDS}; kill -KILL $P; sleep 30"),
+            ..scenario("waiter-killed-before-the-hand-over")
+        },
+    ];
+    let seen = run_all(&parts, &scenarios);
+    for (sc, seen) in scenarios.iter().zip(&seen) {
+        assert!(
+            seen.ended_by_itself,
+            "{}: the machine was not restarted:\n{}",
+            sc.name, seen.console
+        );
+    }
+    let [before, after, aborted, out_of_memory, stopped, waiter_killed, both_stopped, plainly, decided, waiter_early] =
+        &seen[..]
+    else {
+        unreachable!()
+    };
+    assert!(!before.console.contains("ROOT-UP"), "{}", before.console);
+
+    // the waiting process saw the end and sent the word; the petting one never decided to fall back
+    for (seen, said) in [
+        (before, "the petting process ended by signal 9: restarting"),
+        (after, "the petting process ended by signal 9: restarting"),
+        (aborted, "the petting process ended by signal 6: restarting"),
+        (
+            out_of_memory,
+            "the petting process ended by signal 9: restarting",
+        ),
+        (
+            stopped,
+            "the petting process was stopped by signal 19: a stopped petter holds nothing: restarting",
+        ),
+    ] {
+        seen.restarted_by_the_word_once();
+        assert!(
+            seen.console.contains(said) && !seen.console.contains("falling back at "),
+            "{said}:\n{}",
+            seen.console
+        );
+    }
+    assert!(
+        out_of_memory
+            .console
+            .contains("Out of memory: Killed process"),
+        "{}",
+        out_of_memory.console
+    );
+
+    // the waiting process holds the two handles of a restart and nothing else, is locked and the last to be chosen
+    // out of memory
+    let holds: Vec<&str> = after
+        .console
+        .lines()
+        .filter_map(|l| l.split_once("waiter-holds: ").map(|(_, held)| held))
+        .collect();
+    assert_eq!(
+        holds,
+        ["/dev/kmsg", "/proc/sysrq-trigger"],
+        "{}",
+        after.console
+    );
+    let locked = after
+        .console
+        .lines()
+        .find_map(|l| l.split_once("VmLck:").map(|(_, rest)| rest.trim()));
+    assert!(
+        after.console.contains("waiter-oom: -1000") && locked.is_some_and(|kb| kb != "0 kB"),
+        "locked {locked:?}:\n{}",
+        after.console
+    );
+
+    // with the waiting process gone the petting one falls back itself, by the word
+    for seen in [waiter_killed, both_stopped] {
+        seen.restarted_by_the_word_once();
+        let (_, why) = seen.fell_back();
+        assert!(
+            why.contains("the process that waits for this one has ended"),
+            "{why}\n{}",
+            seen.console
+        );
+    }
+
+    // while the ramdisk is whole the init's own restart follows the waiting process's end and is there before the
+    // petting one's word: a plain restart (README, "The fall back")
+    assert!(
+        waiter_early
+            .console
+            .contains("the petter ended (137): self-reboot now")
+            && waiter_early.console.contains("reboot: Restarting system")
+            && !waiter_early.console.contains("with command")
+            && !waiter_early.console.contains("ROOT-UP"),
+        "{}",
+        waiter_early.console
+    );
+
+    // --fall-back restart: the plain path, without a word
+    assert!(
+        plainly
+            .console
+            .contains("the petting process ended by signal 9: restarting")
+            && plainly.console.contains("sysrq: Resetting")
+            && !plainly.console.contains("with command"),
+        "{}",
+        plainly.console
+    );
+
+    // a decided end is waited out and not worded again; with every way refused, the init's own restart is what is left
+    let console = &decided.console;
+    let at = |said: &str| {
+        console
+            .lines()
+            .find(|l| l.contains(said))
+            .and_then(|l| l.split_once('[')?.1.split_once(']'))
+            .and_then(|(time, _)| time.trim().parse::<f64>().ok())
+            .unwrap_or_else(|| panic!("no timed line {said:?}:\n{console}"))
+    };
+    let waited =
+        "the petting process fell back as decided: waiting 20 s for its restart, no second word";
+    assert_eq!(
+        console.matches("restarting by the word bootloader").count(),
+        1,
+        "{console}"
+    );
+    assert!(
+        at("the petter ended (1): self-reboot now") - at(waited) >= 20.0
+            && !console.contains("with command"),
+        "{console}"
+    );
+}
+
 #[test]
 fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
-    let Some(parts) = parts() else { return };
+    let Some(parts) = parts("lease-petter-handover") else {
+        return;
+    };
     let scenarios = [
         scenario("no-lease"),
         Scenario {
@@ -192,14 +407,14 @@ fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
             renew: renew_until(14),
             ..scenario("taken-late")
         },
+        // a default boot's line: no hard limit, and the fall back carries the word, from the emptied ramdisk after
+        // the hand-over
+        Scenario {
+            args: Some(BY_THE_WORD),
+            ..scenario("by-the-word")
+        },
     ];
-    let seen: Vec<Seen> = std::thread::scope(|s| {
-        let runs: Vec<_> = scenarios
-            .iter()
-            .map(|sc| s.spawn(|| run(&parts, sc)))
-            .collect();
-        runs.into_iter().map(|r| r.join().unwrap()).collect()
-    });
+    let seen = run_all(&parts, &scenarios);
     for (sc, seen) in scenarios.iter().zip(&seen) {
         assert!(
             sc.args.is_some() || seen.console.contains("ROOT-UP"),
@@ -213,7 +428,7 @@ fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
             sc.name, seen.console
         );
     }
-    let [no_lease, quiet, forever, too_far, never_entered, long_install, refused, no_watchdog, unnamed_lease, unnamed_watchdog, unnamed_driver, another_driver, cannot_say, swapped, no_driver, as_surya, renewed_unguarded, taken_late] =
+    let [no_lease, quiet, forever, too_far, never_entered, long_install, refused, no_watchdog, unnamed_lease, unnamed_watchdog, unnamed_driver, another_driver, cannot_say, swapped, no_driver, as_surya, renewed_unguarded, taken_late, by_the_word] =
         &seen[..]
     else {
         unreachable!()
@@ -328,6 +543,20 @@ fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
         as_surya.pets,
         as_surya.console
     );
+
+    // the kernel says which word it was restarted with (kernel/reboot.c, `reboot: Restarting system with command`)
+    let (at, why) = by_the_word.fell_back();
+    assert!(
+        (WINDOW..=WINDOW + 1).contains(&at)
+            && why.contains("no lease was taken")
+            && by_the_word.console.contains("ROOT-UP")
+            && by_the_word
+                .console
+                .contains("lpoco-lease-petter: entered the root"),
+        "by-the-word: {at} {why}\n{}",
+        by_the_word.console
+    );
+    by_the_word.restarted_by_the_word_once();
 
     // a petter that holds its watchdog never writes the word
     for seen in [
@@ -485,8 +714,25 @@ struct Parts {
     work: PathBuf,
 }
 
-/// What the run needs from the host, or none (said) when a part is not there.
-fn parts() -> Option<Parts> {
+/// One test's machines at a time: the host's memory and each run's time limit are shared.
+static MACHINES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Every scenario in its own machine, at once.
+fn run_all(parts: &Parts, scenarios: &[Scenario]) -> Vec<Seen> {
+    let _alone = MACHINES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    std::thread::scope(|s| {
+        let runs: Vec<_> = scenarios
+            .iter()
+            .map(|sc| s.spawn(|| run(parts, sc)))
+            .collect();
+        runs.into_iter().map(|r| r.join().unwrap()).collect()
+    })
+}
+
+/// What the run needs from the host, or none (said) when a part is not there; `work` names this test's folder.
+fn parts(work: &str) -> Option<Parts> {
     let missing = |what: &str| -> Option<Parts> {
         let line = format!("skip lease-petter-handover host {what}: not known yet");
         assert!(
@@ -534,7 +780,7 @@ fn parts() -> Option<Parts> {
         .filter(|w| w.starts_with('/'))
         .map(PathBuf::from)
         .collect();
-    let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("lease-petter-handover");
+    let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(work);
     let _ = std::fs::remove_dir_all(&work);
     Some(Parts {
         kernel,
@@ -612,6 +858,7 @@ fn ramdisk(parts: &Parts, sc: &Scenario, dir: &Path) -> PathBuf {
         tree.join("init"),
         stand_in("init")
             .replace("@SYSFS@", sc.sysfs)
+            .replace("@UNDER@", sc.under)
             .replace("@PETTER_ARGS@", &args)
             .replace("@INSTALL@", &sc.install),
     )
@@ -633,7 +880,9 @@ fn ramdisk(parts: &Parts, sc: &Scenario, dir: &Path) -> PathBuf {
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::copy(library, to).unwrap();
     }
-    for applet in ["sh", "mount", "mkdir", "cut", "echo", "sleep"] {
+    for applet in [
+        "sh", "mount", "mkdir", "cut", "echo", "sleep", "cat", "grep", "pidof", "readlink",
+    ] {
         std::os::unix::fs::symlink("busybox", pushed.join("bin").join(applet)).unwrap();
     }
     let out = dir.join("ramdisk.cpio");

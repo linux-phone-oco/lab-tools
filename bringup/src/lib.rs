@@ -20,6 +20,7 @@ pub mod image;
 pub mod init;
 pub mod initramfs;
 pub mod kernel;
+mod petter;
 pub mod pin;
 pub mod propose;
 pub mod reference;

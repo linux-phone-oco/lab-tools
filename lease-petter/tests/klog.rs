@@ -5,9 +5,10 @@
 //! The stand-in watchdog is /dev/null (1:3, linux Documentation/admin-guide/devices.txt) behind a node named
 //! watchdog0, and a file stands for /dev/kmsg.
 
-use lpoco_lease_petter::klog::{record, Guarding, Stated, LEASE_NOT_READ, PREFIX};
+use lpoco_lease_petter::klog::{record_in, Guarding, Stated, LEASE_NOT_READ, PREFIX, RECORD_MAX};
 use lpoco_lease_petter::phone::Phone;
-use lpoco_lease_petter::Guard;
+use lpoco_lease_petter::way_back::WayBack;
+use lpoco_lease_petter::{FallBack, Guard};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,24 @@ fn guarded() -> Guarding {
 
 fn unguarded(why: &str) -> Guarding {
     Guarding::Unguarded { why: why.into() }
+}
+
+/// The record the petter writes for `line`.
+fn record(line: &str) -> String {
+    let mut buffer = [0; RECORD_MAX];
+    String::from_utf8(record_in(&mut buffer, format_args!("{line}")).to_vec()).unwrap()
+}
+
+/// The kernel takes no longer write: a long line is cut between characters and still ends as a line.
+#[test]
+fn a_record_longer_than_the_kernel_takes_is_cut() {
+    let cut = record(&"é".repeat(RECORD_MAX));
+    assert!(
+        cut.len() <= RECORD_MAX && cut.len() > RECORD_MAX - 3,
+        "{}",
+        cut.len()
+    );
+    assert!(cut.starts_with(PREFIX) && cut.ends_with("é\n"), "{cut}");
 }
 
 #[test]
@@ -102,7 +121,8 @@ fn contract(log: &Path) -> Vec<String> {
 #[test]
 fn a_petter_writes_the_line_at_each_change_of_state() {
     let (sys, node, log) = phone("change");
-    let mut petter = Phone::open(node.clone(), "qcom_wdt".into(), sys.clone(), &log);
+    let way_back = WayBack::open(FallBack::Restart, &log);
+    let mut petter = Phone::open(node.clone(), "qcom_wdt".into(), sys.clone(), way_back);
     let why = format!(
         "not opening the watchdog {}: sysfs says watchdog0, driver not known, device 17c10000.watchdog, identity not known; the driver asked for is qcom_wdt",
         node.display()

@@ -20,7 +20,7 @@ fn a_line_is_read_with_its_one_default() {
             l.limits.hard_s(),
             l.limits.lease_ahead_s()
         ),
-        (180, 900, 120)
+        (180, Some(900), 120)
     );
     assert_eq!(l.root.as_deref(), Some("/mm"));
     assert_eq!(
@@ -32,6 +32,25 @@ fn a_line_is_read_with_its_one_default() {
         line(&args(&format!("{BOUNDS} {PATHS}"))).unwrap().root,
         None
     );
+}
+
+#[test]
+fn the_fall_back_and_the_end_of_a_boot_are_the_lines_to_choose() {
+    use lpoco_lease_petter::FallBack;
+    let plain = line(&args(&format!("{BOUNDS} {PATHS}"))).unwrap();
+    assert_eq!(plain.fall_back, FallBack::Restart);
+    let endless = "--window 300 --hard-limit none --lease-ahead 660 --fall-back bootloader";
+    let l = line(&args(&format!("{endless} {PATHS}"))).unwrap();
+    assert_eq!(l.fall_back, FallBack::Bootloader);
+    assert_eq!(l.limits.hard_s(), None);
+    assert_eq!(lpoco_lease_petter::hard_limit(" 900\n"), Ok(Some(900)));
+    assert_eq!(FallBack::of("bootloader\n"), Ok(FallBack::Bootloader));
+    for wrong in [
+        format!("{BOUNDS} {PATHS} --fall-back recovery"),
+        format!("--window 180 --hard-limit never --lease-ahead 120 {PATHS}"),
+    ] {
+        assert!(line(&args(&wrong)).is_err(), "{wrong}");
+    }
 }
 
 /// `lpoco list` asks every lpoco-* program it finds for its version, and refuses one that gives none.

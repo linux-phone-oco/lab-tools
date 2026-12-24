@@ -12,12 +12,21 @@ contract! {
         ..Input::EMPTY
     };
 
-    HARD_LIMIT: u64 = Input {
+    HARD_LIMIT: String = Input {
         key: "hard_limit",
-        ty: Type::Uint,
-        arg: Some(Arg { value_name: "SECONDS", ..Arg::long("hard-limit") }),
+        ty: Type::String,
+        arg: Some(Arg { value_name: "SECONDS|none", ..Arg::long("hard-limit") }),
         env: Some(Env::new("LEASE_PETTER_HARD_LIMIT")),
-        summary: "Uptime past which no lease holds the boot (required; past the window).",
+        summary: "Uptime past which no lease holds the boot (required; past the window), or none: a default boot has no end of its own.",
+        ..Input::EMPTY
+    };
+
+    FALL_BACK: String = Input {
+        key: "fall_back",
+        ty: Type::String,
+        arg: Some(Arg { value_name: "restart|bootloader", ..Arg::long("fall-back") }),
+        env: Some(Env::new("LEASE_PETTER_FALL_BACK")),
+        summary: "Where the fall back sends the phone: a plain restart (the default), or the bootloader by the word, through reboot(2).",
         ..Input::EMPTY
     };
 
@@ -97,7 +106,7 @@ contract! {
 /// The usage `--help` prints, read from the declaration above.
 pub fn usage() -> String {
     let mut out = String::from(
-        "Usage: lpoco-lease-petter --window SECONDS --hard-limit SECONDS --lease-ahead SECONDS --lease FILE --watchdog DEVICE --watchdog-driver NAME [--root FOLDER] [--beat SECONDS]\n\nPet the watchdog while the window is open or the lease's deadline is ahead; else, or at the hard limit, restart the phone.\nRenew the lease from the host, with N short of --lease-ahead: mkdir -p FOLDER && echo $(( $(cut -d. -f1 /proc/uptime) + N )) > FILE\n(the root's /run is new when its init mounts it, so the folder is made by the write's own command).\n",
+        "Usage: lpoco-lease-petter --window SECONDS --hard-limit SECONDS|none --lease-ahead SECONDS --lease FILE --watchdog DEVICE --watchdog-driver NAME [--root FOLDER] [--beat SECONDS] [--fall-back restart|bootloader]\n\nPet the watchdog while the window is open or the lease's deadline is ahead; else, or at the hard limit where the line has one, restart the phone.\nRenew the lease from the host, with N short of --lease-ahead: mkdir -p FOLDER && echo $(( $(cut -d. -f1 /proc/uptime) + N )) > FILE\n(the root's /run is new when its init mounts it, so the folder is made by the write's own command).\n",
     );
     out.push_str(&format!(
         "A watchdog of another driver, one sysfs cannot name (mount /proc, /sys and /dev before the petter starts) or one that is not there is not opened:\nno watchdog guards the boot, {} and the window ends the boot.\nThe kernel log says which, at every change and once a minute: \"{}: DEVICE DRIVER NODE\" or \"{}: WHY ...\".\n\nArguments:\n",
@@ -131,6 +140,8 @@ pub struct Line {
     pub watchdog: String,
     /// The driver sysfs must name for it.
     pub watchdog_driver: String,
+    /// Where the fall back sends the phone.
+    pub fall_back: crate::FallBack,
 }
 
 impl Line {
@@ -166,8 +177,13 @@ impl Line {
         {
             return Err("--watchdog and --watchdog-driver take no white space".into());
         }
+        let fall_back = match Contract::FALL_BACK.get_from(r) {
+            Some(word) => crate::FallBack::of(&word)?,
+            None => crate::FallBack::Restart,
+        };
         Ok(Line {
-            limits: crate::Limits::new(window, hard, ahead)?,
+            fall_back,
+            limits: crate::Limits::new(window, crate::hard_limit(&hard)?, ahead)?,
             beat_s: Contract::BEAT.get_from(r).unwrap_or(2).max(1),
             lease,
             root: Contract::ROOT.get_from(r),

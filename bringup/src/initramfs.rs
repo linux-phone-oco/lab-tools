@@ -251,18 +251,28 @@ fn resolve<'a>(items: &'a [Item], path: &str) -> Option<&'a Entry> {
     found
 }
 
-/// The /init of `initramfs init` names each `[[boot.start]]` program it starts: a ramdisk that does not hold one as
-/// a file that can be run is refused. With `on_exit = "restart"` its phone would restart at once, again and again.
+/// The /init of `initramfs init` names each `[[boot.start]]` program it starts, and the program it gives the word
+/// `bootloader` through: a ramdisk that does not hold one as a file that can be run is refused. Without a started
+/// program that has `on_exit = "restart"` its phone would restart at once, again and again; without the word's one
+/// it would restart plainly where it should stop in the bootloader.
 fn holds_the_declared_programs(items: &[Item]) -> Result<(), String> {
     let Some(Entry::File { data, .. }) = resolve(items, "/init") else {
         return Ok(());
     };
-    for (entry, program) in start::programs(&String::from_utf8_lossy(data)) {
-        if !matches!(resolve(items, program), Some(Entry::File { mode, .. }) if mode & 0o111 != 0) {
+    let init = String::from_utf8_lossy(data);
+    let runs = |program| matches!(resolve(items, program), Some(Entry::File { mode, .. }) if mode & 0o111 != 0);
+    const HOW: &str = "which is not a file that can be run in this ramdisk (a file line with an execute bit in a declared folder, or a slink that leads to one)";
+    for (entry, program) in start::programs(&init) {
+        if !runs(program) {
             return Err(format!(
-                "[[boot.start]] entry {entry} runs {program}, which is not a file that can be run in this ramdisk (a file line with an execute bit in a declared folder, or a slink that leads to one)"
+                "[[boot.start]] entry {entry} runs {program}, {HOW}"
             ));
         }
+    }
+    if let Some(program) = start::word_program(&init).filter(|program| !runs(program)) {
+        return Err(format!(
+            "[boot] fall_back = \"bootloader\" gives the word through {program}, {HOW}: lpoco-ffs-acm's release has it static"
+        ));
     }
     Ok(())
 }

@@ -7,7 +7,7 @@ holds, and restarts the phone when the host goes quiet. A phone's ramdisk runs i
 ## What it models
 
 A boot is held for its **window** with no lease, then for as long as a watchdog is held and the host keeps a lease
-ahead, and never past the **hard limit** (all in seconds of uptime). Each beat it pets the watchdog; when the rule says
+ahead, and never past the **hard limit** where its line has one (all in seconds of uptime). Each beat it pets the watchdog; when the rule says
 no, it restarts the phone. A lease further ahead than `--lease-ahead` is refused, so a quiet host is followed by the
 fall back within that reach and one beat, whatever it last wrote.
 
@@ -29,8 +29,12 @@ no lease, said once.
 
 ## How to ask it
 
-    lpoco-lease-petter --window SECONDS --hard-limit SECONDS --lease-ahead SECONDS \
-        --lease FILE --watchdog DEVICE --watchdog-driver NAME [--root FOLDER] [--beat SECONDS]
+    lpoco-lease-petter --window SECONDS --hard-limit SECONDS|none --lease-ahead SECONDS \
+        --lease FILE --watchdog DEVICE --watchdog-driver NAME [--root FOLDER] [--beat SECONDS] \
+        [--fall-back restart|bootloader]
+
+`--hard-limit none` is a boot with no end of its own: a default boot, held for as long as its root keeps the lease;
+`--lease-ahead` is then at most 3600 s, so one write does not hold it for good. `--fall-back` defaults to `restart`.
 
 `--window`, `--hard-limit`, `--lease-ahead`, `--lease`, `--watchdog` and `--watchdog-driver` have no default: a line
 without one is refused (exit 2, naming what is missing) before anything is opened or armed. `--beat` defaults to 2.
@@ -41,8 +45,9 @@ With no `--root` it stays where it started. Each option also has an environment 
 The init mounts `/proc`, `/sys` and `/dev` before it starts the petter: the watchdog is asked of sysfs before it is
 opened, and opened through `/proc`.
 
-A petter that ends without the restart must be followed by the init's own, on the same line, so no boot is left with no
-deadman:
+The init follows the petter's end with its own restart, on the same line: the outermost net, for a line the petter
+refuses and for a restart of its own that did not come:
+
 
     ( /bin/lpoco-lease-petter ... ; reboot -f; sleep 5; echo b > /proc/sysrq-trigger ) &
 
@@ -132,6 +137,60 @@ sysrq `s`, a second, sysrq `b`, then reboot(2). No device shutdown: the reason i
 ended because its device shutdown hung in the IPA driver (google-walleye-lab's research
 `walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa`).
 
+`--fall-back bootloader` needs reboot(2) for its word (RESTART2 `bootloader`), so it comes first after the sync: the
+devices are shut down, and where that hangs, a sysrq `b` 20 s later (from a process forked for it before the shutdown;
+said on the kernel log) and the unpetted watchdog's bite still restart the phone, and the word may be lost. **The word
+has not been shown to stop a phone in its bootloader from this program.**
+
+### However the petter ends
+
+The petter is two processes of the one program. It reads its line first (a refused line ends it there, exit 2, before
+anything is opened), then forks: the new process pets, as above; the first one only waits for it. The waiting one holds
+the kernel log and the sysrq trigger and no other file (standard error only where there is no kernel log), opens no
+watchdog, locks its memory, takes the lowest `oom_score_adj` and allocates nothing after the fork. Each watches the
+other, and both restart by the same path, the one above:
+
+- **The petting process ends**, with any status or by any signal, the OOM killer's included, **or is stopped** (it is
+  then killed): the waiting one restarts the phone, by `--fall-back`.
+- **The petting process decided to fall back and no restart came of it** (it ends with status 40, the one of a decided
+  end): the waiting one gives a restart still on its way 20 s, then restarts plainly, without a second word.
+- **The waiting process ends:** the petting one is sent SIGCONT, which also continues it if it is stopped, finds its
+  parent gone and falls back itself, by `--fall-back`.
+
+There is no end of the petting process after which the phone is meant to go on. **Handing the watchdog over to a root's
+own service is not there yet**: when it is, that end gets a status of its own in the decided set (`pair::DECIDED`).
+
+A petting process that ended leaves its watchdog running and unpetted (it never writes the magic close, so `nowayout`
+changes nothing): the bite stays behind every restart here, and the 20 s given to a device shutdown stay under its 30 s.
+
+**What still restarts plainly, without the word, under `--fall-back bootloader`:**
+
+- a refused line, or the waiting process ending, in an init whose `[boot] fall_back` is not `bootloader`: its wrapper
+  knows no word and follows the end at once - while the ramdisk is whole it is there before the petting one's word,
+  and after switch_root its sysrq `b` lands beside that word, which is then mostly lost;
+- both processes killed at once, after switch_root: the init's wrapper, where it still holds the sysrq trigger, or the
+  watchdog's bite;
+- the watchdog's bite and a kernel panic;
+- a kernel without a reboot-mode driver: it restarts plainly, with no error;
+- a device shutdown that hung, ended by the sysrq `b` or the bite.
+
+A restart that loses the word starts the default again, which may fail the same way: a loop, which only what waits for
+the host on the way up can end.
+
+**What only the watchdog's bite ends, so nothing does on an unguarded boot after switch_root:** both processes killed
+at once; the waiting one stopped while the petting one ends; a petting process that stands still without ending or
+being stopped (frozen with its cgroup, or a wait in the kernel).
+
+**With `[boot] fall_back = "bootloader"`** the generated init gives its wrapper the word too (`bringup/README.md`,
+"Where a start that gives up sends the phone") and writes `--fall-back bootloader` on the petter's line: while the
+ramdisk is whole the wrapper restarts through `restart2`, on a refused line or both processes killed as well; after
+switch_root it waits 25 s before its plain restart, so the petting process's word comes first.
+
+**The released binary is pinned before the line is written:** an older petter refuses `--hard-limit none` and
+`--fall-back`, and its init would restart the phone within seconds, again and again - with `[boot] fall_back =
+"bootloader"`, send it to the bootloader at every boot.
+
+
 On surya the watchdog's bite is the last way back and the petter's own restart the main one: one half-alive hang there
 saw the watchdog warn and not reset (surya-lab research `2026-11-18-probe-drop-1358-read`).
 
@@ -141,8 +200,9 @@ The petter ran on walleye as `walleye-petter`, static for arm64: in run 36 it to
 at 7.9 s and held the boot past the 180 s window, then restarted the phone by itself after the renewals stopped
 (google-walleye-lab's research `walleye-proven-4-lease-run-36-the-lease-holds-and-lapses`); runs 38 and 39 booted the
 same image. The hard limit was not reached there. What ran was walleye's build of the source this crate was moved
-from, **not this binary**, and nothing has run **on surya** yet. The tests here hold the rule, and the hand-over in
-QEMU on the host's build where the host has QEMU.
+from, **not this binary**, and nothing has run **on surya** yet. The tests here hold the rule, and the hand-over and
+the ends of the two processes in QEMU on the host's build where the host has QEMU: **CI skips those**, they run on the
+lab host alone (`LEASE_PETTER_HANDOVER=required` makes a skip a failure there).
 
 walleye's move to this crate adds `--lease`, `--watchdog` and `--watchdog-driver` to its init's line: its
 `walleye-petter` had a default for the first two and no third.

@@ -9,7 +9,7 @@
 //! One is written at every change of it, and again once a minute of uptime while it stays. The last of the two in
 //! the log is the truth.
 
-use std::fmt;
+use std::fmt::{self, Write};
 
 /// Where userspace writes to the kernel log.
 pub const KERNEL_LOG: &str = "/dev/kmsg";
@@ -17,6 +17,12 @@ pub const KERNEL_LOG: &str = "/dev/kmsg";
 /// What stands before the text in every record the petter writes: the priority (4, a warning, so the console shows
 /// it; the kernel takes it off the text) and the program.
 pub const PREFIX: &str = "<4>lpoco-lease-petter: ";
+
+/// The priority at the start of [`PREFIX`], which only the kernel log takes.
+pub const PRIORITY: &str = "<4>";
+
+/// The longest record the kernel takes in one write (PRINTKRB_RECORD_MAX): a longer line is cut.
+pub const RECORD_MAX: usize = 1024;
 
 /// The word of the line for a petter that holds its watchdog.
 pub const GUARDED: &str = "GUARDED";
@@ -31,9 +37,36 @@ pub const LEASE_NOT_READ: &str = "the lease is not read";
 /// Seconds of uptime after which a line that has not changed is written again.
 pub const REPEAT_S: u64 = 60;
 
-/// One line as one write to the kernel log.
-pub fn record(line: &str) -> String {
-    format!("{PREFIX}{line}\n")
+/// One line as one write to the kernel log, built in the caller's buffer: nothing is allocated, so it is said also
+/// when nothing can be.
+pub fn record_in<'a>(buffer: &'a mut [u8; RECORD_MAX], line: fmt::Arguments<'_>) -> &'a [u8] {
+    let mut cut = Cut {
+        buffer: &mut buffer[..RECORD_MAX - 1],
+        len: 0,
+    };
+    // a `Cut` takes all it has room for and never fails
+    let _ = cut.write_fmt(format_args!("{PREFIX}{line}"));
+    let len = cut.len;
+    buffer[len] = b'\n';
+    &buffer[..=len]
+}
+
+/// Text written into a buffer as far as it goes, whole characters only.
+struct Cut<'a> {
+    buffer: &'a mut [u8],
+    len: usize,
+}
+
+impl fmt::Write for Cut<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let mut taken = text.len().min(self.buffer.len() - self.len);
+        while !text.is_char_boundary(taken) {
+            taken -= 1;
+        }
+        self.buffer[self.len..self.len + taken].copy_from_slice(&text.as_bytes()[..taken]);
+        self.len += taken;
+        Ok(())
+    }
 }
 
 /// What guards the boot, as the kernel log says it.
