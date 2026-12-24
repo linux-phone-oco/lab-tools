@@ -6,6 +6,7 @@
 
 use crate::way_back::{errno, WayBack, SHUTDOWN_S};
 use std::fmt;
+use std::os::fd::RawFd;
 use std::time::Duration;
 
 /// The exit status of a petting process that fell back as decided and saw no restart come of it.
@@ -159,23 +160,20 @@ impl Petter {
     }
 }
 
-/// The waiting process holds the way back and no other file (standard error stays only where it stands in for a
-/// missing kernel log), its memory is locked and it is the last to be chosen when memory runs out. A part the
-/// kernel refuses is said, and the wait goes on without it.
+/// The waiting process holds the way back and no other file, its memory is locked and it is the last to be chosen
+/// when memory runs out. A part the kernel refuses is said, and the wait goes on without it.
 fn keep_only(way_back: &WayBack) {
-    // SAFETY: close and mlockall take no pointers; this process reads and writes none of these again.
-    unsafe {
-        libc::close(libc::STDIN_FILENO);
-        libc::close(libc::STDOUT_FILENO);
-        if way_back.has_kernel_log() {
-            libc::close(libc::STDERR_FILENO);
-        }
-        if libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) != 0 {
-            let why = errno();
-            way_back.say(format_args!(
-                "the waiting process's memory is not locked: errno {why}"
-            ));
-        }
+    if let Err(why) = close_all_but(way_back.descriptors()) {
+        way_back.say(format_args!(
+            "the waiting process keeps what it was started with: errno {why}"
+        ));
+    }
+    // SAFETY: mlockall takes no pointers.
+    if unsafe { libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) } != 0 {
+        let why = errno();
+        way_back.say(format_args!(
+            "the waiting process's memory is not locked: errno {why}"
+        ));
     }
     // /proc is here now, in the ramdisk; it may not be later
     if let Err(e) = std::fs::write("/proc/self/oom_score_adj", "-1000") {
@@ -183,6 +181,29 @@ fn keep_only(way_back: &WayBack) {
         way_back.say(format_args!(
             "the waiting process may be chosen when memory runs out: errno {why}"
         ));
+    }
+}
+
+/// Close every descriptor but the ones in `kept` (close_range(2)): those the petter opened and those what started
+/// it left. A `None` keeps nothing. The error is the errno.
+fn close_all_but(mut kept: [Option<RawFd>; 2]) -> Result<(), i32> {
+    kept.sort_unstable();
+    let mut from = 0;
+    for fd in kept.into_iter().flatten() {
+        let fd = fd.unsigned_abs();
+        if fd > from {
+            close_range(from, fd - 1)?;
+        }
+        from = fd + 1;
+    }
+    close_range(from, libc::c_uint::MAX)
+}
+
+fn close_range(first: libc::c_uint, last: libc::c_uint) -> Result<(), i32> {
+    // SAFETY: close_range takes no pointers; this process uses none of the descriptors in the range again.
+    match unsafe { libc::syscall(libc::SYS_close_range, first, last, 0) } {
+        0 => Ok(()),
+        _ => Err(errno()),
     }
 }
 

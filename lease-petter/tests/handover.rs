@@ -161,10 +161,14 @@ fn the_petter_restarts_by_the_line_however_it_ends() {
             install: format!("sleep 3; {PIDS}; kill -KILL $C; sleep 30"),
             ..scenario("killed-before-the-hand-over")
         },
-        in_the_root(
-            "killed-after-the-hand-over",
-            &format!("{SAY_THE_WAITER}; kill -KILL $C"),
-        ),
+        // started with a descriptor of its starter's, which the waiting process lets go
+        Scenario {
+            under: "exec 7</dev/null;",
+            ..in_the_root(
+                "killed-after-the-hand-over",
+                &format!("{SAY_THE_WAITER}; kill -KILL $C"),
+            )
+        },
         in_the_root("aborted", "kill -ABRT $C"),
         // the OOM killer's own choice, made sure: the petting process is the likeliest there is, then it is called
         in_the_root(
@@ -196,6 +200,25 @@ fn the_petter_restarts_by_the_line_however_it_ends() {
             install: format!("sleep 3; {PIDS}; kill -KILL $P; sleep 30"),
             ..scenario("waiter-killed-before-the-hand-over")
         },
+        // the petting process is continued before the waiting one asks again, a second after it read of the stop:
+        // then the boot is held by its lease as if nothing had happened
+        in_the_root(
+            "stopped-and-continued",
+            &format!(
+                "kill -STOP $P; kill -STOP $C; kill -CONT $P; /bin/busybox usleep 300000; kill -CONT $C; {}",
+                renew_until(14)
+            ),
+        ),
+        in_the_root(
+            "stopped-and-continued-late",
+            "kill -STOP $P; kill -STOP $C; kill -CONT $P; sleep 2; kill -CONT $C",
+        ),
+        // a shutdown that stops every process, signals each and continues all, the init's wrapper ($W) among them;
+        // the script is PID 1, which kill -1 spares, and it restarts the machine itself when nothing else has
+        in_the_root(
+            "all-stopped-signalled-and-continued",
+            "read -r x x x W x < /proc/$P/stat; kill -STOP -1; kill -TERM $W; kill -TERM $P; kill -TERM $C; kill -CONT -1; sleep 3; pidof lpoco-lease-petter || echo PETTER-GONE > /dev/console; echo b > /proc/sysrq-trigger",
+        ),
     ];
     let seen = run_all(&parts, &scenarios);
     for (sc, seen) in scenarios.iter().zip(&seen) {
@@ -205,11 +228,41 @@ fn the_petter_restarts_by_the_line_however_it_ends() {
             sc.name, seen.console
         );
     }
-    let [before, after, aborted, out_of_memory, stopped, waiter_killed, both_stopped, plainly, decided, waiter_early] =
+    let [before, after, aborted, out_of_memory, stopped, waiter_killed, both_stopped, plainly, decided, waiter_early, spared, stopped_late, all_signalled] =
         &seen[..]
     else {
         unreachable!()
     };
+
+    // a stop gone by the time it is asked again is no end: the petting process goes on, takes the lease and falls
+    // back only when it lapses
+    spared.restarted_by_the_word_once();
+    let (at, why) = spared.fell_back();
+    assert!(
+        at >= 14 && why.contains("lapsed") && !spared.console.contains("the petting process"),
+        "{at} {why}\n{}",
+        spared.console
+    );
+    // one still there a second on is
+    stopped_late.restarted_by_the_word_once();
+    assert!(
+        stopped_late
+            .console
+            .contains("the petting process was stopped by signal 19")
+            && !stopped_late.console.contains("falling back at "),
+        "{}",
+        stopped_late.console
+    );
+    // every process ended by a shutdown: no restart of the petter's, the machine stays up for the shutdown's own
+    assert!(
+        all_signalled.console.contains("PETTER-GONE")
+            && all_signalled.console.contains("sysrq: Resetting")
+            && !all_signalled.console.contains("the petting process")
+            && !all_signalled.console.contains("restarting by the word")
+            && !all_signalled.console.contains("Restarting system"),
+        "{}",
+        all_signalled.console
+    );
     assert!(!before.console.contains("ROOT-UP"), "{}", before.console);
 
     // the waiting process saw the end and sent the word; the petting one never decided to fall back
