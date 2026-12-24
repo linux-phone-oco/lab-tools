@@ -23,6 +23,7 @@ pub mod initsys;
 pub mod kept;
 pub mod layer;
 pub mod mechanism;
+pub mod mounts;
 pub mod namespace;
 pub mod netsys;
 pub mod nfpm;

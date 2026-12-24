@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 /// The package model and its nfpm config are osfact's (osfact::nfpm); what differs per format is the distribution's
 /// `[package]` table (`Format::table`).
 pub use osfact::nfpm::{
-    bootimg_script, firmware_entry, firmware_service, kernel_package, materialize, refuse_overlaps,
-    source_date_epoch, Entry, Item, PackageSpec as Package, Source,
+    bootimg_script, firmware_entry, firmware_read_only, firmware_service, kernel_package,
+    materialize, refuse_overlaps, source_date_epoch, Entry, Item, PackageSpec as Package, Source,
 };
 
 /// The nfpm config of one package in this format: osfact's, with the format's `[package]` table and, for apk, its release.
@@ -172,6 +172,8 @@ pub fn packages(layer: &Layer, format: Format) -> Vec<Package> {
     if firmware == Some(FirmwareKind::Extract) {
         if let Some(entry) = firmware_entry(layer) {
             config.push(entry);
+            // the extractor mounts by its own line, so the devices it would mount are made read-only for it
+            config.extend(firmware_read_only(layer));
             if !needs.iter().any(|n| n == "droid-juicer") {
                 needs.push("droid-juicer".into());
             }
