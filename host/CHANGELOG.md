@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.6...lpoco-host-v0.65.7) - 2026-12-24
+
+### Fixed
+
+- command output that is kept or passed on is never made text lossily ([#915](https://github.com/linux-phone-oco/lab-tools/pull/915))
+
 ## [0.65.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.5...lpoco-host-v0.65.6) - 2026-12-24
 
 ### Fixed

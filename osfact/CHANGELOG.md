@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.61.1...osfact-v0.61.2) - 2026-12-24
+
+### Fixed
+
+- command output that is kept or passed on is never made text lossily ([#915](https://github.com/linux-phone-oco/lab-tools/pull/915))
+
 ## [0.61.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.61.0...osfact-v0.61.1) - 2026-12-23
 
 ### Added
