@@ -104,6 +104,25 @@ fn the_init_passes_with_programs_to_start_after_a_module_or_not_and_both_ends() 
 }
 
 #[test]
+fn the_init_that_enters_a_root_passes() {
+    let d = tmp("root");
+    for console in ["acm", "ffs"] {
+        let text = init_text(
+            &d,
+            console,
+            &format!(
+                "fall_back = \"bootloader\"\n[boot.gadget]\nserial = \"s\"\nproduct = \"P\"\nconsole = \"{console}\"\n\
+                 [[boot.start]]\nrun = [\"/bin/a\"]\non_exit = \"restart\"\n\
+                 [boot.root]\npartlabel = \"it's $HOME\"\next4_label = \"a b\"\npath = \"/m m\"\ncommand = \"/sbin/init\"\nlisten_wait = 1\nport = 9\n"
+            ),
+        );
+        if let Err(e) = shellcheck(&text) {
+            panic!("init with [boot.root], console={console}:\n{e}\n{text}");
+        }
+    }
+}
+
+#[test]
 fn the_files_the_init_reads_pass() {
     let d = tmp("files");
     let o = Command::new(env!("CARGO_BIN_EXE_lpoco-bringup"))

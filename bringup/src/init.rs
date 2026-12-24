@@ -2,9 +2,10 @@
 //! `[boot.gadget]` (serial, product, label, whether RNDIS is offered), its `[[boot.start]]` programs and the
 //! gadget address. Replaces the init files each phone's lab kept for itself (walleye carried about twenty variants).
 
-use crate::boot::{FallBack, Start};
+use crate::boot::Boot;
 use crate::handover;
 use crate::initramfs::{rewrite_net, DEFAULT_NET};
+use crate::root::Root;
 use crate::start;
 use lpoco_manifest::{BootGadget, Console};
 
@@ -82,17 +83,17 @@ const SHELL_ACM: &str = "if [ -c /dev/ttyGS0 ]; then
 fi
 ";
 
-/// The init text for this gadget at 172.16.`net`.1, starting the `[[boot.start]]` programs and, with `hand_over`,
-/// handing over to a root when its shell asks (handover.rs); where it gives up itself, it sends the phone as
-/// `fall_back` says, plainly where none is declared. The address is rewritten in the template first, the device's own
-/// words after, so a serial that looks like an address comes out as written.
-pub fn make(
-    g: &BootGadget,
-    start: &[Start],
-    hand_over: bool,
-    fall_back: Option<FallBack>,
-    net: u8,
-) -> Result<String, String> {
+/// The init text for this gadget at 172.16.`net`.1, as the device's `[boot]` says: it starts the `[[boot.start]]`
+/// programs; with `hand_over` it hands over to a root when its shell asks, and with `[boot.root]` to the root it finds
+/// by itself (handover.rs, root.rs); where it gives up itself, it sends the phone as `fall_back` says, plainly where
+/// none is declared. The address is rewritten in the template first, the device's own words after, so a serial that
+/// looks like an address comes out as written.
+pub fn make(g: &BootGadget, boot: &Boot, net: u8) -> Result<String, String> {
+    let root = boot
+        .root
+        .as_ref()
+        .map(|r| Root::of(r, boot.fall_back, boot.hand_over))
+        .transpose()?;
     let template = if net == DEFAULT_NET {
         TEMPLATE.to_string()
     } else {
@@ -100,7 +101,7 @@ pub fn make(
         String::from_utf8(bytes).map_err(|e| e.to_string())?
     };
     let ffs = g.console == Console::Ffs;
-    let handover = handover::texts(hand_over);
+    let handover = handover::texts(boot.hand_over, root.as_ref())?;
     let shell = if ffs {
         String::new()
     } else {
@@ -115,7 +116,6 @@ pub fn make(
         .replace("@HANDOVER@\n", &handover.setup)
         .replace("@BIND@\n", if ffs { BIND_FFS } else { BIND_ACM })
         .replace("@SHELL@\n", &shell)
-        .replace("@WAIT@\n", handover.end)
         .replace("@RNDIS@\n", if g.rndis { RNDIS } else { "" });
     let (func, name) = if ffs {
         ("ffs.acm", "FFS-ACM")
@@ -131,20 +131,28 @@ pub fn make(
         .replace("@SERIAL@", g.serial.as_str())
         .replace("@MANUFACTURER@", g.manufacturer.as_str())
         .replace("@PRODUCT@", g.product.as_str());
-    let lines = start::lines(start, g.label.as_str(), hand_over, fall_back)?;
+    // an init that enters a root leaves its programs in the emptied ramdisk, as one that hands over when asked
+    let lines = start::lines(
+        &boot.start,
+        g.label.as_str(),
+        boot.hand_over || root.is_some(),
+        boot.fall_back,
+        root.as_ref().map(Root::path),
+    )?;
     fill(
         &text,
         [
             ("@STARTFN@\n", &lines.before_modules),
             ("@INSMOD@", lines.insmod),
             ("@START@\n", &lines.after_modules),
+            ("@WAIT@\n", &handover.end),
         ],
     )
 }
 
 /// The template's marks filled in one pass down the text, in the order they stand: what goes in is never read
 /// again, so a program's argument that looks like a mark comes out as written.
-fn fill(template: &str, marks: [(&str, &str); 3]) -> Result<String, String> {
+fn fill(template: &str, marks: [(&str, &str); 4]) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = template;
     for (mark, value) in marks {

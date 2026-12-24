@@ -38,6 +38,10 @@ port, whatever was found; 64 a wrong line, and `--help`. `--wait` and `--listen-
   pass it.
 - Without `--restart`, the word over the port (the lab machine's "stay") is exit 5, not the verdict: an init enters a
   root on 0 alone, and goes to the bootloader on every other status.
+- Before it mounts the node an init sets it read-only itself and reads that back (`blockdev --setro`, `--getro`), and
+  only then mounts `ro,noload`: `ro,noload` alone can still write, since ext4 cleans up orphan inodes on a read-only
+  mount unless the block device itself is read-only (measured by lab-tools), and a `--setro` after the mount is too
+  late. That this program set the node read-only is not leant on (`bringup/README.md`, "Entering the root of ours").
 - A read that hangs in the kernel is not ended by this program: it answers `unread` after its wait, and only the
   unpetted watchdog ends what stays stuck.
 - With `--port` and `--word` an answer of the word on the port ends the wait; the port says nothing but the line and

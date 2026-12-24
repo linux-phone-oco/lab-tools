@@ -24,5 +24,6 @@ mod petter;
 pub mod pin;
 pub mod propose;
 pub mod reference;
+mod root;
 mod start;
 pub mod swap;

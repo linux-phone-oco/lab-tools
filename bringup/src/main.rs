@@ -229,16 +229,10 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
         Verb::Init => {
             let net = net_of(r)?;
             let boot = lpoco_bringup::boot::read(Path::new(&device))?;
-            let gadget = boot.gadget.ok_or_else(|| {
+            let gadget = boot.gadget.as_ref().ok_or_else(|| {
                 format!("{device}: no [boot.gadget] table (serial and product say how the phone names itself on the cable)")
             })?;
-            let text = lpoco_bringup::init::make(
-                &gadget,
-                &boot.start,
-                boot.hand_over,
-                boot.fall_back,
-                net,
-            )?;
+            let text = lpoco_bringup::init::make(gadget, &boot, net)?;
             match Contract::OUT.get_from(r) {
                 None => print!("{text}"),
                 Some(out) => {

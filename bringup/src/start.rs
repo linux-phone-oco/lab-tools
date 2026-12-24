@@ -1,7 +1,7 @@
 //! The `[[boot.start]]` lines of the bring-up init: each program of the device's manifest started in the
 //! background, and what its entry says done when it ends. The init knows nothing of what a program is for, but
-//! for the petter's fall back (petter.rs). Every decision is made here: init.sh only holds the places the lines
-//! go to.
+//! for the petter's fall back and root (petter.rs). Every decision is made here: init.sh only holds the places the
+//! lines go to.
 
 use crate::boot::{FallBack, OnExit, Start};
 use crate::petter;
@@ -16,7 +16,7 @@ const INSMOD_THEN_START: &str =
 const RUNS: &str = "# boot.start entry ";
 
 /// The program of the ramdisk that gives reboot(2) the word `bootloader` (lpoco-ffs-acm's restart2).
-const RESTART2: &str = "/bin/restart2";
+pub(crate) const RESTART2: &str = "/bin/restart2";
 
 /// The comment of an init with `[boot] fall_back = "bootloader"`, the program after these words: `initramfs build`
 /// reads it from the /init it packs, to refuse a ramdisk that lacks the program.
@@ -25,7 +25,7 @@ const BY_THE_WORD: &str = "# [boot] fall_back: the word bootloader is given by "
 /// Seconds a restart by the word is given before the wrapper's plain one: longer than the petter's way to the word,
 /// a second after its sync and then 20 for the device shutdown (lease-petter's way_back.rs, SHUTDOWN_S), and short
 /// of the watchdog's bite (qcom_wdt's 30).
-const WORD_WAIT_S: u32 = 25;
+pub(crate) const WORD_WAIT_S: u32 = 25;
 
 /// The program an init of ours gives the word through; none where its fall back is a plain restart.
 pub(crate) fn word_program(init: &str) -> Option<&str> {
@@ -50,18 +50,21 @@ pub(crate) struct Lines {
 
 /// The lines for these entries; `label` starts the init's log lines. With no entry the init is as without them.
 /// With `hand_over` a restart's line also works after the init has handed over. With `fall_back` = bootloader a
-/// restart is by that word, and the init says so for `initramfs build`, whatever it starts.
+/// restart is by that word, and the init says so for `initramfs build`, whatever it starts. `root` is where
+/// `[boot.root]` mounts its root, which a petter's line has to say.
 pub(crate) fn lines(
     start: &[Start],
     label: &str,
     hand_over: bool,
     fall_back: Option<FallBack>,
+    root: Option<&str>,
 ) -> Result<Lines, String> {
     let mut functions = String::new();
     let mut cases = String::new();
     let mut after_modules = String::new();
     for (n, entry) in (1..).zip(start) {
-        let run = run_lines(n, entry, label, hand_over, fall_back)?;
+        let added = petter::added_words(n, entry, fall_back, root)?;
+        let run = run_lines(n, entry, added, label, hand_over, fall_back)?;
         match &entry.after {
             None => after_modules.push_str(&format!("{}\n", run.join("\n"))),
             Some(module) => {
@@ -124,6 +127,7 @@ pub(crate) fn lines(
 fn run_lines(
     n: i32,
     entry: &Start,
+    added: &[&str],
     label: &str,
     hand_over: bool,
     fall_back: Option<FallBack>,
@@ -139,7 +143,7 @@ fn run_lines(
         .words()
         .iter()
         .map(String::as_str)
-        .chain(petter::added_words(n, entry, fall_back)?.iter().copied())
+        .chain(added.iter().copied())
         .map(word)
         .collect::<Result<Vec<_>, _>>()?
         .join(" ");

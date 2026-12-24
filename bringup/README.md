@@ -53,6 +53,49 @@ shutdown ends both of the petter's processes, and no word comes of it (`tests/ha
 A hand-over that is refused or fails restarts nothing, with or without the word: the init stays (below). Where its
 `mount --move` fails it stays with its services ended, and the petter's lease or window ends that boot.
 
+## Entering the root of ours (`[boot.root]`)
+
+A default boot has no one to ask it for a hand-over: with `[boot.root]` the init enters the root on a partition by
+itself. Every key is required:
+
+    [boot]
+    fall_back = "bootloader"       # required: where no root is entered, the word
+
+    [boot.root]
+    partlabel = "userdata"         # the partition's name in its table (GPT)
+    ext4_label = "lpoco-root"      # the volume label a whole root of ours has
+    path = "/mm"                   # where it is mounted and entered; a petter's --root says the same
+    command = "/sbin/init"         # the root's PID 1
+    listen_wait = 45               # seconds the finder serves its line and takes the word
+    port = 9003                    # the TCP port it does so on
+
+After the gadget and the network are up, and never anything optional before them:
+
+1. `/bin/lpoco-root-finder --partition PARTLABEL --label EXT4_LABEL --port PORT --listen-for LISTEN_WAIT --word
+   bootloader` (`root-finder/README.md`). Only its status 0 goes on: a whole root of ours.
+2. On the node it names: `blockdev --setro`, then `blockdev --getro` must answer 1.
+3. Only then `mount -t ext4 -o ro,noload`, and a tmpfs overlay over it at `path`.
+4. The hand-over to `command`, with the checks and moves of the section below.
+
+Any other status, any step that fails: nothing further is mounted, and the word (`/bin/restart2`, and 25 s later the
+sysrq restart, without the word, where that has not restarted the phone).
+
+**The order is the point.** `ro,noload` alone can still write: ext4 cleans up orphan inodes on a read-only mount unless
+the block device itself is read-only (measured by lab-tools). Setting it after the mount is too late: the writes go
+out all the same, with a warning in the kernel log. The finder sets its node read-only too; the init does not lean on
+that.
+
+**What is written while the root runs** goes to the tmpfs over it and is gone at the next start. A tmpfs holds up to
+half of RAM (its default; there is no key to say more): a full one fails the writes in the root, and harms no storage.
+
+**What the device brings:** `/bin/lpoco-root-finder` (that package's release has it static) and `/bin/restart2` in the
+ramdisk, which `initramfs build` checks; a busybox with `blockdev`, `mount`, `switch_root`, `chroot`, `mountpoint`,
+`stat` and `readlink`; and, in its `/modules.list`, `overlay` and `ext4` where its kernel has them as modules - the
+build does not check modules. A petter on the boot pets while the finder waits (up to 20 s for the partition, then
+`listen_wait`): its `--window` is longer than that and the hand-over, after which the root renews the lease.
+
+`[boot] hand_over` is not said beside it: the init answers no shell's `switch_root`.
+
 ## Handing over to a root (`[boot] hand_over = true`)
 
 busybox's `switch_root` works only as PID 1, and PID 1 of the bring-up image is its init. So the image's
@@ -92,6 +135,11 @@ whatever `[boot] fall_back` says.
 
 ## Proofs in QEMU
 
+`tests/root_qemu.rs` boots a `[boot.root]` init with the finder and a disk whose `userdata` partition holds a root:
+entered over an overlay, or the word for another label, for the word on the port and for a root written to; and with
+orphan inodes and a dirty journal on the disk, its bytes are the same after the boot - and differ with the read-only
+step taken out or moved behind the mount.
+
 `tests/handover_qemu.rs` boots a `hand_over` init with lpoco-lease-petter, asks it for roots that cannot be started
 and hands over to one that can, then holds the lease from the root, lets it go, runs into the hard limit and kills
 the petter - by the word too.
@@ -100,4 +148,5 @@ the petter - by the word too.
 no busybox at `~/Projects/walleye-build/busybox-x86_64` (or `BUSYBOX_X86_64`), so they skip and say so - the programs
 running over the mounts and the restart are proven on the lab host only. `BRINGUP_INIT_QEMU=required` makes a skip a
 failure. The text of the init, and the refusal of a ramdisk without a declared program, are tested everywhere
-(`tests/start.rs`, `tests/fall_back.rs`).
+(`tests/start.rs`, `tests/fall_back.rs`); so are the refusals of `[boot.root]` and its steps with stand-ins
+(`tests/root.rs`).

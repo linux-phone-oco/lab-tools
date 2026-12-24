@@ -1,0 +1,327 @@
+//! `[boot.root]`: a default boot enters the root of ours on a partition - found by lpoco-root-finder, set read-only,
+//! mounted `ro,noload` under a tmpfs overlay - and where anything says no, goes to the bootloader by the word. Held
+//! here, everywhere: what is refused, and the init's own steps run with stand-ins. The bytes of the partition, and
+//! the entry itself, are tests/root_qemu.rs.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const DEVICE: &str = include_str!("fixtures/start/device.toml");
+
+const KEYS: [(&str, &str); 6] = [
+    ("partlabel", "\"userdata\""),
+    ("ext4_label", "\"lpoco-root\""),
+    ("path", "\"/mm\""),
+    ("command", "\"/sbin/init\""),
+    ("listen_wait", "45"),
+    ("port", "9003"),
+];
+
+/// `[boot.root]`, `key` given `value` instead of its own; no value leaves it out.
+fn table(changed: &[(&str, Option<&str>)]) -> String {
+    let mut table = String::from("\n[boot.root]\n");
+    for (key, value) in KEYS {
+        match changed.iter().find(|(k, _)| *k == key) {
+            Some((_, Some(value))) => table.push_str(&format!("{key} = {value}\n")),
+            Some((_, None)) => {}
+            None => table.push_str(&format!("{key} = {value}\n")),
+        }
+    }
+    table
+}
+
+/// The fixture's device without its `[[boot.start]]`, with these lines in `[boot]` and these tables after it.
+fn device(boot_lines: &str, tables: &str) -> String {
+    let base = DEVICE.split_once("\n[[boot.start]]").expect("the table").0;
+    let with = base.replace("\n[boot]\n", &format!("\n[boot]\n{boot_lines}"));
+    format!("{with}{tables}")
+}
+
+const BY_THE_WORD: &str = "fall_back = \"bootloader\"\n";
+
+fn folder(name: &str) -> PathBuf {
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("root-{name}"));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn run_init(d: &Path, device: &str) -> Output {
+    fs::write(d.join("device.toml"), device).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_lpoco-bringup"))
+        .args(["initramfs", "init", "--device"])
+        .arg(d.join("device.toml"))
+        .output()
+        .unwrap()
+}
+
+fn init(name: &str, device: &str) -> String {
+    let o = run_init(&folder(name), device);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8(o.stdout).unwrap()
+}
+
+fn refused(name: &str, device: &str, said: &str) {
+    let o = run_init(&folder(name), device);
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "{name} was accepted");
+    assert!(e.contains(said), "{name}: {e}");
+}
+
+#[test]
+fn a_root_is_declared_only_with_the_fall_back_by_the_word() {
+    let needs = "[boot.root] needs [boot] fall_back = \"bootloader\"";
+    refused("no-fall-back", &device("", &table(&[])), needs);
+    refused(
+        "plain",
+        &device("fall_back = \"restart\"\n", &table(&[])),
+        needs,
+    );
+    init("accepted", &device(BY_THE_WORD, &table(&[])));
+    // the init hands over by itself: the shell's ask, which [boot] hand_over serves, would never be answered
+    refused(
+        "with-hand-over",
+        &device(&format!("hand_over = true\n{BY_THE_WORD}"), &table(&[])),
+        "[boot] hand_over",
+    );
+}
+
+#[test]
+fn a_root_the_init_could_not_use_is_refused_naming_the_key() {
+    for (n, (key, value, said)) in [
+        ("partlabel", Some("\"\""), "partlabel"),
+        ("partlabel", Some("\"a\\nb\""), "partlabel"),
+        ("ext4_label", Some("\"\""), "ext4_label"),
+        ("ext4_label", Some("\"seventeen-bytes-x\""), "ext4_label"),
+        ("path", Some("\"mm\""), "path"),
+        ("path", Some("\"/\""), "path"),
+        ("path", Some("\"/mm/../proc\""), "path"),
+        ("path", Some("\"/proc/x\""), "path"),
+        ("path", Some("\"/run/root\""), "path"),
+        ("command", Some("\"sbin/init\""), "command"),
+        ("listen_wait", Some("3601"), "listen_wait"),
+        ("port", Some("0"), "port"),
+        ("port", Some("65536"), "port"),
+        ("partlabel", None, "partlabel"),
+        ("ext4_label", None, "ext4_label"),
+        ("path", None, "path"),
+        ("command", None, "command"),
+        ("listen_wait", None, "listen_wait"),
+        ("port", None, "port"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let tables = table(&[(key, value)]);
+        refused(&format!("bad-{n}"), &device(BY_THE_WORD, &tables), said);
+    }
+    refused(
+        "a-word-key",
+        &device(BY_THE_WORD, &format!("{}word = \"stay\"\n", table(&[]))),
+        "word",
+    );
+}
+
+#[test]
+fn the_petters_root_is_the_roots_path_or_the_device_is_refused() {
+    let with = |said: &str| {
+        device(
+            BY_THE_WORD,
+            &format!(
+                "\n[[boot.start]]\nrun = [\"/bin/lpoco-lease-petter\", \"--window\", \"300\"{said}]\non_exit = \"restart\"\n{}",
+                table(&[])
+            ),
+        )
+    };
+    for (name, said) in [
+        ("two-words", ", \"--root\", \"/mm\""),
+        ("one-word", ", \"--root=/mm\""),
+    ] {
+        init(name, &with(said));
+    }
+    for (name, said) in [
+        ("no-root", ""),
+        ("another", ", \"--root\", \"/other\""),
+        ("the-last-counts", ", \"--root\", \"/mm\", \"--root=/x\""),
+    ] {
+        refused(name, &with(said), "--root /mm");
+    }
+}
+
+#[test]
+fn the_root_is_entered_once_the_gadget_and_the_network_are_up_and_that_is_the_inits_end() {
+    let s = init("order", &device(BY_THE_WORD, &table(&[])));
+    let at = |part: &str| {
+        s.find(part)
+            .unwrap_or_else(|| panic!("missing {part}:\n{s}"))
+    };
+    assert!(at("echo \"$UDC\" > $G/UDC") < at("telnetd -l /bin/sh"));
+    assert!(at("udhcpd -S") < at("\nroot_enter\n"));
+    assert!(at("telnetd -l /bin/sh") < at("\nroot_enter\n"));
+    // the steps are functions defined after the network too: nothing of the root is run before it
+    assert!(at("telnetd -l /bin/sh") < at("/bin/lpoco-root-finder --partition"));
+    assert!(s.ends_with("\nroot_enter\n"), "{s}");
+    // the hand-over's check of the root is there, the shell's ask is not
+    assert!(
+        s.contains("<<'HANDOVER_PROBE'") && !s.contains("<<'HANDOVER_ASK'"),
+        "{s}"
+    );
+}
+
+/// The init's root steps run here: the finder is a stand-in that says `line` and ends `status`, and of the steps the
+/// one named `fails` fails. What was done, in order.
+fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
+    let s = init(&format!("{name}-init"), &device(BY_THE_WORD, &table(&[])));
+    let script = &s[s.find("root_give_up() {").expect("the root's steps")..];
+    let d = folder(name);
+    let calls = d.join("calls");
+    let program = |at: &str, body: &str| {
+        let p = d.join(at);
+        fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p.to_str().unwrap().to_string()
+    };
+    let log = calls.to_str().unwrap();
+    let finder = program(
+        "finder",
+        &format!("echo \"finder $*\" >> '{log}'\nprintf '%s\\n' '{line}'\nexit {status}"),
+    );
+    let restart2 = program("restart2", &format!("echo \"restart2 $*\" >> '{log}'"));
+    let script = script
+        .replace("/bin/lpoco-root-finder", &finder)
+        .replace("/bin/restart2", &restart2)
+        .replace("/proc/sysrq-trigger", d.join("sysrq").to_str().unwrap());
+    let stand_ins = format!(
+        "say() {{ :; }}\n\
+         blockdev() {{ echo \"blockdev $*\" >> '{log}'; case $1 in --setro) [ '{fails}' != setro ] ;; --getro) if [ '{fails}' = getro ]; then echo 0; else echo 1; fi ;; esac; }}\n\
+         mount() {{ echo \"mount $*\" >> '{log}'; [ \"$2\" != '{fails}' ]; }}\n\
+         mkdir() {{ :; }}\n\
+         handover() {{ echo \"handover $*\" >> '{log}'; [ '{fails}' = handover ] || exit 0; }}\n\
+         sleep() {{ wait; echo \"sleep $1\" >> '{log}'; [ \"$1\" != 3600 ] || exit 0; }}\n\
+         reboot() {{ echo \"reboot $*\" >> '{log}'; }}\n"
+    );
+    let o = Command::new("sh")
+        .args(["-c", &format!("{stand_ins}{script}")])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{script}\n{o:?}");
+    fs::read_to_string(calls)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+const FOUND: &str = r#"{"partition":"userdata","verdict":"root","device":"vda1","sectors":null}"#;
+
+const ASKED: &str =
+    "finder --partition userdata --label lpoco-root --port 9003 --listen-for 45 --word bootloader";
+
+const ENTERED: [&str; 7] = [
+    ASKED,
+    "blockdev --setro /dev/vda1",
+    "blockdev --getro /dev/vda1",
+    "mount -t ext4 -o ro,noload /dev/vda1 /run/root/lower",
+    "mount -t tmpfs tmpfs /run/root/over",
+    "mount -t overlay -o lowerdir=/run/root/lower,upperdir=/run/root/over/upper,workdir=/run/root/over/work overlay /mm",
+    "handover /mm /sbin/init",
+];
+
+const GIVEN_UP: [&str; 3] = ["restart2 --command bootloader", "sleep 25", "sleep 1"];
+
+#[test]
+fn the_node_is_read_only_and_asked_back_before_it_is_mounted_and_then_the_overlay_is_handed_over() {
+    assert_eq!(steps("entered", 0, FOUND, "nothing"), ENTERED);
+}
+
+#[test]
+fn any_step_that_fails_leaves_the_rest_undone_and_gives_the_word() {
+    // the step that fails is the last done of ENTERED, then the word
+    for (fails, done) in [
+        ("setro", 2),
+        ("getro", 3),
+        ("ext4", 4),
+        ("tmpfs", 5),
+        ("overlay", 6),
+        ("handover", 7),
+    ] {
+        let did = steps(&format!("fails-{fails}"), 0, FOUND, fails);
+        let mut want: Vec<&str> = ENTERED[..done].to_vec();
+        want.extend(GIVEN_UP);
+        assert_eq!(did[..want.len()], want, "{fails}: {did:?}");
+        assert!(did.contains(&"reboot -f".to_string()), "{fails}: {did:?}");
+    }
+}
+
+#[test]
+fn a_finder_that_does_not_say_root_has_nothing_mounted_and_the_word_given() {
+    // no root, unread, unclean, the restart that did not happen, the word over the port, a wrong line
+    for status in [1, 2, 3, 4, 5, 64] {
+        let did = steps(&format!("status-{status}"), status, FOUND, "nothing");
+        let mut want = vec![ASKED];
+        want.extend(GIVEN_UP);
+        assert_eq!(did[..want.len()], want, "{status}: {did:?}");
+    }
+    // a status of 0 with no node in its line, or one that is no name of a node
+    for (name, line) in [
+        (
+            "no-node",
+            r#"{"partition":"userdata","verdict":"no-root","reason":"no-partition"}"#,
+        ),
+        (
+            "a-path",
+            r#"{"partition":"userdata","verdict":"root","device":"../zero","sectors":null}"#,
+        ),
+    ] {
+        let did = steps(name, 0, line, "nothing");
+        let mut want = vec![ASKED];
+        want.extend(GIVEN_UP);
+        assert_eq!(did[..want.len()], want, "{name}: {did:?}");
+    }
+}
+
+#[test]
+fn a_ramdisk_without_the_finder_or_restart2_is_refused() {
+    let d = folder("packed");
+    let o = run_init(&d, &device(BY_THE_WORD, &table(&[])));
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    fs::write(d.join("init"), o.stdout).unwrap();
+    fs::write(d.join("program"), "a program").unwrap();
+    let file = |to: &str| format!("file {to} program 755 0 0\n");
+    let all = [
+        file("/bin/busybox"),
+        file("/bin/restart2"),
+        file("/bin/lpoco-root-finder"),
+    ];
+    let pack = |lines: &[String]| {
+        fs::write(
+            d.join("spec"),
+            format!(
+                "dir /bin 755 0 0\nfile /init init 755 0 0\n{}",
+                lines.concat()
+            ),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_lpoco-bringup"))
+            .args(["initramfs", "build", "--spec", "spec", "--out", "ramdisk"])
+            .current_dir(&d)
+            .output()
+            .unwrap()
+    };
+    let o = pack(&all);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    for (without, name) in [
+        (0, "/bin/busybox"),
+        (1, "/bin/restart2"),
+        (2, "/bin/lpoco-root-finder"),
+    ] {
+        let mut lines = all.to_vec();
+        lines.remove(without);
+        let o = pack(&lines);
+        let e = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success(), "packed without {name}");
+        assert!(e.contains(name), "{e}");
+    }
+}

@@ -214,7 +214,12 @@ fn an_ask_no_init_answers_and_one_that_is_no_ask_end_with_a_word_of_why() {
 fn probe(name: &str, reference: &Path, command: &Path) -> (bool, String) {
     let d = folder(&format!("probe-{name}"));
     let script = d.join("probe");
-    fs::write(&script, written(&declared("probe-init"), "HANDOVER_PROBE")).unwrap();
+    // a folder of its own: the tests that probe run at once
+    fs::write(
+        &script,
+        written(&declared(&format!("probe-init-{name}")), "HANDOVER_PROBE"),
+    )
+    .unwrap();
     let o = Command::new("sh")
         .arg(&script)
         .arg("env")

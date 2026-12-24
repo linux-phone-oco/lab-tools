@@ -5,7 +5,7 @@
 //! bringup-cpio-matches-gen-init-cpio, tests/initramfs.rs): inode numbers from 721 in spec order, every
 //! time 0, the trailer padded to 512. The spec lines are gen_init_cpio's own: dir, nod, file, slink.
 
-use crate::start;
+use crate::{root, start};
 use std::collections::VecDeque;
 use std::fs;
 use std::io::Write;
@@ -273,6 +273,9 @@ fn holds_the_declared_programs(items: &[Item]) -> Result<(), String> {
         return Err(format!(
             "[boot] fall_back = \"bootloader\" gives the word through {program}, {HOW}: lpoco-ffs-acm's release has it static"
         ));
+    }
+    if let Some(program) = root::programs(&init).find(|program| !runs(program)) {
+        return Err(format!("[boot.root]: the init runs {program}, {HOW}"));
     }
     Ok(())
 }
