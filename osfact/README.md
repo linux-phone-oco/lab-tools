@@ -128,3 +128,8 @@ else with them: `lpoco bringup initramfs init` writes the lines (the repository 
 
 `[boot] hand_over = true` is read the same way: the bring-up init then hands over to a full root when its shell says
 `switch_root ROOT COMMAND` (`bringup/README.md`, "Handing over to a root").
+
+`[boot] fall_back`, `restart` or `bootloader`, is read the same way: where a start that gives up sends the phone.
+Not declared, it is a plain restart. With `bootloader` the bring-up image gives that word to the reboot, so a default
+boot that failed stops in the bootloader and is not started again (`bringup/README.md`, "Where a start that gives up
+sends the phone").

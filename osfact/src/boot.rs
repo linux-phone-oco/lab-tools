@@ -57,6 +57,9 @@ pub struct Boot {
     /// hand over (osfact reads it only)
     #[serde(default)]
     pub hand_over: bool,
+    /// Where the bring-up image sends the phone when a start gives up: `restart`, as when not declared, or
+    /// `bootloader` by that word, so a default boot that failed is not started again in a circle (osfact reads it only)
+    pub fall_back: Option<FallBack>,
     /// Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)
     pub device_wait: Option<u32>,
     /// Seconds the phone takes to come back to its known-good system after a try
@@ -68,6 +71,16 @@ pub struct Boot {
 
 fn default_format() -> String {
     AndroidBootimg::NAME.to_string()
+}
+
+/// `[boot] fall_back`: the restart a start that gives up makes.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FallBack {
+    /// a plain restart: the bootloader starts what it starts
+    Restart,
+    /// reboot(2) RESTART2 with the word `bootloader`: the phone stops in its bootloader
+    Bootloader,
 }
 
 /// `[boot.to_bootloader]`: the helper (an `[images.NAME]` with a sha256) the lab pushes to the phone at `to`, and `run`,
