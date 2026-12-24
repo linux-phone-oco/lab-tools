@@ -7,7 +7,8 @@ description = "The device lab for Linux phones: reach a phone, try a kernel, tes
 license = "0BSD"
 
 [dependencies]
-ideal-agent = { git = "https://github.com/grenudi/ideal-agent", rev = "5967ea8101f9b502ec2c2dd3bf47b64a5ba90c8d" }
+# the guard reads command lines with ideal-agent's reader crate alone; a later tag is asked of orchestration (rhizoid)
+shell-reader = { git = "https://github.com/grenudi/ideal-agent", tag = "v0.3.142", package = "shell-reader" }
 hound = "3"
 tone = { package = "lpoco-tone", path = "../tone" }
 lpoco-host = { path = "../host" }

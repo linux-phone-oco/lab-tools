@@ -288,6 +288,10 @@ outside devlab is refused when it is tried, not remembered: a Bash command that 
 scp, sftp, rsync or sshpass exits 2, saying why. So does raw `fastboot` with any verb but `devices`, `getvar` and
 `help` (and `-w` or `--set-active` with any): it would change whichever phone it reaches. It needs no manifest.
 
+A line is read by the shell's grammar (ideal-agent's `shell-reader` crate). One it cannot read - a syntax error,
+a form the grammar does not take, one nested too deep, one not judged within 8 s - exits 2 as well, naming the
+line: what it would run is not known, and it is never let by. So does an event of the hook that cannot be read.
+
 The ways every project shares - no git push to main, no Python, the practices and the inbox at every
 session start - are the hooks of the ideal-agent plugin (https://github.com/grenudi/ideal-agent), installed
 on the lab since 2026-11-17; devlab keeps only what is its phone's.

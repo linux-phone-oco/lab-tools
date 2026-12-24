@@ -5,36 +5,88 @@
 //!
 //! What is refused, in a Bash command (each simple command of it, `sh -c` and `$(...)` included):
 //! `ssh`, `scp`, `sftp`, `rsync`, `sshpass` to a phone's address - the phone is changed through devlab, which
-//! holds it for each change. A phone's addresses are the ones devlab has met: every manifest it loaded
-//! leaves them in its state (STATE/CODENAME/addresses), with the Wi-Fi address it learned.
+//! holds it for each change - and `fastboot` that does more than read. A phone's addresses are the ones devlab
+//! has met: every manifest it loaded leaves them in its state (STATE/CODENAME/addresses), with the Wi-Fi
+//! address it learned. A line that cannot be read, or is not judged in time, is refused too.
 //!
 //! The ways every project shares - no git push to main, no Python, the practices and the inbox at the
 //! start of a session - are the ideal-agent plugin's hooks (grenudi/ideal-agent), installed on the lab
 //! since 2026-11-17; devlab keeps only what is its phone's.
 
 use anyhow::Result;
-use ideal_agent::shell::{simple_commands, unwrapped};
+use shell_reader::{fish, read, unwrapped, Simple, Unread};
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 /// The address postmarketOS gives a phone on USB networking, known before any manifest is loaded.
 const USB_NET: &str = "172.16.42.1";
 
+/// How long one call may be judged: the hook is given 10 s (README), and one that runs out of its time lets the
+/// command by.
+const HOOK_PATIENCE: Duration = Duration::from_secs(8);
+
 pub fn tool() -> Result<()> {
-    let mut input = String::new();
-    std::io::stdin().read_to_string(&mut input)?;
-    let event: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
-    if event["tool_name"].as_str() != Some("Bash") {
-        return Ok(());
-    }
-    let command = event["tool_input"]["command"].as_str().unwrap_or_default();
-    let phones = phone_addresses(&state_root());
-    if let Some(why) = refused(command, &phones) {
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input)?;
+    if let Some(why) = refused_event(&input, phone_addresses(&state_root())) {
         eprintln!("devlab guard: {why}");
         std::process::exit(2);
     }
     Ok(())
+}
+
+/// Why the call the hook's event tells of is refused, if it is; an event that cannot be read is.
+fn refused_event(event: &[u8], phones: BTreeSet<String>) -> Option<String> {
+    let event: serde_json::Value = match serde_json::from_slice(event) {
+        Ok(event) => event,
+        Err(e) => {
+            return Some(format!(
+                "this command is refused: the guard cannot read the hook's event ({e}), so it cannot tell what \
+                 would run."
+            ))
+        }
+    };
+    if event["tool_name"].as_str() != Some("Bash") {
+        return None;
+    }
+    let command = event["tool_input"]["command"].as_str().unwrap_or_default();
+    let judge = {
+        let command = command.to_string();
+        move || refused(&command, &phones)
+    };
+    judged(HOOK_PATIENCE, command, judge)
+}
+
+/// What `judge` says of the line, or a refusal of it: a judging that does not end, or crashes, has no verdict,
+/// and Claude Code lets by all but exit 2.
+fn judged(
+    patience: Duration,
+    command: &str,
+    judge: impl FnOnce() -> Option<String> + Send + 'static,
+) -> Option<String> {
+    let (answer, answered) = mpsc::channel();
+    // a thread that cannot start drops its sender: the same as one that crashed
+    let _ = std::thread::Builder::new().spawn(move || answer.send(judge()));
+    answered.recv_timeout(patience).unwrap_or_else(|none| {
+        let why = match none {
+            RecvTimeoutError::Timeout => Unread::Slow,
+            RecvTimeoutError::Disconnected => Unread::Failed,
+        };
+        Some(unread(command, why))
+    })
+}
+
+/// The refusal of a line that is not read, named by its first words.
+fn unread(line: &str, why: Unread) -> String {
+    let words: Vec<&str> = line.split_whitespace().take(6).collect();
+    let first: String = words.join(" ").chars().take(60).collect();
+    format!(
+        "the line that begins `{first}` is refused: the guard cannot read it, so it cannot tell what it would run \
+         - {why}. Split it into simpler commands."
+    )
 }
 
 fn state_root() -> PathBuf {
@@ -54,46 +106,157 @@ pub fn phone_addresses(root: &Path) -> BTreeSet<String> {
     all
 }
 
-/// Why this command is refused, if it is.
+/// Why this command is refused, if it is. A line the shell's grammar does not take is refused: what it would
+/// run is not known, and the shell runs what stands before a syntax error.
 pub fn refused(command: &str, phones: &BTreeSet<String>) -> Option<String> {
-    for words in simple_commands(command) {
-        let words = unwrapped(&words);
-        let Some(first) = words.first() else { continue };
-        let program = first.rsplit('/').next().unwrap_or(first);
-        let args = &words[1..];
-        if matches!(program, "sh" | "bash" | "zsh" | "dash" | "fish") {
-            if let Some(i) = args
-                .iter()
-                .position(|a| a == "-c" || a == "-lc" || a == "-ec")
-            {
-                if let Some(inner) = args.get(i + 1) {
-                    if let Some(why) = refused(inner, phones) {
-                        return Some(why);
-                    }
-                }
-            }
-            continue;
-        }
-        if program == "fastboot" {
-            if let Some(why) = fastboot_changes(args) {
-                return Some(why);
-            }
-            continue;
-        }
-        if matches!(program, "ssh" | "scp" | "sftp" | "rsync" | "sshpass") {
-            if let Some(addr) = args
-                .iter()
-                .find_map(|a| phones.iter().find(|p| names(a, p)))
-            {
-                return Some(format!(
-                    "`{program}` to the phone ({addr}) is refused: change the phone through devlab, which holds it \
-                     for each change - devlab phone sh|root (commands on standard input), devlab phone put, \
-                     devlab kernel ..., or the MCP door (devlab mcp)."
-                ));
-            }
+    match read(command) {
+        Ok(line) => refused_commands(line.commands, phones),
+        Err(why) => Some(unread(command, why)),
+    }
+    .or_else(|| refused_hidden(command, phones))
+}
+
+/// Why a line that reads as harmless is refused after all. shell-reader takes an apostrophe inside `${...}` as
+/// opening a quote even between double quotes, where the shell has it as text, and so may read the commands
+/// that follow as part of one word (a gap of its own, ideal-agent's). A line holding `${` beside an apostrophe
+/// is read once more with every `${` undone, so that no apostrophe stands in braces. That may break the line
+/// (an unquoted `${p%%|*}` becomes a pipe): what it runs is then not known, and it is refused if it names what
+/// a command hidden in it would be refused for.
+fn refused_hidden(line: &str, phones: &BTreeSet<String>) -> Option<String> {
+    // lines joined for the look alone: joined before a reading, a `\` that ends a comment or a quoted
+    // here-document's line would pull the command after it in
+    let joined = line.replace("\\\n", "");
+    if !(joined.contains("${") && joined.contains('\'')) {
+        return None;
+    }
+    // but a `${` that a continuation splits is one all the same
+    let undone = line.replace("$\\\n{", "${").replace("${", "$_");
+    match read(&undone) {
+        Ok(undone) => refused_commands(undone.commands, phones),
+        // as written too: joined, the last word of a comment would be a part of the next line's program
+        Err(why) => (names_guarded(&joined, phones) || names_guarded(line, phones))
+            .then(|| unread(line, why)),
+    }
+}
+
+/// Whether the line names, quotes and backslashes aside, `fastboot`, or a program of the ssh family and a
+/// phone's address: no command hidden in it could be refused without.
+fn names_guarded(line: &str, phones: &BTreeSet<String>) -> bool {
+    let text = line.replace(['\'', '"', '\\'], "");
+    // as a program is named: a word of its own or the end of a path, not a part of a longer name
+    let names: Vec<&str> = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c)))
+        .collect();
+    let has = |name: &str| names.contains(&name);
+    has("fastboot")
+        || (["ssh", "scp", "sftp", "rsync", "sshpass"]
+            .into_iter()
+            .any(has)
+            && phones.iter().any(|a| text.contains(a.as_str())))
+}
+
+fn refused_commands(commands: Vec<Simple>, phones: &BTreeSet<String>) -> Option<String> {
+    commands
+        .into_iter()
+        .find_map(|simple| refused_words(&simple.words, phones))
+}
+
+/// Why one simple command is refused: as the grammar has it, or as a brace block that begins at any of its
+/// words - zsh runs `{cmd ...}`, and a block after `repeat N`, where the grammar reads the brace as a word.
+fn refused_words(words: &[String], phones: &BTreeSet<String>) -> Option<String> {
+    let blocks = words
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| w.starts_with('{'))
+        .map(|(i, _)| block(&words[i..]));
+    refused_command(words, phones)
+        .or_else(|| blocks.into_iter().find_map(|b| refused_command(&b, phones)))
+}
+
+/// The words of a brace block that begins at the first of these, without its braces.
+fn block(words: &[String]) -> Vec<String> {
+    let mut block = words.to_vec();
+    if let Some(first) = block.first_mut() {
+        // a `{}` standing alone is nothing: `xargs --replace {} CMD`, where the old reader split
+        *first = first.trim_start_matches(['{', '}']).to_string();
+    }
+    if let Some(last) = block.last_mut() {
+        if let Some(open) = last.strip_suffix('}') {
+            *last = open.to_string();
         }
     }
-    None
+    if block.last().is_some_and(String::is_empty) {
+        block.pop();
+    }
+    if block.first().is_some_and(String::is_empty) {
+        block.remove(0);
+    }
+    block
+}
+
+/// Why this command is refused. A substitution where the program stands may give nothing, or what only runs
+/// another command (`env $(cat .env | xargs) ssh ...`): the words after it are judged as a command too.
+/// A loop, not a recursion: a line may hold any number of them, and an overflowed stack would let it by.
+fn refused_command(words: &[String], phones: &BTreeSet<String>) -> Option<String> {
+    let mut words = unwrapped_here(words);
+    loop {
+        if let Some(why) = refused_program(&words, phones) {
+            return Some(why);
+        }
+        let substitutes = |w: &String| w.contains("$(") || w.contains('`');
+        if !words.first().is_some_and(substitutes) {
+            return None;
+        }
+        words = unwrapped_here(&words[1..]);
+    }
+}
+
+/// `unwrapped`, and the lab's one grant: `lab-agent root-exec ... -- CMD` only runs CMD.
+fn unwrapped_here(words: &[String]) -> Vec<String> {
+    let mut w = unwrapped(words);
+    while w.first().is_some_and(|f| basename(f) == "lab-agent")
+        && w.get(1).is_some_and(|verb| verb == "root-exec")
+    {
+        let command = w.iter().position(|a| a == "--").map_or(w.len(), |p| p + 1);
+        w = unwrapped(&w[command..]);
+    }
+    w
+}
+
+fn basename(program: &str) -> &str {
+    program.rsplit('/').next().unwrap_or(program)
+}
+
+/// Why this program with these arguments is refused, if it is.
+fn refused_program(words: &[String], phones: &BTreeSet<String>) -> Option<String> {
+    let (first, args) = words.split_first()?;
+    let program = basename(first);
+    if matches!(program, "sh" | "bash" | "zsh" | "dash" | "fish") {
+        let i = args
+            .iter()
+            .position(|a| a == "-c" || a == "-lc" || a == "-ec")?;
+        let inner = args.get(i + 1)?;
+        // fish's text is not the grammar's: read by its own statements
+        return if program == "fish" {
+            refused_commands(fish(inner), phones)
+        } else {
+            refused(inner, phones)
+        };
+    }
+    if program == "fastboot" {
+        return fastboot_changes(args);
+    }
+    if !matches!(program, "ssh" | "scp" | "sftp" | "rsync" | "sshpass") {
+        return None;
+    }
+    let addr = args
+        .iter()
+        .find_map(|a| phones.iter().find(|p| names(a, p)))?;
+    Some(format!(
+        "`{program}` to the phone ({addr}) is refused: change the phone through devlab, which holds it \
+         for each change - devlab phone sh|root (commands on standard input), devlab phone put, \
+         devlab kernel ..., or the MCP door (devlab mcp)."
+    ))
 }
 
 /// Raw fastboot outside devlab only reads (devices, getvar, help, --version): anything else boots,
@@ -153,6 +316,7 @@ fn names(arg: &str, addr: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shell_reader::simple_commands;
 
     fn phones() -> BTreeSet<String> {
         BTreeSet::from([USB_NET.to_string(), "192.168.178.182".to_string()])
@@ -218,6 +382,208 @@ mod tests {
         ] {
             assert!(says(c).is_some(), "changes: {c}");
         }
+    }
+
+    /// The shapes are ideal-agent's at tag v0.3.142, src/guard.rs: `echo 'a` and 5001 `( ` of
+    /// `a_refusal_of_an_unread_line_names_why_and_the_way_round`, `x=<(python3 -V)` of
+    /// `quotes_inside_braces_in_quotes_are_text`. The shell runs what stands before a syntax error, so the
+    /// phone's command before one is the harm; and the text of `-c` is a line too.
+    #[test]
+    fn a_line_the_grammar_cannot_read_is_refused() {
+        for (line, first_words) in [
+            ("echo 'a", "echo 'a"),
+            ("x=<(python3 -V)", "x=<(python3 -V)"),
+            (&*"( ".repeat(5001), "( ( ( ( ( ("),
+            ("fastboot reboot; echo 'a", "fastboot reboot; echo 'a"),
+            ("bash -c \"echo 'a\"", "echo 'a"),
+        ] {
+            let why = says(line).unwrap_or_else(|| panic!("refused: {first_words}"));
+            assert!(why.contains("cannot read"), "{why}");
+            assert!(why.contains(&format!("`{first_words}")), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_keyword_before_a_program_is_not_the_program() {
+        let programs: Vec<String> = simple_commands("if true; then python3 x; fi")
+            .iter()
+            .filter_map(|w| unwrapped(w).first().cloned())
+            .collect();
+        assert_eq!(programs, ["true", "python3"]);
+        for c in [
+            "if true; then fastboot reboot; fi",
+            "for i in 1 2; do ssh user@172.16.42.1 uname; done",
+            "! fastboot erase userdata",
+        ] {
+            assert!(says(c).is_some(), "refused: {c}");
+        }
+    }
+
+    #[test]
+    fn a_word_holding_a_substitution_is_one_word() {
+        // the substitution's own command comes first, as it runs first
+        assert_eq!(
+            simple_commands("scp f user@$(cat host):/tmp/"),
+            [
+                vec!["cat", "host"],
+                vec!["scp", "f", "user@$(cat host):/tmp/"]
+            ]
+        );
+        assert!(says("fastboot $(echo flash) boot x.img").is_some());
+    }
+
+    /// The old reader split a line at a substitution, so the words after one were a command of their own. Where
+    /// the substitution stands for the program it may give nothing, or a wrapper: what follows is still judged.
+    #[test]
+    fn what_follows_a_substitution_in_the_programs_place_is_judged() {
+        for c in [
+            "env $(cat .env | xargs) ssh user@172.16.42.1 true",
+            "$(true) fastboot reboot",
+            "sudo `true` fastboot reboot",
+            "xargs --max-procs $(nproc) ssh 172.16.42.1",
+        ] {
+            assert!(says(c).is_some(), "refused: {c}");
+        }
+        assert!(says("$(which fastboot) devices").is_none());
+    }
+
+    /// The lab's one grant only runs another command (ideal-agent's reader unwrapped it up to rev 5967ea8,
+    /// src/shell.rs `unwrapped`; shell-reader does not).
+    #[test]
+    fn the_labs_root_grant_is_no_way_round() {
+        for c in [
+            "lab-agent root-exec -- fastboot reboot",
+            "sudo lab-agent root-exec --why x -- ssh 172.16.42.1",
+        ] {
+            assert!(says(c).is_some(), "refused: {c}");
+        }
+    }
+
+    /// fish is not bash: its text is read by its own statements (ideal-agent v0.3.142, src/guard.rs).
+    #[test]
+    fn fish_text_is_read_as_fish() {
+        assert!(says("fish -c 'for h in (cat f); ssh 172.16.42.1; end'").is_some());
+        assert!(says("fish -c 'and fastboot reboot'").is_some());
+        assert!(says("fish -c 'for f in (ls); echo $f; end'").is_none());
+    }
+
+    /// Claude Code blocks on exit 2 alone and gives the hook 10 s (README): a judging that does not end, or
+    /// crashes, is a refusal before that.
+    #[test]
+    fn a_judging_that_does_not_end_or_crashes_is_a_refusal() {
+        assert!(HOOK_PATIENCE < Duration::from_secs(10));
+        let long = || {
+            std::thread::sleep(Duration::from_secs(60));
+            None
+        };
+        let why = judged(Duration::from_millis(50), "true", long).expect("refused");
+        assert!(why.contains("past the deadline"), "{why}");
+        let why = judged(HOOK_PATIENCE, "true", || panic!("x")).expect("refused");
+        assert!(why.contains("the reader failed"), "{why}");
+        assert_eq!(judged(HOOK_PATIENCE, "true", || None), None);
+    }
+
+    /// zsh, the lab's shell, runs `{cmd ...}` and a block after `repeat N` or `always`; the grammar reads the
+    /// brace as a word, and the old reader split there (review of this change, 2026-12-24, run under `zsh -f`).
+    #[test]
+    fn a_brace_block_zsh_runs_is_judged() {
+        for c in [
+            "{fastboot reboot}",
+            "true && {fastboot reboot}",
+            "! {fastboot reboot}",
+            "echo | {fastboot reboot}",
+            "({fastboot reboot})",
+            "echo $({fastboot reboot})",
+            "{ssh user@172.16.42.1 uname}",
+            "{ssh 172.16.42.1}",
+            "{sudo fastboot reboot}",
+            "echo a; {fastboot -s X flash boot y}",
+            "repeat 1 {fastboot reboot}",
+            "repeat 1 { fastboot reboot }",
+            "repeat 1 { ssh user@172.16.42.1 }",
+            "{ true } always { fastboot reboot; }",
+            "zsh -c '{fastboot reboot}'",
+            "xargs --replace {} fastboot reboot",
+        ] {
+            assert!(says(c).is_some(), "refused: {c}");
+        }
+        for c in [
+            "{fastboot devices}",
+            "find . -name x -exec rm {} \\;",
+            "echo '{fastboot reboot}'",
+            "jq '{ssh: .x}' f",
+            "echo {a,b}",
+        ] {
+            assert!(says(c).is_none(), "allowed: {c}");
+        }
+    }
+
+    /// shell-reader reads an apostrophe inside `${...}` as opening a quote, even between double quotes, where
+    /// the shell has it as text: what stands up to the next one would be one word (same review).
+    #[test]
+    fn an_apostrophe_inside_braces_hides_no_command() {
+        for c in [
+            "echo \"${x:-can't}\"\nfastboot reboot\necho \"${y:-don't}\"",
+            "echo \"${x-'}\"; fastboot reboot; echo \"${x-'}\"",
+            "x=\"${x#'}\"; fastboot reboot; x=\"${x%'}\"",
+            "echo \"${a[@]/#/'}\"; fastboot reboot; echo \"${a[@]/%/'}\"",
+            "echo \"${(j:':)a}\"; fastboot reboot; echo \"${(j:':)a}\"",
+            "cat <<< \"${x:-'}\"; fastboot reboot; cat <<< \"${x:-'}\"",
+            "echo > \"${x:-'}\"; fastboot reboot; echo > \"${x:-'}\"",
+            "echo \"${x:-\\}'}\"; fastboot reboot; echo \"${x:-\\}'}\"",
+            "zsh -c 'echo \"${x:-can'\\''t}\"; fastboot reboot; echo \"${x:-can'\\''t}\"'",
+            // where no pairing of braces is the shell's own (second pass of the review)
+            r##"echo "${x:-{'}"; fastboot reboot; echo "${x:-{'}""##,
+            r##"echo "${x//{/'}"; fastboot reboot; echo "${x//{/'}""##,
+            r##"echo "${x:-"}"'}"; fastboot reboot; echo "${x:-"}"'}""##,
+            r##"echo "${x#"}"'}"; fastboot reboot; echo "${x#"}"'}""##,
+            r##"echo "${x:-$(: {)can't}"; fastboot reboot; echo "${x:-$(: {)don't}""##,
+            "echo \"$\\\n{x:-'}\"; fastboot reboot; echo \"$\\\n{x:-'}\"",
+            // what is hidden is judged by its quotes and `-c` too
+            "echo \"${x-'}\"; bash -c 'fastboot reboot'; echo \"${x-'}\"",
+            "echo \"${x-'}\"; ssh \"user@172.16.42.1\" true; echo \"${x-'}\"",
+            // the words of `for`, `case` and `[[` are no command's, and swallow the same way
+            r#"for a in "${x:-'}"; do :; done; fastboot reboot; for b in "${x:-'}"; do :; done"#,
+            r#"[[ -n "${x:-'}" ]]; fastboot reboot; [[ -n "${x:-'}" ]]"#,
+            // beside an expansion that cannot be undone without breaking the line
+            r#"echo ${p%%|*}; echo "${x-'}"; fastboot reboot; echo "${x-'}""#,
+            r#"echo "${x:-can't}"; fastboot -s "${S}" reboot; echo "${y:-don't}"; echo ${(f)z}"#,
+            r#"echo ${(f)z}; echo "${x-'}"; fa\stboot reboot; echo "${x-'}""#,
+            r#"echo ${(f)z}; echo "${x-'}"; ssh "user@172.16.42.1" true; echo "${x-'}""#,
+            // a backslash at the end of a comment or of a quoted heredoc's line continues nothing
+            "echo \"${x:-can't}\" # note \\\nfastboot reboot\necho \"${y:-don't}\"",
+            "echo \"${x:-can't}\" \\\n# note \\\nfastboot reboot\necho \"${y:-don't}\"",
+            "cat <<'EOF'\nx \\\nEOF\necho \"${x:-can't}\"; fastboot reboot; echo \"${y:-don't}\"\ncat <<'EOF'\nEOF",
+            // and joined, the comment's last word would be a part of the program's name
+            "echo \"${x:-can't}\" # x\\\nfastboot reboot\necho \"${y:-don't}\"; echo ${(f)z}",
+        ] {
+            assert!(says(c).is_some(), "refused: {c}");
+        }
+        for c in [
+            "echo ${V:-'a b'}; ls",
+            "echo '${x}' 'fastboot reboot'",
+            "awk '{print $1}' f; echo ${x:-'a'}",
+            "cat > n.md <<'EOF'\nfastboot reboot, then ${x:-'}\nEOF",
+            "for i in ${p%%|*}; do ssh git@github.com 'ls'; done",
+            // from a line of a walleye session (transcripts of 2026-12): a path holds the word, no program does
+            "set -- ${=p} $p; b=${p##* }; ls research/walleye-first-fastboot-boot/$b; echo '=='",
+        ] {
+            assert!(says(c).is_none(), "allowed: {c}");
+        }
+    }
+
+    /// A lone surrogate and a byte that is no UTF-8 let `fastboot reboot` by (same review, run on the binary).
+    #[test]
+    fn an_event_that_cannot_be_read_is_refused() {
+        for event in [
+            &br#"{"tool_name":"Bash","tool_input":{"command":"fastboot reboot #\ud800"}}"#[..],
+            b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"fastboot reboot #\xff\"}}",
+        ] {
+            let why = refused_event(event, phones()).expect("refused");
+            assert!(why.contains("cannot read"), "{why}");
+        }
+        let other = br#"{"tool_name":"Read","tool_input":{"file_path":"x"}}"#;
+        assert_eq!(refused_event(other, phones()), None);
     }
 
     #[test]
