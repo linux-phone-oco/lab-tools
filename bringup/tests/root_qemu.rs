@@ -1,6 +1,7 @@
 //! `[boot.root]`, run for real: the init `lpoco-bringup initramfs init` makes, packed by `initramfs build` with this
-//! workspace's lpoco-root-finder and restart2, booted in QEMU on the host's kernel with a disk whose one partition,
-//! `userdata`, holds an ext4 root. The disk's sha256 is compared before and after each boot.
+//! workspace's lpoco-root-finder, restart2 and lpoco-lease-petter (behind a stand-in watchdog, tests/common), booted
+//! in QEMU on the host's kernel with a disk whose one partition, `userdata`, holds an ext4 root. The disk's sha256 is
+//! compared before and after each boot.
 //!
 //! The dirty disk holds two orphan inodes (files deleted and not yet freed) and a journal that needs recovery. The
 //! real finder calls such a root `unclean` and nothing is mounted; to hold the init's own steps, a stand-in finder
@@ -40,6 +41,7 @@ tell() { echo \"ROOT $*\" > /dev/kmsg; }
 tell \"up as pid $$\"
 while read -r _ at type _; do [ \"$at\" != / ] || tell \"/ is $type\"; done < /proc/mounts
 tell \"the partition is read-only: $(cat /sys/class/block/vda1/ro)\"
+pidof lpoco-lease-petter > /dev/null && tell 'petter lives'
 echo written > /written && tell \"wrote $(cat /written) to /\"
 sync
 poweroff -f
@@ -111,6 +113,7 @@ impl Run {
             "ROOT up as pid 1",
             "ROOT / is overlay",
             "ROOT the partition is read-only: 1",
+            "ROOT petter lives",
             "ROOT wrote written to /",
         ] {
             assert!(self.has(said), "{}: no {said:?}:\n{console}", self.name);
@@ -170,7 +173,7 @@ fn disk(folder: &Path, busybox: &Path, kind: Disk) -> PathBuf {
         fs::create_dir_all(tree.join(d)).unwrap();
     }
     fs::copy(busybox, tree.join("bin/busybox")).unwrap();
-    for applet in ["sh", "cat", "sync", "poweroff"] {
+    for applet in ["sh", "cat", "pidof", "sync", "poweroff"] {
         std::os::unix::fs::symlink("busybox", tree.join("bin").join(applet)).unwrap();
     }
     fs::write(tree.join("sbin/init"), ROOT_INIT).unwrap();
@@ -245,7 +248,28 @@ fn sum(path: &Path) -> Vec<u8> {
     Sha256::digest(fs::read(path).unwrap()).to_vec()
 }
 
-fn boot(parts: &Parts, finder: &Path, restart2: &Path, sc: Scenario) -> Run {
+/// The programs of this workspace the ramdisk holds.
+struct Programs {
+    finder: PathBuf,
+    restart2: PathBuf,
+    petter: PathBuf,
+}
+
+/// The petter's line as a default boot has it, with no end of its own; the window is past the longest boot here, whose
+/// root powers off and renews no lease. It is named as the petter, so the init knows it and adds its `--fall-back`.
+const PETTER: &str = "[[boot.start]]
+run = [\"/stand-in/lpoco-lease-petter\", \"--window\", \"200\", \"--hard-limit\", \"none\", \"--lease-ahead\", \"120\",
+    \"--lease\", \"/run/lease\", \"--watchdog\", \"/dev/watchdog0\", \"--watchdog-driver\", \"stand_in_wdt\",
+    \"--root\", \"/mm\", \"--beat\", \"1\"]
+on_exit = \"restart\"
+";
+
+fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
+    let Programs {
+        finder,
+        restart2,
+        petter,
+    } = programs;
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("root-qemu-{}", sc.name));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -254,9 +278,9 @@ fn boot(parts: &Parts, finder: &Path, restart2: &Path, sc: Scenario) -> Run {
         .expect("the table")
         .0
         .replace("\n[boot]\n", "\n[boot]\nfall_back = \"bootloader\"\n");
-    let listen = if sc.word { 90 } else { 3 };
+    let listen = if sc.word { 90 } else { 5 };
     let mut device = format!(
-        "{base}\n[boot.root]\npartlabel = \"userdata\"\next4_label = \"{LABEL}\"\npath = \"/mm\"\n\
+        "{base}\n{PETTER}[boot.root]\npartlabel = \"userdata\"\next4_label = \"{LABEL}\"\npath = \"/mm\"\n\
          command = \"/sbin/init\"\nlisten_wait = {listen}\nport = 9003\n"
     );
     if sc.word {
@@ -271,6 +295,8 @@ fn boot(parts: &Parts, finder: &Path, restart2: &Path, sc: Scenario) -> Run {
     fs::copy(&parts.busybox, dir.join("busybox")).unwrap();
     fs::write(dir.join("say-word"), SAY_WORD).unwrap();
     fs::copy(restart2, dir.join("restart2")).unwrap();
+    fs::copy(petter, dir.join("petter")).unwrap();
+    fs::write(dir.join("guard"), common::GUARD).unwrap();
     if sc.stand_in {
         fs::write(dir.join("finder"), STAND_IN).unwrap();
     } else {
@@ -284,6 +310,7 @@ fn boot(parts: &Parts, finder: &Path, restart2: &Path, sc: Scenario) -> Run {
         "/lib",
         "/lib/modules",
         "/proc",
+        "/stand-in",
         "/sys",
         "/tmp",
     ]
@@ -297,11 +324,17 @@ fn boot(parts: &Parts, finder: &Path, restart2: &Path, sc: Scenario) -> Run {
          file /bin/busybox busybox 755 0 0\n\
          file /bin/restart2 restart2 755 0 0\n\
          file /bin/lpoco-root-finder finder 755 0 0\n\
+         file /bin/lpoco-lease-petter petter 755 0 0\n\
+         file /stand-in/lpoco-lease-petter guard 755 0 0\n\
          file /bin/say-word say-word 755 0 0\n\
          file /etc/udhcpd.conf files/udhcpd.conf 644 0 0\n\
          file /modules.list modules.list 644 0 0\n",
     );
-    spec.push_str(&common::libraries(&[finder, restart2], &dir, &mut folders));
+    spec.push_str(&common::libraries(
+        &[finder, restart2, petter],
+        &dir,
+        &mut folders,
+    ));
     let (lines, list) = common::modules(parts, &dir);
     spec.push_str(&lines);
     fs::write(dir.join("modules.list"), list.join("\n") + "\n").unwrap();
@@ -330,8 +363,11 @@ fn boot(parts: &Parts, finder: &Path, restart2: &Path, sc: Scenario) -> Run {
 #[test]
 fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_given() {
     let Some(parts) = parts() else { return };
-    let finder = common::built("lpoco-root-finder", "lpoco-root-finder");
-    let restart2 = common::built("lpoco-ffs-acm", "restart2");
+    let programs = Programs {
+        finder: common::built("lpoco-root-finder", "lpoco-root-finder"),
+        restart2: common::built("lpoco-ffs-acm", "restart2"),
+        petter: common::built("lpoco-lease-petter", "lpoco-lease-petter"),
+    };
     let plain = |name, disk| Scenario {
         name,
         disk,
@@ -362,7 +398,7 @@ fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_give
         std::thread::scope(|s| {
             let running: Vec<_> = some
                 .iter()
-                .map(|sc| s.spawn(|| boot(&parts, &finder, &restart2, *sc)))
+                .map(|sc| s.spawn(|| boot(&parts, &programs, *sc)))
                 .collect();
             runs.extend(running.into_iter().map(|r| r.join().unwrap()));
         });
@@ -371,6 +407,12 @@ fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_give
         let console = &run.seen.console;
         assert!(run.seen.ended_by_itself, "{}: hung:\n{console}", run.name);
         assert!(!run.has("Kernel panic"), "{}:\n{console}", run.name);
+        // the phone's pairing: the petter holds its watchdog on every boot, entered or not
+        assert!(
+            run.has("lpoco-lease-petter: holding the watchdog"),
+            "{}:\n{console}",
+            run.name
+        );
     }
     let [entered, no_root, word, unclean, dirty, no_read_only, late] = &runs[..] else {
         unreachable!()

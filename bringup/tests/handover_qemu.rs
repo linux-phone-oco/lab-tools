@@ -23,19 +23,6 @@ const MODULES: [&str; 4] = ["dummy_hcd", "usb_f_acm", "usb_f_ecm", "usb_f_mass_s
 const WINDOW: u64 = 25;
 const REACH: u64 = 20;
 
-/// The petter's watchdog, made as lease-petter/tests/stand-in/init makes it, then the petter itself.
-const GUARD: &str = "#!/bin/busybox sh
-w=/sys/class/watchdog
-rm -f /dev/watchdog0
-mknod /dev/watchdog0 c 4 65
-mount -t tmpfs tmpfs $w
-mkdir -p $w/watchdog0 $w/.devices/stand-in.watchdog $w/.drivers/stand_in_wdt
-echo 4:65 > $w/watchdog0/dev
-ln -s ../.devices/stand-in.watchdog $w/watchdog0/device
-ln -s ../../.drivers/stand_in_wdt $w/.devices/stand-in.watchdog/driver
-exec /bin/lpoco-lease-petter \"$@\"
-";
-
 /// The host's end of the cable: once telnetd answers, one telnet session that runs /host.sh.
 const HOST_END: &str = "#!/bin/busybox sh
 n=0
@@ -520,7 +507,7 @@ fn boot(parts: &Parts, petter: &Path, restart2: &Path, sc: &Scenario) -> Run {
     };
     fs::write(dir.join("busybox"), busybox).unwrap();
     fs::write(dir.join("other-machine"), other).unwrap();
-    fs::write(dir.join("guard"), GUARD).unwrap();
+    fs::write(dir.join("guard"), common::GUARD).unwrap();
     fs::write(dir.join("host-end"), HOST_END).unwrap();
     fs::write(dir.join("host.sh"), renewed(HOST)).unwrap();
     fs::write(dir.join("root-init"), renewed(ROOT)).unwrap();

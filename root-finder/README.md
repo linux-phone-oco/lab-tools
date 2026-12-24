@@ -30,14 +30,16 @@ Before it reads, the node has to be a block device with the number sysfs lists u
 where either fails, the answer is `unread`.
 
 Exit status: 0 `root`, 1 `no-root`, 2 `unread`, 3 `unclean`; 4 the restart did not happen; 5 the word came over the
-port, whatever was found; 64 a wrong line, and `--help`. `--wait` and `--listen-for` are at most 3600 s.
+port, whatever was found; 6 `--port` and `--word` were given and the port could not be taken, so nobody could have
+said the word, whatever was found; 64 a wrong line, and `--help`. `--wait` and `--listen-for` are at most 3600 s.
 
 ## For an init that runs it
 
 - `--restart` restarts whatever was found, a root of ours too: an init that goes on into the root by itself does not
   pass it.
-- Without `--restart`, the word over the port (the lab machine's "stay") is exit 5, not the verdict: an init enters a
-  root on 0 alone, and goes to the bootloader on every other status.
+- Without `--restart`, the word over the port (the lab machine's "stay") is exit 5, not the verdict, and a port that
+  cannot be taken for it (held by another program) is exit 6: an init enters a root on 0 alone, and goes to the
+  bootloader on every other status.
 - Before it mounts the node an init sets it read-only itself and reads that back (`blockdev --setro`, `--getro`), and
   only then mounts `ro,noload`: `ro,noload` alone can still write, since ext4 cleans up orphan inodes on a read-only
   mount unless the block device itself is read-only (measured by lab-tools), and a `--setro` after the mount is too

@@ -21,6 +21,21 @@ pub struct Seen {
     pub ended_by_itself: bool,
 }
 
+/// The petter behind a stand-in watchdog, made as lease-petter/tests/stand-in/init makes it: a node with the second
+/// serial port's number, so every pet is a byte the host counts, and a sysfs entry for it bound to `stand_in_wdt`.
+#[allow(dead_code)] // start_qemu.rs has no petter
+pub const GUARD: &str = "#!/bin/busybox sh
+w=/sys/class/watchdog
+rm -f /dev/watchdog0
+mknod /dev/watchdog0 c 4 65
+mount -t tmpfs tmpfs $w
+mkdir -p $w/watchdog0 $w/.devices/stand-in.watchdog $w/.drivers/stand_in_wdt
+echo 4:65 > $w/watchdog0/dev
+ln -s ../.devices/stand-in.watchdog $w/watchdog0/device
+ln -s ../../.drivers/stand_in_wdt $w/.devices/stand-in.watchdog/driver
+exec /bin/lpoco-lease-petter \"$@\"
+";
+
 /// What a run needs from the host, the modules `wanted` and what they need among it; or none (said) when a part is
 /// not there.
 pub fn parts(wanted: &[&str]) -> Option<Parts> {

@@ -22,7 +22,7 @@ pub(crate) fn added_words(
     root: Option<&str>,
 ) -> Result<&'static [&'static str], String> {
     let words = entry.run.words();
-    if Path::new(entry.run.program()).file_name() != Some(PROGRAM.as_ref()) {
+    if !is_petter(entry) {
         return Ok(&[]);
     }
     if let Some(root) = root.filter(|root| said(&words[1..], "--root") != Some(*root)) {
@@ -47,6 +47,17 @@ pub(crate) fn added_words(
             "[[boot.start]] entry {n}: its line says {FLAG} {said:?} and [boot] fall_back is {want}: say it once, in [boot]"
         )),
     }
+}
+
+/// Whether these entries start the petter with a restart behind it: the one end of a boot that hangs.
+pub(crate) fn guards(start: &[Start]) -> bool {
+    start
+        .iter()
+        .any(|entry| is_petter(entry) && entry.on_exit == OnExit::Restart)
+}
+
+fn is_petter(entry: &Start) -> bool {
+    Path::new(entry.run.program()).file_name() == Some(PROGRAM.as_ref())
 }
 
 /// The word of the petter's invocation for this fall back.

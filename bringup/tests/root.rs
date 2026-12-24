@@ -32,6 +32,18 @@ fn table(changed: &[(&str, Option<&str>)]) -> String {
     table
 }
 
+/// A `[[boot.start]]` entry that runs `program` with these arguments.
+fn start(program: &str, args: &str, on_exit: &str) -> String {
+    format!("\n[[boot.start]]\nrun = [\"{program}\"{args}]\non_exit = \"{on_exit}\"\n")
+}
+
+const PETTER: &str = "/bin/lpoco-lease-petter";
+
+/// The petter a `[boot.root]` cannot be declared without, then the table.
+fn root(changed: &[(&str, Option<&str>)]) -> String {
+    start(PETTER, ", \"--root\", \"/mm\"", "restart") + &table(changed)
+}
+
 /// The fixture's device without its `[[boot.start]]`, with these lines in `[boot]` and these tables after it.
 fn device(boot_lines: &str, tables: &str) -> String {
     let base = DEVICE.split_once("\n[[boot.start]]").expect("the table").0;
@@ -73,19 +85,40 @@ fn refused(name: &str, device: &str, said: &str) {
 #[test]
 fn a_root_is_declared_only_with_the_fall_back_by_the_word() {
     let needs = "[boot.root] needs [boot] fall_back = \"bootloader\"";
-    refused("no-fall-back", &device("", &table(&[])), needs);
+    refused("no-fall-back", &device("", &root(&[])), needs);
     refused(
         "plain",
-        &device("fall_back = \"restart\"\n", &table(&[])),
+        &device("fall_back = \"restart\"\n", &root(&[])),
         needs,
     );
-    init("accepted", &device(BY_THE_WORD, &table(&[])));
+    init("accepted", &device(BY_THE_WORD, &root(&[])));
     // the init hands over by itself: the shell's ask, which [boot] hand_over serves, would never be answered
     refused(
         "with-hand-over",
-        &device(&format!("hand_over = true\n{BY_THE_WORD}"), &table(&[])),
+        &device(&format!("hand_over = true\n{BY_THE_WORD}"), &root(&[])),
         "[boot] hand_over",
     );
+}
+
+/// A finder's read, a mount or the root itself may hang: only the watchdog's petter ends such a boot.
+#[test]
+fn a_root_is_declared_only_beside_a_petter_that_restarts() {
+    let needs = "[boot.root] needs a [[boot.start]] entry that runs lpoco-lease-petter with on_exit = \"restart\"";
+    for (name, entry) in [
+        ("no-program", String::new()),
+        (
+            "another-program",
+            start("/bin/a", ", \"--root\", \"/mm\"", "restart"),
+        ),
+        // through another program the init does not know it, and cannot say its word or its root for it
+        ("through-another", start("/bin/guard", "", "restart")),
+        (
+            "a-petter-not-restarted",
+            start(PETTER, ", \"--root\", \"/mm\"", "nothing"),
+        ),
+    ] {
+        refused(name, &device(BY_THE_WORD, &(entry + &table(&[]))), needs);
+    }
 }
 
 #[test]
@@ -102,8 +135,13 @@ fn a_root_the_init_could_not_use_is_refused_naming_the_key() {
         ("path", Some("\"/run/root\""), "path"),
         ("command", Some("\"sbin/init\""), "command"),
         ("listen_wait", Some("3601"), "listen_wait"),
+        // no time to say the word in before a whole root is entered
+        ("listen_wait", Some("0"), "listen_wait"),
+        ("listen_wait", Some("4"), "listen_wait"),
         ("port", Some("0"), "port"),
         ("port", Some("65536"), "port"),
+        // telnetd's: the finder could not take it
+        ("port", Some("23"), "port"),
         ("partlabel", None, "partlabel"),
         ("ext4_label", None, "ext4_label"),
         ("path", None, "path"),
@@ -114,12 +152,17 @@ fn a_root_the_init_could_not_use_is_refused_naming_the_key() {
     .into_iter()
     .enumerate()
     {
-        let tables = table(&[(key, value)]);
+        let tables = root(&[(key, value)]);
         refused(&format!("bad-{n}"), &device(BY_THE_WORD, &tables), said);
     }
+    // the shortest wait that is taken
+    init(
+        "shortest-wait",
+        &device(BY_THE_WORD, &root(&[("listen_wait", Some("5"))])),
+    );
     refused(
         "a-word-key",
-        &device(BY_THE_WORD, &format!("{}word = \"stay\"\n", table(&[]))),
+        &device(BY_THE_WORD, &format!("{}word = \"stay\"\n", root(&[]))),
         "word",
     );
 }
@@ -152,11 +195,12 @@ fn the_petters_root_is_the_roots_path_or_the_device_is_refused() {
 
 #[test]
 fn the_root_is_entered_once_the_gadget_and_the_network_are_up_and_that_is_the_inits_end() {
-    let s = init("order", &device(BY_THE_WORD, &table(&[])));
+    let s = init("order", &device(BY_THE_WORD, &root(&[])));
     let at = |part: &str| {
         s.find(part)
             .unwrap_or_else(|| panic!("missing {part}:\n{s}"))
     };
+    assert!(at("say starting /bin/lpoco-lease-petter") < at("\nroot_enter\n"));
     assert!(at("echo \"$UDC\" > $G/UDC") < at("telnetd -l /bin/sh"));
     assert!(at("udhcpd -S") < at("\nroot_enter\n"));
     assert!(at("telnetd -l /bin/sh") < at("\nroot_enter\n"));
@@ -173,7 +217,7 @@ fn the_root_is_entered_once_the_gadget_and_the_network_are_up_and_that_is_the_in
 /// The init's root steps run here: the finder is a stand-in that says `line` and ends `status`, and of the steps the
 /// one named `fails` fails. What was done, in order.
 fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
-    let s = init(&format!("{name}-init"), &device(BY_THE_WORD, &table(&[])));
+    let s = init(&format!("{name}-init"), &device(BY_THE_WORD, &root(&[])));
     let script = &s[s.find("root_give_up() {").expect("the root's steps")..];
     let d = folder(name);
     let calls = d.join("calls");
@@ -285,7 +329,7 @@ fn a_finder_that_does_not_say_root_has_nothing_mounted_and_the_word_given() {
 #[test]
 fn a_ramdisk_without_the_finder_or_restart2_is_refused() {
     let d = folder("packed");
-    let o = run_init(&d, &device(BY_THE_WORD, &table(&[])));
+    let o = run_init(&d, &device(BY_THE_WORD, &root(&[])));
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     fs::write(d.join("init"), o.stdout).unwrap();
     fs::write(d.join("program"), "a program").unwrap();
@@ -294,6 +338,7 @@ fn a_ramdisk_without_the_finder_or_restart2_is_refused() {
         file("/bin/busybox"),
         file("/bin/restart2"),
         file("/bin/lpoco-root-finder"),
+        file(PETTER),
     ];
     let pack = |lines: &[String]| {
         fs::write(
@@ -316,6 +361,7 @@ fn a_ramdisk_without_the_finder_or_restart2_is_refused() {
         (0, "/bin/busybox"),
         (1, "/bin/restart2"),
         (2, "/bin/lpoco-root-finder"),
+        (3, PETTER),
     ] {
         let mut lines = all.to_vec();
         lines.remove(without);

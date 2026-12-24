@@ -2,7 +2,8 @@
 //! (osfact reads it only), and its steps are the init's last: handover/root.sh, over the hand-over's own check and
 //! move (handover/pid1.sh).
 
-use crate::boot::{self, FallBack};
+use crate::boot::{self, FallBack, Start};
+use crate::petter;
 use crate::start::{RESTART2, WORD_WAIT_S};
 
 const STEPS: &str = include_str!("handover/root.sh");
@@ -18,6 +19,12 @@ const FOUND_BY: &str = "# [boot.root]: the root is found by ";
 const LABEL_BYTES: usize = 16;
 const LONGEST_WAIT_S: u32 = 3600;
 
+/// The least time the lab machine has to say the word in, before a whole root is entered.
+const SHORTEST_WAIT_S: u32 = 5;
+
+/// Where init.sh's telnetd listens: the finder could not take it.
+const TELNETD_PORT: u16 = 23;
+
 /// The programs an init with `[boot.root]` cannot do without, besides restart2 (start.rs): none where it has none.
 pub(crate) fn programs(init: &str) -> impl Iterator<Item = &str> {
     init.lines()
@@ -31,18 +38,23 @@ pub(crate) struct Root<'a>(&'a boot::Root);
 
 impl<'a> Root<'a> {
     /// The declared table, refused where the init could not do what it says: without the word to give up by, beside
-    /// `[boot] hand_over` (whose ask an init that hands over by itself would never answer), or with a value the
-    /// finder or a mount would refuse on the phone.
+    /// `[boot] hand_over` (whose ask an init that hands over by itself would never answer), without a petter among
+    /// `start` (nothing else ends a boot that hangs), or with a value the finder or a mount would refuse on the phone
+    /// or that leaves no way to say the word.
     pub(crate) fn of(
         declared: &'a boot::Root,
         fall_back: Option<FallBack>,
         hand_over: bool,
+        start: &[Start],
     ) -> Result<Root<'a>, String> {
         if fall_back != Some(FallBack::Bootloader) {
             return Err("[boot.root] needs [boot] fall_back = \"bootloader\": where no root is entered it gives that word".into());
         }
         if hand_over {
             return Err("[boot.root] and [boot] hand_over = true: the init hands over to its root by itself and answers no shell's switch_root - one of the two".into());
+        }
+        if !petter::guards(start) {
+            return Err("[boot.root] needs a [[boot.start]] entry that runs lpoco-lease-petter with on_exit = \"restart\": a read of the storage, a mount or the root may hang, and only the watchdog's petter ends that boot".into());
         }
         let boot::Root {
             partlabel,
@@ -74,11 +86,15 @@ impl<'a> Root<'a> {
             ),
             (absolute(command), "command", "an absolute path in the root"),
             (
-                *listen_wait <= LONGEST_WAIT_S,
+                (SHORTEST_WAIT_S..=LONGEST_WAIT_S).contains(listen_wait),
                 "listen_wait",
-                "at most 3600 seconds",
+                "5 to 3600 seconds, the time the word can be said in",
             ),
-            (*port != 0, "port", "a TCP port"),
+            (
+                ![0, TELNETD_PORT].contains(port),
+                "port",
+                "a TCP port, and not telnetd's 23",
+            ),
         ] {
             if !ok {
                 return Err(format!("boot.root.{key}: {wants}"));

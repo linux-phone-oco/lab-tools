@@ -21,14 +21,19 @@ pub fn on_the_logs(text: &str) {
 /// enters a root does not enter it on this one.
 pub const THE_WORD_CAME: i32 = 5;
 
-/// Whether the port's wait ended by the word, or by its time.
+/// The exit status that says the port the word was to be taken on could not be had: nobody could have said it, so an
+/// init that enters a root does not enter it on this one either. Not a verdict.
+pub const THE_WORD_UNHEARD: i32 = 6;
+
+/// Whether the port's wait ended by the word, or by its time, or there was no port to take a word on.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Heard {
     TheWord,
     Nothing,
+    NoPort,
 }
 
-/// Served until the time is up or one answers with the word. A port that cannot be taken is said and passed over:
+/// Served until the time is up or one answers with the word. A port that cannot be taken is said and not waited on:
 /// the restart must still come.
 pub fn on_the_cable(line: &Line, text: &str) -> Heard {
     let Some((port, for_s)) = line.serve else {
@@ -40,7 +45,10 @@ pub fn on_the_cable(line: &Line, text: &str) -> Heard {
         Ok(listener) => listener,
         Err(e) => {
             kernel_log(&format!("lpoco-root-finder: port {port} not served: {e}"));
-            return Heard::Nothing;
+            return match line.word {
+                Some(_) => Heard::NoPort,
+                None => Heard::Nothing,
+            };
         }
     };
     let until = Instant::now() + Duration::from_secs(for_s);

@@ -148,7 +148,7 @@ impl Line {
 
 pub fn usage() -> String {
     let mut out = String::from(
-        "Usage: lpoco-root-finder --partition PARTNAME --label LABEL [--port PORT --listen-for SECONDS] [--restart PROGRAM --word WORD]\n\nSay whether the one partition of that name holds a whole root of ours; it reads only. Exit: 0 root, 1 no root of ours,\n2 could not read, 3 ours and written to, 4 the restart program came back, 5 the word came over the port (whatever was found: enter no root), 64 a wrong line\nor this help.\n--restart restarts whatever was found, a root too.\n\nArguments:\n",
+        "Usage: lpoco-root-finder --partition PARTNAME --label LABEL [--port PORT --listen-for SECONDS] [--restart PROGRAM --word WORD]\n\nSay whether the one partition of that name holds a whole root of ours; it reads only. Exit: 0 root, 1 no root of ours,\n2 could not read, 3 ours and written to, 4 the restart program came back, 5 the word came over the port (whatever was found: enter no root), 6 the port\nfor the word could not be taken (enter no root), 64 a wrong line or this help.\n--restart restarts whatever was found, a root too.\n\nArguments:\n",
     );
     for r in &Contract::records() {
         let sig = r.usage();

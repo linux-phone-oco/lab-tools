@@ -27,6 +27,7 @@ fn main() {
     }
     std::process::exit(match heard {
         say::Heard::TheWord => say::THE_WORD_CAME,
+        say::Heard::NoPort => say::THE_WORD_UNHEARD,
         say::Heard::Nothing => report.verdict.exit_code(),
     });
 }

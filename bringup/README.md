@@ -61,13 +61,17 @@ itself. Every key is required:
     [boot]
     fall_back = "bootloader"       # required: where no root is entered, the word
 
+    [[boot.start]]                 # required: the watchdog's petter, with its own line
+    run = ["/bin/lpoco-lease-petter", "--root", "/mm", ...]
+    on_exit = "restart"
+
     [boot.root]
     partlabel = "userdata"         # the partition's name in its table (GPT)
     ext4_label = "lpoco-root"      # the volume label a whole root of ours has
     path = "/mm"                   # where it is mounted and entered; a petter's --root says the same
     command = "/sbin/init"         # the root's PID 1
-    listen_wait = 45               # seconds the finder serves its line and takes the word
-    port = 9003                    # the TCP port it does so on
+    listen_wait = 45               # seconds the finder serves its line and takes the word, at least 5
+    port = 9003                    # the TCP port it does so on, not telnetd's 23
 
 After the gadget and the network are up, and never anything optional before them:
 
@@ -91,8 +95,10 @@ half of RAM (its default; there is no key to say more): a full one fails the wri
 **What the device brings:** `/bin/lpoco-root-finder` (that package's release has it static) and `/bin/restart2` in the
 ramdisk, which `initramfs build` checks; a busybox with `blockdev`, `mount`, `switch_root`, `chroot`, `mountpoint`,
 `stat` and `readlink`; and, in its `/modules.list`, `overlay` and `ext4` where its kernel has them as modules - the
-build does not check modules. A petter on the boot pets while the finder waits (up to 20 s for the partition, then
-`listen_wait`): its `--window` is longer than that and the hand-over, after which the root renews the lease.
+build does not check modules. A read of the storage, a mount or the root itself may hang, and then only the watchdog
+ends the boot: a `[boot.root]` without an `lpoco-lease-petter` entry with `on_exit = "restart"` is refused. The petter
+pets while the finder waits (up to 20 s for the partition, then `listen_wait`): its `--window` is longer than that and
+the hand-over, after which the root renews the lease.
 
 `[boot] hand_over` is not said beside it: the init answers no shell's `switch_root`.
 

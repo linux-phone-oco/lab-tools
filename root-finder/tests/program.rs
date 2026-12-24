@@ -184,6 +184,28 @@ fn the_word_over_the_port_is_its_own_exit_status() {
     fs::remove_dir_all(&at).unwrap();
 }
 
+/// Without --restart an init goes on into a root on the finder's word: where the port it was to take the word on is
+/// not to be had, nobody could have said it, and the status says that instead of the verdict.
+#[test]
+fn a_port_that_cannot_be_taken_for_the_word_is_its_own_exit_status() {
+    let at = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("finder-port-taken");
+    fs::create_dir_all(at.join("sys/class/block")).unwrap();
+    let held = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = held.local_addr().unwrap().port().to_string();
+    // with no word there is nothing to be heard, and the status is the verdict's: here a sysfs that lists nothing
+    for (word, status) in [(&["--word", "bootloader"][..], 6), (&[][..], 2)] {
+        let out = Command::new(FINDER)
+            .args(["--partition", "userdata", "--label", "debian"])
+            .args(["--wait", "0", "--listen-for", "30", "--port", &port])
+            .args(word)
+            .arg("--sys")
+            .arg(at.join("sys"))
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{word:?}: {out:?}");
+    }
+}
+
 /// The finder is shared by every phone, so it knows none.
 #[test]
 fn the_usage_names_no_device() {

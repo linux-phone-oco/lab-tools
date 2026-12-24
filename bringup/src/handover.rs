@@ -16,6 +16,19 @@ const ANSWERS: &str = "\nsay \"ready\"\n";
 /// The end of an init that hands over to nothing.
 const STAY: &str = "say \"ready\"\nwhile :; do sleep 3600; done\n";
 
+/// pid1.sh's functions alone. Without the line they end at, the whole script would go into the init and its ask loop
+/// would run before the root is entered.
+fn functions(pid1: &str) -> Result<&str, String> {
+    pid1.split_once(ANSWERS)
+        .map(|(functions, _)| functions)
+        .ok_or_else(|| {
+            format!(
+                "handover/pid1.sh has no line `{}`, where its functions end",
+                ANSWERS.trim()
+            )
+        })
+}
+
 /// The texts at init.sh's places.
 pub(crate) struct Texts {
     /// before any shell is offered: what the hand-over keeps and the scripts written out
@@ -33,7 +46,7 @@ pub(crate) struct Texts {
 pub(crate) fn texts(asked: bool, root: Option<&Root>) -> Result<Texts, String> {
     let (setup, end) = match root {
         Some(root) => {
-            let functions = PID1.split_once(ANSWERS).map_or(PID1, |(f, _)| f);
+            let functions = functions(PID1)?;
             (
                 format!(
                     "# [boot.root]: this init hands over to the root it finds (below)\n\
@@ -74,4 +87,18 @@ pub(crate) fn texts(asked: bool, root: Option<&Root>) -> Result<Texts, String> {
         shell_loop: "    SHELL_LOOP=$!\n",
         end,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pid1_without_the_line_its_functions_end_at_is_refused_naming_it() {
+        let e = functions("handover() { :; }\nwhile :; do sleep 1; done\n").unwrap_err();
+        assert!(e.contains("say \"ready\""), "{e}");
+        let kept = functions(PID1).unwrap();
+        // the functions, and not the loop that answers the shell's ask
+        assert!(kept.contains("handover() {") && !kept.contains("/run/handover/taken"));
+    }
 }

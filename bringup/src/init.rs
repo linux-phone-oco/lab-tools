@@ -92,7 +92,7 @@ pub fn make(g: &BootGadget, boot: &Boot, net: u8) -> Result<String, String> {
     let root = boot
         .root
         .as_ref()
-        .map(|r| Root::of(r, boot.fall_back, boot.hand_over))
+        .map(|r| Root::of(r, boot.fall_back, boot.hand_over, &boot.start))
         .transpose()?;
     let template = if net == DEFAULT_NET {
         TEMPLATE.to_string()
