@@ -52,6 +52,8 @@ Secrets and what is learned at run time stay outside repositories: `~/.config/de
     lpoco lab phone put LOCAL REMOTE
     (find, sh, root and put, and suite, health and watch, take --connection NAME: a [connections.NAME] of device.toml)
     lpoco lab phone reboot            reboot, and wait until it answers again
+    lpoco lab phone outside-login     what its sshd offers the connection's user, asked from the lab machine: a pass
+                                   for the key and no password, and for the connection's key logging in
     lpoco lab flash now IMAGE BOOT    the manifest's fixes baked in, the device tree fingerprinted -
                                    by [fastboot] serial, only where the manifest says writes = true
     lpoco lab fastboot state | getvar NAME | boot now BOOT.IMG | reboot now [--bootloader]

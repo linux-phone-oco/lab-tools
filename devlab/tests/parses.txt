@@ -3,6 +3,7 @@ phone sh => Phone { action: Sh }
 phone root => Phone { action: Root }
 phone put a1 a2 => Phone { action: Put { local: "a1", remote: "a2" } }
 phone reboot => Phone { action: Reboot }
+phone outside-login --connection root => OutsideLogin
 flash a1 a2 a3 --dtb d1 --as-is => Flash { now: "a1", image: "a2", bootloader: "a3", dtb: Some("d1"), as_is: true }
 flash a1 a2 a3 => Flash { now: "a1", image: "a2", bootloader: "a3", dtb: None, as_is: false }
 provision a1 => Provision { now: "a1" }

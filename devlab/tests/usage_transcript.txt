@@ -87,6 +87,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -106,6 +107,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -244,6 +246,32 @@ Usage: lpoco-lab phone reboot [OPTIONS]
 Reboot, and wait until the phone answers again
 
 Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone outside-login --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone outside-login [OPTIONS] 
+
+What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone outside-login -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone outside-login [OPTIONS] 
+
+What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 --- stderr
@@ -1545,6 +1573,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1649,6 +1678,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).

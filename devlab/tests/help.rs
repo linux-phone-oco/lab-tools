@@ -51,6 +51,10 @@ const PATHS: &[(&[&str], &[&str])] = &[
     (&["phone", "put"], &["LOCAL", "REMOTE", "--connection"]),
     (&["phone", "reboot"], &["answers again"]),
     (
+        &["phone", "outside-login"],
+        &["no password", "--connection"],
+    ),
+    (
         &["flash"],
         &["NOW", "IMAGE", "BOOTLOADER", "--dtb", "--as-is"],
     ),

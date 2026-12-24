@@ -5,6 +5,7 @@
 //!   devlab phone root < script     run commands as root
 //!   devlab phone put LOCAL REMOTE  copy a file to the phone
 //!   devlab phone reboot            reboot and wait until it answers again
+//!   devlab phone outside-login     what its sshd offers an outside login: the key and no password
 //!   devlab kernel install NAME VMLINUZ DTB MODULES.tgz | try NAME | log | remove NAME | keep|unkeep NAME now
 //!   devlab test                    the device's checks, now
 //!   devlab hear                    a tone on each speaker, heard through the lab's microphone
@@ -37,6 +38,7 @@ mod kernel;
 mod mcp;
 mod notify;
 mod outcome;
+mod outside_login;
 mod phone;
 mod provision;
 mod reports;
@@ -447,6 +449,16 @@ fn main() -> Result<()> {
                 }
                 KernelCmd::Keep { name, .. } => kernel::keep(&p, &name)?,
                 KernelCmd::Unkeep { name, .. } => kernel::unkeep(&p, &name)?,
+            }
+        }
+        // its own ssh: a phone that offers too much, or refuses the key, is what it is there to say
+        Cmd::OutsideLogin => {
+            let checks = outside_login::measure(&dev)?;
+            for c in &checks {
+                println!("{}", outside_login::line(c));
+            }
+            if checks.iter().any(|c| c.outcome == "fail") {
+                std::process::exit(1);
             }
         }
         Cmd::Phone { action } => {

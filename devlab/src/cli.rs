@@ -674,6 +674,13 @@ pub const TREE: &[Node] = &[
         },
     ),
     leaf(
+        &["phone", "outside-login"],
+        "What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent",
+        &[],
+        &[C::CONNECTION.key],
+        |_| Ok(Cmd::OutsideLogin),
+    ),
+    leaf(
         &["flash"],
         "Flash an image (say `now`): the manifest's fixes baked in, the device tree fingerprinted",
         &[C::NOW.key, C::IMAGE.key, C::BOOTLOADER_FILE.key],

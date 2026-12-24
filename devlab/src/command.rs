@@ -29,6 +29,7 @@ macro_rules! cmd_enums {
 cmd_enums! {
     pub enum Cmd {
         Phone { action: PhoneCmd },
+        OutsideLogin,
         Flash {
             now: String,
             image: PathBuf,
