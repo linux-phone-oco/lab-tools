@@ -232,11 +232,13 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
             let gadget = boot.gadget.ok_or_else(|| {
                 format!("{device}: no [boot.gadget] table (serial and product say how the phone names itself on the cable)")
             })?;
-            let fall_back = boot
-                .fall_back
-                .unwrap_or(lpoco_bringup::boot::FallBack::Restart);
-            let text =
-                lpoco_bringup::init::make(&gadget, &boot.start, boot.hand_over, fall_back, net)?;
+            let text = lpoco_bringup::init::make(
+                &gadget,
+                &boot.start,
+                boot.hand_over,
+                boot.fall_back,
+                net,
+            )?;
             match Contract::OUT.get_from(r) {
                 None => print!("{text}"),
                 Some(out) => {

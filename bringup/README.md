@@ -23,18 +23,32 @@ busybox's `reboot` cannot pass). Not declared, or `restart`, the init is byte fo
 With `bootloader`:
 
 - **A program that ends with `on_exit = "restart"`** while the ramdisk is whole: `/bin/restart2 --command bootloader`
-  in the background, and behind it the ending above, within 20 s. restart2 shuts the devices down and may hang there
+  in the background, and behind it the ending above, within 25 s. restart2 shuts the devices down and may hang there
   (the IPA driver, above); sysrq `b` then restarts the phone without the word.
 - **`initramfs build`** refuses a ramdisk that has no `/bin/restart2` it can run, whatever the image starts. It is
-  lpoco-ffs-acm's, static in that package's release (`ffs-acm/README.md`).
+  lpoco-ffs-acm's, static in that package's release (`ffs-acm/README.md`). The check is that the file can be run, not
+  what machine it is built for: one the phone's kernel does not run passes the build, gives no word, and the sysrq
+  behind it restarts the phone plainly - into the same default again.
 - **lpoco-lease-petter** has its own fall back (`lease-petter/README.md`). A `[[boot.start]]` entry whose program is
   named `lpoco-lease-petter` gets `--fall-back bootloader` after its own words, so the device says it once; a line that
-  says another `--fall-back` than `[boot]` is refused. The petter must be one that takes `--fall-back`. An entry that
-  starts it through another program is not known as the petter and says the word itself. bringup checks nothing else
-  of the line: what the petter refuses it says when it starts, in the phone.
+  says another `--fall-back` than `[boot]` declares is refused, and so is an entry whose `on_exit` is not `restart` (a
+  petter that does not take the flag ends at once, and nothing would end that phone). With no `[boot] fall_back` the
+  line is as written. The petter must be one that takes `--fall-back`. An entry that starts it through another program
+  is not known as the petter and says the word itself. bringup checks nothing else of the line: what the petter refuses
+  it says when it starts, in the phone.
 - **After a hand-over** the ramdisk is emptied: a wrapper left there has no restart2 to run, only the sysrq trigger it
-  holds, so a program that ends then restarts the phone **plainly**. The petter does not: its waiting process holds its
-  way back from the start, and restarts it by the word.
+  holds. It waits 25 s all the same before its plain restart, since the program that ended may be the petter's waiting
+  process, whose end has the petting one restart by the word at that moment: the word is kept whichever of the petter's
+  two processes ends. Both of them killed at once, or another program ending then, restarts the phone **plainly**,
+  25 s later. The wait is the shell's own `sleep`, since no program is left to run: a busybox whose shell has none built
+  in does not wait, and can take the petter's word away.
+
+**A root must hold its own shutdown.** When a root reboots or powers off, what renews its lease stops with the rest,
+and the petter goes on by the last lease: a shutdown that outlasts it ends in the bootloader, by the word. So a root
+that a default boot hands over to **must**, as its shutdown starts, write a lease longer than its longest stop timeout
+(its renewer's `ExecStop`), and the petter's `--lease-ahead` must reach that far. A hard limit cannot be covered so,
+no lease holds past it: a default boot's petter says `--hard-limit none`. The killing of what is left at the end of a
+shutdown ends both of the petter's processes, and no word comes of it (`tests/handover_qemu.rs`).
 
 A hand-over that is refused or fails restarts nothing, with or without the word: the init stays (below). Where its
 `mount --move` fails it stays with its services ended, and the petter's lease or window ends that boot.

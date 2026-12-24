@@ -165,10 +165,11 @@ changes nothing): the bite stays behind every restart here, and the 20 s given t
 
 **What still restarts plainly, without the word, under `--fall-back bootloader`:**
 
-- a refused line: the init's own wrapper (above) restarts, and it knows no word;
-- the waiting process ending while the ramdisk is whole: the wrapper follows its end with `reboot -f` and is there
-  before the petting one's word (after switch_root the wrapper has nothing left to restart with, and the word goes);
-- both processes killed at once: the watchdog's bite (before switch_root, the wrapper);
+- a refused line, or the waiting process ending, in an init whose `[boot] fall_back` is not `bootloader`: its wrapper
+  knows no word and follows the end at once - while the ramdisk is whole it is there before the petting one's word,
+  and after switch_root its sysrq `b` lands beside that word, which is then mostly lost;
+- both processes killed at once, after switch_root: the init's wrapper, where it still holds the sysrq trigger, or the
+  watchdog's bite;
 - the watchdog's bite and a kernel panic;
 - a kernel without a reboot-mode driver: it restarts plainly, with no error;
 - a device shutdown that hung, ended by the sysrq `b` or the bite.
@@ -180,11 +181,14 @@ the host on the way up can end.
 at once; the waiting one stopped while the petting one ends; a petting process that stands still without ending or
 being stopped (frozen with its cgroup, or a wait in the kernel).
 
-The generated init's `[boot] fall_back` is what will give the wrapper the word; no device passes the flag before that
-piece is in.
+**With `[boot] fall_back = "bootloader"`** the generated init gives its wrapper the word too (`bringup/README.md`,
+"Where a start that gives up sends the phone") and writes `--fall-back bootloader` on the petter's line: while the
+ramdisk is whole the wrapper restarts through `restart2`, on a refused line or both processes killed as well; after
+switch_root it waits 25 s before its plain restart, so the petting process's word comes first.
 
 **The released binary is pinned before the line is written:** an older petter refuses `--hard-limit none` and
-`--fall-back`, and its init would restart the phone within seconds, again and again.
+`--fall-back`, and its init would restart the phone within seconds, again and again - with `[boot] fall_back =
+"bootloader"`, send it to the bootloader at every boot.
 
 
 On surya the watchdog's bite is the last way back and the petter's own restart the main one: one half-alive hang there

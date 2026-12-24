@@ -22,9 +22,10 @@ const RESTART2: &str = "/bin/restart2";
 /// reads it from the /init it packs, to refuse a ramdisk that lacks the program.
 const BY_THE_WORD: &str = "# [boot] fall_back: the word bootloader is given by ";
 
-/// Seconds a restart by the word may take before the sysrq backstop: the petter's bound for the same
-/// (lease-petter's way_back.rs, SHUTDOWN_S).
-const WORD_WAIT_S: u32 = 20;
+/// Seconds a restart by the word is given before the wrapper's plain one: longer than the petter's way to the word,
+/// a second after its sync and then 20 for the device shutdown (lease-petter's way_back.rs, SHUTDOWN_S), and short
+/// of the watchdog's bite (qcom_wdt's 30).
+const WORD_WAIT_S: u32 = 25;
 
 /// The program an init of ours gives the word through; none where its fall back is a plain restart.
 pub(crate) fn word_program(init: &str) -> Option<&str> {
@@ -54,7 +55,7 @@ pub(crate) fn lines(
     start: &[Start],
     label: &str,
     hand_over: bool,
-    fall_back: FallBack,
+    fall_back: Option<FallBack>,
 ) -> Result<Lines, String> {
     let mut functions = String::new();
     let mut cases = String::new();
@@ -85,7 +86,7 @@ pub(crate) fn lines(
             "# [[boot.start]]: the programs not yet started, in the order declared\n",
         );
     }
-    if fall_back == FallBack::Bootloader {
+    if fall_back == Some(FallBack::Bootloader) {
         after_modules.insert_str(0, &format!("{BY_THE_WORD}{RESTART2}\n"));
     }
     let waits = !cases.is_empty();
@@ -114,14 +115,18 @@ pub(crate) fn lines(
 ///
 /// By the word the order is the other way round, as the petter's is: only reboot(2) carries it, so restart2 comes
 /// first, in the background - it shuts the devices down and may hang there - and the plain restart above follows
-/// within [`WORD_WAIT_S`]: all of them where it hangs, sooner where the shell's sleep is woken by its end. After a
-/// hand-over the emptied ramdisk has no restart2: the held sysrq is what is left.
+/// within [`WORD_WAIT_S`]: all of them where it hangs, sooner where the shell's sleep is woken by its end.
+///
+/// Where the init hands over, the wrapper waits [`WORD_WAIT_S`] also where there is no restart2 to run, in the
+/// emptied ramdisk: the program that ended may be the petter's waiting process, whose end has the petting one
+/// restart by the word at that very moment, and a plain sysrq beside it takes the word away. Nothing is started
+/// there, so that no child's end wakes the sleep.
 fn run_lines(
     n: i32,
     entry: &Start,
     label: &str,
     hand_over: bool,
-    fall_back: FallBack,
+    fall_back: Option<FallBack>,
 ) -> Result<[String; 3], String> {
     let word = |w: &str| {
         shlex::try_quote(w)
@@ -140,10 +145,13 @@ fn run_lines(
         .join(" ");
     let ended = format!("echo \"{label}:\" {program} \"ended ($?): self-reboot now\"");
     let by_the_word = match fall_back {
-        FallBack::Restart => String::new(),
-        FallBack::Bootloader => {
-            format!("{RESTART2} --command bootloader & sleep {WORD_WAIT_S}; ")
-        }
+        None | Some(FallBack::Restart) => String::new(),
+        Some(FallBack::Bootloader) if hand_over => format!(
+            "if [ -x {RESTART2} ]; then {RESTART2} --command bootloader & fi; sleep {WORD_WAIT_S}; "
+        ),
+        Some(FallBack::Bootloader) => format!(
+            "[ -x {RESTART2} ] && {{ {RESTART2} --command bootloader & sleep {WORD_WAIT_S}; }}; "
+        ),
     };
     let background = match entry.on_exit {
         OnExit::Nothing => format!("{command} &"),
