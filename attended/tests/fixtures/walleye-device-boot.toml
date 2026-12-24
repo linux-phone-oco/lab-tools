@@ -1,0 +1,25 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/lpoco-lab-v0.65.9/manifest/device.schema.json
+[device]
+codename = "google-walleye"        # the Pixel 2; fastboot serial FA81N1A00790; until Linux runs it speaks only fastboot
+arch = "aarch64"                    # the machine kind of the Pixel 2's packages (lab-tools 0.54.3 osfact/tests/fixtures/google-walleye/device.toml: osfact reads it; the MSM8998 is a 64-bit ARM SoC)
+serial_env = "WALLEYE_SERIAL"       # the environment variable of the phone's fastboot serial (lab-tools 0.54.3 osfact/tests/fixtures/google-walleye/device.toml; osfact's pack writes the name into a plan, and a procedure that asks osfact to install sets the variable from [fastboot] serial: procedures/steps/src/slot_fallback.rs)
+
+[boot]
+header_version = 0
+base = 0x0
+kernel_offset = 0x8000
+ramdisk_offset = 0x1000000
+second_offset = 0x0
+tags_offset = 0x100
+pagesize = 4096
+os_version = "15.0.0"
+os_patch_level = "2026-11"
+cmdline = "clk_ignore_unused ignore_loglevel panic=5 androidboot.hardware=walleye androidboot.console=ttyMSM0 androidboot.dtbo_idx=3"
+partition_size = 33554432          # the boot partition, 32 MiB: an image with its AVB footer must fit
+msm_id = [0x124, 0x20001]          # qcom,msm-id of dt/msm8998-google-walleye.dts
+dtb = "qcom/msm8998-google-walleye.dtb"   # appended to the kernel
+kernel_compression = "gzip"
+ramdisk_compression = "xz"
+avb_footer = true
+device_wait = 170                   # seconds to wait for a test image's device nodes after its shell answers (attended tries)
+back_wait = 240                     # seconds to wait for the phone to be back on Android after a try

@@ -12,3 +12,19 @@ its cgroup no longer reaches it; a signal to its process id or group does.
 Where it cannot (no user systemd, as in a container) it says `cannot step outside (why)` and runs where it is. A run
 that is not held stays, a `devlab job`'s unit included, and so do `--dry-run`, `--export` and `--help`. A procedure
 pinned to a release from before this has none of it. Proof: `tests/outside.rs`.
+
+## The reader a procedure reads with
+
+A lab's steps crate reads device.toml through lpoco-attended and names no `lpoco-manifest` of its own, so it never
+holds a second release that reads the same file by other rules than the runner does.
+
+| path | what it is |
+|---|---|
+| `lpoco_attended::manifest` | all of lpoco-manifest: the reader of device.toml and its types, at the tag `attended/Cargo.toml` names |
+| `lpoco_attended::osfact::boot` | `[boot]` as a type (`Boot::from_declaration`), from the osfact that manifest release is built with |
+
+Of osfact, only what lpoco-manifest offers is here: it is never named beside the manifest, which would make a
+second pin that has to move with the first. The boot image format (`android_bootimg`) is not offered yet, so a
+lab that packs or reads a boot image still pins osfact. `examples/reader.rs` is one to copy.
+
+A lab gets a new lpoco-manifest with the lpoco-attended release that follows attended's own bump.
