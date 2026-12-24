@@ -166,9 +166,13 @@ changes nothing): the bite stays behind every restart here, and the 20 s given t
 **What still restarts plainly, without the word, under `--fall-back bootloader`:**
 
 - a refused line: the init's own wrapper (above) restarts, and it knows no word;
-- the waiting process ending while the ramdisk is whole: the wrapper follows its end with `reboot -f` and is there
-  before the petting one's word (after switch_root the wrapper has nothing left to restart with, and the word goes);
-- both processes killed at once: the watchdog's bite (before switch_root, the wrapper);
+- the waiting process ending: the wrapper follows its end and restarts, while the petting one restarts by the word.
+  While the ramdisk is whole, the wrapper above is there first (`reboot -f`). After switch_root it has nothing left to
+  restart with, and the word goes. **The generated init's wrapper** (bringup) holds the sysrq trigger from before, so it
+  restarts after switch_root too: its sysrq `b` and the petting one's RESTART2 **race**, and the word may be lost;
+- both processes killed at once: the wrapper where it can restart (above), else the watchdog's bite;
+- a sysrq `b` that cannot be forked behind the device shutdown (no memory for it): the word is not tried, since a hung
+  shutdown would have nothing behind it; the kernel log says so;
 - the watchdog's bite and a kernel panic;
 - a kernel without a reboot-mode driver: it restarts plainly, with no error;
 - a device shutdown that hung, ended by the sysrq `b` or the bite.
@@ -177,8 +181,21 @@ A restart that loses the word starts the default again, which may fail the same 
 the host on the way up can end.
 
 **What only the watchdog's bite ends, so nothing does on an unguarded boot after switch_root:** both processes killed
-at once; the waiting one stopped while the petting one ends; a petting process that stands still without ending or
-being stopped (frozen with its cgroup, or a wait in the kernel).
+at once (under a wrapper that holds no sysrq trigger; the generated init's does, and restarts); the waiting one stopped
+while the petting one ends; a petting process that stands still without ending or being stopped (frozen with its
+cgroup, or a wait in the kernel).
+
+### A root's own shutdown
+
+A shutdown that stops every process, signals each and then continues them ends the wrapper and both processes with no
+restart from the petter, so the shutdown's own `reboot` or power-off is what happens. A stop that was continued before
+the waiting process asks again, a second on, is no end either. **busybox init and OpenRC were not read**: whether they
+shut down in that order is not known. One that ends the two processes one at a time is met by the other's restart, so
+a `reboot` could land in the bootloader.
+
+Once both processes have died, the watchdog runs on unpetted: a shutdown that takes more than about 28 s from there is
+cut by its bite (qcom_wdt's 30 s, less the last beat). A power-off then comes back on, and a `reboot bootloader` loses
+its word.
 
 The generated init's `[boot] fall_back` is what will give the wrapper the word; no device passes the flag before that
 piece is in.
