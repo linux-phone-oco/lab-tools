@@ -1,0 +1,10 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# A composition stays as it was built (docs decision 2026-12-23-a-composition-depends-on-no-outer-state): Debian's timers
+# that change or back up its packages or discard blocks, switched on by the packages' own scripts, are masked (docs
+# decision 2026-12-23-a-part-says-what-stays-off). Its own part and not surya-lab's no-storage: that one leaves when the
+# root is on the storage, and this must hold there most of all. The units are Debian's: a root whose packages bring none
+# of one of them does not build (osfact stops on a name no package brings), so a distribution without them does not take
+# this part. Source: surya-lab's parts/stays-as-built.toml at 66f2aa9: the timers in the root f83094bc77fd; proven/1's
+# hour saw apt-daily-upgrade start at 361 s of uptime.
+for = "a Debian root stays as it was built: no timer upgrades or backs up its packages or discards its blocks"
+services_off = ["apt-daily.timer", "apt-daily-upgrade.timer", "dpkg-db-backup.timer", "e2scrub_all.timer", "fstrim.timer"]
