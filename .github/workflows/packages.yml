@@ -1,7 +1,7 @@
 name: Packages
 
-# A signed Alpine repository on GitHub Pages - lpoco-health and lpoco-console-scale for postmarketOS phones -
-# rebuilt after every lpoco-health or lpoco-ffs-acm release (or by hand), so a
+# A signed Alpine repository on GitHub Pages - lpoco-health, lpoco-console-scale, neard and the three modem
+# packages for postmarketOS and Alpine phones - rebuilt after every lpoco-health or lpoco-ffs-acm release (or by hand), so a
 # phone's apk upgrade brings it with the rest of its system. Building, signing, checking,
 # publishing and a real install live in the package conveyor; this repository keeps its declarations
 # (packaging/conveyor.toml), its APKBUILDs and its public key.
@@ -9,7 +9,8 @@ name: Packages
 # Tags: lpoco-health-v* are release-plz's (release-plz.toml);  lpoco-ffs-acm-v* (the console-scale package) are release-plz's too and taken from the release commit the same way (a manual run can name one); neard-v* are made by hand, once per upstream neard version, and delivered by a manual run on main (tag input):
 # the github-pages environment takes main only, so a push of the tag cannot deploy. They
 # equal the APKBUILD's pkgver (packaging/neard). The sxmo-utils-v* tags stay, unused; sxmo-utils is
-# Alpine community's now.
+# Alpine community's now. The three modem packages' tags are made by hand the same way, once per pkgver of
+# their APKBUILD (packaging/README.md); one manual run takes several tags, space separated.
 on:
   workflow_run:
     workflows: [Release]
@@ -17,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish (default - the newest lpoco-health-v, neard-v and lpoco-ffs-acm-v tags, all)
+        description: Release tags to publish, space separated (default - the newest tag of every package, all)
         required: false
       retire:
         description: Packages to drop from the Pages repository at this run, space separated (packages this repository no longer ships)
@@ -40,6 +41,7 @@ jobs:
       health: ${{ steps.tag.outputs.health }}
       neard: ${{ steps.tag.outputs.neard }}
       console: ${{ steps.tag.outputs.console }}
+      modem: ${{ steps.tag.outputs.modem }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,22 +55,28 @@ jobs:
         run: |
           git fetch --tags --force
           newest() { git tag --list "$1" --sort=-v:refname | head -n1; }
-          health=""; neard=""; console=""
+          health=""; neard=""; console=""; modem=""
           case "$EVENT" in
-            workflow_dispatch) given="$INPUT_TAG" ;;
-            *) given=""; health="$(git tag --points-at "$HEAD_SHA" | grep -E '^lpoco-health-v[0-9]' | head -n1 || true)"; console="$(git tag --points-at "$HEAD_SHA" | grep -E '^lpoco-ffs-acm-v[0-9]' | head -n1 || true)" ;;
+            workflow_dispatch) tags="$INPUT_TAG"
+              [ -n "$tags" ] || tags="$(for p in lpoco-health-v neard-v lpoco-ffs-acm-v rmtfs-fsg-oem-v tqftpserv-git-v diag-router-v; do newest "$p*"; done)" ;;
+            *) tags="$(git tag --points-at "$HEAD_SHA" | grep -E '^(lpoco-health|lpoco-ffs-acm)-v[0-9]' || true)" ;;
           esac
-          case "$given" in
-            lpoco-health-v*) health="$given" ;;
-            neard-v*) neard="$given" ;;
-            lpoco-ffs-acm-v*) console="$given" ;;
-            "") if [ "$EVENT" = workflow_dispatch ]; then health="$(newest 'lpoco-health-v*')"; neard="$(newest 'neard-v*')"; console="$(newest 'lpoco-ffs-acm-v*')"; fi ;;
-            *) echo "a tag that is neither lpoco-health-v, neard-v nor lpoco-ffs-acm-v: $given" >&2; exit 1 ;;
-          esac
+          set -f
+          for given in $tags; do
+            case "$given" in
+              *[!A-Za-z0-9._-]*) echo "not a release tag: $given" >&2; exit 1 ;;
+              lpoco-health-v*) health="$given" ;;
+              neard-v*) neard="$given" ;;
+              lpoco-ffs-acm-v*) console="$given" ;;
+              rmtfs-fsg-oem-v*|tqftpserv-git-v*|diag-router-v*) modem="$modem${modem:+,}{\"tag\":\"$given\",\"name\":\"${given%-v*}\"}" ;;
+              *) echo "a tag of no package this repository publishes: $given" >&2; exit 1 ;;
+            esac
+          done
           echo "health=$health" >> "$GITHUB_OUTPUT"
           echo "neard=$neard" >> "$GITHUB_OUTPUT"
           echo "console=$console" >> "$GITHUB_OUTPUT"
-          echo "release tags: lpoco-health ${health:-none}, neard ${neard:-none}, lpoco-console-scale ${console:-none}"
+          echo "modem=[$modem]" >> "$GITHUB_OUTPUT"
+          echo "release tags: lpoco-health ${health:-none}, neard ${neard:-none}, lpoco-console-scale ${console:-none}, modem [$modem]"
   alpine:
     name: the package conveyor - lpoco-health
     needs: tag
@@ -111,5 +119,25 @@ jobs:
     with:
       tag: ${{ needs.tag.outputs.console }}
       declaration: packaging/console-scale/conveyor.toml
+    secrets:
+      APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+  alpine-modem:
+    name: the package conveyor - ${{ matrix.package.name }}
+    # after the other packages' jobs (the pages are one repository), whether or not they ran; one package at a time
+    needs: [tag, alpine, alpine-neard, alpine-console-scale]
+    if: ${{ !cancelled() && needs.tag.result == 'success' && needs.alpine.result != 'failure' && needs.alpine-neard.result != 'failure' && needs.alpine-console-scale.result != 'failure' && needs.tag.outputs.modem != '[]' }}
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.tag.outputs.modem) }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: linux-package-distribution-oco/conveyor/.github/workflows/alpine.yml@v1
+    with:
+      tag: ${{ matrix.package.tag }}
+      declaration: packaging/${{ matrix.package.name }}/conveyor.toml
     secrets:
       APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}

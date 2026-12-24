@@ -286,7 +286,8 @@ pub trait PackageFormat {
     /// Each package that record's TEXT says is installed, with its version.
     /// A record that names a package without its version, or one name twice, is refused: nothing is left out.
     fn installed_versions(&self, text: &str) -> Result<BTreeMap<String, String>, String>;
-    /// The names of the packages that record's TEXT says are installed.
+    /// The names that record's TEXT says the root has: the packages installed, and where the format's own tool counts
+    /// them as had, the names they provide.
     fn installed(&self, text: &str) -> Result<BTreeSet<String>, String> {
         Ok(self.installed_versions(text)?.into_keys().collect())
     }

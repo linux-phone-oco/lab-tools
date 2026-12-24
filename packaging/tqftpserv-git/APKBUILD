@@ -1,0 +1,51 @@
+# tqftpserv, the TFTP server the Qualcomm DSPs ask over QRTR: it writes and acknowledges a WRQ's short last block
+# (upstream 9ef11c0, in its release v1.3), which Alpine v3.24's 1.1.1-r0 does not. Taken at eb4b9a0, four commits after
+# v1.3, the one google-walleye-lab's modem runs used. The recipe and tqftpserv.initd are Alpine's (aports community/tqftpserv 1.1.1-r0, branch 3.24-stable). A name of its own that
+# provides tqftpserv: a root takes it only where it is named. Published by the package conveyor
+# (packaging/tqftpserv-git/conveyor.toml) from a tag tqftpserv-git-vPKGVER; a change to the recipe needs a new pkgver.
+# Origin: upstream tqftpserv, https://github.com/linux-msm/tqftpserv (commit eb4b9a0, 2026-10-27); recipe from Alpine aports
+pkgname=tqftpserv-git
+pkgver=1.3_git20261027
+pkgrel=0
+_commit=eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b
+pkgdesc="Trivial File Transfer Protocol server over AF_QIPCRTR, a newer commit (linux-phone-oco)"
+url="https://github.com/linux-msm/tqftpserv"
+arch="aarch64 x86_64"
+license="BSD-3-Clause"
+makedepends="meson qrtr-dev zstd-dev"
+# version 0, below any of Alpine's: at a version of its own, `apk upgrade` on a phone with this repository would take
+# this package in place of Alpine's tqftpserv (seen: osfact/tests/packaged_modem.rs)
+provides="tqftpserv=0"
+subpackages="$pkgname-doc $pkgname-openrc $pkgname-systemd"
+source="$pkgname-$pkgver.tar.gz::https://github.com/linux-msm/tqftpserv/archive/$_commit.tar.gz
+	tqftpserv.initd
+	"
+builddir="$srcdir/tqftpserv-$_commit"
+options="!check" # no test suite
+
+build() {
+	abuild-meson \
+		-Dsystemd-unit-prefix=/usr/lib/systemd/system/ \
+		. output
+	meson compile -C output
+}
+
+# our -openrc stands for Alpine's tqftpserv-openrc too, at version 0 as above, so that apk installs one of the two:
+# they own the same file, byte for byte. A root that asks for the script by that name (osfact does, for a service) gets
+# Alpine's; ours comes where nobody asked for one
+openrc() {
+	default_openrc
+	provides="tqftpserv-openrc=0"
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C output
+
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/$pkgname/COPYING
+	install -Dm755 "$srcdir"/tqftpserv.initd "$pkgdir"/etc/init.d/tqftpserv
+}
+
+sha512sums="
+0157466f5724b303c2cdbcc611221794c3798892807facd98386686022db9e093e4a831a45a271659f67af27adf85f0a74240703d0f3ed2f1e2c18dc0999d157  tqftpserv-git-1.3_git20261027.tar.gz
+9fde613a1ed53e633ab676e37245d40598deb4b6896c379054389adad5af9f110fcf95871fe31bad3f0ed9321ba3cee8a2160b95e56873719382f81063a85721  tqftpserv.initd
+"

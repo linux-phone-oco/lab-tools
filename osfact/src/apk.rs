@@ -165,6 +165,13 @@ impl PackageFormat for Apk {
         }))
     }
 
+    /// A name a package provides is one the root has, as apk counts it: `apk add NAME` is met by that package
+    /// (`p:`), so a part that names a package and another that names one providing it both hold.
+    fn installed(&self, text: &str) -> Result<BTreeSet<String>, String> {
+        self.installed_versions(text)?; // a name installed twice is refused, as of the versions
+        self.index_names(text)
+    }
+
     fn index_names(&self, text: &str) -> Result<BTreeSet<String>, String> {
         let mut names = BTreeSet::new();
         for stanza in pkgformat::stanzas(text) {

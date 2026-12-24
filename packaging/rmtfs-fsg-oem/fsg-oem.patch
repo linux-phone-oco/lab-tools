@@ -1,0 +1,18 @@
+Answer /boot/modem_fsg_oem_1 and _2 from the fsg copy. The modem of the Google Pixel 2 (MSM8998) asks for both at every
+boot; refused ("request for unknown partition"), it stops after about 40 s (dog_hb). The phone has no such partition.
+The Xiaomi Mi 6 port (same SoC, same stop) maps the two names to fsg. Each name is an entry of its own, so each open
+gets its own handle and, with -r, its own copy in memory. Taken from google-walleye-lab
+build/modem-tools-rmtfs-fsg-oem.patch (decision 2026-12-22-walleye-modem-fsg-oem-and-timed-logs).
+
+--- a/storage.c
++++ b/storage.c
+@@ -41,6 +41,9 @@
+ 	{ "/boot/modem_fs2", "modem_fs2", "modemst2" },
+ 	{ "/boot/modem_fsc", "modem_fsc", "fsc" },
+ 	{ "/boot/modem_fsg", "modem_fsg", "fsg" },
++	/* MSM8998 firmware of the Pixel 2 and the Mi 6 asks for these two; neither phone has such a partition, both are answered from fsg */
++	{ "/boot/modem_fsg_oem_1", "modem_fsg", "fsg" },
++	{ "/boot/modem_fsg_oem_2", "modem_fsg", "fsg" },
+ 	{ "/boot/modem_study", "modem_study", "study" },
+ 	{ "/boot/modem_tunning", "modem_tunning", "tunning" },
+ 	{ "/boot/modem_tng", "modem_tng", "tunning" },
