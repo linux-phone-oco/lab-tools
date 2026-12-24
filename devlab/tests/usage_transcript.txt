@@ -81,8 +81,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user
-  root       Run the commands on standard input as root
+  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
 
@@ -100,8 +100,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user
-  root       Run the commands on standard input as root
+  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
 
@@ -141,7 +141,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone sh [OPTIONS] 
 
-Run the commands on standard input as the user
+Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
@@ -154,7 +154,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone sh [OPTIONS] 
 
-Run the commands on standard input as the user
+Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
@@ -167,7 +167,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone root [OPTIONS] 
 
-Run the commands on standard input as root
+Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
@@ -180,7 +180,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone root [OPTIONS] 
 
-Run the commands on standard input as root
+Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
@@ -1376,8 +1376,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user
-  root       Run the commands on standard input as root
+  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
 
@@ -1478,8 +1478,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user
-  root       Run the commands on standard input as root
+  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
 

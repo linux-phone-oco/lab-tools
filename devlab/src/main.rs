@@ -43,7 +43,7 @@ mod watch;
 
 use anyhow::{bail, Result};
 use command::{Cmd, FastbootCmd, GuardCmd, JobCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 
 struct Cli {
@@ -137,6 +137,15 @@ fn parse() -> Cli {
         cmd,
     }
 }
+
+/// The phone's standard output onto this program's, byte for byte: it is as often a file as words.
+fn pass_on(output: &[u8]) -> Result<()> {
+    let mut to = std::io::stdout().lock();
+    to.write_all(output)?;
+    to.flush()?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = parse();
     if let Cmd::Guard { event } = &cli.cmd {
@@ -403,11 +412,11 @@ fn main() -> Result<()> {
                     let mut script = String::new();
                     std::io::stdin().read_to_string(&mut script)?;
                     let (ok, out) = if matches!(action, PhoneCmd::Root) {
-                        p.root(&script)?
+                        p.root_status_bytes(&script)?
                     } else {
-                        p.sh(&script)?
+                        p.sh_bytes(&script)?
                     };
-                    print!("{out}");
+                    pass_on(&out)?;
                     if !ok {
                         std::process::exit(1);
                     }

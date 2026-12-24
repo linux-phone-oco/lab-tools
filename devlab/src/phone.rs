@@ -45,6 +45,46 @@ pub const AS_USER: &str = "export XDG_RUNTIME_DIR=/run/user/$(id -u); sh -s";
 /// As root: sudo reads exactly one line - the password - and the shell it starts reads the rest.
 pub const AS_ROOT: &str = "sudo -S -p '' sh -s";
 
+/// Which shell on the phone runs a script.
+#[derive(Clone, Copy)]
+enum Shell {
+    User,
+    Root,
+}
+
+/// What a script's run on the phone came to: whether its status was zero, its standard output, and whether
+/// those are the bytes it wrote - always over ssh and adb; over telnet only when they are text.
+struct Output {
+    ok: bool,
+    bytes: Vec<u8>,
+    as_written: bool,
+    /// Whether it came through a tty (telnet), which adds carriage returns of its own.
+    through_a_tty: bool,
+}
+
+impl Output {
+    /// For a caller that stores, compares or passes on the output: the bytes the script wrote, or why not.
+    fn unchanged(self) -> Result<(bool, Vec<u8>)> {
+        if !self.as_written {
+            bail!(
+                "the phone's output is not text, and telnet carries text only: it is not passed on changed (over ssh or adb it comes byte for byte; over telnet encode it on the phone, e.g. with base64)"
+            );
+        }
+        Ok((self.ok, self.bytes))
+    }
+
+    /// For a caller that reads words and lines from the output. What came through a tty has every carriage
+    /// return dropped, as it always had: a reader of lines is not handed a stray one.
+    fn into_text(self) -> (bool, String) {
+        let text = String::from_utf8_lossy(&self.bytes);
+        let text = match self.through_a_tty {
+            true => text.replace('\r', ""),
+            false => text.into_owned(),
+        };
+        (self.ok, text)
+    }
+}
+
 /// How ssh proves who the lab is: the phone user's password (through sshpass) or a private key file.
 #[derive(Clone)]
 enum Auth {
@@ -179,14 +219,18 @@ impl Phone {
         })
     }
 
-    /// Runs `script` on the phone; returns (succeeded, stdout). `how` and `prefix` are ssh's: how the
-    /// script is run there, and what is sent before it (sudo's password line).
-    pub fn run(&self, script: &str, how: &str, prefix: &str) -> Result<(bool, String)> {
+    /// Runs `script` on the phone - the one place a script's output comes from; its standard error goes to
+    /// this program's. ssh and adb carry any bytes, telnet text only. `login` says which shell runs it.
+    fn output(&self, script: &str, login: Shell) -> Result<Output> {
         if let Some(no) = self.device.hazard_in(script) {
             bail!(no);
         }
-        match &self.reach {
+        let out = match &self.reach {
             Reach::Ssh { auth } => {
+                let (how, prefix) = match login {
+                    Shell::User => (AS_USER, String::new()),
+                    Shell::Root => auth.as_root(&self.device.connection.user),
+                };
                 let mut child = auth
                     .command("ssh", ssh_args(&self.target, how))
                     .stdin(Stdio::piped())
@@ -198,22 +242,24 @@ impl Phone {
                 stdin.write_all(prefix.as_bytes())?;
                 stdin.write_all(script.as_bytes())?;
                 drop(stdin);
-                let out = child.wait_with_output()?;
-                Ok((
-                    out.status.success(),
-                    String::from_utf8_lossy(&out.stdout).into_owned(),
-                ))
+                child.wait_with_output()?
             }
-            Reach::Telnet { address, port } => telnet_run(address, *port, script),
+            Reach::Telnet { address, port } => return telnet_run(address, *port, script),
             Reach::Adb { serial } => {
                 self.adb_ready(serial)?;
-                let out = adb_shell(serial, &[], script, Stdio::inherit())?;
-                Ok((
-                    out.status.success(),
-                    String::from_utf8_lossy(&out.stdout).into_owned(),
-                ))
+                let shell = match login {
+                    Shell::User => &[],
+                    Shell::Root => self.adb_root_shell(),
+                };
+                adb_shell(serial, shell, script, Stdio::inherit())?
             }
-        }
+        };
+        Ok(Output {
+            ok: out.status.success(),
+            bytes: out.stdout,
+            as_written: true,
+            through_a_tty: false,
+        })
     }
 
     /// Whether this address answers - quietly: an address that does not is no error worth showing.
@@ -235,31 +281,25 @@ impl Phone {
         }
     }
 
+    /// As the user: (succeeded, standard output as text).
     pub fn sh(&self, script: &str) -> Result<(bool, String)> {
-        self.run(script, AS_USER, "")
+        Ok(self.output(script, Shell::User)?.into_text())
     }
 
-    /// As root: ssh asks sudo with the password; a shell with no login (telnet, adb) is the phone's own and
-    /// runs the script as it is.
+    /// As the user: (succeeded, standard output as the bytes the script wrote).
+    pub fn sh_bytes(&self, script: &str) -> Result<(bool, Vec<u8>)> {
+        self.output(script, Shell::User)?.unchanged()
+    }
+
+    /// As root: (succeeded, standard output as text). ssh asks sudo with the password; a shell with no login
+    /// (telnet, adb) is the phone's own and runs the script as it is.
     pub fn root(&self, script: &str) -> Result<(bool, String)> {
-        match &self.reach {
-            Reach::Ssh { auth } => {
-                let (how, prefix) = auth.as_root(&self.device.connection.user);
-                self.run(script, how, &prefix)
-            }
-            Reach::Telnet { .. } => self.run(script, "", ""),
-            Reach::Adb { serial } => {
-                if let Some(no) = self.device.hazard_in(script) {
-                    bail!(no);
-                }
-                self.adb_ready(serial)?;
-                let out = adb_shell(serial, self.adb_root_shell(), script, Stdio::inherit())?;
-                Ok((
-                    out.status.success(),
-                    String::from_utf8_lossy(&out.stdout).into_owned(),
-                ))
-            }
-        }
+        Ok(self.output(script, Shell::Root)?.into_text())
+    }
+
+    /// As root: (succeeded, standard output as the bytes the script wrote).
+    pub fn root_status_bytes(&self, script: &str) -> Result<(bool, Vec<u8>)> {
+        self.output(script, Shell::Root)?.unchanged()
     }
 
     /// Before the first adb command of a Phone whose connection says user = root: `adb root`, then
@@ -295,34 +335,14 @@ impl Phone {
 
     /// A root command's output as bytes (a file off the phone); fails if the command fails.
     pub fn root_bytes(&self, script: &str) -> Result<Vec<u8>> {
-        if let Some(no) = self.device.hazard_in(script) {
-            bail!(no);
+        if matches!(self.reach, Reach::Telnet { .. }) {
+            bail!("a file is not carried over telnet: it is text only");
         }
-        let out = match &self.reach {
-            Reach::Ssh { auth } => {
-                let (how, prefix) = auth.as_root(&self.device.connection.user);
-                let mut child = auth
-                    .command("ssh", ssh_args(&self.target, how))
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::inherit())
-                    .spawn()
-                    .context("starting ssh")?;
-                let mut stdin = child.stdin.take().context("ssh stdin")?;
-                stdin.write_all(format!("{prefix}{script}").as_bytes())?;
-                drop(stdin);
-                child.wait_with_output()?
-            }
-            Reach::Adb { serial } => {
-                self.adb_ready(serial)?;
-                adb_shell(serial, self.adb_root_shell(), script, Stdio::inherit())?
-            }
-            Reach::Telnet { .. } => bail!("a file is not carried over telnet: it is text only"),
-        };
-        if !out.status.success() {
+        let (ok, bytes) = self.root_status_bytes(script)?;
+        if !ok {
             bail!("the phone's command failed");
         }
-        Ok(out.stdout)
+        Ok(bytes)
     }
 
     /// Copies a local file to the phone.
@@ -382,7 +402,9 @@ const TELNET_SILENCE: u64 = 300;
 /// mistaken for their output, and the exit status of the script's last command is read from the end marker.
 /// A script that ends the shell itself (`exit`) or reads the standard input never reaches its end marker: that
 /// is an error saying so, never a pass; so is a shell that stays silent for `TELNET_SILENCE` seconds.
-fn telnet_run(address: &str, port: u16, script: &str) -> Result<(bool, String)> {
+/// The stream carries text only: it has commands of its own, and a tty adds a carriage return before each
+/// newline. The answer says whether its output is what the script wrote.
+fn telnet_run(address: &str, port: u16, script: &str) -> Result<Output> {
     let mut s = telnet_connect(address, port)?;
     s.set_read_timeout(Some(std::time::Duration::from_secs(TELNET_SILENCE)))?;
     let nonce = format!(
@@ -416,8 +438,8 @@ fn telnet_run(address: &str, port: u16, script: &str) -> Result<(bool, String)> 
         raw.extend_from_slice(&chunk[..n]);
         // the answer ends with its marker: look at the last of what came, not at all of it at each read
         if ends_with_marker(&raw, end.as_bytes()) {
-            if let Some(said) = telnet_answer(&raw, &begin, &end) {
-                return Ok(said);
+            if let Some(answer) = telnet_answer(&raw, &begin, &end) {
+                return Ok(answer);
             }
         }
     }
@@ -430,66 +452,112 @@ fn ends_with_marker(raw: &[u8], marker: &[u8]) -> bool {
     tail.windows(marker.len()).any(|w| w == marker)
 }
 
-/// What a telnet shell said after its begin line, cleaned (negotiation and carriage returns dropped): none
-/// until the begin line has come. The begin marker is the end of a line that did not echo it as a command
-/// (`echo MARK`) - a prompt before it is ignored.
-fn telnet_text(raw: &[u8], begin: &str) -> Option<String> {
-    let text = String::from_utf8_lossy(&without_negotiation(raw)).into_owned();
-    let start = text.match_indices(begin).find_map(|(at, _)| {
-        let after = at + begin.len();
-        let ends_a_line = text[after..].starts_with('\n');
-        let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
-        let echoed = text[line_start..at].trim_end().ends_with("echo");
-        (ends_a_line && !echoed).then_some(after + 1)
-    })?;
-    Some(text[start..].to_string())
+/// A telnet stream with its commands taken out: the bytes, and where among them a command stood.
+struct Stream {
+    bytes: Vec<u8>,
+    commands: Vec<usize>,
 }
 
-/// The bytes of a telnet stream without its commands: IAC IAC is one 0xff, IAC WILL/WONT/DO/DONT option,
-/// IAC SB ... IAC SE and IAC with any other command are dropped, and so is every carriage return.
-fn without_negotiation(raw: &[u8]) -> Vec<u8> {
+/// The bytes of a telnet stream without its commands (RFC 854): IAC IAC is one 0xff, IAC WILL/WONT/DO/DONT
+/// option, IAC SB ... IAC SE and IAC with any other command are dropped. A 0xff that no command follows is the
+/// phone's own byte and stays. Of the carriage returns only the one right before a newline is dropped (a tty
+/// put it there); any other is the phone's own.
+fn without_negotiation(raw: &[u8]) -> Stream {
     const IAC: u8 = 0xff;
     const SB: u8 = 250;
     const SE: u8 = 240;
-    let mut clean = Vec::with_capacity(raw.len());
+    let mut bytes = Vec::with_capacity(raw.len());
+    let mut commands = Vec::new();
     let mut i = 0;
     while i < raw.len() {
         match raw[i] {
             IAC => match raw.get(i + 1) {
                 Some(&IAC) => {
-                    clean.push(IAC);
+                    bytes.push(IAC);
                     i += 2;
                 }
-                Some(251..=254) => i += 3,
+                Some(251..=254) => {
+                    commands.push(bytes.len());
+                    i += 3;
+                }
                 Some(&SB) => {
+                    commands.push(bytes.len());
                     i += 2;
                     while i < raw.len() && !(raw[i] == IAC && raw.get(i + 1) == Some(&SE)) {
                         i += 1;
                     }
                     i += 2;
                 }
-                _ => i += 2,
+                Some(240..=249) => {
+                    commands.push(bytes.len());
+                    i += 2;
+                }
+                _ => {
+                    bytes.push(IAC);
+                    i += 1;
+                }
             },
-            b'\r' => i += 1,
+            b'\r' if raw.get(i + 1) == Some(&b'\n') => i += 1,
             b => {
-                clean.push(b);
+                bytes.push(b);
                 i += 1;
             }
         }
     }
-    clean
+    Stream { bytes, commands }
 }
 
-/// The shell's answer once its end marker is whole (marker, exit status, newline): the text before the
-/// marker, and whether the status was zero. None while the answer is still coming.
-fn telnet_answer(raw: &[u8], begin: &str, end: &str) -> Option<(bool, String)> {
-    let body = telnet_text(raw, begin)?;
-    body.rmatch_indices(end).find_map(|(at, _)| {
+/// Where the script's output starts: after the begin line, none until it has come. The begin marker is the
+/// end of a line that did not echo it as a command (`echo MARK`) - a prompt before it is ignored.
+fn output_start(said: &[u8], begin: &str) -> Option<usize> {
+    let begin = begin.as_bytes();
+    said.windows(begin.len()).enumerate().find_map(|(at, w)| {
+        let after = at + begin.len();
+        let ends_a_line = line_end(&said[after..]).filter(|_| w == begin)?;
+        let line_start = said[..at]
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |n| n + 1);
+        let echoed = said[line_start..at].trim_ascii_end().ends_with(b"echo");
+        (!echoed).then_some(after + ends_a_line)
+    })
+}
+
+/// How many bytes end a marker's line here: the newline, after any carriage return a shell left before it.
+fn line_end(rest: &[u8]) -> Option<usize> {
+    let returns = rest.iter().take_while(|&&b| b == b'\r').count();
+    (rest.get(returns) == Some(&b'\n')).then_some(returns + 1)
+}
+
+/// What a telnet shell said after its begin line, for a person to read in an error.
+fn telnet_text(raw: &[u8], begin: &str) -> Option<String> {
+    let said = without_negotiation(raw).bytes;
+    let start = output_start(&said, begin)?;
+    Some(String::from_utf8_lossy(&said[start..]).into_owned())
+}
+
+/// The shell's answer once its end marker is whole (marker, exit status, newline): what came before the
+/// marker, whether the status was zero, and whether that is what the script wrote - it is when it is text with
+/// no telnet command among it. None while the answer is still coming.
+fn telnet_answer(raw: &[u8], begin: &str, end: &str) -> Option<Output> {
+    let Stream { bytes, commands } = without_negotiation(raw);
+    let start = output_start(&bytes, begin)?;
+    let body = &bytes[start..];
+    let end = end.as_bytes();
+    let at_the_end = body.windows(end.len()).enumerate().rev();
+    at_the_end.filter(|(_, w)| *w == end).find_map(|(at, _)| {
         let after = &body[at + end.len()..];
-        let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-        let whole = !digits.is_empty() && after[digits.len()..].starts_with('\n');
-        let rc: u32 = digits.parse().ok().filter(|_| whole)?;
-        Some((rc == 0, body[..at].to_string()))
+        let digits = after.iter().take_while(|b| b.is_ascii_digit()).count();
+        line_end(&after[digits..])?;
+        let rc: u32 = std::str::from_utf8(&after[..digits]).ok()?.parse().ok()?;
+        let output = body[..at].to_vec();
+        let command_inside = commands.iter().any(|&c| c >= start && c <= start + at);
+        Some(Output {
+            ok: rc == 0,
+            as_written: !command_inside && std::str::from_utf8(&output).is_ok(),
+            through_a_tty: true,
+            bytes: output,
+        })
     })
 }
 
@@ -674,12 +742,19 @@ mod tests {
 mod telnet_tests {
     use super::*;
 
+    /// The status and output of a whole answer that is text.
+    fn said(raw: &[u8]) -> (bool, Vec<u8>) {
+        telnet_answer(raw, "B1", "E1-")
+            .unwrap()
+            .unchanged()
+            .unwrap()
+    }
+
     #[test]
     fn a_shell_that_echoes_its_input_is_not_mistaken_for_its_output() {
         let raw = b"\xff\xfd\x01echo B1\r\necho hi\r\necho E1-$?\r\nB1\r\nhi\r\nE1-0\r\n";
-        let (ok, text) = telnet_answer(raw, "B1", "E1-").unwrap();
-        assert_eq!((ok, text.as_str()), (true, "hi\n"));
-        let (ok, _) = telnet_answer(b"B1\nE1-3\n", "B1", "E1-").unwrap();
+        assert_eq!(said(raw), (true, b"hi\n".to_vec()));
+        let (ok, _) = said(b"B1\nE1-3\n");
         assert!(!ok, "the script's own failure");
     }
 
@@ -690,12 +765,7 @@ mod telnet_tests {
             telnet_answer(b"B1\nhi\nE1-1", "B1", "E1-").is_none(),
             "the status may still grow"
         );
-        assert_eq!(
-            telnet_answer(b"B1\nno newline E1-0\n", "B1", "E1-")
-                .unwrap()
-                .1,
-            "no newline "
-        );
+        assert_eq!(said(b"B1\nno newline E1-0\n").1, b"no newline ");
     }
 }
 
@@ -707,16 +777,70 @@ mod telnet_review_tests {
     fn a_prompt_before_the_markers_is_ignored_and_the_echoed_command_is_not_the_marker() {
         let raw =
             b"sh$ echo B1\r\nsh$ echo hi\r\nsh$ echo E1-$?\r\nsh$ B1\r\nsh$ hi\r\nsh$ E1-0\r\n";
-        let (ok, text) = telnet_answer(raw, "B1", "E1-").unwrap();
+        let answer = telnet_answer(raw, "B1", "E1-").unwrap();
+        let (ok, output) = answer.unchanged().unwrap();
+        let text = String::from_utf8(output).unwrap();
         assert!(ok);
         assert!(text.contains("hi") && !text.contains("echo E1-0"), "{text}");
     }
 
     #[test]
     fn negotiation_of_every_kind_is_dropped_whole() {
-        let raw = b"\xff\xfb\x01\xff\xfa\x18\x01\xff\xf0\xff\xf1B1\nok\xff\xffx\nE1-0\n";
-        let (ok, text) = telnet_answer(raw, "B1", "E1-").unwrap();
-        assert_eq!((ok, text.as_str()), (true, "ok\u{fffd}x\n"));
+        // the commands are RFC 854's: WILL, SB ... SE, NOP
+        let raw = b"\xff\xfb\x01\xff\xfa\x18\x01\xff\xf0\xff\xf1B1\nok\nE1-0\n";
+        let (ok, output) = telnet_answer(raw, "B1", "E1-")
+            .unwrap()
+            .unchanged()
+            .unwrap();
+        assert_eq!((ok, output), (true, b"ok\n".to_vec()));
+    }
+
+    #[test]
+    fn only_the_carriage_return_a_tty_puts_before_a_newline_is_dropped() {
+        // a tty (onlcr) writes \n as \r\n, so the phone's own \r\n comes as \r\r\n
+        for (came, wrote) in [
+            (&b"a\r\n"[..], &b"a\n"[..]),
+            (b"a\rb\r\n", b"a\rb\n"),
+            (b"\x01\r\x02\x00", b"\x01\r\x02\x00"),
+            (b"a\r\r\n", b"a\r\n"),
+        ] {
+            let raw = [b"B1\r\n", came, b"E1-0\r\n"].concat();
+            let answer = telnet_answer(&raw, "B1", "E1-").unwrap();
+            assert_eq!(answer.bytes, wrote, "{came:?}");
+        }
+        // markers that came through two translations are still found
+        let answer = telnet_answer(b"B1\r\r\nhi\nE1-0\r\r\n", "B1", "E1-").unwrap();
+        assert_eq!((answer.ok, answer.bytes), (true, b"hi\n".to_vec()));
+    }
+
+    #[test]
+    fn a_reader_of_lines_gets_no_carriage_return_from_a_tty_as_before() {
+        // the phone's own \r\n comes as \r\r\n through a tty: read as text it is the line alone
+        let answer = telnet_answer(b"B1\r\nhi\r\r\na\rb\r\nE1-0\r\n", "B1", "E1-").unwrap();
+        assert_eq!(answer.into_text(), (true, "hi\nab\n".to_string()));
+    }
+
+    #[test]
+    fn output_that_is_not_text_is_refused_never_passed_on_changed() {
+        // a doubled 0xff is the data byte 0xff (RFC 854), which no text holds; a 0xff that no command follows
+        // is the phone's own; a command among the output would take the phone's bytes with it; 0x80 is no UTF-8,
+        // and c3 0d a9 is none either, though without its carriage return it would read as one letter
+        let outputs: [&[u8]; 6] = [
+            b"ok\xff\xffx\n",
+            b"ok\xffx\n",
+            b"ok\xff",
+            b"ok\xff\xf1x\n",
+            b"ok\x80\n",
+            b"\xc3\r\xa9\n",
+        ];
+        for output in outputs {
+            let raw = [b"B1\n", output, b"E1-0\n"].concat();
+            let refused = telnet_answer(&raw, "B1", "E1-")
+                .unwrap_or_else(|| panic!("no answer for {output:?}"))
+                .unchanged();
+            let why = refused.expect_err("not text").to_string();
+            assert!(why.contains("not text"), "{output:?}: {why}");
+        }
     }
 
     #[test]
