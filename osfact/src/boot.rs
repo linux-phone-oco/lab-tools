@@ -87,7 +87,8 @@ pub enum FallBack {
 
 /// `[boot.root]`: with its gadget and network up, the bring-up init looks for a root of ours on the partition
 /// (lpoco-root-finder), mounts it without writing to it under a tmpfs overlay and hands over; where it does not, it
-/// gives the word `bootloader`. Only with `fall_back = "bootloader"`. Every key is required.
+/// gives the word `bootloader`. Only with `fall_back = "bootloader"` and `[boot.gadget] shell = false`. Every key is
+/// required.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Root {
@@ -191,6 +192,11 @@ pub struct BootGadget {
     /// a second configuration, RNDIS + ACM, for Windows hosts
     #[serde(default = "yes")]
     pub rndis: bool,
+    /// the bring-up init's two root shells, telnet on port 23 and `sh` on the serial gadget, both without a password:
+    /// started when not declared. With `false` neither is, the port refuses and nothing reads the serial port; only
+    /// with `console = "acm"`. `[boot.root]` asks for `false` (osfact reads it only)
+    #[serde(default = "yes")]
+    pub shell: bool,
     /// a read-only mass-storage LUN the host can read: the init keeps the phone's kernel log and uptime written into it (a log window when the phone has no network yet)
     #[serde(default)]
     pub window: bool,

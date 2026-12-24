@@ -44,10 +44,14 @@ fn root(changed: &[(&str, Option<&str>)]) -> String {
     start(PETTER, ", \"--root\", \"/mm\"", "restart") + &table(changed)
 }
 
-/// The fixture's device without its `[[boot.start]]`, with these lines in `[boot]` and these tables after it.
+/// The fixture's device without its `[[boot.start]]`, with these lines in `[boot]`, no shell on its gadget, and
+/// these tables after it.
 fn device(boot_lines: &str, tables: &str) -> String {
     let base = DEVICE.split_once("\n[[boot.start]]").expect("the table").0;
-    let with = base.replace("\n[boot]\n", &format!("\n[boot]\n{boot_lines}"));
+    let with = base
+        .replace("\n[boot]\n", &format!("\n[boot]\n{boot_lines}"))
+        .replace("\n[boot.gadget]\n", "\n[boot.gadget]\nshell = false\n");
+    assert!(with.contains("shell = false"), "{with}");
     format!("{with}{tables}")
 }
 
@@ -97,6 +101,23 @@ fn a_root_is_declared_only_with_the_fall_back_by_the_word() {
         "with-hand-over",
         &device(&format!("hand_over = true\n{BY_THE_WORD}"), &root(&[])),
         "[boot] hand_over",
+    );
+}
+
+/// A default boot's root shells would be open to whatever is on the cable: an image that enters a root has none.
+#[test]
+fn a_root_is_declared_only_with_no_shell_on_the_gadget() {
+    let needs = "[boot.root] needs [boot.gadget] shell = false";
+    let without = device(BY_THE_WORD, &root(&[]));
+    refused(
+        "shell-not-said",
+        &without.replace("shell = false\n", ""),
+        needs,
+    );
+    refused(
+        "shell-true",
+        &without.replace("shell = false\n", "shell = true\n"),
+        needs,
     );
 }
 
@@ -201,11 +222,10 @@ fn the_root_is_entered_once_the_gadget_and_the_network_are_up_and_that_is_the_in
             .unwrap_or_else(|| panic!("missing {part}:\n{s}"))
     };
     assert!(at("say starting /bin/lpoco-lease-petter") < at("\nroot_enter\n"));
-    assert!(at("echo \"$UDC\" > $G/UDC") < at("telnetd -l /bin/sh"));
+    assert!(at("echo \"$UDC\" > $G/UDC") < at("udhcpd -S"));
     assert!(at("udhcpd -S") < at("\nroot_enter\n"));
-    assert!(at("telnetd -l /bin/sh") < at("\nroot_enter\n"));
     // the steps are functions defined after the network too: nothing of the root is run before it
-    assert!(at("telnetd -l /bin/sh") < at("/bin/lpoco-root-finder --partition"));
+    assert!(at("udhcpd -S") < at("/bin/lpoco-root-finder --partition"));
     assert!(s.ends_with("\nroot_enter\n"), "{s}");
     // the hand-over's check of the root is there, the shell's ask is not
     assert!(

@@ -53,6 +53,33 @@ shutdown ends both of the petter's processes, and no word comes of it (`tests/ha
 A hand-over that is refused or fails restarts nothing, with or without the word: the init stays (below). Where its
 `mount --move` fails it stays with its services ended, and the petter's lease or window ends that boot.
 
+## The shells on the gadget (`[boot.gadget] shell`)
+
+The init offers two root shells without a password: telnet on port 23 of the gadget's address, and `sh` on the serial
+gadget. Not declared, or `true`, both are started and the init is byte for byte the one it was before the key: for a
+try held in memory, on a cable in the lab. With `shell = false` neither is started: port 23 refuses a connection and
+nothing on the phone reads the serial port (the ACM function stays in the gadget, so the host still sees a port; nothing
+answers there). The network, DHCP and the log window stay; the self-test asks port 23 to refuse.
+
+Only with `console = "acm"`: the `ffs-acm` helper is itself the serial shell and also what binds the gadget, so
+`shell = false` with `console = "ffs"` is refused.
+
+The key closes the init's own two shells and nothing else. Still as declared: a `[[boot.start]]` program runs as root
+and listens where it likes; `window = true` lets the host read the kernel log and the command line; a `console=` or
+`kgdboc=` on the kernel's command line that names a serial port is the kernel's; and a root once entered runs its own
+services. A `hand_over` init without the shells has no shell to ask it: only a program that leaves the ask can.
+
+**Without the shells, the only way into a phone whose default hangs before the root is up is its bootloader
+(fastboot)**, and it is reached:
+
+- **by the word**, where the boot still goes: the init gives it where no root is entered, and the finder takes it over
+  the port while it listens (`listen_wait`), not before and not after;
+- **by the petter**, where it was started: its fall back gives the word (`lease-petter/README.md`, "The fall back",
+  with what loses the word there: a restart without it starts the same default again);
+- **by hands**, the phone's key combination, for everything else.
+
+The first two are `[boot] fall_back = "bootloader"`'s, which `[boot.root]` requires; without it, hands alone.
+
 ## Entering the root of ours (`[boot.root]`)
 
 A default boot has no one to ask it for a hand-over: with `[boot.root]` the init enters the root on a partition by
@@ -60,6 +87,9 @@ itself. Every key is required:
 
     [boot]
     fall_back = "bootloader"       # required: where no root is entered, the word
+
+    [boot.gadget]
+    shell = false                  # required: no root shell on the cable (above); serial, product as ever
 
     [[boot.start]]                 # required: the watchdog's petter, with its own line
     run = ["/bin/lpoco-lease-petter", "--root", "/mm", ...]

@@ -610,6 +610,11 @@
           "type": "boolean",
           "default": true
         },
+        "shell": {
+          "description": "the bring-up init's two root shells, telnet on port 23 and `sh` on the serial gadget, both without a password:\nstarted when not declared. With `false` neither is, the port refuses and nothing reads the serial port; only\nwith `console = \"acm\"`. `[boot.root]` asks for `false` (osfact reads it only)",
+          "type": "boolean",
+          "default": true
+        },
         "window": {
           "description": "a read-only mass-storage LUN the host can read: the init keeps the phone's kernel log and uptime written into it (a log window when the phone has no network yet)",
           "type": "boolean",
@@ -704,7 +709,7 @@
       ]
     },
     "Root": {
-      "description": "`[boot.root]`: with its gadget and network up, the bring-up init looks for a root of ours on the partition\n(lpoco-root-finder), mounts it without writing to it under a tmpfs overlay and hands over; where it does not, it\ngives the word `bootloader`. Only with `fall_back = \"bootloader\"`. Every key is required.",
+      "description": "`[boot.root]`: with its gadget and network up, the bring-up init looks for a root of ours on the partition\n(lpoco-root-finder), mounts it without writing to it under a tmpfs overlay and hands over; where it does not, it\ngives the word `bootloader`. Only with `fall_back = \"bootloader\"` and `[boot.gadget] shell = false`. Every key is\nrequired.",
       "type": "object",
       "properties": {
         "partlabel": {

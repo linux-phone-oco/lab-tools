@@ -67,9 +67,7 @@ n=0
 while ! ifconfig usb0 >/dev/null 2>&1 && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done
 ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up && say "usb0 is 172.16.42.1" || say "usb0 did not come up"
 udhcpd -S /etc/udhcpd.conf
-telnetd -l /bin/sh -b 172.16.42.1
-say "telnetd on 172.16.42.1:23"
-
+@TELNET@
 if [ $SELFTEST = 1 ]; then
     sh /selftest.sh
     poweroff -f

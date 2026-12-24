@@ -22,7 +22,8 @@ const LONGEST_WAIT_S: u32 = 3600;
 /// The least time the lab machine has to say the word in, before a whole root is entered.
 const SHORTEST_WAIT_S: u32 = 5;
 
-/// Where init.sh's telnetd listens: the finder could not take it.
+/// Telnet's port, where init.sh's telnetd listens unless `shell = false`: never the finder's, so that a phone that
+/// enters a root answers nothing there.
 const TELNETD_PORT: u16 = 23;
 
 /// The programs an init with `[boot.root]` cannot do without, besides restart2 (start.rs): none where it has none.
@@ -37,16 +38,21 @@ pub(crate) fn programs(init: &str) -> impl Iterator<Item = &str> {
 pub(crate) struct Root<'a>(&'a boot::Root);
 
 impl<'a> Root<'a> {
-    /// The declared table, refused where the init could not do what it says: without the word to give up by, beside
+    /// The declared table, refused where the gadget offers a root `shell` (open to whatever is on the cable of a phone
+    /// that starts by itself), or where the init could not do what it says: without the word to give up by, beside
     /// `[boot] hand_over` (whose ask an init that hands over by itself would never answer), without a petter among
     /// `start` (nothing else ends a boot that hangs), or with a value the finder or a mount would refuse on the phone
     /// or that leaves no way to say the word.
     pub(crate) fn of(
         declared: &'a boot::Root,
+        shell: bool,
         fall_back: Option<FallBack>,
         hand_over: bool,
         start: &[Start],
     ) -> Result<Root<'a>, String> {
+        if shell {
+            return Err("[boot.root] needs [boot.gadget] shell = false: a phone that enters a root by itself offers no shell without a password on the cable".into());
+        }
         if fall_back != Some(FallBack::Bootloader) {
             return Err("[boot.root] needs [boot] fall_back = \"bootloader\": where no root is entered it gives that word".into());
         }

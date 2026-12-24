@@ -329,7 +329,8 @@ of a plan ties the plan's root to this key, not to a file of the lab. Asked thro
     lpoco bringup initramfs init [--device device.toml] [--out FILE] [--net N]
 
 writes the initramfs's `/init` from the device's `[boot.gadget]` (the USB gadget: ACM or FunctionFS console, ECM,
-RNDIS, DHCP, telnet). A program the device wants running in that image is declared, not written into an init of its own:
+RNDIS, DHCP, telnet; no telnet and no serial shell with `[boot.gadget] shell = false`, `bringup/README.md`). A program
+the device wants running in that image is declared, not written into an init of its own:
 
     [[boot.start]]
     after = "my-module"                      # optional: a module of the image's /modules.list

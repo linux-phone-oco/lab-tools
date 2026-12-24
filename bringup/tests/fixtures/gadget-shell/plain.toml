@@ -1,0 +1,16 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/manifest/device.schema.json
+[device]
+codename = "p"
+[connection]
+user = "u"
+addresses = ["a"]
+[boot]
+kernel_offset = 0x8000
+ramdisk_offset = 0x1000000
+tags_offset = 0x100
+pagesize = 4096
+cmdline = "x"
+[boot.gadget]
+serial = "pixel-first-boot"
+product = "Pixel 2 (mainline)"
+label = "pixel-init"

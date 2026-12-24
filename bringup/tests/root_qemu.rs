@@ -9,6 +9,9 @@
 //! missing step. The same boot with the init's read-only step taken out, and moved behind the mount, changes the
 //! disk's bytes: that is what shows the comparison catches a write.
 //!
+//! The device says `[boot.gadget] shell = false`, as it must: while the finder listens, telnet's port refuses and
+//! nothing holds the serial port; the same boot with the shells put back shows both.
+//!
 //! The disks are made with no mount (mke2fs's `-d`, debugfs, sfdisk). Needs those on the host beside what
 //! tests/common needs; without one it says so and is not known yet - BRINGUP_INIT_QEMU=required makes that a
 //! failure.
@@ -54,9 +57,19 @@ while [ ! -b /dev/vda1 ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done
 echo '{\"partition\":\"userdata\",\"verdict\":\"root\",\"device\":\"vda1\",\"sectors\":null}'
 ";
 
-/// The lab machine's end of the cable: it takes the finder's line on its port and answers with the word, trying
-/// until the port answers.
+/// The lab machine's end of the cable: once the finder listens it says what else is open - the listening sockets,
+/// whether telnet's port answers, who holds the gadget's serial port - then takes the finder's line on its port and
+/// answers with the word, trying until the port answers.
 const SAY_WORD: &str = "#!/bin/busybox sh
+n=0
+while [ $n -lt 120 ] && ! netstat -ltn | grep -q ':9003 '; do sleep 1; n=$((n+1)); done
+netstat -lntu | while read -r proto _ _ at _; do
+    case $proto in tcp* | udp*) echo \"OPEN $proto $at\" > /dev/kmsg ;; esac
+done
+said=refuses
+nc -w 2 172.16.42.1 23 </dev/null >/dev/null 2>&1 && said=answers
+echo \"PROBE port 23 $said\" > /dev/kmsg
+echo \"PROBE ttyGS0 held $(ls -l /proc/[0-9]*/fd 2>/dev/null | grep -c ttyGS0)\" > /dev/kmsg
 n=0
 while [ $n -lt 120 ]; do
     { echo bootloader; sleep 3; } | nc 172.16.42.1 9003 > /tmp/finder.line 2>/dev/null
@@ -83,6 +96,8 @@ enum Init {
     NoReadOnly,
     /// set and asked, after the mount
     ReadOnlyAfterTheMount,
+    /// the two shells `[boot.gadget] shell = false` leaves out, put back
+    WithShells,
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +120,15 @@ struct Run {
 impl Run {
     fn has(&self, part: &str) -> bool {
         self.seen.console.contains(part)
+    }
+
+    /// The sockets open while the finder listened.
+    fn open(&self) -> Vec<String> {
+        self.seen
+            .console
+            .lines()
+            .filter_map(|l| l.split_once("OPEN ").map(|(_, socket)| socket.to_string()))
+            .collect()
     }
 
     fn entered(&self) {
@@ -222,10 +246,17 @@ fn disk(folder: &Path, busybox: &Path, kind: Disk) -> PathBuf {
     folder.join("disk.img")
 }
 
-/// The init with its read-only step taken out, or moved behind the mount.
+/// The init with its read-only step taken out or moved behind the mount, or with shells on its gadget.
 fn changed(init: &str, how: Init) -> String {
     if how == Init::AsMade {
         return init.to_string();
+    }
+    if how == Init::WithShells {
+        let after = "udhcpd -S /etc/udhcpd.conf\n";
+        assert!(init.contains(after), "{init}");
+        let shells = "telnetd -l /bin/sh -b 172.16.42.1\n\
+            ( while :; do setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &\n";
+        return init.replace(after, &format!("{after}{shells}"));
     }
     let read_only = |l: &str| {
         let l = l.trim_start();
@@ -277,7 +308,8 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
         .split_once("\n[[boot.start]]")
         .expect("the table")
         .0
-        .replace("\n[boot]\n", "\n[boot]\nfall_back = \"bootloader\"\n");
+        .replace("\n[boot]\n", "\n[boot]\nfall_back = \"bootloader\"\n")
+        .replace("\n[boot.gadget]\n", "\n[boot.gadget]\nshell = false\n");
     let listen = if sc.word { 90 } else { 5 };
     let mut device = format!(
         "{base}\n{PETTER}[boot.root]\npartlabel = \"userdata\"\next4_label = \"{LABEL}\"\npath = \"/mm\"\n\
@@ -391,6 +423,11 @@ fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_give
         held("dirty", Init::AsMade),
         held("dirty-no-read-only", Init::NoReadOnly),
         held("dirty-read-only-late", Init::ReadOnlyAfterTheMount),
+        Scenario {
+            word: true,
+            init: Init::WithShells,
+            ..plain("word-came-with-shells", Disk::Clean)
+        },
     ];
     let mut runs = Vec::new();
     // four machines at a time
@@ -414,9 +451,34 @@ fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_give
             run.name
         );
     }
-    let [entered, no_root, word, unclean, dirty, no_read_only, late] = &runs[..] else {
+    let [entered, no_root, word, unclean, dirty, no_read_only, late, with_shells] = &runs[..]
+    else {
         unreachable!()
     };
+
+    // while the finder listens, its port and the DHCP server's alone are open, and nothing reads the serial port
+    assert_eq!(
+        word.open(),
+        ["tcp 0.0.0.0:9003", "udp 0.0.0.0:67"],
+        "{}",
+        word.seen.console
+    );
+    assert!(
+        word.has("PROBE port 23 refuses") && word.has("PROBE ttyGS0 held 0\n"),
+        "{}",
+        word.seen.console
+    );
+    // and the same look sees the two shells where an init starts them
+    with_shells.gave_up("the finder ended 5");
+    assert!(
+        with_shells
+            .open()
+            .contains(&"tcp 172.16.42.1:23".to_string())
+            && with_shells.has("PROBE port 23 answers")
+            && !with_shells.has("PROBE ttyGS0 held 0\n"),
+        "{}",
+        with_shells.seen.console
+    );
 
     entered.entered();
     no_root.gave_up("the finder ended 1");

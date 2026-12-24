@@ -77,6 +77,18 @@ else
 fi
 ";
 
+/// The telnet shell, at init.sh's place after the DHCP server.
+const TELNET: &str = "telnetd -l /bin/sh -b 172.16.42.1
+say \"telnetd on 172.16.42.1:23\"
+
+";
+
+/// What stands there with `[boot.gadget] shell = false`: the self-test is told to hold the port to refusing.
+const NO_TELNET: &str = "# [boot.gadget] shell = false: no telnet and no shell on the serial port
+export SELFTEST_TELNET=SELFTEST-telnet-refuses
+
+";
+
 /// A shell on the kernel's ACM console for as long as the phone runs (the FunctionFS helper bridges its own).
 const SHELL_ACM: &str = "if [ -c /dev/ttyGS0 ]; then
     ( while :; do setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &
@@ -92,17 +104,21 @@ pub fn make(g: &BootGadget, boot: &Boot, net: u8) -> Result<String, String> {
     let root = boot
         .root
         .as_ref()
-        .map(|r| Root::of(r, boot.fall_back, boot.hand_over, &boot.start))
+        .map(|r| Root::of(r, g.shell, boot.fall_back, boot.hand_over, &boot.start))
         .transpose()?;
+    let ffs = g.console == Console::Ffs;
+    if ffs && !g.shell {
+        return Err("[boot.gadget] shell = false with console = \"ffs\": the ffs-acm helper is itself the shell on the serial gadget, and it is what binds the gadget - say console = \"acm\"".into());
+    }
+    let template = TEMPLATE.replace("@TELNET@\n", if g.shell { TELNET } else { NO_TELNET });
     let template = if net == DEFAULT_NET {
-        TEMPLATE.to_string()
+        template
     } else {
-        let bytes = rewrite_net(TEMPLATE.as_bytes().to_vec(), net, "init")?;
+        let bytes = rewrite_net(template.into_bytes(), net, "init")?;
         String::from_utf8(bytes).map_err(|e| e.to_string())?
     };
-    let ffs = g.console == Console::Ffs;
     let handover = handover::texts(boot.hand_over, root.as_ref())?;
-    let shell = if ffs {
+    let shell = if ffs || !g.shell {
         String::new()
     } else {
         SHELL_ACM.replace("\nfi\n", &format!("\n{}fi\n", handover.shell_loop))

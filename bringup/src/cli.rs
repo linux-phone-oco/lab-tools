@@ -23,7 +23,7 @@
 //!   lpoco-bringup initramfs build --spec FILE --out FILE [--root DIR] [--net N] [--codec gzip|xz]
 //!                                                a reproducible newc cpio from a gen_init_cpio spec, compressed (replaces build-initramfs.sh)
 //!   lpoco-bringup initramfs init [--device device.toml] [--out FILE] [--net N]
-//!                                                the bring-up /init made from the device's [boot.gadget] (configfs gadget, DHCP, telnet, ACM shell),
+//!                                                the bring-up /init made from the device's [boot.gadget] (configfs gadget, DHCP; telnet and ACM shell unless shell = false),
 //!                                                starting its [[boot.start]] programs; with [boot] hand_over, switch_root
 //!                                                in its shell hands over to a full root; with [boot] fall_back =
 //!                                                "bootloader", a start that gives up gives that word (/bin/restart2);
