@@ -10,7 +10,7 @@
 //!   devlab hear                    a tone on each speaker, heard through the lab's microphone
 //!   devlab health                  against everything that worked before; exit 1 on a regression
 //!   devlab suite put now [--runner FILE | --built-runner] | run | latest   the health suite on the phone itself
-//!   devlab gather now [--land] [--docs DIR]  the phone's reports into this lab, their runs into its base (docs with --docs)
+//!   devlab gather now [--land] [--docs DIR]  the phone's reports into the lab machine's state, their runs into this lab's base (docs with --docs)
 //!   devlab mcp                    the phone for any agent: an MCP server (stdio)
 //!   devlab fastboot state | getvar NAME | boot now IMAGE | reboot now | set-active now SLOT   by serial
 //!   devlab keeper take|renew|release NAME | status   the phone's keeper, one at a time
@@ -37,6 +37,7 @@ mod notify;
 mod outcome;
 mod phone;
 mod provision;
+mod reports;
 mod suite;
 mod usb_timeline;
 mod watch;

@@ -161,7 +161,7 @@ fn spawn(dir: &Path, notify: Option<&Path>) -> Child {
 }
 
 fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let end = Instant::now() + Duration::from_secs(120);
+    let end = Instant::now() + common::FIRST_SIGN;
     loop {
         if let Some(v) = f() {
             return v;

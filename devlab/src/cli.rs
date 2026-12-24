@@ -703,7 +703,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["gather"],
-        "Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs",
+        "Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs",
         &[C::NOW.key],
         &[C::DOCS.key, C::LAND.key],
         |g| {
