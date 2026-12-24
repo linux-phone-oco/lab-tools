@@ -3,7 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use crate::standins::StandIns;
@@ -32,6 +32,7 @@ fn folder(path: &Path) -> Result<PathBuf, String> {
 }
 
 fn load(path: &Path, start: Start) -> Result<StandIns, String> {
+    private(path)?;
     match (std::fs::read_to_string(path), start) {
         (Ok(_), Start::New) => Err("the map is there already: leave out --new-map".into()),
         (Ok(text), Start::Existing) if text.trim().is_empty() => Err("the map is empty".into()),
@@ -44,8 +45,24 @@ fn load(path: &Path, start: Start) -> Result<StandIns, String> {
     }
 }
 
-/// The map's names and values for reading only; none when no file is there.
+/// A map others could read is refused: it is the key back to the values.
+fn private(path: &Path) -> Result<(), String> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.permissions().mode() & 0o077 != 0 => {
+            Err("the map may be read or written by others: set its mode to 600".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The map's names and values for reading only; none when no file is there. Refused inside a work tree, and when
+/// others may read it.
 pub fn read(path: &Path) -> Result<Option<StandIns>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    folder(path)?;
+    private(path)?;
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Err("the map is empty".into()),
         Ok(text) => StandIns::parse(&text).map(Some),

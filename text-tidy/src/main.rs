@@ -126,7 +126,20 @@ fn say(shown: &str, at: &At) {
 }
 
 fn check(repo: &Path, map_file: Option<&Path>) -> Result<bool, String> {
-    let Allow { excused, public } = allow::load(repo)?;
+    let Allow {
+        excused,
+        public,
+        declared,
+    } = allow::load(repo)?;
+    // what is published on purpose is said at every run, by where it stands and never by value
+    for d in &declared {
+        println!(
+            "text-tidy: public {} declared at {} {}",
+            d.kind.word(),
+            shown(OsStr::new(&d.file)),
+            d.key
+        );
+    }
     let names = match map_file {
         Some(path) => {
             let names = map::read(path)?;
@@ -194,7 +207,9 @@ fn check(repo: &Path, map_file: Option<&Path>) -> Result<bool, String> {
 /// rewritten is named and fails the run: a file holding NUL bytes or in UTF-16, a link, a value in a file's name,
 /// and a file whose exceptions no longer count what is there.
 fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
-    let Allow { excused, public } = allow::load(repo)?;
+    let Allow {
+        excused, public, ..
+    } = allow::load(repo)?;
     let files = files(repo)?;
     // which kinds of each file stay as they are
     let skips = |file: &Tracked, found: &BTreeMap<Kind, usize>| -> (HashSet<Kind>, Vec<Kind>) {
@@ -210,10 +225,11 @@ fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
         }
         (skip, off)
     };
+    let utf16 = |bytes: &[u8]| matches!(bytes, [0xff, 0xfe, ..] | [0xfe, 0xff, ..]);
     // the map is written before any file: a stopped run leaves no stand-in without its value
     map::locked(map_file, start, |map| {
         for file in &files {
-            if let Some(bytes) = &file.bytes {
+            if let Some(bytes) = file.bytes.as_ref().filter(|b| !utf16(b)) {
                 let (skip, _) = skips(file, &BTreeMap::new());
                 map.mask(bytes, &skip, &public)?;
             }
@@ -234,21 +250,25 @@ fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
             }
             left += off.len();
             let open: Vec<&At> = found.iter().filter(|at| !skip.contains(&at.kind)).collect();
-            if open.is_empty() {
-                continue;
-            }
             if open.iter().any(|at| at.line == 0) {
                 println!("not renamed, a value is in the name: {}", file.shown);
                 left += 1;
             }
-            if open.iter().all(|at| at.line == 0) {
+            // every file is tried, one the check finds nothing in too: a known value may stand there bare
+            let Some(before) = &file.bytes else { continue };
+            if utf16(before) {
+                if open.iter().any(|at| at.line > 0) {
+                    println!("not rewritten, it is UTF-16: {}", file.shown);
+                    left += 1;
+                }
                 continue;
             }
-            let Some(before) = &file.bytes else { continue };
+            let masked = map.mask(before, &skip, &public)?;
+            if &masked == before {
+                continue;
+            }
             let cannot = if file.link {
                 Some("it is a link")
-            } else if matches!(before[..], [0xff, 0xfe, ..] | [0xfe, 0xff, ..]) {
-                Some("it is UTF-16")
             } else if before.contains(&0) {
                 Some("it holds NUL bytes")
             } else {
@@ -259,13 +279,10 @@ fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
                 left += 1;
                 continue;
             }
-            let masked = map.mask(before, &skip, &public)?;
-            if &masked != before {
-                std::fs::write(repo.join(&file.name), masked)
-                    .map_err(|e| format!("{}: {e}", file.shown))?;
-                println!("masked {}", file.shown);
-                changed += 1;
-            }
+            std::fs::write(repo.join(&file.name), masked)
+                .map_err(|e| format!("{}: {e}", file.shown))?;
+            println!("masked {}", file.shown);
+            changed += 1;
         }
         Ok((changed, left))
     })?;

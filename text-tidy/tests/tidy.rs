@@ -66,9 +66,17 @@ fn each_written_form_is_found() {
         (format!("[::ffff:{}]:22", home(5)), Kind::Ipv4),
         (format!("ip {}.{}", "192.168", "099.007"), Kind::Ipv4),
         (
-            format!("from {}.{} port", "91.64", "33.12"),
+            // a range given back by its protocol (6to4's anycast): no subscriber's
+            format!("from {}.{} port", "192.88", "99.12"),
             Kind::Ipv4Public,
         ),
+        (format!("ssh -v {} now", home(9)), Kind::Ipv4),
+        (format!("nc -v {} 22", home(9)), Kind::Ipv4),
+        (format!("ANDROID_SERIAL={} adb", serial()), Kind::Serial),
+        (format!("PHONE_SERIAL={}", serial()), Kind::Serial),
+        (format!("Serial\t\t: {}", serial()), Kind::Serial),
+        (format!("serial-number = {}", serial()), Kind::Serial),
+        (format!("{{\"serial\": \"{}\"}}", serial()), Kind::Serial),
         (
             format!("inet6 {}::81b:2cff:{}/64", "fe80", "fe3d:4e5f"),
             Kind::Ipv6,
@@ -162,6 +170,10 @@ fn a_declared_public_value_passes_everywhere_and_is_never_masked() {
         said.contains(" 1 values") && !said.contains("tool.sh") && !said.contains("device.toml:"),
         "{said}"
     );
+    assert!(
+        said.contains("public serial declared at device.toml fastboot.serial"),
+        "{said}"
+    );
     holds_no_value(&said);
 
     let map = dir.join("map");
@@ -193,13 +205,18 @@ fn a_declared_public_value_passes_everywhere_and_is_never_masked() {
         ),
         (
             "public hardware-address device.toml fastboot.serial  # x\n",
-            "not of that kind",
+            "only a serial can be public",
+        ),
+        (
+            "public serial untracked.toml fastboot.serial  # x\n",
+            "not a tracked regular file",
         ),
         (
             "public serial device.toml  # x\n",
             "not public KIND FILE KEY",
         ),
     ] {
+        std::fs::write(repo.join("untracked.toml"), &device).unwrap();
         declare(line);
         for args in [&["check"][..], &["mask", "--map", at]] {
             let (code, said) = tidy(&repo, args);
@@ -207,6 +224,88 @@ fn a_declared_public_value_passes_everywhere_and_is_never_masked() {
             holds_no_value(&said);
         }
     }
+}
+
+#[test]
+fn a_saved_map_is_read_back_for_every_kind() {
+    let dir = scratch("kinds");
+    let at = dir.join("map");
+    let values = [
+        Value::Mac([0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f]),
+        Value::Ipv4([192, 168, 99, 7].into()),
+        Value::Ipv4([192, 88, 99, 12].into()),
+        Value::Ipv6(
+            format!("{}::81b:2cff:{}", "fd99", "fe3d:4e5f")
+                .parse()
+                .unwrap(),
+        ),
+        Value::Ipv6(format!("{}::7", "fd98").parse().unwrap()),
+        Value::Imei(imei()),
+        Value::Serial(serial()),
+    ];
+    let give = |map: &mut StandIns| {
+        values
+            .iter()
+            .map(|v| map.stand_in(v))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let given = map::locked(&at, Start::New, give).unwrap();
+    let again = map::locked(&at, Start::Existing, give).unwrap();
+    assert!(given == again);
+    let text = std::fs::read_to_string(&at).unwrap() + "name\tmyhost\tlabhost\n";
+    assert_eq!(StandIns::parse(&text).unwrap().text(), text);
+    for kind in Kind::ALL {
+        assert!(text.contains(&format!("\n{}\t", kind.word())), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_known_serial_is_masked_wherever_it_stands_and_in_either_case() {
+    let dir = scratch("bare");
+    let repo = repository(&dir);
+    let lower = serial().to_lowercase();
+    std::fs::write(repo.join("a.txt"), format!("serialno={}\n", serial())).unwrap();
+    std::fs::write(
+        repo.join("b.txt"),
+        format!(
+            "adb -s {lower} shell\n/dev/disk/by-id/usb-Phone_{}-if00\n",
+            serial()
+        ),
+    )
+    .unwrap();
+    git(&repo, &["add", "."]);
+    let map = dir.join("map");
+    let (code, said) = tidy(
+        &repo,
+        &["mask", "--map", map.to_str().unwrap(), "--new-map"],
+    );
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("b.txt")).unwrap(),
+        "adb -s STANDIN0001 shell\n/dev/disk/by-id/usb-Phone_STANDIN0001-if00\n"
+    );
+    let mut known = StandIns::default();
+    let upper = known.stand_in(&Value::Serial(serial())).unwrap();
+    assert!(known.stand_in(&Value::Serial(lower)).unwrap() == upper);
+}
+
+#[test]
+fn the_library_refuses_utf16_and_a_map_others_may_read() {
+    let utf16: Vec<u8> = [0xff, 0xfe, b'a', 0].into();
+    let mask = StandIns::default().mask(&utf16, &HashSet::new(), &allow::Public::default());
+    assert!(mask.is_err());
+    let dir = scratch("modes");
+    let at = dir.join("map");
+    map::locked(&at, Start::New, |_| Ok(())).unwrap();
+    assert!(map::read(&at).unwrap().is_some());
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(map::read(&at).is_err());
+    assert!(map::locked(&at, Start::Existing, |_| Ok(())).is_err());
+    let inside = repository(&dir).join("map");
+    std::fs::write(&inside, "name\tmyhost\tlabhost\n").unwrap();
+    std::fs::set_permissions(&inside, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(map::read(&inside).is_err());
 }
 
 #[test]
@@ -490,6 +589,8 @@ fn check_refuses_the_maps_names_when_the_map_is_there() {
     let at = map.to_str().unwrap();
     assert_eq!(tidy(&repo, &["check", "--map", at]).0, 0, "no map: CI");
     std::fs::write(&map, "name\tmyhost\tlabhost\n").unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(&map, std::fs::Permissions::from_mode(0o600)).unwrap();
     let (code, said) = tidy(&repo, &["check", "--map", at]);
     assert!(code == 1 && said.contains("a.txt:1: name"), "{said}");
     assert!(!said.contains("myhost"), "{said}");

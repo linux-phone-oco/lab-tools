@@ -18,11 +18,13 @@ required-features = ["cli"]
 [features]
 default = ["cli"]
 # the program's command line; a tool that only calls the library (gather, a capture step) takes none of it
-cli = ["dep:argenv-resolve"]
+cli = ["dep:argenv-resolve", "allow"]
+# the repository's list of exceptions (allow::load); a caller of `find` alone needs no TOML reader
+allow = ["dep:toml"]
 
 [dependencies]
 # the command line is declared once (argenv), not parsed by hand
 argenv-resolve = { version = "0.4", optional = true }
 regex = "1"
 # a public value is read from the file that declares it
-toml = "0.8"
+toml = { version = "0.8", optional = true }

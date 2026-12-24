@@ -225,11 +225,14 @@ fn patterns() -> &'static Patterns {
                 re(r"(?:enx|wlx)([0-9a-f]{12})"),
             ],
             ipv4: re(r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}"),
-            version_word: re(r#"(?i)(?:\bv|version|\bver|firmware|\bfw|release|build)[ =:"']*$"#),
+            // a `v` only with the digits right after it: `ssh -v 10..` is a flag before an address
+            version_word: re(r#"(?i)(?:\bv|(?:version|\bver|firmware|\bfw|release|build)[ =:"']*)$"#),
             ipv6: re(r"[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}"),
             digits: re(r"[0-9]+"),
             serial: re(
-                r#"(?:(?i:androidboot\.serialno|serialno|serial[_ ]?number|iserial|id_serial(?:_short)?)["'\]]{0,2}(?: *[=:] *| +(?:[0-9]+ +)?)|\bSERIAL=|\bserial *= *)["'\[]{0,2}([A-Za-z0-9]{6,})"#,
+                // by its usual keys; as `ANDROID_SERIAL=` or `X_SERIAL=`; /proc/cpuinfo's `Serial :` line; a JSON or
+                // TOML `serial`
+                r#"(?:(?i:androidboot\.serialno|serialno|serial[-_ ]?number|iserial|id_serial(?:_short)?)["'\]]{0,2}(?:[ \t]*[=:][ \t]*|[ \t]+(?:[0-9]+[ \t]+)?)|(?:\b|_)SERIAL=|^Serial[ \t]*:[ \t]*|"serial"[ \t]*:[ \t]*|\bserial *= *)["'\[]{0,2}([A-Za-z0-9]{6,})"#,
             ),
         }
     })

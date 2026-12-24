@@ -8,7 +8,7 @@ use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use crate::allow::Public;
-use crate::{find, luhn, mac_of, Kind, Value};
+use crate::{find, luhn, mac_of, mac_value, Kind, Value};
 
 #[derive(Clone, Default)]
 pub struct StandIns {
@@ -73,24 +73,14 @@ impl StandIns {
             if value.is_empty() || stand_in.is_empty() {
                 return Err(bad());
             }
-            match Kind::of_word(kind).ok_or_else(bad)? {
-                Kind::Name => map.names.push((value.into(), stand_in.into())),
-                Kind::Serial => {
-                    map.keep(Value::Serial(value.into()), Value::Serial(stand_in.into()))
-                }
-                _ => {
-                    // behind a key, as a value alone is not always one (a version's shape, a bare run)
-                    let one = |text: &str| {
-                        find(&format!("mac={text}"))
-                            .into_iter()
-                            .next()
-                            .map(|f| f.value)
-                            .or_else(|| find(text).into_iter().next().map(|f| f.value))
-                            .ok_or_else(bad)
-                    };
-                    map.keep(one(value)?, one(stand_in)?);
-                }
+            // read by the kind the line declares, never guessed from the value's shape
+            let kind = Kind::of_word(kind).ok_or_else(bad)?;
+            if kind == Kind::Name {
+                map.names.push((value.into(), stand_in.into()));
+                continue;
             }
+            let one = |text: &str| read_as(kind, text).ok_or_else(bad);
+            map.keep(one(value)?, one(stand_in)?);
         }
         Ok(map)
     }
@@ -144,6 +134,16 @@ impl StandIns {
     pub fn stand_in(&mut self, value: &Value) -> Result<Value, String> {
         if let Some(s) = self.of.get(value) {
             return Ok(s.clone());
+        }
+        // a serial number is the same in either case
+        if let Value::Serial(serial) = value {
+            let known = self.values.iter().find_map(|(v, s)| match v {
+                Value::Serial(v) if v.eq_ignore_ascii_case(serial) => Some(s),
+                _ => None,
+            });
+            if let Some(s) = known {
+                return Ok(s.clone());
+            }
         }
         let kind = value.kind();
         let made = match value {
@@ -222,14 +222,18 @@ impl StandIns {
     }
 
     /// The bytes with every value that is not harmless replaced, in the form it was written in; then every hardware
-    /// address already known written without separators, and every name. Kinds in `skip` and the values declared
-    /// public are left as they are, and so are all other bytes, text or not.
+    /// address already known written without separators, every serial already known wherever it stands as a word,
+    /// and every name. Kinds in `skip` and the values declared public are left as they are, and so are all other
+    /// bytes, text or not. UTF-16 text is refused: none of it would be seen.
     pub fn mask(
         &mut self,
         bytes: &[u8],
         skip: &HashSet<Kind>,
         public: &Public,
     ) -> Result<Vec<u8>, String> {
+        if matches!(bytes, [0xff, 0xfe, ..] | [0xfe, 0xff, ..]) {
+            return Err("the text is UTF-16: it is not masked".into());
+        }
         let text = latin1(bytes);
         let mut out = String::with_capacity(text.len());
         for line in text.split_inclusive('\n') {
@@ -248,6 +252,16 @@ impl StandIns {
         }
         if !skip.contains(&Kind::Mac) {
             out = self.bare_macs(&out, public);
+        }
+        if !skip.contains(&Kind::Serial) {
+            for (value, stand_in) in &self.values {
+                let (Value::Serial(from), Value::Serial(to)) = (value, stand_in) else {
+                    continue;
+                };
+                if !public.holds(value) {
+                    out = replace_word(&out, from, to);
+                }
+            }
         }
         if !skip.contains(&Kind::Name) {
             for (from, to) in &self.names {
@@ -333,6 +347,36 @@ fn in_form_of(original: &str, stand_in: &Value) -> String {
         Value::Serial(s) => s.clone(),
         _ => cased(written(stand_in)),
     }
+}
+
+/// A map line's value or stand-in, read as its kind.
+fn read_as(kind: Kind, text: &str) -> Option<Value> {
+    let value = match kind {
+        Kind::Mac => mac_value(text)?,
+        Kind::Ipv4 | Kind::Ipv4Public => Value::Ipv4(text.parse().ok()?),
+        Kind::Ipv6 => Value::Ipv6(text.parse().ok()?),
+        Kind::Imei if text.len() == 15 && text.bytes().all(|b| b.is_ascii_digit()) => {
+            Value::Imei(text.into())
+        }
+        Kind::Serial => Value::Serial(text.into()),
+        Kind::Imei | Kind::Name => return None,
+    };
+    Some(value)
+}
+
+/// `from` wherever it stands as a word, whatever its case, replaced by `to`.
+fn replace_word(text: &str, from: &str, to: &str) -> String {
+    let (low, from_low) = (text.to_ascii_lowercase(), from.to_ascii_lowercase());
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for i in whole_words(&low, &from_low) {
+        if i >= at {
+            out += &text[at..i];
+            out += to;
+            at = i + from_low.len();
+        }
+    }
+    out + &text[at..]
 }
 
 /// Where `name` stands as a word of its own.
