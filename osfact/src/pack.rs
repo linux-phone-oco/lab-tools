@@ -710,7 +710,7 @@ fn compose_distribution(
             file.display()
         ));
         if req.dry_run && req.kept.is_none() {
-            say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one: the real run installs the pins and checks the root holds exactly them)");
+            say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one, and the clock floor it says is that file's date: the real run installs the pins, checks the root holds exactly them and dates the floor as they say)");
         }
     }
     if let Some(snapshot) = &image.profile.snapshot {

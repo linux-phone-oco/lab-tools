@@ -61,7 +61,7 @@ pub fn plain(rel: &str) -> bool {
 /// TREE/REL where REL is a relative path of plain names and no directory above it is a link that leaves the root
 /// (an absolute one, or one holding `..`): anything else is refused naming the path, so a list can never make the
 /// build touch the machine it runs on.
-fn inside(tree: &Path, rel: &str) -> Result<PathBuf, String> {
+pub(crate) fn inside(tree: &Path, rel: &str) -> Result<PathBuf, String> {
     let mut at = tree.to_path_buf();
     if !plain(rel) {
         return Err(format!(

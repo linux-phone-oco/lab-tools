@@ -4,6 +4,7 @@
 //! files it was installed from are kept beside it (`kept`); given such a folder, it installs from that and nothing
 //! else. `--dry-run` prints each command and runs none. Source of the image steps: see tests/rootfs_apk.rs.
 
+use crate::clock_floor::{self, ClockFloor};
 use crate::distro::{self, PerMachineForm, Profile};
 use crate::package_file::{self, GivenPackage};
 use crate::pkgformat::{
@@ -88,6 +89,7 @@ pub fn make_of(req: &Request, profile: &Profile) -> Result<(), String> {
     for warning in format.warnings(profile) {
         say(&warning);
     }
+    say(&ClockFloor::of(profile)?.said());
     Ok(())
 }
 
@@ -553,7 +555,8 @@ fn make_tree(
     tidy_after_scripts(sh, format, profile, &job.tree)?;
     link_what_the_profile_declares(sh, profile, &job.tree, &switch_on)?;
     say_the_versions_held(sh, format, profile, job)?;
-    tar_tree(sh, &job.tree, &job.tarball)
+    let floor = ClockFloor::of(profile)?;
+    tar_tree(sh, &job.tree, &job.tarball, &floor)
 }
 
 /// One step a format asked for.
@@ -1275,9 +1278,31 @@ fn link_what_the_profile_declares(
     )
 }
 
-/// Every file's time fixed, then the tar (owner, mode, mtime, no ctime): the same bytes every time. Run in the namespace,
-/// so the owners in the tar are the ones the scripts set.
-fn tar_tree(sh: &Shell, tree: &Path, tarball: &Path) -> Result<(), String> {
+/// The floor's file: a package's own is kept as it is, what it holds is nothing the init reads; else an empty one.
+fn have_the_floor_file(tree: &Path, file: &str) -> Result<(), String> {
+    // no link above it leads out of the root: `touch` would date a file of the machine
+    let at = root_links::inside(tree, file)?;
+    if fs::symlink_metadata(at).is_ok_and(|m| m.is_file()) {
+        return Ok(());
+    }
+    let empty = root_links::File {
+        path: file.to_string(),
+        content: String::new(),
+        mode: 0o644,
+    };
+    root_links::place(tree, &empty).map(drop)
+}
+
+/// Every file's time fixed - the clock's floor alone at the root's own date (`clock_floor`) - then the tar (owner, mode,
+/// mtime, no ctime): the same bytes every time. Run in the namespace, so the owners in the tar are the ones the scripts
+/// set. The tar is told no time of its own: each entry has the one the tree has.
+fn tar_tree(sh: &Shell, tree: &Path, tarball: &Path, floor: &ClockFloor) -> Result<(), String> {
+    // made before the times are fixed: a new file changes its folder's time
+    if let ClockFloor::Dated { file, .. } = floor {
+        sh.step(&format!("have the clock's floor file {file}"), || {
+            have_the_floor_file(tree, file)
+        })?;
+    }
     let epoch = format!("@{FILE_EPOCH}");
     sh.run(
         &[
@@ -1293,7 +1318,10 @@ fn tar_tree(sh: &Shell, tree: &Path, tarball: &Path) -> Result<(), String> {
         ],
         &[],
     )?;
-    let mtime = format!("--mtime={epoch}");
+    if let ClockFloor::Dated { file, date } = floor {
+        let date = clock_floor::extended(date);
+        sh.run(&["touch", "-d", &date, path(&tree.join(file))], &[])?;
+    }
     sh.run(
         &[
             "tar",
@@ -1302,7 +1330,6 @@ fn tar_tree(sh: &Shell, tree: &Path, tarball: &Path) -> Result<(), String> {
             "--sort=name",
             "--numeric-owner",
             "--format=gnu",
-            &mtime,
             "-cf",
             path(tarball),
             ".",
@@ -1521,6 +1548,83 @@ mod tests {
             let why = said.expect_err("0x80 is no UTF-8");
             assert!(why.contains("printf") && why.contains("not text"), "{why}");
         }
+    }
+
+    /// Item osfact-image-carries-its-date-as-the-clocks-floor: in the tar the clock's floor alone has the root's date,
+    /// and two trees give the same bytes, one with the file from a package (another time on it) and one without. The
+    /// date is the shipped deb distribution's `[snapshot] date`; every other time is FILE_EPOCH,
+    /// 2026-01-01. GNU tar's own listing (`--utc --full-time -tv`) says them.
+    #[test]
+    fn the_tar_of_a_tree_dates_the_clock_floor_alone_and_is_the_same_twice() {
+        let dir = std::env::temp_dir().join(format!("osfact-floor-tar-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let floor = ClockFloor::Dated {
+            file: "usr/lib/clock-epoch",
+            date: "20261218T000000Z".into(),
+        };
+        let sh = Shell { dry: false };
+        let made = |tree: &str, packaged: bool| {
+            let tree = dir.join(tree);
+            fs::create_dir_all(tree.join("usr/lib")).unwrap();
+            fs::write(tree.join("usr/lib/os-release"), "ID=x\n").unwrap();
+            if packaged {
+                let file = tree.join("usr/lib/clock-epoch");
+                fs::write(&file, "").unwrap();
+                sh.run(&["chmod", "0644", path(&file)], &[]).unwrap();
+                sh.run(&["touch", "-d", "2030-05-05T00:00:00Z", path(&file)], &[])
+                    .unwrap();
+            }
+            for folder in [&tree, &tree.join("usr"), &tree.join("usr/lib")] {
+                sh.run(&["chmod", "0755", path(folder)], &[]).unwrap();
+            }
+            sh.run(
+                &["chmod", "0644", path(&tree.join("usr/lib/os-release"))],
+                &[],
+            )
+            .unwrap();
+            let tarball = dir.join(format!("{}.tar", tree.display()));
+            tar_tree(&sh, &tree, &tarball, &floor).unwrap();
+            tarball
+        };
+        let (one, two) = (made("one", false), made("two", true));
+        assert_eq!(fs::read(&one).unwrap(), fs::read(&two).unwrap());
+        let listed = sh
+            .output(
+                &["tar", "--utc", "--full-time", "-tvf", path(&one)].map(String::from),
+                &[],
+            )
+            .unwrap();
+        let of = |name: &str| {
+            listed
+                .lines()
+                .find(|l| l.ends_with(&format!(" ./{name}")))
+                .unwrap_or_else(|| panic!("{name} is not in the tar:\n{listed}"))
+                .to_string()
+        };
+        assert!(
+            of("usr/lib/clock-epoch").contains("2026-12-18 00:00:00"),
+            "{listed}"
+        );
+        for other in ["usr/", "usr/lib/", "usr/lib/os-release"] {
+            assert!(of(other).contains("2026-01-01 00:00:00"), "{listed}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A package's floor file is dated only inside the root: through a folder that links out of it, the build stops
+    /// (`root_links::inside`).
+    #[test]
+    fn a_floor_file_reached_by_a_link_that_leaves_the_root_is_refused() {
+        let dir = std::env::temp_dir().join(format!("osfact-floor-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (tree, outside) = (dir.join("tree"), dir.join("outside"));
+        fs::create_dir_all(tree.join("usr")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("clock-epoch"), "").unwrap();
+        std::os::unix::fs::symlink(&outside, tree.join("usr/lib")).unwrap();
+        let why = have_the_floor_file(&tree, "usr/lib/clock-epoch").unwrap_err();
+        assert!(why.contains("leaves the root"), "{why}");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

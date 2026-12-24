@@ -149,6 +149,19 @@ fn a_real_build_leaves_a_debian_root_the_same_bytes_twice() {
     assert!(!in_image(&out, "/etc/apt/sources.list").contains("copy:"));
     starts_devices(&out);
     names_no_machine(&out);
+    carries_its_date_as_the_clocks_floor(&out);
+}
+
+/// `/usr/lib/clock-epoch`, which systemd starts the clock no earlier than (tests/clock_floor.rs), has the root's
+/// `[snapshot] date` as its mtime: `date -u -d 2026-12-18T00:00:00Z +%s` is 1797552000, 0x6b247780, as debugfs(8)
+/// `stat` of e2fsprogs 1.47 writes an mtime (run on an image mke2fs made from a tar, 2026-12-24).
+fn carries_its_date_as_the_clocks_floor(out: &Path) {
+    let said = debugfs(out, "stat /usr/lib/clock-epoch");
+    assert!(
+        said.lines()
+            .any(|l| l.trim_start().starts_with("mtime: 0x6b247780")),
+        "{said}"
+    );
 }
 
 /// The distribution alone, with no part beside it, holds what makes a machine's devices known to its init and loads

@@ -58,7 +58,8 @@ fn a_dry_run_lists_the_rootless_apk_commands_and_runs_none() {
         "hash_seed=7e1c3a52-0b6d-4f0e-9a41-2d8a6c1e5b90",
         "E2FSPROGS_FAKE_TIME=1767225600",
         "--sort=name",
-        "--mtime=@1767225600",
+        // every file's time, set on the tree before the tar, which is told none (tests/clock_floor.rs)
+        "-exec touch -h -d @1767225600",
         "chmod 0755",
         "check: the two builds are the same bytes",
         // what the scripts leave is tidied (tests/rootfs_units.rs)

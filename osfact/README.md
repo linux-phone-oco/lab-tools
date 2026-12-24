@@ -43,6 +43,22 @@ Each file is fetched once for the pack's two builds, held to the sha256 the sign
 `docs/README.md`), so the root can be made again with no network. Proof: `tests/deb_dated_root.rs`,
 `tests/rootfs_deb.rs` (its ignored builds are the real ones).
 
+## The clock's floor
+
+A device with no time of its own (no battery-backed clock, no network yet) still has to start somewhere, and a
+composition keeps nothing across starts, so the image says it: **the root's own declared date** (`[snapshot] date`, or
+the one `--pins` say; the `date` line of `usr/share/osfact/packages`) is the mtime of the file the init reads as the
+earliest the clock can be. Never the time of packing, so two packs of one root are the same bytes.
+
+| init | the file | what reads it |
+|---|---|---|
+| systemd | `usr/lib/clock-epoch` (a package's own is kept, else it is empty) | systemd starts the clock no earlier than the newest of its built-in epoch, this mtime and timesyncd's kept file (v257, `clock_apply_epoch`). Its journal line may name the timesync file for a time it took from this one |
+| openrc | none | not carried: its `swclock` service reads a file it saved at shutdown, and no root switches it on |
+
+`rootfs` and `pack` say which at the end (`clock floor: ...`); from Rust, `osfact::clock_floor::ClockFloor::of` gives
+the same of a composed profile. A floor is not a measurement: a clock that starts at it has not been set. Proof:
+`tests/clock_floor.rs`, the tar in `src/rootfs.rs`, and the real build reads it back in `tests/rootfs_deb.rs`.
+
 ## A package that is only a file of the lab
 
 A firmware package made from a device's own files, say, is in no repository. A part names it as any other package, and
