@@ -205,16 +205,23 @@ fn main() -> Result<()> {
     let (dev, file) = device::Device::load(cli.device.as_deref(), &std::env::current_dir()?)?;
     dev.remember_addresses();
     let dev = dev.on(cli.connection.as_deref())?;
-    // one change to the phone at a time, whoever asks: held until this command ends
+    // one change to the phone at a time, whoever asks: held until this command ends; a boot also needs the
+    // lab machine's USB, which another phone's keeper may have
     let _held = match &cli.cmd {
-        Cmd::Flash { .. } | Cmd::Provision { .. } => Some(hold::hold(&dev)?),
+        Cmd::Flash { .. }
+        | Cmd::Phone {
+            action: PhoneCmd::Reboot,
+        }
+        | Cmd::Kernel {
+            action: KernelCmd::Try { .. },
+        } => Some(hold::boot_step(&dev)?),
+        Cmd::Provision { .. } => Some(hold::hold(&dev)?),
         Cmd::Phone {
-            action: PhoneCmd::Reboot | PhoneCmd::Root | PhoneCmd::Put { .. },
+            action: PhoneCmd::Root | PhoneCmd::Put { .. },
         } => Some(hold::hold(&dev)?),
         Cmd::Kernel {
             action:
                 KernelCmd::Install { .. }
-                | KernelCmd::Try { .. }
                 | KernelCmd::Remove { .. }
                 | KernelCmd::Keep { .. }
                 | KernelCmd::Unkeep { .. },

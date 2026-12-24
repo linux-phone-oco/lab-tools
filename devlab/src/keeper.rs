@@ -10,6 +10,11 @@
 //!
 //! The lease is a directory, STATE/keeper.lease (made atomically: two takers cannot both have it),
 //! holding the keeper's name; its age is the time since its last renewal.
+//!
+//! The lab machine's USB is one resource, shared by every phone it keeps: the live lease taken first - of all the
+//! phones under devlab's state - has it, and a boot or fastboot step of another phone is refused meanwhile
+//! ([`usb_free_for`], held by hold.rs). So two keepers that each hold a lease never block each other. A lease's
+//! place in that line is when its `taken` file was written; a lease that lapsed goes to the back.
 
 use crate::device::Device;
 use anyhow::{bail, Result};
@@ -19,8 +24,74 @@ use std::time::{Duration, SystemTime};
 /// A keeper that has not renewed its lease for this long has ended (a session that stopped, or was cut off).
 pub const LAPSE: Duration = Duration::from_secs(90 * 60);
 
+/// The file of a lease written when it was taken, and at no renewal of a live one.
+const TAKEN: &str = "taken";
+
 fn lease(device: &Device) -> PathBuf {
     device.state_dir().join("keeper.lease")
+}
+
+/// When the lease at `dir` was taken; a lease of an older devlab says it by its holder file.
+fn taken(dir: &Path) -> Option<SystemTime> {
+    [TAKEN, "holder"].iter().find_map(|f| {
+        std::fs::metadata(dir.join(f))
+            .and_then(|m| m.modified())
+            .ok()
+    })
+}
+
+/// Keeps the place in line of a lease an older devlab took, which wrote no `taken` file: what its holder file says,
+/// before a renewal moves that.
+fn keep_place(dir: &Path, name: &str) -> Result<()> {
+    if dir.join(TAKEN).exists() {
+        return Ok(());
+    }
+    let since = std::fs::metadata(dir.join("holder"))?.modified()?;
+    std::fs::write(dir.join(TAKEN), format!("{name}\n"))?;
+    std::fs::File::options()
+        .write(true)
+        .open(dir.join(TAKEN))?
+        .set_modified(since)?;
+    Ok(())
+}
+
+/// The phone whose lease has the lab machine's USB: (codename, keeper, since its last renewal), of the live leases
+/// under `root` (one folder per codename) the one taken first; none where no lease is live. `lpoco host follow`
+/// holds every lease while it installs, and boots nothing: its leases have no USB.
+fn usb_holder(root: &Path, lapse: Duration) -> Option<(String, String, Duration)> {
+    std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let dir = e.path().join("keeper.lease");
+            let (who, age) = holder(&dir)
+                .filter(|(who, age)| *age < lapse && who != lpoco_host::follow::LEASE_HOLDER)?;
+            let code = e.file_name().to_string_lossy().into_owned();
+            Some((taken(&dir)?, code, who, age))
+        })
+        .min()
+        .map(|(_, code, who, age)| (code, who, age))
+}
+
+/// The other phone that has the lab machine's USB now, said in words; none where `codename` may use it.
+fn usb_taken_from(root: &Path, codename: &str, lapse: Duration) -> Option<String> {
+    let (code, who, age) = usb_holder(root, lapse).filter(|(code, ..)| code != codename)?;
+    Some(format!(
+        "{code} is kept by {who} (renewed {} min ago)",
+        age.as_secs() / 60
+    ))
+}
+
+/// Refused while another phone's lease has the lab machine's USB.
+pub fn usb_free_for(device: &Device) -> Result<()> {
+    let codename = &device.device.codename;
+    if let Some(other) = usb_taken_from(&crate::device::state_root(), codename, LAPSE) {
+        bail!(
+            "{other}, and both phones share the lab machine's USB: no boot or fastboot step of {codename} until that \
+             lease is released or lapses - ask again in a minute (lpoco lab keeper status says it)"
+        );
+    }
+    Ok(())
 }
 
 /// Who holds the lease at `dir`, and how long since it was renewed.
@@ -50,11 +121,14 @@ pub fn take_at(dir: &Path, name: &str, lapse: Duration) -> Result<String> {
     std::fs::create_dir_all(dir.parent().unwrap_or(Path::new(".")))?;
     for _ in 0..2 {
         if std::fs::create_dir(dir).is_ok() {
+            std::fs::write(dir.join(TAKEN), format!("{name}\n"))?;
             std::fs::write(dir.join("holder"), format!("{name}\n"))?;
             return Ok(format!("{name} keeps the phone"));
         }
         match holder(dir) {
-            Some((who, _)) if who == name => {
+            // a lapsed lease of one's own is taken anew below, at the back of the line
+            Some((who, age)) if who == name && age < lapse => {
+                keep_place(dir, name)?;
                 std::fs::write(dir.join("holder"), format!("{name}\n"))?;
                 return Ok(format!(
                     "{name} keeps the phone (it held the lease already)"
@@ -77,7 +151,12 @@ pub fn take_at(dir: &Path, name: &str, lapse: Duration) -> Result<String> {
 
 pub fn renew_at(dir: &Path, name: &str) -> Result<String> {
     match holder(dir) {
-        Some((who, _)) if who == name => {
+        Some((who, age)) if who == name => {
+            if age >= LAPSE {
+                std::fs::write(dir.join(TAKEN), format!("{name}\n"))?;
+            } else {
+                keep_place(dir, name)?;
+            }
             std::fs::write(dir.join("holder"), format!("{name}\n"))?;
             Ok(format!("{name} keeps the phone (renewed)"))
         }
@@ -158,8 +237,10 @@ pub fn release_named_at(root: &Path, name: &str) -> Result<String> {
 fn release_with(root: &Path, name: &str, lapse: Duration, between: &dyn Fn()) -> Result<String> {
     valid(name)?;
     let mut codenames: Vec<String> = match std::fs::read_dir(root) {
+        // one folder per phone; the files beside them (usb.lock) are no phone's
         Ok(d) => d
             .flatten()
+            .filter(|e| e.path().is_dir())
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -222,7 +303,14 @@ pub fn release(name: &str) -> Result<String> {
     release_named_at(&crate::device::state_root(), name)
 }
 pub fn status(device: &Device) -> String {
-    status_at(&lease(device), LAPSE)
+    let own = status_at(&lease(device), LAPSE);
+    let root = crate::device::state_root();
+    // said first: a procedure that takes `kept by NAME,` at the start for its go-ahead then stops before it sends
+    // the phone anywhere it could not be brought back from
+    match usb_taken_from(&root, &device.device.codename, LAPSE) {
+        Some(other) => format!("USB: {other}: a boot or fastboot step here waits\n{own}"),
+        None => own,
+    }
 }
 
 #[cfg(test)]

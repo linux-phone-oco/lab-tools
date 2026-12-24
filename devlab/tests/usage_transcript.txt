@@ -1093,7 +1093,7 @@ Actions:
   take       Take the lease (exit 1, saying who holds it, while another keeper is live)
   renew      Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
   release    Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
-  status     Who keeps the phone now; or free
+  status     Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1111,7 +1111,7 @@ Actions:
   take       Take the lease (exit 1, saying who holds it, while another keeper is live)
   renew      Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
   release    Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
-  status     Who keeps the phone now; or free
+  status     Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1213,7 +1213,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab keeper status [OPTIONS] 
 
-Who keeps the phone now; or free
+Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1225,7 +1225,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab keeper status [OPTIONS] 
 
-Who keeps the phone now; or free
+Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).

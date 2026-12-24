@@ -1036,7 +1036,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["keeper", "status"],
-        "Who keeps the phone now; or free",
+        "Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does",
         &[],
         &[],
         |_| {
