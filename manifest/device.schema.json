@@ -1736,6 +1736,17 @@
           "type": "boolean",
           "default": false
         },
+        "fall_back": {
+          "description": "Where the bring-up image sends the phone when a start gives up: `restart`, as when not declared, or\n`bootloader` by that word, so a default boot that failed is not started again in a circle (osfact reads it only)",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FallBack"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "device_wait": {
           "description": "Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)",
           "type": [
@@ -1884,6 +1895,21 @@
           "description": "nothing",
           "type": "string",
           "const": "nothing"
+        }
+      ]
+    },
+    "FallBack": {
+      "description": "`[boot] fall_back`: the restart a start that gives up makes.",
+      "oneOf": [
+        {
+          "description": "a plain restart: the bootloader starts what it starts",
+          "type": "string",
+          "const": "restart"
+        },
+        {
+          "description": "reboot(2) RESTART2 with the word `bootloader`: the phone stops in its bootloader",
+          "type": "string",
+          "const": "bootloader"
         }
       ]
     },
