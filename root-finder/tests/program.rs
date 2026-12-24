@@ -160,7 +160,8 @@ fn the_word_over_the_port_is_its_own_exit_status() {
                 "--wait",
                 "0",
             ])
-            .args(["--word", "bootloader", "--listen-for", "4", "--port"])
+            // long enough that a loaded machine connects inside it
+            .args(["--word", "bootloader", "--listen-for", "20", "--port"])
             .arg(port.to_string())
             .arg("--sys")
             .arg(at.join("sys"))

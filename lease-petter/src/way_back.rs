@@ -12,6 +12,7 @@ use std::ffi::CStr;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
@@ -50,9 +51,17 @@ impl WayBack {
         way_back
     }
 
-    /// Whether the lines reach the kernel log; without one they go to standard error.
-    pub fn has_kernel_log(&self) -> bool {
-        self.kernel_log.is_some()
+    /// The descriptors the way back writes to: the kernel log, or standard error where it stands in for a missing
+    /// one, and the sysrq trigger where there is one.
+    pub fn descriptors(&self) -> [Option<RawFd>; 2] {
+        let lines = self
+            .kernel_log
+            .as_ref()
+            .map_or(libc::STDERR_FILENO, AsRawFd::as_raw_fd);
+        [
+            Some(lines),
+            self.sysrq_trigger.as_ref().map(AsRawFd::as_raw_fd),
+        ]
     }
 
     /// One record on the kernel log; on stderr, without the priority, only when there is no kernel log, and never
