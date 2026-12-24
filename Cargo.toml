@@ -1,5 +1,5 @@
 [workspace]
-members = ["attended", "manifest", "layer", "tone", "devlab", "health", "lpoco", "bringup", "host", "ffs-acm", "osfact", "lease-petter", "image-set", "image-install"]
+members = ["attended", "manifest", "layer", "tone", "devlab", "health", "lpoco", "bringup", "host", "ffs-acm", "osfact", "lease-petter", "image-set", "image-install", "root-finder"]
 resolver = "2"
 # what rust-script generates for the tests' scripts (target/tmp/cache/rust-script/projects) is no member
 exclude = ["target"]
