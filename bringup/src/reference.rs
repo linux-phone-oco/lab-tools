@@ -180,7 +180,10 @@ pub fn capture(via: &str, out: &Path) -> Result<Vec<String>, String> {
     if !o.status.success() {
         return Err(format!("{via}: exited {}", o.status));
     }
-    let cap = parse(&String::from_utf8_lossy(&o.stdout))?;
+    // what is written below is the phone's own text, or the capture fails
+    let said = std::str::from_utf8(&o.stdout)
+        .map_err(|_| format!("{via}: what the phone gave is not text (UTF-8)"))?;
+    let cap = parse(said)?;
     fs::create_dir_all(out).map_err(|e| format!("cannot make {}: {e}", out.display()))?;
     let put = |name: &str, text: &str| {
         fs::write(out.join(name), text)

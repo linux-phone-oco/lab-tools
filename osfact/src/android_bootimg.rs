@@ -174,19 +174,22 @@ pub fn read(bytes: &[u8]) -> Result<Image<'_>, String> {
     })
 }
 
-fn cmdline_of(h: &HeaderV0) -> String {
+/// The header's command line, as written: it goes into a declaration and is held against one.
+fn cmdline_of(h: &HeaderV0) -> Result<String, String> {
     let end = h
         .cmdline
         .iter()
         .position(|&c| c == 0)
         .unwrap_or(h.cmdline.len());
-    String::from_utf8_lossy(&h.cmdline[..end]).into_owned()
+    std::str::from_utf8(&h.cmdline[..end])
+        .map(str::to_string)
+        .map_err(|_| "the header's cmdline is not text (UTF-8)".to_string())
 }
 
 impl Image<'_> {
     /// The header's facts as a `[boot]` table, as a declaration would say them (the header holds addresses, so
     /// they are shown as offsets from base 0).
-    pub fn info(&self) -> String {
+    pub fn info(&self) -> Result<String, String> {
         let h = &self.header;
         let (v, p) = os_words(h.osversionpatch.0);
         let mut s = String::from("[boot]\nheader_version = 0\nbase = 0x0\n");
@@ -203,7 +206,7 @@ impl Image<'_> {
         if let Some(p) = p {
             s += &format!("os_patch_level = \"{p}\"\n");
         }
-        s += &format!("cmdline = {:?}\n", cmdline_of(h));
+        s += &format!("cmdline = {:?}\n", cmdline_of(h)?);
         s += &format!(
             "# kernel {} bytes, ramdisk {} bytes, second {} bytes; the image is {} bytes\n",
             self.kernel.len(),
@@ -218,7 +221,7 @@ impl Image<'_> {
                 s += &format!("msm_id = [{}]\n", cells.join(", "));
             }
         }
-        s
+        Ok(s)
     }
 
     /// Where the appended device tree starts in the kernel blob, if one is.
@@ -330,9 +333,15 @@ pub fn check(bytes: &[u8], boot: &Boot) -> Vec<Finding> {
             verdict: Verdict::Fail(format!("the declaration: {e}")),
         },
     });
-    out.push(eq("cmdline", cmdline_of(h), boot.cmdline.clone(), |s| {
-        format!("{s:?}")
-    }));
+    out.push(match cmdline_of(h) {
+        Ok(cmdline) => eq("cmdline", cmdline, boot.cmdline.clone(), |s| {
+            format!("{s:?}")
+        }),
+        Err(why) => Finding {
+            name: "cmdline",
+            verdict: Verdict::Fail(why),
+        },
+    });
     if boot.avb_footer {
         out.push(match avb::verify(bytes) {
             Ok(true) => Finding {
@@ -402,5 +411,24 @@ impl BootFormat for AndroidBootimg {
     }
     fn check(&self, image: &[u8], boot: &Boot) -> Vec<Finding> {
         check(image, boot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cmdline_that_is_no_text_is_refused_never_said_changed() {
+        // header v0 (AOSP bootimg.h): the magic, page_size at byte 36, the cmdline from byte 64
+        let mut image = vec![0u8; 4096];
+        image[..8].copy_from_slice(&MAGIC[..]);
+        image[36..40].copy_from_slice(&2048u32.to_le_bytes());
+        image[64..66].copy_from_slice(b"a=");
+        let said = read(&image).unwrap().info().unwrap();
+        assert!(said.contains("cmdline = \"a=\""), "{said}");
+        image[66] = 0x80;
+        let why = read(&image).unwrap().info().expect_err("0x80 is no UTF-8");
+        assert!(why.contains("cmdline"), "{why}");
     }
 }

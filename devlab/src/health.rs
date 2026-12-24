@@ -114,15 +114,22 @@ pub fn run_report(device: &Device, manifest_dir: &Path, phone: &Phone) -> Result
     let script_path = manifest_dir.join(&device.tests.checks);
     let script = std::fs::read_to_string(&script_path)
         .with_context(|| format!("reading {}", script_path.display()))?;
-    let (_, out) = phone.root(&script)?;
+    let (_, out) = phone.root_status_bytes(&script)?;
     let dir = device.state_dir().join("results");
     std::fs::create_dir_all(&dir)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    std::fs::write(dir.join(format!("{stamp}.jsonl")), &out)?;
-    Ok(out)
+    let kept = dir.join(format!("{stamp}.jsonl"));
+    std::fs::write(&kept, &out)?;
+    String::from_utf8(out).with_context(|| {
+        format!(
+            "the report of {} is not text (UTF-8); it is kept as it came in {}",
+            script_path.display(),
+            kept.display()
+        )
+    })
 }
 
 fn baseline_path(device: &Device) -> std::path::PathBuf {

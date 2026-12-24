@@ -4,7 +4,9 @@
 use crate::measure::on_path;
 use crate::state::State;
 use lpoco_host::{commands_of, foreign_rules, targets_of, UDEV_DIR};
+use std::ffi::OsString;
 use std::fs;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::Command as Proc;
 
@@ -84,7 +86,8 @@ fn target_found(st: &State, target: &str) -> Option<PathBuf> {
             .env("RUSTUP_AUTO_INSTALL", "0")
             .output()
         {
-            let dir = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
+            // a path, carried as the bytes it is
+            let dir = PathBuf::from(OsString::from_vec(o.stdout.trim_ascii().to_vec()));
             if o.status.success() && has_std(&dir) {
                 return Some(dir);
             }

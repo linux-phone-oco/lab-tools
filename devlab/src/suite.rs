@@ -243,7 +243,7 @@ pub fn sq(word: &str) -> String {
 
 /// Switches a test off on the phone, with a reason and who asked: the phone's own suite keeps it.
 pub fn off(phone: &Phone, test: &str, reason: &str, by: &str) -> Result<String> {
-    let (ok, out) = phone.root(&format!(
+    let (ok, out) = phone.root_shown(&format!(
         "lpoco-health off {} --reason {} --by {} 2>&1\n",
         sq(test),
         sq(reason),
@@ -257,7 +257,7 @@ pub fn off(phone: &Phone, test: &str, reason: &str, by: &str) -> Result<String> 
 
 /// Switches a test on again on the phone.
 pub fn on(phone: &Phone, test: &str) -> Result<String> {
-    let (ok, out) = phone.root(&format!("lpoco-health on {} 2>&1\n", sq(test)))?;
+    let (ok, out) = phone.root_shown(&format!("lpoco-health on {} 2>&1\n", sq(test)))?;
     if !ok {
         bail!("{}", out.trim());
     }
@@ -266,7 +266,7 @@ pub fn on(phone: &Phone, test: &str) -> Result<String> {
 
 /// The tests with their switches, and the conditions the phone finds out about itself right now.
 pub fn list(phone: &Phone) -> Result<String> {
-    let (_, out) = phone.root("lpoco-health list 2>&1\n")?;
+    let (_, out) = phone.root_shown("lpoco-health list 2>&1\n")?;
     Ok(out)
 }
 
@@ -365,7 +365,7 @@ pub fn put(
     } else {
         from_the_package()
     };
-    let (ok, out) = phone.root(&format!(
+    let (ok, out) = phone.root_shown(&format!(
         "set -e\n{MIGRATION}{take}\
          rm -rf /usr/lib/lpoco-health/device\n\
          tar -xf /tmp/lpoco-health.tar -C / --no-same-owner\n\

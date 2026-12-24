@@ -47,6 +47,30 @@ fn diff_ufs() -> (i32, String) {
     (o.status.code().unwrap_or(-1), text(&o.stdout))
 }
 
+/// A transport that answers the capture script with a byte that is no UTF-8 (0x80) in a file.
+#[test]
+fn a_capture_that_is_not_text_is_refused_and_nothing_is_written() {
+    let dir = tmp("bytes");
+    let via = dir.join("phone");
+    fs::write(
+        &via,
+        "#!/bin/sh\ncat >/dev/null\nprintf '@@dt ./a\\n 00\\n@@file gpio\\n\\200\\n'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&via, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = dir.join("out");
+    let o = run(&[
+        "capture",
+        "--via",
+        via.to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert!(!o.status.success());
+    assert!(text(&o.stderr).contains("not text"), "{}", text(&o.stderr));
+    assert!(!out.exists(), "nothing of the capture is written");
+}
+
 #[test]
 fn the_ufs_difference_walleye_found_by_hand_is_named() {
     let (code, out) = diff_ufs();

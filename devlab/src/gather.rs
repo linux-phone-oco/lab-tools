@@ -28,7 +28,8 @@ pub fn is_report(name: &str) -> bool {
 /// Brings every report the phone has and `results` lacks; the names brought.
 pub fn fetch(phone: &Phone, results: &Path) -> Result<Vec<String>> {
     std::fs::create_dir_all(results)?;
-    let (_, listing) = phone.root(&format!("ls {ON_PHONE} 2>/dev/null\n"))?;
+    // only names of our own shape are taken from it: another file's stray byte must not stop the reports
+    let (_, listing) = phone.root_shown(&format!("ls {ON_PHONE} 2>/dev/null\n"))?;
     let mut brought = Vec::new();
     for name in listing.lines().map(str::trim).filter(|n| is_report(n)) {
         let here = results.join(name);
@@ -262,7 +263,15 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    // its answer is a URL handed to the next git command
+    let said = String::from_utf8(out.stdout).map_err(|_| {
+        anyhow::anyhow!(
+            "git {} in {}: its output is not text (UTF-8)",
+            args.join(" "),
+            dir.display()
+        )
+    })?;
+    Ok(said.trim().to_string())
 }
 
 impl Place {
@@ -334,6 +343,31 @@ impl Place {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_git_answer_that_is_not_text_is_an_error_naming_the_command() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("lpoco-gather-bytes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]).unwrap();
+        // a remote URL as git keeps it: any bytes
+        let added = Command::new("git")
+            .args(["remote", "add", "origin"])
+            .arg(std::ffi::OsStr::from_bytes(b"/srv/\x80"))
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(added.success());
+        let why = git(&dir, &["remote", "get-url", "origin"])
+            .expect_err("0x80 is no UTF-8")
+            .to_string();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            why.contains("remote get-url") && why.contains("not text"),
+            "{why}"
+        );
+    }
 
     #[test]
     fn only_the_phones_run_reports_are_brought() {

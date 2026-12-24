@@ -780,7 +780,9 @@ impl Hold {
 
     /// Send it by the device's default connection; the ask does not open when the phone did not take it.
     fn send(&self) -> Result<(), String> {
-        phone().sh(&self.script).map(|_| ()).map_err(|why| {
+        // only its status is read: what it prints does not say whether the reboot is held
+        let sent = phone().via("sh", &self.script, Reading::Searched);
+        sent.map(|_| ()).map_err(|why| {
             format!(
                 "image {}'s self_reboot_hold did not hold its reboot, so the person is not asked: {why}",
                 self.image
@@ -1269,10 +1271,35 @@ fn seconds(flag: &str, given: Option<String>) -> Result<Option<std::time::Durati
     }
 }
 
+/// How a call's standard output is read.
+#[derive(Clone, Copy)]
+enum Reading {
+    /// As words the procedure keeps or compares: text, or the call fails.
+    Words,
+    /// Only searched for a text of ours (the kernel log): a byte that is no text is nothing it looks for.
+    Searched,
+}
+
+/// What a call said, standard output then standard error (which is for a person, and shown as it can be). None
+/// when the output is to be read as words and is not text.
+fn said_by(stdout: Vec<u8>, stderr: &[u8], reading: Reading) -> Option<String> {
+    let out = match reading {
+        Reading::Words => String::from_utf8(stdout).ok()?,
+        Reading::Searched => String::from_utf8_lossy(&stdout).into_owned(),
+    };
+    Some(out + &String::from_utf8_lossy(stderr))
+}
+
 /// One call to devlab for the device of this run, its input on standard input; what it said (standard output and
 /// error) when it exits 0. `reached` names what a dry run does not reach, `failed` how a failure is worded. A
 /// call past the call limit is cut and fails.
-fn call_devlab(args: &[&str], stdin: &str, reached: &str, failed: &str) -> Result<String, String> {
+fn call_devlab(
+    args: &[&str],
+    stdin: &str,
+    reached: &str,
+    failed: &str,
+    reading: Reading,
+) -> Result<String, String> {
     if config().export && matches!(args, ["phone", "sh" | "root", ..]) {
         // the script is the check's: filed under the step, not sent, and answered with nothing
         let step = STATE.lock().unwrap_or_else(|e| e.into_inner()).step.clone();
@@ -1291,15 +1318,16 @@ fn call_devlab(args: &[&str], stdin: &str, reached: &str, failed: &str) -> Resul
     cmd.arg("--device").arg(&config().device).args(args);
     let o = host_call(cmd, stdin, config().call_limit, config().tail_limit)
         .map_err(|e| format!("{failed}: {e}"))?;
-    let out = format!(
-        "{}{}",
-        String::from_utf8_lossy(&o.stdout),
-        String::from_utf8_lossy(&o.stderr)
-    );
     if o.status.success() {
+        let out = said_by(o.stdout, &o.stderr, reading).ok_or_else(|| {
+            let line = stdin.trim_start().lines().next().unwrap_or_default();
+            format!("{failed} {line:?}: it succeeded, but its output is not text (UTF-8)")
+        })?;
         note_out(&out);
         Ok(out)
     } else {
+        // a failure's words are for a person
+        let out = said_by(o.stdout, &o.stderr, Reading::Searched).unwrap_or_default();
         Err(format!(
             "{failed} exited {}: {}",
             o.status
@@ -1313,7 +1341,8 @@ fn call_devlab(args: &[&str], stdin: &str, reached: &str, failed: &str) -> Resul
 /// Run devlab itself on this computer (`devlab ARGS`, e.g. `kernel try NAME`): its output when it exits 0, its
 /// output named when it does not. A dry run reaches nothing.
 pub(crate) fn devlab(args: &[&str]) -> Result<String, String> {
-    call_devlab(args, "", "devlab", &format!("devlab {}", args.join(" ")))
+    let failed = format!("devlab {}", args.join(" "));
+    call_devlab(args, "", "devlab", &failed, Reading::Words)
 }
 
 /// `lpoco-bringup image ensure NAME` for the device of this run (`--dry-run`: only where it would come from, which
@@ -1366,24 +1395,38 @@ pub fn phone_on(name: &str) -> Phone {
 }
 
 impl Phone {
-    /// Run a script on the phone as the user; its output (standard output and error) when it exits 0.
+    /// Run a script on the phone as the user; its output (standard output and error) when it exits 0. Standard
+    /// output that is not text (UTF-8) fails the call: fetch a file with `lpoco lab phone root`, byte for byte.
     pub fn sh(&self, script: &str) -> Result<String, String> {
-        self.via("sh", script)
+        self.via("sh", script, Reading::Words)
     }
 
     /// Run a script on the phone as root.
     pub fn root(&self, script: &str) -> Result<String, String> {
-        self.via("root", script)
+        self.via("root", script, Reading::Words)
     }
 
-    fn via(&self, who: &str, script: &str) -> Result<String, String> {
+    /// The kernel log, to be searched for a text: over ssh and adb a driver's stray byte in it does not fail the
+    /// step (over telnet devlab itself refuses such output).
+    pub(crate) fn kernel_log(&self) -> Result<String, String> {
+        self.via("root", "dmesg", Reading::Searched)
+    }
+
+    fn via(&self, who: &str, script: &str, reading: Reading) -> Result<String, String> {
         match &self.0 {
-            None => call_devlab(&["phone", who], script, "the phone", "the phone's script"),
+            None => call_devlab(
+                &["phone", who],
+                script,
+                "the phone",
+                "the phone's script",
+                reading,
+            ),
             Some(name) => call_devlab(
                 &["phone", who, "--connection", name],
                 script,
                 "the phone",
                 &format!("the phone's script on connection {name}"),
+                reading,
             ),
         }
     }
@@ -1423,6 +1466,21 @@ mod tests {
             false
         });
         assert_eq!((r, m), (Err("it did not hold".to_string()), 2));
+    }
+
+    #[test]
+    fn output_read_as_words_is_text_or_nothing_and_a_searched_log_is_shown_as_it_can_be() {
+        let said = |out: &[u8], reading| said_by(out.to_vec(), b"err \x80", reading);
+        assert_eq!(
+            said(b"ok\n", Reading::Words),
+            Some("ok\nerr \u{fffd}".to_string()),
+            "standard error is for a person"
+        );
+        assert_eq!(said(b"a\x80\n", Reading::Words), None);
+        assert_eq!(
+            said(b"a\x80 Oops\n", Reading::Searched),
+            Some("a\u{fffd} Oops\nerr \u{fffd}".to_string())
+        );
     }
 
     #[test]

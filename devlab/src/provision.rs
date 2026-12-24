@@ -51,12 +51,14 @@ pub fn fill(template: &str, compatible: &str) -> String {
     template.replace("{compatible}", compatible)
 }
 
-fn output(cmd: &str, args: &[&str]) -> String {
-    Command::new(cmd)
+/// What the command printed: its words go into the sharing unit's name and the phone's route.
+fn output(cmd: &str, args: &[&str]) -> Result<String> {
+    let out = Command::new(cmd)
         .args(args)
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
+        .with_context(|| format!("running {cmd}"))?;
+    String::from_utf8(out.stdout)
+        .map_err(|_| anyhow::anyhow!("{cmd} {}: its output is not text (UTF-8)", args.join(" ")))
 }
 
 /// The lab machine's connection, shared with the phone while it lives. The sharing is root's work (forwarding,
@@ -71,9 +73,9 @@ struct Share<'a> {
 
 impl<'a> Share<'a> {
     fn start(phone: &'a Phone, phone_addr: &str) -> Result<Share<'a>> {
-        let (gw, uplink) = default_route(&output("ip", &["route", "show", "default"]))
+        let (gw, uplink) = default_route(&output("ip", &["route", "show", "default"])?)
             .context("no default route on this machine")?;
-        let (usb, pc) = local_on_subnet(&output("ip", &["-o", "-4", "addr"]), phone_addr)
+        let (usb, pc) = local_on_subnet(&output("ip", &["-o", "-4", "addr"])?, phone_addr)
             .context("no address on the phone's USB subnet")?;
         let unit = format!("lpoco-share@{usb}--{uplink}.service");
         let o = Command::new("systemctl").args(["start", &unit]).output()?;
@@ -88,7 +90,7 @@ impl<'a> Share<'a> {
             unit,
             pc: pc.clone(),
         };
-        let (ok, _) = phone.root(&format!(
+        let (ok, _) = phone.root_shown(&format!(
             "ip route add default via {pc}\ncp /etc/resolv.conf /tmp/resolv.conf.devlab\necho nameserver {gw} > /etc/resolv.conf\nping -c1 -W3 1.1.1.1 >/dev/null\n",
         ))?;
         if !ok {
@@ -100,7 +102,7 @@ impl<'a> Share<'a> {
 
 impl Drop for Share<'_> {
     fn drop(&mut self) {
-        let _ = self.phone.root(&format!(
+        let _ = self.phone.root_shown(&format!(
             "ip route del default via {} 2>/dev/null\n[ -f /tmp/resolv.conf.devlab ] && cat /tmp/resolv.conf.devlab > /etc/resolv.conf && rm /tmp/resolv.conf.devlab\ntrue\n",
             self.pc
         ));
@@ -142,7 +144,7 @@ pub fn provision(device: &Device, manifest_dir: &Path) -> Result<()> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let (_, said) = phone.root(&first_boot_script(now))?;
+    let (_, said) = phone.root_shown(&first_boot_script(now))?;
     for line in said
         .lines()
         .filter(|l| l.starts_with("clock:") || l.starts_with("storage:"))
@@ -159,7 +161,7 @@ pub fn provision(device: &Device, manifest_dir: &Path) -> Result<()> {
         if !pkgs.is_empty() {
             println!("installing: {}", pkgs.join(" "));
             let (ok, _) =
-                phone.root(&format!("apk update -q && apk add -q {}\n", pkgs.join(" ")))?;
+                phone.root_shown(&format!("apk update -q && apk add -q {}\n", pkgs.join(" ")))?;
             if !ok {
                 bail!("installing the packages failed");
             }
@@ -171,11 +173,12 @@ pub fn provision(device: &Device, manifest_dir: &Path) -> Result<()> {
         if !from.is_file() {
             continue;
         }
-        if !f.when.is_empty() && !phone.sh(&format!("{}\n", f.when))?.0 {
+        if !f.when.is_empty() && !phone.sh_shown(&format!("{}\n", f.when))?.0 {
             continue;
         }
         phone.put(from.to_str().context("path")?, "/tmp/devlab-file")?;
-        let (ok, _) = phone.root(&format!("install -m {} /tmp/devlab-file '{to}'\n", f.mode))?;
+        let (ok, _) =
+            phone.root_shown(&format!("install -m {} /tmp/devlab-file '{to}'\n", f.mode))?;
         println!("{}: {to}", if ok { "installed" } else { "FAILED" });
     }
     // Wi-Fi, from private files: ~/.config/devlab/CODENAME/wifi-ssid and wifi-password
@@ -188,7 +191,7 @@ pub fn provision(device: &Device, manifest_dir: &Path) -> Result<()> {
             cfg.join("wifi-password").to_str().context("path")?,
             "/tmp/.wifi-pw",
         )?;
-        let _ = phone.root(&format!(
+        let _ = phone.root_shown(&format!(
             "chmod 600 /tmp/.wifi-pw\nnmcli dev wifi connect '{}' password \"$(cat /tmp/.wifi-pw)\" >/dev/null 2>&1\nrm -f /tmp/.wifi-pw\n",
             ssid.trim().replace('\'', "")
         ));
@@ -209,6 +212,15 @@ pub fn provision(device: &Device, manifest_dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_of_this_machine_that_are_not_text_are_an_error_naming_the_command() {
+        assert_eq!(output("printf", &["dev eth0"]).unwrap(), "dev eth0");
+        let why = output("printf", &["dev \\200"])
+            .expect_err("0x80 is no UTF-8")
+            .to_string();
+        assert!(why.contains("printf") && why.contains("not text"), "{why}");
+    }
 
     #[test]
     fn the_uplink_and_gateway_come_from_the_default_route() {

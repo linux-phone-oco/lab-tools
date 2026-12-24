@@ -87,7 +87,13 @@ pub(crate) fn run(program: &str, dir: &Path, args: &[&str]) -> Result<String, St
             String::from_utf8_lossy(&o.stderr).trim()
         ));
     }
-    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+    // tags and commits are named on to the next command: a changed name would be another one
+    String::from_utf8(o.stdout).map_err(|_| {
+        format!(
+            "{program} {}: its output is not text (UTF-8)",
+            args.join(" ")
+        )
+    })
 }
 
 /// The commits a branch carries over the base, as (hash, subject): the local branch, else origin's.
@@ -231,7 +237,9 @@ pub fn assemble(
         .args(&args)
         .output()
         .map_err(|e| format!("cannot run {rhizoid}: {e}"))?;
-    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    // the report names the tag and the commits that get pinned
+    let said = String::from_utf8(o.stdout)
+        .map_err(|_| format!("{rhizoid} assemble {list}: its report is not text (UTF-8)"))?;
     match o.status.code() {
         Some(c @ (0 | 1)) => Ok((c, said)),
         _ => Err(format!(

@@ -694,6 +694,40 @@ fn an_unknown_connection_name_is_refused_naming_the_declared_ones() {
     }
 }
 
+#[test]
+fn a_report_that_is_not_text_is_refused_by_name_and_kept_as_it_came() {
+    let s = Scratch::new("report-bytes");
+    stand_in(
+        &s.0,
+        "ssh",
+        "case \"$*\" in *' true') exit 0;; esac\nexec sh -s",
+    );
+    // the phone's suite says a byte that is no UTF-8 (0x80) where `suite latest` reads its report
+    stand_in(&s.0, "lpoco-health", "printf 'report \\200\\n'");
+    let manifest = key_device(&write_key(&s, 0o600));
+    let (code, out, err) = run_as_bytes(&s, &manifest, &["suite", "latest"], "");
+    assert_ne!(code, 0, "{err}");
+    assert!(out.is_empty(), "{out:?}");
+    assert!(
+        err.contains("`lpoco-health latest`") && err.contains("not text"),
+        "{err}"
+    );
+    std::fs::write(s.0.join("checks.sh"), "printf 'check \\200\\n'\n").unwrap();
+    let with_checks = format!("{manifest}[tests]\nchecks = \"checks.sh\"\n");
+    let (code, _, err) = run_as_bytes(&s, &with_checks, &["test"], "");
+    assert_ne!(code, 0, "{err}");
+    assert!(
+        err.contains("checks.sh") && err.contains("not text"),
+        "{err}"
+    );
+    let results = s.0.join("home/.local/state/devlab/k/results");
+    let kept: Vec<Vec<u8>> = std::fs::read_dir(&results)
+        .unwrap_or_else(|e| panic!("{}: {e}: {err}", results.display()))
+        .map(|f| std::fs::read(f.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(kept, [b"check \x80\n".to_vec()], "as the phone wrote it");
+}
+
 /// A script that writes every byte value once, 0x00 to 0xff, in order.
 const EVERY_BYTE: &str =
     "i=0\nwhile [ $i -lt 256 ]; do printf \"\\\\$(printf %03o $i)\"; i=$((i+1)); done\n";

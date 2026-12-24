@@ -123,12 +123,13 @@ pub fn try_and_report(device: &Device, phone: &Phone, name: &str) -> Result<Stri
             }
         }
     };
-    let (_, release) = p.sh("uname -r\n")?;
-    let (_, entries) = p.root(
+    // searched for names of ours and shown: a stray byte must not cost the verdict of a try already made
+    let (_, release) = p.sh_shown("uname -r\n")?;
+    let (_, entries) = p.root_shown(
         "ls /boot/loader/entries/; [ -f /boot/test-boot.log ] && echo TEST-BOOT-LOG; true\n",
     )?;
-    let (_, selected) = p.sh(SELECTED)?;
-    let (_, cmdline) = p.sh("cat /proc/cmdline\n")?;
+    let (_, selected) = p.sh_shown(SELECTED)?;
+    let (_, cmdline) = p.sh_shown("cat /proc/cmdline\n")?;
     let came = judge(
         &release,
         name,
