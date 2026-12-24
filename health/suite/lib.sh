@@ -15,6 +15,11 @@ say() { printf '%s %s %s %s\n' "$3" "$1" "$2" "$(printf '%s' "$4" | tr '\n' ' ')
 # check TEST COMPONENT CONDITION DETAIL - CONDITION "true" passes, anything else fails
 check() { if [ "$3" = true ]; then say "$1" "$2" pass "$4"; else say "$1" "$2" fail "$4"; fi; }
 
+# A report carries no address: a check says that one is there, or a count, never the value.
+# iface_said NAME - an interface's name as a report says it: one named after its hardware address (wlx.., wwx..)
+# says only that it is.
+iface_said() { case $1 in ??x????????????) printf '%sx (named after its address)' "${1%%x*}" ;; *) printf '%s' "$1" ;; esac; }
+
 # the user a graphical session runs as, if any
 session_user() { stat -c %U /run/user/* 2>/dev/null | grep -v '^root$' | head -n1; }
 as_user() {

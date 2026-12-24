@@ -82,3 +82,9 @@ file = "lpoco-console-scale_X.Y.Z_arm64.deb"
 sha256 = "..."
 may_be_passed_on = true
 ```
+
+## Reports carry no addresses
+
+A check says that an address is there, or a count, never the value - an address of any kind, a network's name, a
+serial number, a subscriber's or a telephone number. A check of your own keeps to this; `lib.sh`'s `iface_said`
+says an interface that is named after its address. `tests/addresses.rs` holds the suite to it.
