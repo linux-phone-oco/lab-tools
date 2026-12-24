@@ -83,8 +83,18 @@ in the month's ledger (`lpoco-health data`) and skipped once the month has spent
 `data_budget_mb` (250 by default). Each run is one report on the phone, `/var/lib/lpoco-health/RUN.jsonl`, a line per test
 in the shape of the device base's `test_results` (docs' when the lab has no base); an unhealthy run keeps its evidence beside it
 (kernel log, errors, failed units) and says what is wrong, in plain words, in the journal. A part the
-phone never had working is a `gap` in the manifest: still measured, not ill health; a gap that starts
-to pass is said.
+phone never had working is a `gap` in the manifest, naming the item that ends it (`[health.gaps]`,
+`wifi = "walleye-wifi-wcn3990"`): still measured, not ill health; a gap that starts to pass is said.
+
+`lpoco lab judge` says whether a composition is proven. `judge read NAME` runs the suite on the start the phone
+is in and keeps what it showed (report, verdict, uptime, mounts, the root's composition file); `judge first
+NAME` judges the kept starts of the first N, `judge candidate NAME --against N` those of N+1. Accepted: 3
+starts from memory, one read after an hour, the phone's own report healthy with 0 fail, no failure outside a
+gap that names its item, no new kernel warning, the composition file as `[images.NAME]` declares it
+(`kernel_tag`, `unproven_part`), the new part's `health` checks passing, and no check of N's baseline worse;
+then NAME's baseline is written. Each refusal is a `refused:` line, exit 1. `--from-image IMAGE` reads a start
+of another image of the same `root_sha256` (the one that holds a boot lease for the hour); `judge discard
+NAME` sets NAME's reads aside. Not measured: that a restart was cold.
 
 ### Keeping a lab phone awake: `lpoco-health awake`
 

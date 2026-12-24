@@ -1,0 +1,12 @@
+sys /sys sysfs rw,relatime 0 0
+dev /dev devtmpfs rw,nosuid,noexec,relatime,size=10240k,nr_inodes=463619,mode=755 0 0
+/dev/sda22 /lower ext4 ro,relatime,norecovery 0 0
+overlay / overlay rw,relatime,lowerdir=/lower,upperdir=/ovl/upper,workdir=/ovl/work,uuid=on 0 0
+tmpfs /run tmpfs rw,nosuid,nodev,size=749184k,nr_inodes=819200,mode=755 0 0
+mqueue /dev/mqueue mqueue rw,nosuid,nodev,noexec,relatime 0 0
+devpts /dev/pts devpts rw,nosuid,noexec,relatime,gid=5,mode=620,ptmxmode=000 0 0
+shm /dev/shm tmpfs rw,nosuid,nodev,noexec,relatime 0 0
+securityfs /sys/kernel/security securityfs rw,nosuid,nodev,noexec,relatime 0 0
+debugfs /sys/kernel/debug debugfs rw,nosuid,nodev,noexec,relatime 0 0
+configfs /sys/kernel/config configfs rw,nosuid,nodev,noexec,relatime 0 0
+none /sys/fs/pstore pstore rw,nosuid,nodev,noexec,relatime 0 0

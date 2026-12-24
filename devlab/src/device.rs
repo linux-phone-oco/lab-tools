@@ -34,6 +34,8 @@ pub struct Device {
     pub gadgets: Vec<lpoco_manifest::Gadget>,
     /// Config files the phone keeps outside any git: the health suite reports their blobs, the lab compares
     pub user_config: Vec<lpoco_manifest::UserConfig>,
+    /// The images a procedure starts the phone from ([images])
+    pub images: Option<lpoco_manifest::Images>,
 }
 
 /// What `lpoco-lab manifest check` found in a manifest it reads.
@@ -173,6 +175,7 @@ impl Device {
             hazard: m.hazard,
             gadgets: m.host.gadget,
             user_config: m.user_config,
+            images: m.images,
         })
     }
 

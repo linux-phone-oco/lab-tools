@@ -13,7 +13,7 @@
 //! argenv (0.4) has no tree of commands mapped to an enum of its own, so this is the local structure.
 
 use crate::command::{
-    Cmd, FastbootCmd, GuardCmd, JobCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
+    Cmd, FastbootCmd, GuardCmd, JobCmd, JudgeCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
 };
 use argenv_resolve::*;
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ commands! {
     Test = "test",
     Hear = "hear",
     Health = "health",
+    Judge = "judge",
     Gather = "gather",
     Suite = "suite",
     Mcp = "mcp",
@@ -174,6 +175,33 @@ contract! {
         ..Input::EMPTY
     };
 
+    COMPOSITION: String, Command = Input {
+        key: "composition",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "COMPOSITION", ..Arg::positional(1) }),
+        summary: "The composition judged: the name of its [images.NAME] (proven-5).",
+        ..Input::EMPTY
+    };
+
+    FROM_IMAGE: String, Command = Input {
+        key: "from_image",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "IMAGE", ..Arg::long("from-image") }),
+        summary: "The [images.NAME] this start was of, where it is not the composition's own (the image that holds a boot lease for the hour).",
+        ..Input::EMPTY
+    };
+
+    AGAINST: String, Command = Input {
+        key: "against",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "N", ..Arg::long("against") }),
+        summary: "The proven composition the candidate is held to: no check of its baseline worse.",
+        ..Input::EMPTY
+    };
+
     LOCAL: String, Command = Input {
         key: "local",
         ty: Type::String,
@@ -232,7 +260,7 @@ contract! {
     CONNECTION: String, Command = Input {
         key: "connection",
         ty: Type::String,
-        subcommands: &[Command::Phone, Command::Suite, Command::Health, Command::Watch],
+        subcommands: &[Command::Phone, Command::Suite, Command::Health, Command::Judge, Command::Watch],
         arg: Some(Arg { value_name: "NAME", ..Arg::long("connection") }),
         summary: "The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].",
         ..Input::EMPTY
@@ -698,6 +726,66 @@ pub const TREE: &[Node] = &[
             Ok(Cmd::Health {
                 hear: g.flag(&C::HEAR),
                 placed: g.flag(&C::PLACED),
+            })
+        },
+    ),
+    group(
+        "judge",
+        "Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged",
+    ),
+    leaf(
+        &["judge", "read"],
+        "Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION",
+        &[C::COMPOSITION.key],
+        &[C::FROM_IMAGE.key, C::CONNECTION.key],
+        |g| {
+            Ok(Cmd::Judge {
+                action: JudgeCmd::Read {
+                    composition: g.arg(&C::COMPOSITION)?,
+                    from_image: g.opt(&C::FROM_IMAGE),
+                },
+            })
+        },
+    ),
+    leaf(
+        &["judge", "first"],
+        "Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal",
+        &[C::COMPOSITION.key],
+        &[],
+        |g| {
+            Ok(Cmd::Judge {
+                action: JudgeCmd::First {
+                    composition: g.arg(&C::COMPOSITION)?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["judge", "candidate"],
+        "Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal",
+        &[C::COMPOSITION.key],
+        &[C::AGAINST.key],
+        |g| {
+            Ok(Cmd::Judge {
+                action: JudgeCmd::Candidate {
+                    composition: g.arg(&C::COMPOSITION)?,
+                    against: g
+                        .opt(&C::AGAINST)
+                        .ok_or("--against N is needed: the proven composition it is held to")?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["judge", "discard"],
+        "Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count",
+        &[C::COMPOSITION.key],
+        &[],
+        |g| {
+            Ok(Cmd::Judge {
+                action: JudgeCmd::Discard {
+                    composition: g.arg(&C::COMPOSITION)?,
+                },
             })
         },
     ),
@@ -1373,7 +1461,8 @@ mod tests {
         for v in Cmd::VARIANTS {
             assert!(tops.contains(v), "no row builds Cmd::{v}");
         }
-        let actions: [(&str, &[&str]); 7] = [
+        let actions: [(&str, &[&str]); 8] = [
+            ("Judge", JudgeCmd::VARIANTS),
             ("Phone", PhoneCmd::VARIANTS),
             ("Suite", SuiteCmd::VARIANTS),
             ("Fastboot", FastbootCmd::VARIANTS),

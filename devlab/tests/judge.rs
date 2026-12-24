@@ -1,0 +1,691 @@
+//! `lpoco lab judge` (docs item devlab-judges-against-n; design research/bringup/2026-12-23/one-flow-and-lab-layout.md
+//! sections 6 (c), 13 and 14): the reads of a composition's starts are recorded from the phone and judged against N's
+//! baseline. The phone here is a stand-in: `ssh` runs the tool's own scripts with /proc and the composition file from a
+//! folder, and `lpoco-health` answers with walleye's captured report (tests/fixtures/judge/SOURCES.md). The composition
+//! file is written by osfact's own writer from walleye's [[composition]] and the part that run brought up. The boot ids,
+//! the uptimes, the image sums and every fault put into a report are made up, as the item's proof asks.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const REPORT: &str = include_str!("fixtures/judge/walleye-run-56.jsonl");
+const MEMORY: &str = include_str!("fixtures/judge/mounts-memory");
+const STORAGE: &str = include_str!("fixtures/judge/mounts-storage");
+/// walleye's own verdict line of that run.
+const HEALTHY: &str = "lpoco-health 19700101-000218: healthy: 22 pass, 9 in known gaps, 11 not measured, 0 fail [conditions: no-modem, no-network]\n";
+const UNHEALTHY: &str = "lpoco-health 19700101-000218: UNHEALTHY: 1 failing of 42 - made up\n";
+const TAG: &str = "int/walleye/proven/v7.3/4";
+
+/// The gaps of walleye's device.toml, each with the item its comment names there.
+const GAPS: &[(&str, &str)] = &[
+    ("wifi", "walleye-wifi-wcn3990"),
+    ("bluetooth", "walleye-wifi-wcn3990"),
+    ("camera-rear", "walleye-camera-camss-diff"),
+    ("camera-front", "walleye-camera-camss-diff"),
+    ("haptics", "walleye-haptics-on-the-base"),
+    ("nfc", "walleye-nfc-part-in-composition"),
+    ("sensors", "walleye-sensors-on-the-base"),
+    ("usb-otg", "walleye-usb-role-switch"),
+];
+
+/// walleye's [[composition]], each part with its run.
+const PROVEN: &[(&str, &str)] = &[
+    ("console/readable", "29"),
+    ("core", "26"),
+    ("health/awake", "29"),
+    ("health/suite", "26"),
+    ("lab/health", "26"),
+    ("lab/usb-access", "26"),
+];
+
+/// The composition file of a root: the proven parts and those it brings up, by osfact's writer.
+fn composition(unproven: &[&str]) -> String {
+    let parts: Vec<(String, Option<String>)> = PROVEN
+        .iter()
+        .map(|(n, r)| (n.to_string(), Some(r.to_string())))
+        .chain(unproven.iter().map(|n| (n.to_string(), None)))
+        .collect();
+    osfact::pack::composition_text(TAG, &parts).unwrap()
+}
+
+struct Lab(PathBuf);
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn script(file: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(file, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// One start as the phone would show it to one read.
+struct Start {
+    boot: &'static str,
+    uptime: u64,
+    mounts: &'static str,
+    report: String,
+    verdict: &'static str,
+    composition: String,
+}
+
+fn start(boot: &'static str, uptime: u64) -> Start {
+    Start {
+        boot,
+        uptime,
+        mounts: MEMORY,
+        report: REPORT.to_string(),
+        verdict: HEALTHY,
+        composition: composition(&["ufs"]),
+    }
+}
+
+/// Three starts, the third read again after an hour.
+fn enough() -> Vec<Start> {
+    vec![
+        start("boot-1", 200),
+        start("boot-2", 200),
+        start("boot-3", 200),
+        start("boot-3", 3605),
+    ]
+}
+
+/// The report with the outcome of one check (component/test) changed, as a planted fault would show.
+fn with(report: &str, key: &str, outcome: &str, detail: &str) -> String {
+    let (component, test) = key.split_once('/').unwrap();
+    let mut changed = 0;
+    let out: String = report
+        .lines()
+        .map(|l| {
+            let mut v: serde_json::Value = serde_json::from_str(l).unwrap();
+            if v["component"] == component && v["test"] == test {
+                v["outcome"] = outcome.into();
+                v["detail"] = detail.into();
+                changed += 1;
+            }
+            format!("{v}\n")
+        })
+        .collect();
+    assert_eq!(changed, 1, "{key} is one line of the captured report");
+    out
+}
+
+fn each(starts: &mut [Start], f: impl Fn(&mut Start)) {
+    starts.iter_mut().for_each(f);
+}
+
+/// An `[images.NAME]` of the stand-in lab; the sums are a byte repeated, made up.
+#[derive(Clone)]
+struct Image {
+    name: &'static str,
+    sum: &'static str,
+    root: &'static str,
+    unproven: &'static str,
+}
+
+const fn image(name: &'static str, sum: &'static str, root: &'static str) -> Image {
+    Image {
+        name,
+        sum,
+        root,
+        unproven: "ufs",
+    }
+}
+
+/// proven-4 is N; proven-5 the candidate, its lease image of the same root.
+fn images() -> Vec<Image> {
+    vec![
+        image("proven-4", "a4", "c4"),
+        image("proven-5", "a5", "c5"),
+        image("proven-5-lease", "b5", "c5"),
+    ]
+}
+
+fn gap_table(gaps: &[(&str, &str)]) -> String {
+    let lines: String = gaps
+        .iter()
+        .map(|(c, i)| format!("{c} = \"{i}\"\n"))
+        .collect();
+    format!("[health.gaps]\n{lines}")
+}
+
+fn ufs(health: &str) -> String {
+    format!("for = \"the Pixel 2's UFS storage\"\nhealth = {health}\n")
+}
+
+fn refused(said: &str) -> Vec<&str> {
+    said.lines()
+        .filter_map(|l| l.strip_prefix("refused: "))
+        .collect()
+}
+
+/// Exit 1, and a refusal that starts with these words.
+fn assert_refused(run: (i32, String), words: &str) {
+    let (code, said) = run;
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        refused(&said).iter().any(|r| r.starts_with(words)),
+        "no refusal starts with {words:?}: {said}"
+    );
+}
+
+impl Lab {
+    fn new(name: &str) -> Lab {
+        let d = std::env::temp_dir().join(format!("lpoco-judge-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in [
+            "home",
+            "bin",
+            "lab/parts",
+            "phone/bin",
+            "phone/proc/sys/kernel/random",
+            "phone/run",
+            "phone/usr/share/osfact",
+        ] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        let phone = d.join("phone").display().to_string();
+        script(
+            &d.join("bin/ssh"),
+            &format!(
+                "case \"$*\" in *' true') exit 0;; esac\n\
+                 sed -e 's|/proc/|{phone}/proc/|g' -e 's|/run/lpoco-health|{phone}/run/lpoco-health|g' \
+                 -e 's|/usr/share/osfact/|{phone}/usr/share/osfact/|g' | PATH='{phone}/bin':\"$PATH\" sh -s"
+            ),
+        );
+        script(
+            &d.join("phone/bin/lpoco-health"),
+            &format!(
+                "if [ \"$1\" = latest ]; then cat '{phone}/report.jsonl'; exit 0; fi\n\
+                 cat '{phone}/verdict' >&2\n\
+                 ! grep -q UNHEALTHY '{phone}/verdict'"
+            ),
+        );
+        std::fs::write(
+            d.join("lab/parts/ufs.toml"),
+            ufs("[\"ufs-sustained-read\"]"),
+        )
+        .unwrap();
+        let lab = Lab(d);
+        lab.manifest(&gap_table(GAPS), &images());
+        lab
+    }
+
+    /// The lab's manifest: its gaps table and its images.
+    fn manifest(&self, gaps: &str, images: &[Image]) {
+        let key = self.0.join("id_test");
+        std::fs::write(&key, "not a real key\n").unwrap();
+        std::fs::set_permissions(&key, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .unwrap();
+        let images: String = images
+            .iter()
+            .map(|i| {
+                let unproven = match i.unproven {
+                    "" => String::new(),
+                    p => format!("unproven_part = \"{p}\"\n"),
+                };
+                format!(
+                    "[images.{}]\npath = \"images/{}.img\"\nkernel_tag = \"{TAG}\"\nsha256 = \"{}\"\n\
+                     root_sha256 = \"{}\"\n{unproven}",
+                    i.name,
+                    i.name,
+                    i.sum.repeat(32),
+                    i.root.repeat(32),
+                )
+            })
+            .collect();
+        std::fs::write(
+            self.0.join("lab/device.toml"),
+            format!(
+                "[device]\ncodename = \"google-walleye\"\n\
+                 [connection]\nlogin = \"key\"\nidentity = \"{}\"\nuser = \"root\"\naddresses = [\"10.9.9.8\"]\n\
+                 [health]\ncomposed_kernel_mark = \"-proven-\"\n{gaps}\n{images}",
+                key.display(),
+            ),
+        )
+        .unwrap();
+    }
+
+    /// The images, one of them changed.
+    fn with_image(&self, name: &str, change: impl Fn(&mut Image)) {
+        let mut all = images();
+        change(all.iter_mut().find(|i| i.name == name).unwrap());
+        self.manifest(&gap_table(GAPS), &all);
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String) {
+        let path = format!(
+            "{}:{}",
+            self.0.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let o = Command::new(env!("CARGO_BIN_EXE_lpoco-lab"))
+            .arg("--device")
+            .arg(self.0.join("lab/device.toml"))
+            .args(args)
+            .current_dir(&self.0)
+            .env("HOME", self.0.join("home"))
+            .env("PATH", path)
+            .env_remove("PHONE_PASS")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        (o.status.code().unwrap_or(-1), said)
+    }
+
+    /// `judge read` of the stand-in phone as it shows this start; what the tool said.
+    fn try_read(&self, args: &[&str], s: &Start) -> (i32, String) {
+        let phone = self.0.join("phone");
+        let put = |file: &str, text: &str| std::fs::write(phone.join(file), text).unwrap();
+        put("proc/mounts", s.mounts);
+        put("proc/uptime", &format!("{}.17 100.00\n", s.uptime));
+        put("proc/sys/kernel/random/boot_id", &format!("{}\n", s.boot));
+        put("usr/share/osfact/composition", &s.composition);
+        let report: String = s
+            .report
+            .lines()
+            .map(|l| {
+                let mut v: serde_json::Value = serde_json::from_str(l).unwrap();
+                v["boot"] = s.boot.into();
+                format!("{v}\n")
+            })
+            .collect();
+        put("report.jsonl", &report);
+        put("verdict", s.verdict);
+        let mut all = vec!["judge", "read"];
+        all.extend_from_slice(args);
+        self.run(&all)
+    }
+
+    fn read(&self, args: &[&str], s: &Start) {
+        let (code, said) = self.try_read(args, s);
+        assert_eq!(code, 0, "read {args:?}: {said}");
+    }
+
+    fn starts(&self, composition: &str, starts: &[Start]) {
+        for s in starts {
+            self.read(&[composition], s);
+        }
+    }
+
+    fn baseline(&self, composition: &str) -> Option<String> {
+        std::fs::read_to_string(self.0.join(format!(
+            "home/.local/state/devlab/google-walleye/baseline-{composition}.txt"
+        )))
+        .ok()
+    }
+
+    /// N as walleye's captured run shows it, judged and its baseline written.
+    fn with_n(name: &str) -> Lab {
+        let lab = Lab::new(name);
+        lab.starts("proven-4", &enough());
+        let (code, said) = lab.run(&["judge", "first", "proven-4"]);
+        assert_eq!(code, 0, "{said}");
+        lab
+    }
+
+    fn candidate(&self) -> (i32, String) {
+        self.run(&["judge", "candidate", "proven-5", "--against", "proven-4"])
+    }
+}
+
+#[test]
+fn three_starts_and_the_hour_from_memory_are_accepted_and_write_the_baseline_of_n() {
+    let lab = Lab::with_n("accepted");
+    let baseline = lab.baseline("proven-4").expect("written");
+    assert!(baseline.contains("kernel/composed-base\n"), "{baseline}");
+    assert!(baseline.contains("battery/charger-online\n"), "{baseline}");
+    assert!(
+        !baseline.contains("wifi/wifi-interface"),
+        "a check that fails in a known gap is not of the baseline: {baseline}"
+    );
+    lab.starts("proven-5", &enough());
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("accepted: proven-5"), "{said}");
+    assert!(lab.baseline("proven-5").is_some(), "it is the next N");
+}
+
+#[test]
+fn a_regression_against_n_is_refused_naming_its_check() {
+    let lab = Lab::with_n("regression");
+    let mut starts = enough();
+    // only the hour's end read loses it: "not measured" is worse than N's pass
+    starts[3].report = with(REPORT, "display-panel/console-readable", "skip", "made up");
+    lab.starts("proven-5", &starts);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 1, "{said}");
+    let r = refused(&said);
+    assert_eq!(r.len(), 1, "{said}");
+    assert!(
+        r[0].starts_with("worse than proven-4: display-panel/console-readable (skip: made up)"),
+        "{said}"
+    );
+    assert!(
+        lab.baseline("proven-5").is_none(),
+        "refused changes nothing"
+    );
+}
+
+/// The composed-base line as the suite's own check says it of a root with this composition file.
+fn composed_base(dir: &Path, composition: &str) -> (String, String) {
+    let root = dir.join("root");
+    std::fs::create_dir_all(root.join("proc/sys/kernel")).unwrap();
+    std::fs::create_dir_all(root.join("usr/share/osfact")).unwrap();
+    std::fs::write(root.join("proc/sys/kernel/osrelease"), "7.3.0-proven-4\n").unwrap();
+    std::fs::write(root.join(osfact::pack::COMPOSITION_PATH), composition).unwrap();
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../health/suite");
+    let o = Command::new("sh")
+        .arg(format!("{suite}/checks/base/96-composed-base.sh"))
+        .env("LPOCO_HEALTH_ROOT", &root)
+        .env("LPOCO_HEALTH_LIB", format!("{suite}/lib.sh"))
+        .env("COMPOSED_KERNEL_MARK", "-proven-")
+        .output()
+        .unwrap();
+    let line = String::from_utf8(o.stdout).unwrap();
+    let mut words = line.trim().splitn(4, ' ');
+    let outcome = words.next().unwrap().to_string();
+    (outcome, words.nth(2).unwrap().to_string())
+}
+
+#[test]
+fn a_candidate_with_two_unproven_parts_is_refused_naming_them() {
+    let lab = Lab::with_n("two-unproven");
+    let two = composition(&["nfc", "ufs"]);
+    let (outcome, detail) = composed_base(&lab.0, &two);
+    assert_eq!(outcome, "fail", "{detail}");
+    let mut starts = enough();
+    each(&mut starts, |s| {
+        s.report = with(REPORT, "kernel/composed-base", &outcome, &detail);
+        s.verdict = UNHEALTHY;
+        s.composition = two.clone();
+    });
+    lab.starts("proven-5", &starts);
+    let run = lab.candidate();
+    assert_refused(
+        run.clone(),
+        "kernel/composed-base (fail: more than one unproven part on the base: nfc ufs",
+    );
+    assert_refused(
+        run,
+        "read back differs: the root brings up nfc, ufs, [images.proven-5] declares ufs",
+    );
+}
+
+#[test]
+fn a_candidate_with_a_known_fault_given_on_purpose_is_refused_by_name() {
+    let lab = Lab::with_n("known-fault");
+    let mut starts = enough();
+    each(&mut starts, |s| {
+        s.report = with(REPORT, "touch/touch-axes", "fail", "the planted fault");
+        s.verdict = UNHEALTHY;
+    });
+    lab.starts("proven-5", &starts);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 1, "{said}");
+    let r = refused(&said);
+    for wanted in [
+        "unhealthy: touch/touch-axes (the planted fault)",
+        "worse than proven-4: touch/touch-axes (fail: the planted fault)",
+        "the phone's own report: lpoco-health 19700101-000218: UNHEALTHY: 1 failing of 42",
+    ] {
+        assert!(r.iter().any(|l| l.contains(wanted)), "{wanted}: {said}");
+    }
+    assert!(lab.baseline("proven-5").is_none());
+}
+
+#[test]
+fn n_with_one_undeclared_failure_is_refused_as_n() {
+    let lab = Lab::new("undeclared");
+    let without_nfc: Vec<(&str, &str)> = GAPS.iter().copied().filter(|g| g.0 != "nfc").collect();
+    lab.manifest(&gap_table(&without_nfc), &images());
+    lab.starts("proven-4", &enough());
+    let (code, said) = lab.run(&["judge", "first", "proven-4"]);
+    assert_eq!(code, 1, "{said}");
+    let r = refused(&said);
+    assert_eq!(r.len(), 1, "{said}");
+    assert!(
+        r[0].starts_with("unhealthy: nfc/nfc-device (no NFC device)"),
+        "{said}"
+    );
+    assert!(lab.baseline("proven-4").is_none());
+    // and nothing can be judged against it
+    lab.starts("proven-5", &enough());
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("no baseline of proven-4"), "{said}");
+}
+
+#[test]
+fn a_known_gap_that_names_no_item_is_not_declared() {
+    let lab = Lab::new("no-item");
+    let words: Vec<String> = GAPS.iter().map(|g| format!("\"{}\"", g.0)).collect();
+    lab.manifest(&format!("gaps = [{}]", words.join(", ")), &images());
+    lab.starts("proven-4", &enough());
+    assert_refused(
+        lab.run(&["judge", "first", "proven-4"]),
+        "known gap nfc names no item",
+    );
+}
+
+#[test]
+fn a_known_gap_whose_check_passes_is_reported_so_it_is_taken_off() {
+    let lab = Lab::with_n("gap-passes");
+    let mut starts = enough();
+    each(&mut starts, |s| {
+        s.report = with(REPORT, "nfc/nfc-device", "pass", "made up: nfc0");
+    });
+    lab.starts("proven-5", &starts);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "news, not a refusal: {said}");
+    assert!(
+        said.contains("known gap nfc (walleye-nfc-part-in-composition): nfc/nfc-device now passes"),
+        "{said}"
+    );
+    assert!(!said.contains("known gap wifi ("), "{said}");
+}
+
+#[test]
+fn fewer_starts_and_less_time_are_refused() {
+    let lab = Lab::with_n("too-few");
+    lab.starts(
+        "proven-5",
+        &[
+            start("boot-1", 200),
+            start("boot-2", 3599),
+            start("boot-2", 200),
+        ],
+    );
+    let run = lab.candidate();
+    assert_refused(run.clone(), "fewer starts: 2 of the 3");
+    assert_refused(run, "less time: the longest start was read at 3599 s");
+}
+
+#[test]
+fn a_start_that_was_not_from_memory_is_refused_naming_it() {
+    let lab = Lab::with_n("storage");
+    let mut starts = enough();
+    starts[1].mounts = STORAGE;
+    lab.starts("proven-5", &starts);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        refused(&said)
+            .iter()
+            .any(|r| r.starts_with("not from memory: / is overlay") && r.contains("boot-2")),
+        "{said}"
+    );
+}
+
+#[test]
+fn the_new_parts_own_checks_must_pass_and_must_be_named() {
+    let lab = Lab::with_n("part");
+    let mut starts = enough();
+    each(&mut starts, |s| {
+        s.report = with(REPORT, "storage-ufs/ufs-sustained-read", "skip", "made up");
+    });
+    lab.starts("proven-5", &starts);
+    assert_refused(
+        lab.candidate(),
+        "part ufs: its check ufs-sustained-read does not pass (skip: made up)",
+    );
+    // the check of another component by the same id is not this part's
+    std::fs::write(
+        lab.0.join("lab/parts/ufs.toml"),
+        ufs("[\"camera-rear/image-sensor\"]"),
+    )
+    .unwrap();
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("part ufs: its check camera-rear/image-sensor does not pass (fail:"),
+        "{said}"
+    );
+    assert!(!said.contains("camera-front/image-sensor"), "{said}");
+    std::fs::write(lab.0.join("lab/parts/ufs.toml"), ufs("[]")).unwrap();
+    assert_refused(lab.candidate(), "part ufs: it names no health check");
+}
+
+#[test]
+fn a_part_of_the_commons_is_known_to_the_installed_program() {
+    let lab = Lab::with_n("commons");
+    lab.with_image("proven-5", |i| i.unproven = "console/readable");
+    let mut starts = enough();
+    each(&mut starts, |s| {
+        s.composition = composition(&["ufs"])
+            .replace("part console/readable 29\n", "")
+            .replace("part ufs unproven", "part ufs 61")
+            + "part console/readable unproven\n";
+    });
+    lab.starts("proven-5", &starts);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "{said}");
+}
+
+#[test]
+fn a_phone_that_runs_another_composition_than_the_image_declares_is_refused() {
+    let lab = Lab::with_n("read-back");
+    // the image says it brings up the console font; the phone runs the root that brings up ufs, as N does
+    lab.with_image("proven-5", |i| i.unproven = "console/readable");
+    lab.starts("proven-5", &enough());
+    assert_refused(
+        lab.candidate(),
+        "read back differs: the root brings up ufs, [images.proven-5] declares console/readable",
+    );
+    // and an image that declares no new part, on a root that brings one up
+    lab.with_image("proven-5", |i| i.unproven = "");
+    assert_refused(
+        lab.candidate(),
+        "read back differs: the root brings up ufs, [images.proven-5] declares none",
+    );
+}
+
+#[test]
+fn starts_of_another_kernel_or_of_two_compositions_do_not_count_as_one() {
+    let lab = Lab::with_n("two-compositions");
+    let mut starts = enough();
+    starts[0].composition = composition(&["ufs"]).replace("part core 26", "part core 30");
+    starts[1].composition = composition(&["ufs"]).replace("v7.3/4", "v7.3/3");
+    starts[2].composition = String::new();
+    lab.starts("proven-5", &starts);
+    let run = lab.candidate();
+    assert_refused(
+        run.clone(),
+        "read back differs: the root does not say kernel int/walleye/proven/v7.3/4",
+    );
+    assert_refused(
+        run.clone(),
+        "read back differs: the root says no composition",
+    );
+    assert_refused(run, "read back differs: the starts state 4 compositions");
+}
+
+#[test]
+fn the_hour_may_be_of_an_image_of_the_same_root_and_of_no_other() {
+    let lab = Lab::with_n("images");
+    lab.starts("proven-5", &enough()[..3]);
+    let other = start("boot-9", 3605);
+    let (code, said) = lab.try_read(&["proven-5", "--from-image", "proven-4"], &other);
+    assert_eq!(code, 1, "N's image is not the candidate's: {said}");
+    assert!(
+        said.contains("proven-4 is not of proven-5's root"),
+        "{said}"
+    );
+    lab.read(
+        &["proven-5", "--from-image", "proven-5-lease"],
+        &start("boot-4", 3605),
+    );
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "{said}");
+    // proven-5 is built anew: every start read was of the root before it
+    lab.with_image("proven-5", |i| i.root = "d5");
+    let run = lab.candidate();
+    assert!(
+        run.1.contains("4 reads of another image are not counted"),
+        "{}",
+        run.1
+    );
+    assert_refused(run, "fewer starts: 0 of the 3");
+}
+
+#[test]
+fn a_stale_baseline_and_a_way_around_n_are_refused() {
+    let lab = Lab::with_n("stale");
+    lab.starts("proven-5", &enough());
+    let (code, said) = lab.run(&["judge", "first", "proven-5"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("proven-4 is proven already: judge candidate proven-5 --against proven-4"),
+        "{said}"
+    );
+    let (code, said) = lab.run(&["judge", "candidate", "proven-5", "--against", "proven-5"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("against itself"), "{said}");
+    lab.with_image("proven-4", |i| i.root = "d4");
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("proven-4 was built anew since its baseline"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_wrong_read_is_set_aside_and_kept_so_the_starts_are_read_again() {
+    let lab = Lab::with_n("discard");
+    let mut wrong = start("boot-9", 200);
+    wrong.mounts = STORAGE;
+    lab.read(&["proven-5"], &wrong);
+    lab.starts("proven-5", &enough());
+    assert_eq!(
+        lab.candidate().0,
+        1,
+        "one read from storage refuses the lot"
+    );
+    let (code, said) = lab.run(&["judge", "discard", "proven-5"]);
+    assert_eq!(code, 0, "{said}");
+    let aside = lab.0.join("home/.local/state/devlab/google-walleye/starts");
+    let kept: Vec<String> = std::fs::read_dir(aside)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        kept.iter().any(|n| n.starts_with("proven-5.discarded-")),
+        "set aside, not deleted: {kept:?}"
+    );
+    lab.starts("proven-5", &enough());
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "{said}");
+    // N's own baseline goes with its reads
+    let (code, said) = lab.run(&["judge", "discard", "proven-4"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(lab.baseline("proven-4").is_none());
+}

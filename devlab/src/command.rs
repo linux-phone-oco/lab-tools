@@ -40,6 +40,7 @@ cmd_enums! {
         Test,
         Hear { placed: bool },
         Health { hear: bool, placed: bool },
+        Judge { action: JudgeCmd },
         Gather {
             now: String,
             docs: Option<PathBuf>,
@@ -54,6 +55,13 @@ cmd_enums! {
         Guard { event: GuardCmd },
         Kernel { action: KernelCmd },
         ManifestCheck,
+    }
+
+    pub enum JudgeCmd {
+        Read { composition: String, from_image: Option<String> },
+        First { composition: String },
+        Candidate { composition: String, against: String },
+        Discard { composition: String },
     }
 
     pub enum JobCmd {
