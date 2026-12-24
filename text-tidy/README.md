@@ -34,8 +34,8 @@ again:
     public serial FILE KEY  # reason
 
 for example `public serial device.toml fastboot.serial`. **This publishes the value**: every file of the repository
-may hold it from then on, and the history keeps it after the line is gone. The reason names who decided it. Only a
-serial can be declared so. `check` and `mask` read it from that TOML file, which git must track, pass it in every
+may hold it from then on, and the history keeps it after the line is gone. Only the repository's owner decides this.
+The reason names who decided it. Only a serial can be declared so. `check` and `mask` read it from that TOML file, which git must track, pass it in every
 file and never mask it; `check` says each declaration at every run; a file or key that is not there ends 2. A tool
 that masks text itself takes the same from `allow::load(root)?.public`.
 
