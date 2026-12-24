@@ -14,7 +14,6 @@ mod common;
 use common::{lpoco, Parts, Seen};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const DEVICE: &str = include_str!("fixtures/start/device.toml");
 
@@ -114,6 +113,8 @@ struct Scenario {
     then: &'static str,
     /// The uptime the root renews the lease to.
     until: u64,
+    /// `[boot] fall_back = "bootloader"`, and the petter's line says it.
+    by_the_word: bool,
 }
 
 /// Every root that cannot be started, as the host asks for it, and what the init says of it. busybox's switch_root
@@ -166,7 +167,8 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
     let Some(parts) = common::parts(&MODULES) else {
         return;
     };
-    let petter = petter();
+    let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");
+    let restart2 = common::built("lpoco-ffs-acm", "restart2");
     let refused_then_good = REFUSED
         .iter()
         .map(|(ask, _)| format!("ask {ask}\n"))
@@ -180,6 +182,7 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
             asks: refused_then_good,
             then: "",
             until: 45,
+            by_the_word: false,
         },
         // the petter's own beat (2 s), and the ask straight after the mount: it has entered the root all the same, or
         // the boot would end by the lease and not by the hard limit
@@ -190,6 +193,7 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
             asks: "ask /mm /sbin/init".into(),
             then: "",
             until: 1000,
+            by_the_word: false,
         },
         Scenario {
             name: "petter-killed",
@@ -198,6 +202,7 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
             asks: "ask /mm /sbin/init".into(),
             then: "kill -9 $(pidof lpoco-lease-petter)",
             until: 1000,
+            by_the_word: false,
         },
         Scenario {
             name: "refused-and-let-go",
@@ -206,12 +211,33 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
             asks: "ask /mm /sbin/other-machine".into(),
             then: "",
             until: 0,
+            by_the_word: false,
+        },
+        // [boot] fall_back = "bootloader" after the hand-over: the petter's own restart still carries the word
+        Scenario {
+            name: "word-hard-limit",
+            beat: Some(1),
+            hard: 45,
+            asks: "ask /mm /sbin/init".into(),
+            then: "",
+            until: 1000,
+            by_the_word: true,
+        },
+        // and the init's wrapper, in the emptied ramdisk, has no restart2: its held sysrq restarts plainly
+        Scenario {
+            name: "word-petter-killed",
+            beat: Some(1),
+            hard: 120,
+            asks: "ask /mm /sbin/init".into(),
+            then: "kill -9 $(pidof lpoco-lease-petter)",
+            until: 1000,
+            by_the_word: true,
         },
     ];
     let runs: Vec<Run> = std::thread::scope(|s| {
         let running: Vec<_> = scenarios
             .iter()
-            .map(|sc| s.spawn(|| boot(&parts, &petter, sc)))
+            .map(|sc| s.spawn(|| boot(&parts, &petter, &restart2, sc)))
             .collect();
         running.into_iter().map(|r| r.join().unwrap()).collect()
     });
@@ -225,9 +251,24 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
             sc.name
         );
     }
-    let [handed, hard, killed, refused] = &runs[..] else {
+    let [handed, hard, killed, refused, word, word_killed] = &runs[..] else {
         unreachable!()
     };
+
+    let by_the_word = "reboot: Restarting system with command 'bootloader'";
+    let console = &word.seen.console;
+    assert!(
+        word.has("ROOT up as pid 1") && word.has(by_the_word) && !word.has("sysrq: Resetting"),
+        "{console}"
+    );
+    let console = &word_killed.seen.console;
+    assert!(
+        word_killed.has("ROOT up as pid 1")
+            && word_killed.has("/bin/guard ended (137): self-reboot now")
+            && word_killed.has("sysrq: Resetting")
+            && !word_killed.has(by_the_word),
+        "{console}"
+    );
 
     let console = &handed.seen.console;
     for (ask, why) in REFUSED {
@@ -311,54 +352,24 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
     );
 }
 
-/// lpoco-lease-petter of this workspace, built beside this crate's programs.
-fn petter() -> PathBuf {
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let mut build = Command::new(cargo);
-    build.args(["build", "-q", "-p", "lpoco-lease-petter", "--bins"]);
-    if !cfg!(debug_assertions) {
-        build.arg("--release");
-    }
-    assert!(
-        build.status().unwrap().success(),
-        "the petter did not build"
-    );
-    Path::new(env!("CARGO_BIN_EXE_lpoco-bringup")).with_file_name("lpoco-lease-petter")
-}
-
-fn libraries(program: &Path) -> Vec<PathBuf> {
-    let ldd = Command::new("ldd").arg(program).output().unwrap();
-    String::from_utf8_lossy(&ldd.stdout)
-        .split_whitespace()
-        .filter(|w| w.starts_with('/'))
-        .map(PathBuf::from)
-        .collect()
-}
-
-/// The spec lines of the folders `path` lies in that are not among `made` yet.
-fn folders(path: &str, made: &mut Vec<String>) -> String {
-    let mut lines = String::new();
-    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    for end in 1..parts.len() {
-        let folder = format!("/{}", parts[..end].join("/"));
-        if !made.contains(&folder) {
-            lines.push_str(&format!("dir {folder} 755 0 0\n"));
-            made.push(folder);
-        }
-    }
-    lines
-}
-
-fn boot(parts: &Parts, petter: &Path, sc: &Scenario) -> Run {
+fn boot(parts: &Parts, petter: &Path, restart2: &Path, sc: &Scenario) -> Run {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("handover-qemu-{}", sc.name));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
+    let fall_back = if sc.by_the_word {
+        "fall_back = \"bootloader\"\n"
+    } else {
+        ""
+    };
     let base = DEVICE
         .split_once("\n[[boot.start]]")
         .expect("the table")
         .0
-        .replace("[boot]\n", "[boot]\nhand_over = true\n")
+        .replace(
+            "[boot]\n",
+            &format!("[boot]\nhand_over = true\n{fall_back}"),
+        )
         .replace("rndis = false\n", "rndis = false\nwindow = true\n");
     let bounds = [
         ("--window", WINDOW.to_string()),
@@ -369,6 +380,10 @@ fn boot(parts: &Parts, petter: &Path, sc: &Scenario) -> Run {
         ("--watchdog-driver", "stand_in_wdt".to_string()),
         ("--root", "/mm".to_string()),
     ];
+    // the petter is started through /bin/guard, so the init does not know it: its line says the word itself
+    let word = sc
+        .by_the_word
+        .then(|| ["--fall-back".to_string(), "bootloader".to_string()]);
     let run: Vec<String> = std::iter::once("/bin/guard".to_string())
         .chain(bounds.into_iter().flat_map(|(k, v)| [k.to_string(), v]))
         .chain(
@@ -376,6 +391,7 @@ fn boot(parts: &Parts, petter: &Path, sc: &Scenario) -> Run {
                 .into_iter()
                 .flat_map(|b| ["--beat".to_string(), b.to_string()]),
         )
+        .chain(word.into_iter().flatten())
         .collect();
     fs::write(
         dir.join("device.toml"),
@@ -406,12 +422,13 @@ fn boot(parts: &Parts, petter: &Path, sc: &Scenario) -> Run {
     fs::write(dir.join("host.sh"), renewed(HOST)).unwrap();
     fs::write(dir.join("root-init"), renewed(ROOT)).unwrap();
     fs::copy(petter, dir.join("petter")).unwrap();
+    fs::copy(restart2, dir.join("restart2")).unwrap();
     fs::write(dir.join("crlf"), "#!/bin/sh\r\nexit 0\r\n").unwrap();
 
     let mut made: Vec<String> = Vec::new();
     let mut spec = String::new();
     let folder = |spec: &mut String, made: &mut Vec<String>, path: &str| {
-        spec.push_str(&folders(&format!("{path}/."), made));
+        spec.push_str(&common::folders(&format!("{path}/."), made));
     };
     for d in [
         "/bin",
@@ -435,6 +452,7 @@ fn boot(parts: &Parts, petter: &Path, sc: &Scenario) -> Run {
         ("/init", "init", 755),
         ("/bin/busybox", "busybox", 755),
         ("/bin/lpoco-lease-petter", "petter", 755),
+        ("/bin/restart2", "restart2", 755),
         ("/bin/guard", "guard", 755),
         ("/bin/host-end", "host-end", 755),
         ("/host.sh", "host.sh", 644),
@@ -454,12 +472,7 @@ fn boot(parts: &Parts, petter: &Path, sc: &Scenario) -> Run {
             "slink /root-pushed/bin/{applet} busybox 777 0 0\n"
         ));
     }
-    for (n, library) in libraries(petter).iter().enumerate() {
-        let to = library.to_str().unwrap();
-        fs::copy(library, dir.join(format!("library-{n}"))).unwrap();
-        spec.push_str(&folders(to, &mut made));
-        spec.push_str(&format!("file {to} library-{n} 755 0 0\n"));
-    }
+    spec.push_str(&common::libraries(&[petter, restart2], &dir, &mut made));
     let (lines, list) = common::modules(parts, &dir);
     spec.push_str(&lines);
     fs::write(dir.join("modules.list"), list.join("\n") + "\n").unwrap();

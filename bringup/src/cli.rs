@@ -25,7 +25,8 @@
 //!   lpoco-bringup initramfs init [--device device.toml] [--out FILE] [--net N]
 //!                                                the bring-up /init made from the device's [boot.gadget] (configfs gadget, DHCP, telnet, ACM shell),
 //!                                                starting its [[boot.start]] programs; with [boot] hand_over, switch_root
-//!                                                in its shell hands over to a full root
+//!                                                in its shell hands over to a full root; with [boot] fall_back =
+//!                                                "bootloader", a start that gives up gives that word (/bin/restart2)
 //!   lpoco-bringup initramfs files --out DIR [--device device.toml] [--net N]
 //!                                                the files the init reads beside itself: udhcpd.conf, udhcpc.script, selftest.sh;
 //!                                                udhcpd's one lease lasts as [boot.gadget] dhcp_lease says (3600 s when not declared)
@@ -162,7 +163,7 @@ contract! {
         subcommands: &[Command::Image, Command::Initramfs, Command::Kernel],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
         env: Some(Env::new("LPOCO_DEVICE")),
-        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget], [[boot.start]] and hand_over; initramfs files: its [boot.gadget]) (device.toml in the current folder when none is given).",
+        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget], [[boot.start]], hand_over and fall_back; initramfs files: its [boot.gadget]) (device.toml in the current folder when none is given).",
         ..Input::EMPTY
     };
 

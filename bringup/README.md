@@ -14,6 +14,31 @@ walleye's hand-written init (google-walleye-lab `build/initramfs-osfact-lease/in
 its own line on the kernel log it runs `reboot -f` first, then, 5 s later, sysrq `b`, with no sync. Where that
 `reboot -f` hangs, its sysrq `b` is never reached.
 
+## Where a start that gives up sends the phone (`[boot] fall_back`)
+
+A default boot image has no lab machine beside it: one that restarts plainly when it fails starts itself again, in a
+circle. `[boot] fall_back = "bootloader"` sends it to its bootloader instead, by that word (reboot(2) RESTART2, which
+busybox's `reboot` cannot pass). Not declared, or `restart`, the init is byte for byte the one it was.
+
+With `bootloader`:
+
+- **A program that ends with `on_exit = "restart"`** while the ramdisk is whole: `/bin/restart2 --command bootloader`
+  in the background, and behind it the ending above, within 20 s. restart2 shuts the devices down and may hang there
+  (the IPA driver, above); sysrq `b` then restarts the phone without the word.
+- **`initramfs build`** refuses a ramdisk that has no `/bin/restart2` it can run, whatever the image starts. It is
+  lpoco-ffs-acm's, static in that package's release (`ffs-acm/README.md`).
+- **lpoco-lease-petter** has its own fall back (`lease-petter/README.md`). A `[[boot.start]]` entry whose program is
+  named `lpoco-lease-petter` gets `--fall-back bootloader` after its own words, so the device says it once; a line that
+  says another `--fall-back` than `[boot]` is refused. The petter must be one that takes `--fall-back`. An entry that
+  starts it through another program is not known as the petter and says the word itself. bringup checks nothing else
+  of the line: what the petter refuses it says when it starts, in the phone.
+- **After a hand-over** the ramdisk is emptied: a wrapper left there has no restart2 to run, only the sysrq trigger it
+  holds, so a program that ends then restarts the phone **plainly**. The petter does not: its waiting process holds its
+  way back from the start, and restarts it by the word.
+
+A hand-over that is refused or fails restarts nothing, with or without the word: the init stays (below). Where its
+`mount --move` fails it stays with its services ended, and the petter's lease or window ends that boot.
+
 ## Handing over to a root (`[boot] hand_over = true`)
 
 busybox's `switch_root` works only as PID 1, and PID 1 of the bring-up image is its init. So the image's
@@ -56,16 +81,17 @@ lpoco-lease-petter give `--root ROOT` (lease-petter/README.md): it then reads it
 watchdog handle and its hard limit, counted from the boot, are untouched by the hand-over. It enters on a beat of its
 own, and the init cannot ask it whether it has: the 3 s cover its default `--beat` of 2; a longer beat, or a ROOT
 that is not its `--root`, leaves it behind, and the boot then ends by its lease or window. A restart's own line
-(above) holds the kernel log and the sysrq trigger open from before, so it works after the hand-over too.
+(above) holds the kernel log and the sysrq trigger open from before, so it works after the hand-over too - plainly,
+whatever `[boot] fall_back` says.
 
 ## Proofs in QEMU
 
 `tests/handover_qemu.rs` boots a `hand_over` init with lpoco-lease-petter, asks it for roots that cannot be started
 and hands over to one that can, then holds the lease from the root, lets it go, runs into the hard limit and kills
-the petter.
+the petter - by the word too.
 
 `tests/start_qemu.rs` boots the generated init on the host's kernel. **CI does not run either proof:** the runner has
 no busybox at `~/Projects/walleye-build/busybox-x86_64` (or `BUSYBOX_X86_64`), so they skip and say so - the programs
 running over the mounts and the restart are proven on the lab host only. `BRINGUP_INIT_QEMU=required` makes a skip a
 failure. The text of the init, and the refusal of a ramdisk without a declared program, are tested everywhere
-(`tests/start.rs`).
+(`tests/start.rs`, `tests/fall_back.rs`).

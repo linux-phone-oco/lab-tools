@@ -1,0 +1,56 @@
+//! The one `[[boot.start]]` program bringup knows: lpoco-lease-petter, whose `--fall-back` is `[boot] fall_back`
+//! said once (lease-petter/README.md, "The fall back"). bringup does not depend on the petter's crate, which would
+//! release the family with every petter release (release-plz.toml); the rest of the line the petter reads itself,
+//! at its start.
+
+use crate::boot::{FallBack, Start};
+use std::path::Path;
+
+const PROGRAM: &str = "lpoco-lease-petter";
+const FLAG: &str = "--fall-back";
+
+/// The words the init adds after entry `n`'s own, so that its petter falls back as `[boot]` says: none for another
+/// program, for a line that says it already, and for a plain restart, the petter's own default. A line that says
+/// otherwise than `[boot]` is refused.
+pub(crate) fn added_words(
+    n: i32,
+    entry: &Start,
+    declared: FallBack,
+) -> Result<&'static [&'static str], String> {
+    let words = entry.run.words();
+    if Path::new(entry.run.program()).file_name() != Some(PROGRAM.as_ref()) {
+        return Ok(&[]);
+    }
+    let want = word(declared);
+    match said(&words[1..]) {
+        None if declared == FallBack::Restart => Ok(&[]),
+        None => Ok(&[FLAG, "bootloader"]),
+        Some(said) if said.trim() == want => Ok(&[]),
+        Some(said) => Err(format!(
+            "[[boot.start]] entry {n}: its line says {FLAG} {said:?} and [boot] fall_back is {want}: say it once, in [boot]"
+        )),
+    }
+}
+
+/// The word of the petter's invocation for this fall back.
+fn word(fall_back: FallBack) -> &'static str {
+    match fall_back {
+        FallBack::Restart => "restart",
+        FallBack::Bootloader => "bootloader",
+    }
+}
+
+/// What these arguments say the fall back is, as the petter reads them: `--fall-back WORD` or `--fall-back=WORD`, the
+/// last one; empty where the word is not there.
+fn said(args: &[String]) -> Option<&str> {
+    let mut said = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.split_once('=') {
+            Some((FLAG, word)) => said = Some(word),
+            _ if arg == FLAG => said = Some(args.next().map_or("", String::as_str)),
+            _ => {}
+        }
+    }
+    said
+}

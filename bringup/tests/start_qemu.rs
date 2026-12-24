@@ -11,7 +11,7 @@ mod common;
 
 use common::{lpoco, Parts, Seen};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const DEVICE: &str = include_str!("fixtures/start/device.toml");
 
@@ -65,10 +65,27 @@ fn parts() -> Option<Parts> {
 
 /// The image of the fixture's device with these `[[boot.start]]` entries, booted until it ends.
 fn boot(parts: &Parts, name: &str, entries: &str) -> Seen {
+    boot_with(parts, name, "", entries, &[], "bringup.selftest=1")
+}
+
+/// The same with these lines in its `[boot]` and these programs of the host in its ramdisk, each at its path there;
+/// `append` is the kernel's command line. Without the self-test the machine ends only by a restart.
+fn boot_with(
+    parts: &Parts,
+    name: &str,
+    boot_lines: &str,
+    entries: &str,
+    programs: &[(&str, &Path)],
+    append: &str,
+) -> Seen {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("start-qemu-{name}"));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
-    let base = DEVICE.split_once("\n[[boot.start]]").expect("the table").0;
+    let base = DEVICE
+        .split_once("\n[[boot.start]]")
+        .expect("the table")
+        .0
+        .replace("\n[boot]\n", &format!("\n[boot]\n{boot_lines}"));
     fs::write(folder.join("device.toml"), format!("{base}\n{entries}")).unwrap();
     lpoco(&["initramfs", "init", "--out", "init"], &folder);
     lpoco(&["initramfs", "files", "--out", "files"], &folder);
@@ -93,12 +110,119 @@ fn boot(parts: &Parts, name: &str, entries: &str) -> Seen {
     // the module the late program waits for is first, the one that is not there follows it
     list.insert(1, NOT_THERE.to_string());
     fs::write(folder.join("modules.list"), list.join("\n") + "\n").unwrap();
+    for (n, (to, from)) in programs.iter().enumerate() {
+        fs::copy(from, folder.join(format!("program-{n}"))).unwrap();
+        spec.push_str(&format!("file {to} program-{n} 755 0 0\n"));
+    }
+    let sources: Vec<&Path> = programs.iter().map(|(_, from)| *from).collect();
+    let mut made = ["/bin", "/lib", "/lib/modules"].map(String::from).to_vec();
+    spec.push_str(&common::libraries(&sources, &folder, &mut made));
     fs::write(folder.join("spec"), spec).unwrap();
     lpoco(
         &["initramfs", "build", "--spec", "spec", "--out", "ramdisk"],
         &folder,
     );
-    common::run(parts, &folder, "bringup.selftest=1", &[])
+    common::run(parts, &folder, append, &[])
+}
+
+/// What the kernel says of a reboot(2) RESTART2 with the word.
+const BY_THE_WORD: &str = "reboot: Restarting system with command 'bootloader'";
+const DECLARED: &str = "fall_back = \"bootloader\"\n";
+
+#[test]
+fn by_the_word_a_program_that_ends_with_restart_has_the_machine_restarted_with_it() {
+    let Some(parts) = parts() else { return };
+    let restart2 = common::built("lpoco-ffs-acm", "restart2");
+    let seen = boot_with(
+        &parts,
+        "by-the-word",
+        DECLARED,
+        "[[boot.start]]\nrun = [\"/bin/probe\", \"word\"]\non_exit = \"restart\"\n",
+        &[("/bin/restart2", &restart2)],
+        "bringup.selftest=1",
+    );
+    let console = &seen.console;
+    assert!(seen.ended_by_itself, "the machine hung:\n{console}");
+    assert!(
+        seen.said()
+            .contains(&"/bin/probe ended (7): self-reboot now"),
+        "{console}"
+    );
+    assert!(seen.has(BY_THE_WORD), "{console}");
+    assert!(
+        !seen.has("sysrq: Resetting") && !seen.has("INIT-WENT-ON") && !seen.has("Kernel panic"),
+        "{console}"
+    );
+}
+
+#[test]
+fn by_the_word_a_restart2_that_does_not_restart_is_followed_by_the_sysrq() {
+    let Some(parts) = parts() else { return };
+    let hangs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("restart2-hangs");
+    fs::write(
+        &hangs,
+        "#!/bin/busybox sh\necho \"PROBE restart2 $*\" > /dev/kmsg\nexec sleep 600\n",
+    )
+    .unwrap();
+    // no self-test: the init stays, so only the sysrq can end the machine
+    let seen = boot_with(
+        &parts,
+        "word-hangs",
+        DECLARED,
+        "[[boot.start]]\nrun = [\"/bin/probe\", \"word\"]\non_exit = \"restart\"\n",
+        &[("/bin/restart2", &hangs)],
+        "",
+    );
+    let console = &seen.console;
+    assert!(seen.ended_by_itself, "the machine hung:\n{console}");
+    assert!(
+        seen.has("PROBE restart2 --command bootloader") && seen.has("sysrq: Resetting"),
+        "{console}"
+    );
+    assert!(!seen.has("reboot: Restarting system"), "{console}");
+}
+
+#[test]
+fn by_the_word_the_petter_falls_back_with_it_from_the_fall_back_boot_declares() {
+    let Some(parts) = parts() else { return };
+    let restart2 = common::built("lpoco-ffs-acm", "restart2");
+    let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");
+    // the line names no --fall-back; with no watchdog of that name the window ends the boot
+    let line = [
+        "/bin/lpoco-lease-petter",
+        "--window",
+        "5",
+        "--hard-limit",
+        "none",
+        "--lease-ahead",
+        "10",
+        "--lease",
+        "/run/lease",
+        "--watchdog",
+        "/dev/watchdog9",
+        "--watchdog-driver",
+        "none",
+    ];
+    let seen = boot_with(
+        &parts,
+        "word-petter",
+        DECLARED,
+        &format!(
+            "[[boot.start]]\nrun = {}\non_exit = \"restart\"\n",
+            toml::Value::from(line.to_vec())
+        ),
+        &[
+            ("/bin/restart2", &restart2),
+            ("/bin/lpoco-lease-petter", &petter),
+        ],
+        "",
+    );
+    let console = &seen.console;
+    assert!(seen.ended_by_itself, "the machine hung:\n{console}");
+    assert!(
+        seen.has("lpoco-lease-petter: restarting by the word bootloader") && seen.has(BY_THE_WORD),
+        "{console}"
+    );
 }
 
 #[test]
