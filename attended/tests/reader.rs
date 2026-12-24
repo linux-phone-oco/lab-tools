@@ -1,7 +1,7 @@
-//! A lab pins lpoco-attended alone (item attended-reexports-the-manifest): device.toml is read through
-//! `lpoco_attended::manifest` and `lpoco_attended::osfact`, the reader this library is built with. The procedure
-//! is the real example (examples/reader.rs), whose one dependency is pointed at this checkout; what it reads is
-//! compared with what lpoco-manifest, named directly, reads of the same text.
+//! A lab pins lpoco-attended alone (item attended-reexports-the-manifest): device.toml and a boot image are read
+//! through `lpoco_attended::manifest` and `lpoco_attended::osfact`, the readers this library is built with. The
+//! procedure is the real example (examples/reader.rs), whose one dependency is pointed at this checkout; what it
+//! reads is compared with what lpoco-manifest, named directly, reads of the same text.
 //!
 //! The device.toml is walleye's `[device]` and `[boot]` (tests/fixtures/SOURCES.md), with `hand_over` added as
 //! walleye's Debian tool adds it (google-walleye-lab tools/walleye-debian-root/src/ramdisk.rs): the key the lab's
@@ -90,6 +90,7 @@ fn a_procedure_with_one_dependency_reads_device_toml_as_lpoco_manifest_does() {
     assert!(boot.hand_over);
     let want = format!("[boot] as read: {boot:?}");
     assert!(said(&o).contains(&want), "no '{want}' in:\n{}", said(&o));
+    assert!(said(&o).contains("ramdisk read back: stand-in ramdisk"));
 
     // the re-export is that reader, not another of the same name: the values are of one type, and equal
     let through: lpoco_manifest::Manifest =

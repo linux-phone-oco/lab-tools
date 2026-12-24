@@ -74,10 +74,11 @@ pub(crate) use way_back::leave_with;
 /// it and pins lpoco-attended alone, so it never holds a second release that reads the same file by other rules.
 pub use lpoco_manifest as manifest;
 
-/// Of osfact, what a lab's procedure reads with and the reader above offers: `[boot]` as a type. It is taken
-/// through lpoco-manifest, never named beside it, so there is one osfact in a lab's build and one pin here to move.
+/// Of osfact, what a lab's procedure reads with and the reader above offers: a phone's boot image and `[boot]`
+/// as a type. They are taken through lpoco-manifest, never named beside it, so there is one osfact in a lab's
+/// build and one pin here to move.
 pub mod osfact {
-    pub use lpoco_manifest::boot;
+    pub use lpoco_manifest::{android_bootimg, boot};
 }
 
 /// Everything an entry file needs, in one line: `use lpoco_attended::prelude::*;`.

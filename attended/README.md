@@ -22,9 +22,9 @@ holds a second release that reads the same file by other rules than the runner d
 |---|---|
 | `lpoco_attended::manifest` | all of lpoco-manifest: the reader of device.toml and its types, at the tag `attended/Cargo.toml` names |
 | `lpoco_attended::osfact::boot` | `[boot]` as a type (`Boot::from_declaration`), from the osfact that manifest release is built with |
+| `lpoco_attended::osfact::android_bootimg` | a phone's boot image, `pack` and `read`, from the same osfact |
 
 Of osfact, only what lpoco-manifest offers is here: it is never named beside the manifest, which would make a
-second pin that has to move with the first. The boot image format (`android_bootimg`) is not offered yet, so a
-lab that packs or reads a boot image still pins osfact. `examples/reader.rs` is one to copy.
+second pin that has to move with the first. `examples/reader.rs` is one to copy.
 
 A lab gets a new lpoco-manifest with the lpoco-attended release that follows attended's own bump.

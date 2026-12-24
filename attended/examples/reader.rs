@@ -1,9 +1,9 @@
 #!/usr/bin/env rust-script
-//! A procedure that reads its phone's device.toml with the reader lpoco-attended is built with
-//! (`lpoco_attended::manifest`, and `[boot]` by osfact's type in `lpoco_attended::osfact`): the one dependency,
+//! A procedure that reads its phone's device.toml, and a boot image of its header, with the readers
+//! lpoco-attended is built with (`lpoco_attended::manifest`, `lpoco_attended::osfact`): the one dependency,
 //! so a lab pins lpoco-attended alone and never a second release that reads the same file by other rules.
 //! Run it from the lab's folder; it reaches no phone.
-//! Copy it with the tag of a release that has both: one after 0.47.55, which the line below names.
+//! Copy it with the newest release's tag: the line below names an older one, which lacks what is read here.
 //!
 //! ```cargo
 //! [dependencies]
@@ -11,15 +11,17 @@
 //! ```
 
 use lpoco_attended::manifest::Manifest;
-use lpoco_attended::osfact::boot::Boot;
+use lpoco_attended::osfact::{android_bootimg, boot::Boot};
 use lpoco_attended::prelude::*;
 
 fn main() {
     let _run = procedure("read the boot declaration", "google-walleye");
-    step("[boot] reads, and its header words are known", || {
+    step("a boot image of the declared header reads back", || {
         let boot = declared_boot()?;
         println!("[boot] as read: {boot:?}");
-        println!("header os word: {:#010x}", boot.os_word()?);
+        let image = android_bootimg::pack(&boot, b"stand-in kernel", b"stand-in ramdisk")?;
+        let ramdisk = android_bootimg::read(&image)?.ramdisk;
+        println!("ramdisk read back: {}", String::from_utf8_lossy(ramdisk));
         Ok::<(), String>(())
     });
 }
