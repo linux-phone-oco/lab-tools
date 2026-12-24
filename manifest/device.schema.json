@@ -1309,12 +1309,12 @@
           "default": []
         },
         "gaps": {
-          "description": "Components this phone has never had working (docs component ids), each with its reason beside it:\nstill measured and reported, but a failure there is a known gap, not ill health",
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": []
+          "description": "Components this phone has never had working (docs component ids), each with the item that ends it:\nstill measured and reported, but a failure there is a known gap, not ill health",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Gaps"
+            }
+          ]
         },
         "checks": {
           "description": "This phone's own checks, relative to the manifest: base/*.sh and shell/*.sh beneath it",
@@ -1425,6 +1425,25 @@
         }
       },
       "additionalProperties": false
+    },
+    "Gaps": {
+      "description": "`[health] gaps`: the phone's known gaps, each a docs component id.",
+      "anyOf": [
+        {
+          "description": "`[health.gaps]`: `component = \"the docs item that ends it\"`",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        {
+          "description": "`gaps = [...]`, naming no item: the phone's suite reads it the same, `lpoco lab judge` takes none of them as\ndeclared",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
     },
     "BatterySource": {
       "description": "How `[health] battery_floor_mv` is read.",

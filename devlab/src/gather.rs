@@ -180,7 +180,7 @@ pub fn gather(
             Vec::new(),
         ),
     };
-    let filed = file(&kept, &picture_dir, &device.health.gaps)?;
+    let filed = file(&kept, &picture_dir, &device.health.gaps.components())?;
     // the base files a run by its name and holds no boot id: a report whose name is filed already is kept, not filed,
     // though it may be another start's - so it is said
     let unfiled: Vec<&str> = brought

@@ -51,6 +51,10 @@ const PATHS: &[(&[&str], &[&str])] = &[
     (&["phone", "put"], &["LOCAL", "REMOTE", "--connection"]),
     (&["phone", "reboot"], &["answers again"]),
     (
+        &["phone", "outside-login"],
+        &["no password", "--connection"],
+    ),
+    (
         &["flash"],
         &["NOW", "IMAGE", "BOOTLOADER", "--dtb", "--as-is"],
     ),
@@ -58,6 +62,14 @@ const PATHS: &[(&[&str], &[&str])] = &[
     (&["test"], &["device's checks"]),
     (&["hear"], &["--placed", "microphone"]),
     (&["health"], &["--hear", "--placed", "regression"]),
+    (&["judge"], &["read", "first", "candidate", "discard"]),
+    (&["judge", "discard"], &["COMPOSITION", "none is deleted"]),
+    (
+        &["judge", "read"],
+        &["COMPOSITION", "--from-image", "--connection"],
+    ),
+    (&["judge", "first"], &["COMPOSITION", "after an hour"]),
+    (&["judge", "candidate"], &["COMPOSITION", "--against"]),
     (&["gather"], &["NOW", "--docs", "--land", "devicebase.toml"]),
     (&["suite"], &["put", "run", "latest", "off", "on", "list"]),
     (
@@ -148,6 +160,12 @@ const MISTAKES: &[&[&str]] = &[
     // each required argument, missing
     &["phone", "put"],
     &["phone", "put", "a"],
+    &["judge", "read"],
+    &["judge", "first"],
+    &["judge", "candidate"],
+    &["judge", "candidate", "n"],
+    &["judge", "discard"],
+    &["judge", "first", "n", "--against", "m"],
     &["flash"],
     &["flash", "now"],
     &["flash", "now", "i"],

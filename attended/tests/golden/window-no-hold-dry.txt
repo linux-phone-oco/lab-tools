@@ -1,0 +1,9 @@
+exit: 1
+--- stdout
+step 1: boot z21 once - dry run, not run
+--- stderr
+library steps: stopped at ask 2 "ask the author: stand at the phone": image z21 reboots itself 5 s after its boot (self_reboot_window) and declares no self_reboot_hold: a person's answer cannot be waited for inside it - ask before the boot, or declare what holds the image's reboot
+--- log
+start : library steps on xiaomi-surya (dry run)
+dry boot z21 once: step
+FAIL ask the author: stand at the phone: image z21 reboots itself 5 s after its boot (self_reboot_window) and declares no self_reboot_hold: a person's answer cannot be waited for inside it - ask before the boot, or declare what holds the image's reboot

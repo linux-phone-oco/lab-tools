@@ -574,10 +574,10 @@ pub struct Health {
     /// display, touchscreen, haptics, sensors, usb-otg): skipped, never failing
     #[serde(default)]
     pub absent: Vec<String>,
-    /// Components this phone has never had working (docs component ids), each with its reason beside it:
+    /// Components this phone has never had working (docs component ids), each with the item that ends it:
     /// still measured and reported, but a failure there is a known gap, not ill health
     #[serde(default)]
-    pub gaps: Vec<String>,
+    pub gaps: Gaps,
     /// This phone's own checks, relative to the manifest: base/*.sh and shell/*.sh beneath it
     #[serde(default)]
     pub checks: Option<String>,
@@ -626,6 +626,61 @@ pub struct Health {
     pub composed_kernel_mark: Option<String>,
 }
 
+/// `[health] gaps`: the phone's known gaps, each a docs component id.
+#[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
+#[serde(untagged)]
+pub enum Gaps {
+    /// `[health.gaps]`: `component = "the docs item that ends it"`
+    Named(std::collections::BTreeMap<String, String>),
+    /// `gaps = [...]`, naming no item: the phone's suite reads it the same, `lpoco lab judge` takes none of them as
+    /// declared
+    Words(Vec<String>),
+}
+
+impl Default for Gaps {
+    fn default() -> Self {
+        Gaps::Words(Vec::new())
+    }
+}
+
+impl Gaps {
+    /// The component words, as the phone's suite is told them.
+    pub fn components(&self) -> Vec<String> {
+        match self {
+            Gaps::Named(of) => of.keys().cloned().collect(),
+            Gaps::Words(words) => words.clone(),
+        }
+    }
+
+    pub fn declares(&self, component: &str) -> bool {
+        match self {
+            Gaps::Named(of) => of.contains_key(component),
+            Gaps::Words(words) => words.iter().any(|w| w == component),
+        }
+    }
+
+    /// The item that ends a gap; none where the gap names no item or there is no such gap.
+    pub fn item(&self, component: &str) -> Option<&str> {
+        match self {
+            Gaps::Named(of) => of.get(component).map(String::as_str),
+            Gaps::Words(_) => None,
+        }
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let Gaps::Named(of) = self else {
+            return Ok(());
+        };
+        let word = |w: &str| !w.is_empty() && !w.contains(char::is_whitespace);
+        match of.iter().find(|(c, i)| !word(c) || !word(i)) {
+            Some((c, i)) => Err(format!(
+                "health.gaps: {c:?} = {i:?}: a component id and the item that ends its gap, one word each"
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
 impl Health {
     /// The env file the suite sources on the phone. Values are written as single-quoted shell words.
     pub fn env(&self, codename: &str) -> String {
@@ -645,7 +700,7 @@ impl Health {
             q(&self.known_warnings.join(" ")),
             q(&self.known_failed_units.join(" ")),
             q(&self.absent.join(" ")),
-            q(&self.gaps.join(" ")),
+            q(&self.gaps.components().join(" ")),
             q(&self.data_budget_mb.unwrap_or(250).to_string()),
             q(&self
                 .suspend_irq_max
@@ -929,6 +984,7 @@ pub enum BatterySource {
 
 impl Health {
     fn validate(&self) -> Result<(), String> {
+        self.gaps.validate()?;
         match (self.battery_floor_mv, self.battery_source) {
             (Some(_), None) => {
                 Err("health: battery_floor_mv needs battery_source (how it is read)".into())

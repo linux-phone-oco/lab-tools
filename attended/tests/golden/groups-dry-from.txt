@@ -1,0 +1,24 @@
+exit: 0
+--- stdout
+group: reach the phone (way back: leave the outer mark)
+  check 1: the phone answers - skipped (before --from)
+  check 2: the shell is up - skipped (before --from)
+group: do the work
+  group: the inner part (way back: leave the inner mark)
+    step 3: work unless told not to - dry run, not run
+  check 4: the work is done - dry run, not run
+step 5: all done - dry run, not run
+groups: all 5 steps passed (dry run: nothing was done)
+--- stderr
+--- log
+start : groups on xiaomi-surya (dry run)
+group reach the phone:  (way back: leave the outer mark)
+skip reach the phone > the phone answers: before --from
+skip reach the phone > the shell is up: before --from
+group do the work: 
+group do the work > the inner part: --from starts here (way back: leave the inner mark)
+dry do the work > the inner part > work unless told not to: step
+dry do the work > the work is done: check
+dry all done: step
+end : all steps walked (dry run: nothing was done)
+--- way backs left on the phone

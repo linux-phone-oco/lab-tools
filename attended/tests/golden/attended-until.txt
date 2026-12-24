@@ -1,0 +1,11 @@
+exit: 0
+--- stdout
+step 1: the phone answers
+boot the pmicwdt kernel: stopped before the first prompt ("ask the author: hold volume down and plug the cable in") after 1 step(s); resume with --from "ask the author: hold volume down and plug the cable in"
+--- stderr
+boot the pmicwdt kernel: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+--- log
+start : boot the pmicwdt kernel on xiaomi-surya
+begin the phone answers: step
+ok the phone answers: 
+stop ask the author: hold volume down and plug the cable in: --until FIRST_PROMPT: the author is left alone; resume with --from "ask the author: hold volume down and plug the cable in"

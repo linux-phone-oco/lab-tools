@@ -5,10 +5,12 @@
 //!   devlab phone root < script     run commands as root
 //!   devlab phone put LOCAL REMOTE  copy a file to the phone
 //!   devlab phone reboot            reboot and wait until it answers again
+//!   devlab phone outside-login     what its sshd offers an outside login: the key and no password
 //!   devlab kernel install NAME VMLINUZ DTB MODULES.tgz | try NAME | log | remove NAME | keep|unkeep NAME now
 //!   devlab test                    the device's checks, now
 //!   devlab hear                    a tone on each speaker, heard through the lab's microphone
 //!   devlab health                  against everything that worked before; exit 1 on a regression
+//!   devlab judge read|first|discard NAME | candidate NAME --against N   whether a composition is proven, no worse than N
 //!   devlab suite put now [--runner FILE | --built-runner] | run | latest   the health suite on the phone itself
 //!   devlab gather now [--land] [--docs DIR]  the phone's reports into the lab machine's state, their runs into this lab's base (docs with --docs)
 //!   devlab mcp                    the phone for any agent: an MCP server (stdio)
@@ -30,11 +32,13 @@ mod health;
 mod hear;
 mod hold;
 mod job;
+mod judge;
 mod keeper;
 mod kernel;
 mod mcp;
 mod notify;
 mod outcome;
+mod outside_login;
 mod phone;
 mod provision;
 mod reports;
@@ -43,7 +47,9 @@ mod usb_timeline;
 mod watch;
 
 use anyhow::{bail, Result};
-use command::{Cmd, FastbootCmd, GuardCmd, JobCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd};
+use command::{
+    Cmd, FastbootCmd, GuardCmd, JobCmd, JudgeCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
+};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
@@ -147,6 +153,21 @@ fn pass_on(output: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The judgement said, and exit 1 when the composition is refused.
+fn judged(
+    device: &device::Device,
+    here: &std::path::Path,
+    composition: &str,
+    against: Option<&str>,
+) -> Result<()> {
+    let judged = judge::judge(device, here, composition, against)?;
+    println!("{}", judge::words(composition, against, &judged));
+    if !judged.refused.is_empty() {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = parse();
     if let Cmd::Guard { event } = &cli.cmd {
@@ -208,9 +229,12 @@ fn main() -> Result<()> {
         .map(std::path::Path::to_path_buf)
         .unwrap_or_default();
     match cli.cmd {
-        Cmd::Test | Cmd::Health { .. } | Cmd::Suite { .. }
-            if suite::not_applicable(&dev).is_some() =>
-        {
+        Cmd::Test
+        | Cmd::Health { .. }
+        | Cmd::Suite { .. }
+        | Cmd::Judge {
+            action: JudgeCmd::Read { .. },
+        } if suite::not_applicable(&dev).is_some() => {
             // the health suite lives on a phone that has a login; this one has none, so it is not a blocker
             // and no password is asked (decision 2026-11-19-phone-reached-by-its-declared-transport)
             println!("{}", suite::not_applicable(&dev).expect("the guard held"));
@@ -284,6 +308,28 @@ fn main() -> Result<()> {
                 std::process::exit(1);
             }
         }
+        Cmd::Judge { action } => match action {
+            JudgeCmd::Read {
+                composition,
+                from_image,
+            } => println!(
+                "{}",
+                judge::read(
+                    &dev,
+                    &phone::Phone::find(&dev)?,
+                    &composition,
+                    from_image.as_deref()
+                )?
+            ),
+            JudgeCmd::First { composition } => judged(&dev, &here, &composition, None)?,
+            JudgeCmd::Candidate {
+                composition,
+                against,
+            } => judged(&dev, &here, &composition, Some(&against))?,
+            JudgeCmd::Discard { composition } => {
+                println!("{}", judge::discard(&dev, &composition)?)
+            }
+        },
         Cmd::Gather { now, docs, land } => {
             if now != "now" {
                 bail!("usage: lpoco-lab gather now [--docs DIR] [--land] - it writes into this lab (and docs without a base)");
@@ -403,6 +449,16 @@ fn main() -> Result<()> {
                 }
                 KernelCmd::Keep { name, .. } => kernel::keep(&p, &name)?,
                 KernelCmd::Unkeep { name, .. } => kernel::unkeep(&p, &name)?,
+            }
+        }
+        // its own ssh: a phone that offers too much, or refuses the key, is what it is there to say
+        Cmd::OutsideLogin => {
+            let checks = outside_login::measure(&dev)?;
+            for c in &checks {
+                println!("{}", outside_login::line(c));
+            }
+            if checks.iter().any(|c| c.outcome == "fail") {
+                std::process::exit(1);
             }
         }
         Cmd::Phone { action } => {

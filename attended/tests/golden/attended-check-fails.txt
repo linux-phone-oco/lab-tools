@@ -1,0 +1,29 @@
+exit: 1
+--- stdout
+step 1: the phone answers
+ask 2: ask the author: hold volume down and plug the cable in
+  ATTENDED - please hold volume down and plug the cable in.
+  Check that the screen shows the fastboot logo. Answer ok, or say what you saw instead:
+step 3: put the kernel on it
+check 4: the kernel is the one we flashed
+check 5: pmicwdt is bound
+--- stderr
+boot the pmicwdt kernel: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+  (no terminal, waiting on the answer file)
+boot the pmicwdt kernel: stopped at check 5 "pmicwdt is bound": it did not hold
+--- log
+start : boot the pmicwdt kernel on xiaomi-surya
+begin the phone answers: step
+ok the phone answers: 
+begin ask the author: hold volume down and plug the cable in: ask
+asked ask the author: hold volume down and plug the cable in: check: the screen shows the fastboot logo; answer: ok; by: terminal
+ok ask the author: hold volume down and plug the cable in: 
+begin put the kernel on it: step
+out put the kernel on it: flashing boot.img
+ok put the kernel on it: 
+begin the kernel is the one we flashed: check
+out the kernel is the one we flashed: 6.1.0-pmicwdt
+ok the kernel is the one we flashed: 
+begin pmicwdt is bound: check
+out pmicwdt is bound: usb_f_fs 4096 0
+FAIL pmicwdt is bound: it did not hold

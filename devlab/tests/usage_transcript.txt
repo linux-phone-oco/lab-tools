@@ -12,6 +12,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -49,6 +50,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -85,6 +87,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -104,6 +107,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -242,6 +246,32 @@ Usage: lpoco-lab phone reboot [OPTIONS]
 Reboot, and wait until the phone answers again
 
 Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone outside-login --help
+exit 0
+--- stdout
+Usage: lpoco-lab phone outside-login [OPTIONS] 
+
+What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab phone outside-login -h
+exit 0
+--- stdout
+Usage: lpoco-lab phone outside-login [OPTIONS] 
+
+What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
+
+Options:
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 --- stderr
@@ -390,6 +420,168 @@ Options:
   --hear                     Listen too: play a tone on each speaker and hear it through the lab's microphone.
   --placed                   The word that the microphone has been placed by the phone (its keeper told, and agreed).
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge [OPTIONS] ACTION
+
+Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
+
+Actions:
+  read       Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
+  first      Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
+  candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+  discard    Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge [OPTIONS] ACTION
+
+Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
+
+Actions:
+  read       Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
+  first      Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
+  candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+  discard    Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge discard --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge discard [OPTIONS] COMPOSITION
+
+Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge discard -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge discard [OPTIONS] COMPOSITION
+
+Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge read --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge read [OPTIONS] COMPOSITION
+
+Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --from-image <IMAGE>       The [images.NAME] this start was of, where it is not the composition's own (the image that holds a boot lease for the hour).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge read -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge read [OPTIONS] COMPOSITION
+
+Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --from-image <IMAGE>       The [images.NAME] this start was of, where it is not the composition's own (the image that holds a boot lease for the hour).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge first --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge first [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge first -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge first [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge candidate --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --against <N>              The proven composition the candidate is held to: no check of its baseline worse.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge candidate -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --against <N>              The proven composition the candidate is held to: no check of its baseline worse.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 --- stderr
@@ -1341,6 +1533,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -1380,6 +1573,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1390,7 +1584,7 @@ $ lpoco-lab bogus
 exit 2
 --- stdout
 --- stderr
-lpoco-lab: command (from argument) is `bogus`, which is invalid: accepted: phone, flash, provision, test, hear, health, gather, suite, mcp, watch, fastboot, keeper, job, guard, kernel, manifest
+lpoco-lab: command (from argument) is `bogus`, which is invalid: accepted: phone, flash, provision, test, hear, health, judge, gather, suite, mcp, watch, fastboot, keeper, job, guard, kernel, manifest
 
 Usage: lpoco-lab [OPTIONS] COMMAND
 
@@ -1403,6 +1597,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -1443,6 +1638,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -1482,6 +1678,7 @@ Actions:
   root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
+  outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1505,6 +1702,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -1545,6 +1743,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -1826,6 +2025,118 @@ Arguments:
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge read
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument COMPOSITION is needed
+
+Usage: lpoco-lab judge read [OPTIONS] COMPOSITION
+
+Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --from-image <IMAGE>       The [images.NAME] this start was of, where it is not the composition's own (the image that holds a boot lease for the hour).
+  --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge first
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument COMPOSITION is needed
+
+Usage: lpoco-lab judge first [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge candidate
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument COMPOSITION is needed
+
+Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --against <N>              The proven composition the candidate is held to: no check of its baseline worse.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge candidate n
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --against N is needed: the proven composition it is held to
+
+Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --against <N>              The proven composition the candidate is held to: no check of its baseline worse.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge discard
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument COMPOSITION is needed
+
+Usage: lpoco-lab judge discard [OPTIONS] COMPOSITION
+
+Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge first n --against m
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --against does not apply to judge first
+
+Usage: lpoco-lab judge first [OPTIONS] COMPOSITION
+
+Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 
@@ -2471,6 +2782,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
@@ -2508,6 +2820,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
+  judge      Whether a composition is proven, no worse than N: what each start showed is read and kept, then judged
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output

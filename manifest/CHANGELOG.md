@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.4...lpoco-manifest-v0.71.5) - 2026-12-24
+
+### Added
+
+- *(devlab)* lpoco lab judge says whether a composition is proven, no worse than N
+
 ## [0.71.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.3...lpoco-manifest-v0.71.4) - 2026-12-24
 
 ### Other

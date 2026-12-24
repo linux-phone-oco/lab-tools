@@ -26,6 +26,7 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `layer/` | `lpoco layer`: a phone's device layer packed as distribution packages |
 | `tone/` | `lpoco tone`: a test tone made, and found in a recording |
 | `osfact/` | osfact (os-factory): one distribution built for one device from parts - the device's declaration, the distribution file and the parts composed into the image; depends on no lpoco crate, extractable (its own docs/) |
+| `text-tidy/` | `text-tidy check`: tracked text holds only stand-ins for hardware and network addresses, IMEI and serial numbers, named by file, line and kind, never the value; `text-tidy mask` puts the stand-ins in, the same value the same stand-in on one lab machine. What it refuses and what it does not catch: `text-tidy/README.md` |
 | `image-set/` | `image-set.json`, the files one run of osfact made for one device: what crosses from the making of images to their installing |
 | `image-install/` | `image-install`: a device's image files put on the device from their set and `[install]`, and the way back; depends on neither osfact nor any lpoco crate |
 | `parts/` | osfact parts shared by many phones (data, not a crate): one file is one part, its name its path (`qcom/modem-userland`); a device's own parts are in its lab's `parts/` |
@@ -53,6 +54,8 @@ Secrets and what is learned at run time stay outside repositories: `~/.config/de
     lpoco lab phone put LOCAL REMOTE
     (find, sh, root and put, and suite, health and watch, take --connection NAME: a [connections.NAME] of device.toml)
     lpoco lab phone reboot            reboot, and wait until it answers again
+    lpoco lab phone outside-login     what its sshd offers the connection's user, asked from the lab machine: a pass
+                                   for the key and no password, and for the connection's key logging in
     lpoco lab flash now IMAGE BOOT    the manifest's fixes baked in, the device tree fingerprinted -
                                    by [fastboot] serial, only where the manifest says writes = true
     lpoco lab fastboot state | getvar NAME | boot now BOOT.IMG | reboot now [--bootloader]
@@ -84,8 +87,18 @@ in the month's ledger (`lpoco-health data`) and skipped once the month has spent
 `data_budget_mb` (250 by default). Each run is one report on the phone, `/var/lib/lpoco-health/RUN.jsonl`, a line per test
 in the shape of the device base's `test_results` (docs' when the lab has no base); an unhealthy run keeps its evidence beside it
 (kernel log, errors, failed units) and says what is wrong, in plain words, in the journal. A part the
-phone never had working is a `gap` in the manifest: still measured, not ill health; a gap that starts
-to pass is said.
+phone never had working is a `gap` in the manifest, naming the item that ends it (`[health.gaps]`,
+`wifi = "walleye-wifi-wcn3990"`): still measured, not ill health; a gap that starts to pass is said.
+
+`lpoco lab judge` says whether a composition is proven. `judge read NAME` runs the suite on the start the phone
+is in and keeps what it showed (report, verdict, uptime, mounts, the root's composition file); `judge first
+NAME` judges the kept starts of the first N, `judge candidate NAME --against N` those of N+1. Accepted: 3
+starts from memory, one read after an hour, the phone's own report healthy with 0 fail, no failure outside a
+gap that names its item, no new kernel warning, the composition file as `[images.NAME]` declares it
+(`kernel_tag`, `unproven_part`), the new part's `health` checks passing, and no check of N's baseline worse;
+then NAME's baseline is written. Each refusal is a `refused:` line, exit 1. `--from-image IMAGE` reads a start
+of another image of the same `root_sha256` (the one that holds a boot lease for the hour); `judge discard
+NAME` sets NAME's reads aside. Not measured: that a restart was cold.
 
 ### Keeping a lab phone awake: `lpoco-health awake`
 

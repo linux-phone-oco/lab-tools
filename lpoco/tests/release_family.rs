@@ -15,6 +15,7 @@ const OWN: &[&str] = &[
     "lpoco-manifest",
     "lpoco-root-finder",
     "osfact",
+    "text-tidy",
 ];
 /// Of those, the ones whose commits move the family (lpoco-manifest by path; osfact, image-install and image-set
 /// through it): their changelogs list them.

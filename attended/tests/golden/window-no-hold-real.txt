@@ -1,0 +1,15 @@
+exit: 1
+--- stdout
+step 1: boot z21 once
+booted from memory
+--- stderr
+library steps: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
+library steps: stopped at ask 2 "ask the author: stand at the phone": image z21 reboots itself 5 s after its boot (self_reboot_window) and declares no self_reboot_hold: a person's answer cannot be waited for inside it - ask before the boot, or declare what holds the image's reboot
+--- log
+start : library steps on xiaomi-surya
+begin boot z21 once: step
+out boot z21 once: 6.1.0-golden
+out boot z21 once: x: S is in fastboot
+out boot z21 once: booted from memory
+ok boot z21 once: 
+FAIL ask the author: stand at the phone: image z21 reboots itself 5 s after its boot (self_reboot_window) and declares no self_reboot_hold: a person's answer cannot be waited for inside it - ask before the boot, or declare what holds the image's reboot
