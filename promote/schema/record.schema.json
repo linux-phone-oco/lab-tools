@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Record",
+  "description": "One record file (TOML).",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "$ref": "#/definitions/Kind"
+    },
+    "plan_sha256": {
+      "description": "the sha256 of the plan's file",
+      "type": "string"
+    },
+    "write_tool": {
+      "description": "what `image-install --version` says",
+      "type": "string"
+    },
+    "images": {
+      "$ref": "#/definitions/Images"
+    },
+    "reader": {
+      "description": "who read the evidence, where `kind = \"read\"`",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Reader"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "plan_sha256",
+    "write_tool",
+    "images"
+  ],
+  "definitions": {
+    "Kind": {
+      "oneOf": [
+        {
+          "description": "the write shown whole on a virtual machine's disks laid out as the phone's",
+          "type": "string",
+          "const": "write"
+        },
+        {
+          "description": "the start from storage with a good root",
+          "type": "string",
+          "const": "good-root"
+        },
+        {
+          "description": "with a root that fails, and the fall-back",
+          "type": "string",
+          "const": "failing-root"
+        },
+        {
+          "description": "with a root that hangs, and the fall-back",
+          "type": "string",
+          "const": "hanging-root"
+        },
+        {
+          "description": "a boot image whose lease lapsed",
+          "type": "string",
+          "const": "lapse"
+        },
+        {
+          "description": "a boot image whose watchdog petter was killed",
+          "type": "string",
+          "const": "killed-petter"
+        },
+        {
+          "description": "the evidence read",
+          "type": "string",
+          "const": "read"
+        }
+      ]
+    },
+    "Images": {
+      "type": "object",
+      "properties": {
+        "boot": {
+          "type": "string"
+        },
+        "rootfs": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "boot",
+        "rootfs"
+      ]
+    },
+    "Reader": {
+      "type": "object",
+      "properties": {
+        "who": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "who",
+        "at"
+      ]
+    }
+  }
+}

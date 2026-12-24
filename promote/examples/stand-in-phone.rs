@@ -1,0 +1,525 @@
+//! A stand-in phone and the programs that reach it, for the procedure's tests (it is not a phone; a phone's run is
+//! its keeper's). One program, named by how it is called: `devlab` (the bootloader, the written root, the judge),
+//! `image-install` (the writes) and `adb` (the kept slot's Android). The phone is a JSON file in $STAND_IN; what
+//! goes wrong is faults.json beside it. After every call it writes down what it holds then, under the moment the
+//! procedure's log last entered, and what its bootloader would start if it died there.
+//!
+//! Its bootloaders are a model, and only that: with slots, walleye's as docs research fastboot-boot-slot-state and
+//! run 39 say it (a marked slot is started for good; an unmarked one spends a try first; a slot out of tries or with
+//! an image it refuses is given up for the other); without, surya's as surya-lab procedures/first-write.md says it.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::PathBuf;
+
+/// What a partition holds: `before`, `partial` (nothing that reads as an image), `candidate`, `refused` (an image
+/// the bootloader will not start), `android`.
+type Partitions = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Phone {
+    /// `android`, `fastboot`, `root` (the written root answers), `old` (what the phone started before), `dead`
+    at: String,
+    slots: bool,
+    current: String,
+    tries: BTreeMap<String, u32>,
+    successful: BTreeMap<String, bool>,
+    unbootable: BTreeMap<String, bool>,
+    partitions: Partitions,
+    /// without slots: what userdata held before is an earlier default of ours, which a boot image of ours enters
+    #[serde(default)]
+    old_root: bool,
+    /// how often the kept system was asked to mark its slot
+    #[serde(default)]
+    mark_asks: u64,
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("STAND_IN").expect("$STAND_IN names the stand-in's folder"))
+}
+
+fn read_json(name: &str) -> Value {
+    std::fs::read_to_string(home().join(name))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn fault(name: &str) -> bool {
+    !read_json("faults.json")[name].is_null() && read_json("faults.json")[name] != json!(false)
+}
+
+fn append(name: &str, line: &str) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home().join(name))
+        .expect("the stand-in's folder is written");
+    writeln!(file, "{line}").expect("the stand-in's folder is written");
+}
+
+impl Phone {
+    fn load() -> Phone {
+        serde_json::from_value(read_json("phone.json")).expect("phone.json is a phone")
+    }
+
+    fn save(&self) {
+        std::fs::write(
+            home().join("phone.json"),
+            serde_json::to_string_pretty(self).unwrap(),
+        )
+        .expect("the stand-in's folder is written");
+    }
+
+    fn holds(&self, partition: &str) -> &str {
+        self.partitions.get(partition).map_or("", String::as_str)
+    }
+
+    /// The bootloader starts what it has: where the phone then is.
+    fn start(&mut self) -> String {
+        if !self.slots {
+            return match (self.holds("boot"), self.holds("userdata")) {
+                ("partial", _) => "fastboot",
+                ("candidate", "candidate") => "root",
+                // the written boot image enters an earlier default's root where one stands, else gives up by its word
+                ("candidate", "before") if self.old_root => "root",
+                ("candidate", _) => "fastboot",
+                (_, "before") if self.old_root => "root",
+                (_, "before") => "old",
+                _ => "dead",
+            }
+            .into();
+        }
+        for _ in 0..3 {
+            let slot = self.current.clone();
+            let other = if slot == "a" { "b" } else { "a" }.to_string();
+            if self.unbootable[&slot] {
+                if self.unbootable[&other] {
+                    return "fastboot".into();
+                }
+                self.current = other;
+                continue;
+            }
+            let boot = self.holds(&format!("boot_{slot}")).to_string();
+            if boot == "refused" || boot == "partial" {
+                self.unbootable.insert(slot, true);
+                self.current = other;
+                continue;
+            }
+            if !self.successful[&slot] {
+                if self.tries[&slot] == 0 {
+                    self.unbootable.insert(slot, true);
+                    self.current = other;
+                    continue;
+                }
+                let spent = self.tries[&slot] - 1;
+                self.tries.insert(slot.clone(), spent);
+            }
+            return match (boot.as_str(), self.holds(&format!("system_{slot}"))) {
+                ("android", _) => "android",
+                // the root its boot image was written with: the candidate's, or the earlier default's
+                ("candidate", "candidate") | ("before", "before") => "root",
+                // our boot image with no root of its own: it gives up to the bootloader by the word
+                _ => "fastboot",
+            }
+            .into();
+        }
+        "fastboot".into()
+    }
+
+    /// What it would start, restart after restart, if it died now and nobody came.
+    fn if_it_died(&self) -> Value {
+        let mut phone = self.clone();
+        if !self.slots {
+            return json!({ "starts": phone.start() });
+        }
+        let mut starts = Vec::new();
+        for _ in 0..12 {
+            phone.start();
+            starts.push(phone.current.clone());
+        }
+        json!({ "slots": starts })
+    }
+}
+
+/// What the phone holds now, under the moment the procedure's log last entered.
+fn snapshot(phone: &Phone, after: &str) {
+    let log = std::env::var("STAND_IN_LOG").unwrap_or_default();
+    let moment = std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .rev()
+        .find_map(|l| {
+            let mut words = l.splitn(3, ' ');
+            let (_, what, rest) = (words.next()?, words.next()?, words.next()?);
+            (what == "row").then(|| rest.split(':').next().unwrap_or("").to_string())
+        });
+    append(
+        "trace.jsonl",
+        &json!({
+            "after": after,
+            "moment": moment,
+            "partitions": phone.partitions,
+            "current": phone.current,
+            "marked": phone.successful.get(&phone.current),
+            "given_up": phone.unbootable.iter().filter(|(_, is)| **is).map(|(s, _)| s).collect::<Vec<_>>(),
+            "if_it_died": phone.if_it_died(),
+        })
+        .to_string(),
+    );
+}
+
+fn main() {
+    let mut argv: Vec<String> = std::env::args().collect();
+    let name = PathBuf::from(argv.remove(0))
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    append("calls", &format!("{name} {}", argv.join(" ")));
+    let mut phone = Phone::load();
+    let code = match name.as_str() {
+        "devlab" => devlab(&mut phone, &argv),
+        "image-install" => image_install(&mut phone, &argv),
+        "adb" => adb(&mut phone, &argv),
+        other => {
+            eprintln!("the stand-in is not called {other}");
+            2
+        }
+    };
+    phone.save();
+    snapshot(&phone, &format!("{name} {}", argv.join(" ")));
+    std::process::exit(code);
+}
+
+fn fastboot_only(phone: &Phone) -> bool {
+    if phone.at != "fastboot" {
+        eprintln!("the phone is not in fastboot now");
+    }
+    phone.at == "fastboot"
+}
+
+fn devlab(phone: &mut Phone, argv: &[String]) -> i32 {
+    let mut words: Vec<&str> = argv.iter().map(String::as_str).collect();
+    // --device FILE before the command
+    words.drain(..2);
+    match words.as_slice() {
+        ["judge", "accepted", name] => match read_json("judge.json")[*name].clone() {
+            Value::Null => {
+                eprintln!("{name} is not accepted: it has no judgement");
+                1
+            }
+            accepted => {
+                println!("{accepted}");
+                0
+            }
+        },
+        ["judge", "compare", before, after, rest @ ..] => compare(before, after, rest),
+        ["fastboot", "state"] => {
+            let is = if phone.at == "fastboot" {
+                "is"
+            } else {
+                "is not"
+            };
+            println!(
+                "stand-in: SERIAL0001 {is} in fastboot{}",
+                if phone.at == "fastboot" { "" } else { " now" }
+            );
+            0
+        }
+        ["fastboot", "getvar", name] => {
+            if !fastboot_only(phone) {
+                return 1;
+            }
+            let (flag, slot) = name.split_once(':').unwrap_or((name, ""));
+            let yes =
+                |held: &BTreeMap<String, bool>| if held[slot] { "yes" } else { "no" }.to_string();
+            let value = match flag {
+                "product" => read_json("faults.json")["product"]
+                    .as_str()
+                    .unwrap_or("standin")
+                    .to_string(),
+                "battery-voltage" => read_json("faults.json")["battery_mv"]
+                    .as_u64()
+                    .unwrap_or(4100)
+                    .to_string(),
+                "current-slot" => phone.current.clone(),
+                "slot-retry-count" => phone.tries[slot].to_string(),
+                "slot-successful" => yes(&phone.successful),
+                "slot-unbootable" => yes(&phone.unbootable),
+                other => {
+                    eprintln!("the stand-in knows no variable {other}");
+                    return 1;
+                }
+            };
+            println!("{value}");
+            0
+        }
+        ["fastboot", "set-active", "now", slot] => {
+            if !fastboot_only(phone) {
+                return 1;
+            }
+            // as devlab refuses it where the manifest does not allow it
+            if !std::fs::read_to_string(&argv[1])
+                .is_ok_and(|device| device.contains("slot_switch = true"))
+            {
+                eprintln!("device.toml does not say [fastboot] slot_switch = true");
+                return 1;
+            }
+            let tries = read_json("faults.json")["tries"].as_u64().unwrap_or(1) as u32;
+            phone.current = slot.to_string();
+            phone.tries.insert(slot.to_string(), tries);
+            phone.successful.insert(slot.to_string(), false);
+            phone.unbootable.insert(slot.to_string(), false);
+            println!("after: current-slot={slot}");
+            0
+        }
+        ["fastboot", "reboot", "now"] => {
+            if !fastboot_only(phone) {
+                return 1;
+            }
+            phone.at = phone.start();
+            println!("SERIAL0001 reboots");
+            0
+        }
+        ["fastboot", "boot", "now", _] => {
+            if !fastboot_only(phone) {
+                return 1;
+            }
+            if fault("memory_start_stays") {
+                println!("still in fastboot after a minute: it did not start");
+                return 0;
+            }
+            // the written image from memory: it enters a root of ours where one stands, else comes back by the word
+            let ours = phone.holds("userdata") == "candidate"
+                || (phone.holds("userdata") == "before" && phone.old_root);
+            phone.at = if ours { "root" } else { "fastboot" }.into();
+            println!("left fastboot after 1 s");
+            0
+        }
+        // the written root is reached by its own connection, never the default one
+        ["phone", "root", "--connection", "root"] => root_shell(phone),
+        other => {
+            eprintln!("the stand-in devlab has no {other:?}");
+            2
+        }
+    }
+}
+
+/// The written root over its connection: the lines the procedure sends it.
+fn root_shell(phone: &mut Phone) -> i32 {
+    let mut script = String::new();
+    std::io::stdin().read_to_string(&mut script).unwrap();
+    if phone.at != "root" || fault("root_does_not_answer") {
+        eprintln!("ssh: connect to host: no route");
+        return 255;
+    }
+    let script = script.trim();
+    append("scripts", script);
+    if let Some(program) = script.strip_prefix("command -v ") {
+        return i32::from(read_json("faults.json")["no_program"] == json!(program));
+    }
+    match script {
+        "true" => 0,
+        "lpoco-health verdict; echo \"verdict=$?\"" => {
+            println!("verdict={}", if fault("unhealthy") { 3 } else { 0 });
+            0
+        }
+        "cat /proc/sys/kernel/random/boot_id" => {
+            println!("boot-from-storage");
+            0
+        }
+        "cat /var/lib/lpoco-health/latest.jsonl" => {
+            let skipped = read_json("faults.json")["skipped_check"].clone();
+            for check in ["boot-warnings", "composed-base", "root-fills-its-partition"] {
+                let outcome = if skipped == json!(check) {
+                    "skip"
+                } else {
+                    "pass"
+                };
+                println!(
+                    "{}",
+                    json!({"boot": "boot-from-storage", "component": "kernel", "test": check, "outcome": outcome,
+                        // what a check counted stands only in its words
+                        "detail": if read_json("faults.json")["fewer"] == json!(check) { "counted 1" } else { "counted 3" }})
+                );
+            }
+            0
+        }
+        "restart2 --command bootloader" => {
+            phone.at = "fastboot".into();
+            255
+        }
+        "qbootctl -m" => {
+            if !fault("mark_does_not_take") {
+                let current = phone.current.clone();
+                phone.successful.insert(current, true);
+            }
+            0
+        }
+        other => {
+            eprintln!("the stand-in root has no {other:?}");
+            127
+        }
+    }
+}
+
+/// The judge's compare, in its declared shape: what passed before and does not now, or says otherwise where asked
+/// to say the same.
+fn compare(before: &str, after: &str, rest: &[&str]) -> i32 {
+    let checks = |file: &str| -> Vec<[String; 3]> {
+        std::fs::read_to_string(file)
+            .unwrap()
+            .lines()
+            .map(|l| {
+                let v: Value = serde_json::from_str(l).unwrap();
+                ["test", "outcome", "detail"].map(|k| v[k].as_str().unwrap_or("").to_string())
+            })
+            .collect()
+    };
+    let flag = |name: &str| -> Vec<String> {
+        rest.windows(2)
+            .find(|w| w[0] == name)
+            .map(|w| w[1].split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default()
+    };
+    let (expected, same) = (flag("--expected"), flag("--same"));
+    let after = checks(after);
+    let mut lists: [Vec<String>; 4] = Default::default();
+    let [gone, skipped, differs, meant] = &mut lists;
+    for [test, _, detail] in checks(before).iter().filter(|[_, o, _]| o == "pass") {
+        let lost = match after.iter().find(|[t, _, _]| t == test) {
+            None => Some(&mut *gone),
+            Some([_, o, _]) if o != "pass" => Some(&mut *skipped),
+            Some([_, _, d]) if d != detail && same.contains(test) => Some(&mut *differs),
+            Some(_) => None,
+        };
+        match lost {
+            Some(_) if expected.contains(test) => meant.push(test.clone()),
+            Some(list) => list.push(test.clone()),
+            None => {}
+        }
+    }
+    let [gone, skipped, differs, meant] = lists;
+    let holds = gone.is_empty() && skipped.is_empty() && differs.is_empty();
+    println!(
+        "{}",
+        json!({"gone": gone, "skipped": skipped, "worse": [], "differs": differs, "expected": meant})
+    );
+    i32::from(!holds)
+}
+
+fn adb(phone: &mut Phone, argv: &[String]) -> i32 {
+    let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let up = phone.at == "android";
+    match words.as_slice() {
+        ["-s", _, "get-state"] => i32::from(!up),
+        ["-s", _, "reboot", "bootloader"] if up => {
+            phone.at = "fastboot".into();
+            0
+        }
+        ["-s", _, "shell", "bootctl", "mark-boot-successful"] if up => {
+            // a system still coming up refuses the first asks
+            phone.mark_asks += 1;
+            if phone.mark_asks
+                <= read_json("faults.json")["mark_refused_times"]
+                    .as_u64()
+                    .unwrap_or(0)
+                || fault("kept_mark_does_not_take")
+            {
+                eprintln!("bootctl: not ready");
+                return 1;
+            }
+            let current = phone.current.clone();
+            phone.successful.insert(current, true);
+            0
+        }
+        _ => {
+            eprintln!("adb: no device");
+            1
+        }
+    }
+}
+
+fn image_install(phone: &mut Phone, argv: &[String]) -> i32 {
+    let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let (plan, partition, dry) = match words.as_slice() {
+        ["--version"] => {
+            println!("image-install 0.2.0");
+            return 0;
+        }
+        ["run", "now", "--plan", plan] => (*plan, None, false),
+        ["run", "now", "--plan", plan, "--dry-run"] => (*plan, None, true),
+        ["run", "now", "--plan", plan, "--partition", label] => (*plan, Some(*label), false),
+        ["run", "now", "--plan", plan, "--partition", label, "--dry-run"] => {
+            (*plan, Some(*label), true)
+        }
+        other => {
+            eprintln!("the stand-in image-install has no {other:?}");
+            return 2;
+        }
+    };
+    if dry {
+        println!("dry run of {plan} {}", partition.unwrap_or(""));
+        return 0;
+    }
+    // as image-install: the phone's serial from the variable its plan names, and no other phone's
+    if std::env::var("GOOGLE_WALLEYE_SERIAL").as_deref() != Ok("SERIAL0001") {
+        eprintln!("run now needs the device's serial in $GOOGLE_WALLEYE_SERIAL");
+        return 1;
+    }
+    match partition {
+        None => write_slot(phone),
+        Some(label) => write_partition(phone, label),
+    }
+}
+
+/// The write of the slot the phone is not on, from Android: each partition partial, then whole.
+fn write_slot(phone: &mut Phone) -> i32 {
+    if phone.at != "android" {
+        eprintln!("the kept system does not answer");
+        return 1;
+    }
+    let other = if phone.current == "a" { "b" } else { "a" };
+    let image = if fault("boot_image_refused") {
+        "refused"
+    } else {
+        "candidate"
+    };
+    for (partition, holds) in [("system", "candidate"), ("boot", image)] {
+        let name = format!("{partition}_{other}");
+        phone.partitions.insert(name.clone(), "partial".into());
+        snapshot(phone, "a write begun");
+        if read_json("faults.json")["write_dies_in"] == json!(partition) {
+            eprintln!("image-install: the write of {name} failed");
+            return 1;
+        }
+        phone.partitions.insert(name, holds.into());
+        snapshot(phone, "a write ended");
+    }
+    0
+}
+
+/// One partition by its name, from the bootloader: the writer, the first block cleared, the rest, the first block;
+/// then the writer's lease lapses and the bootloader starts what stands.
+fn write_partition(phone: &mut Phone, label: &str) -> i32 {
+    if !fastboot_only(phone) {
+        return 1;
+    }
+    if label == "userdata" && phone.holds("boot") != "candidate" {
+        eprintln!("the partition named boot does not hold the plan's image (write it first)");
+        return 1;
+    }
+    phone.partitions.insert(label.into(), "partial".into());
+    snapshot(phone, "a write begun");
+    if read_json("faults.json")["write_dies_in"] == json!(label) {
+        eprintln!("image-install: writing {label} failed: it holds no image or part of one");
+        return 1;
+    }
+    phone.partitions.insert(label.into(), "candidate".into());
+    snapshot(phone, "a write ended");
+    phone.at = phone.start();
+    0
+}

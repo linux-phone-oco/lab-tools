@@ -1,0 +1,319 @@
+//! `[procedures.promote]`: what a lab declares for the procedure, and the facts of its device.toml the procedure
+//! reads, parsed once at the edge. A value of a `[procedures.NAME]` table is a number or a word (lpoco-manifest
+//! refuses anything nested), so a list is words apart. A shape the procedure cannot run is refused here, before
+//! anything.
+
+use image_install::partlabel::Partlabel;
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+/// The table, as the lab writes it. What each key is: the crate's README.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Table {
+    pub default: Option<String>,
+    pub candidate: String,
+    pub word: Option<String>,
+    #[serde(default)]
+    pub join_differs: String,
+    pub plan: String,
+    pub image_install: Option<String>,
+    pub writes: String,
+    pub product: String,
+    pub kept_slot: Option<String>,
+    pub root: String,
+    pub to_bootloader: String,
+    pub mark: Option<String>,
+    pub mark_kept: Option<String>,
+    pub root_wait: u32,
+    pub verdict_wait: u32,
+    pub fastboot_wait: u32,
+    #[serde(default)]
+    pub expected: String,
+    #[serde(default)]
+    pub same: String,
+    pub hands: String,
+    pub no_valid_boot: Option<String>,
+    pub shown_write: Option<String>,
+    pub shown_good_root: Option<String>,
+    pub shown_failing_root: Option<String>,
+    pub shown_hanging_root: Option<String>,
+    pub shown_lapse: Option<String>,
+    pub shown_killed_petter: Option<String>,
+    pub read_by: Option<String>,
+    pub way_back: Option<String>,
+}
+
+/// A slot of a phone that has two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    A,
+    B,
+}
+
+impl Slot {
+    pub fn letter(self) -> &'static str {
+        match self {
+            Slot::A => "a",
+            Slot::B => "b",
+        }
+    }
+
+    pub fn other(self) -> Slot {
+        match self {
+            Slot::A => Slot::B,
+            Slot::B => Slot::A,
+        }
+    }
+
+    pub fn of_letter(letter: &str) -> Option<Slot> {
+        match letter.trim().trim_start_matches('_') {
+            "a" => Some(Slot::A),
+            "b" => Some(Slot::B),
+            _ => None,
+        }
+    }
+}
+
+/// What a slot's phone declares, all of it or none.
+#[derive(Debug, Clone)]
+pub struct Slots {
+    /// never written, and what the put-back returns to
+    pub kept: Slot,
+    /// the line of the written root that marks its slot successful
+    pub mark: String,
+    /// the command of this machine that marks the kept slot successful once its system is up
+    pub mark_kept: Vec<String>,
+}
+
+/// The phone's shape, read off the declared writes.
+#[derive(Debug, Clone)]
+pub enum Shape {
+    Slots(Slots),
+    /// partitions written by their names, boot first
+    Partitions,
+}
+
+/// The declaration, held to what the procedure can run.
+#[derive(Debug, Clone)]
+pub struct Declared {
+    pub table: Table,
+    pub shape: Shape,
+    /// the partitions written: `NAME_{other}` with slots, partlabels without
+    pub writes: Vec<String>,
+    /// the folder of device.toml, which relative paths are read from
+    pub folder: PathBuf,
+    pub serial: String,
+    pub battery_floor_mv: Option<u32>,
+    images_dir: PathBuf,
+    images: toml::value::Table,
+}
+
+/// `[images.NAME]`, as far as the procedure needs it.
+pub struct Image {
+    pub path: PathBuf,
+}
+
+/// Words apart, as a `[procedures.NAME]` value says a list.
+pub fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_string).collect()
+}
+
+impl Declared {
+    /// Reads the device.toml the run was given.
+    pub fn read(device: &Path) -> Result<Declared, String> {
+        let text = std::fs::read_to_string(device)
+            .map_err(|e| format!("cannot read {}: {e}", device.display()))?;
+        let file: toml::Table =
+            toml::from_str(&text).map_err(|e| format!("{}: {e}", device.display()))?;
+        let table_of = |name: &str| file.get(name).and_then(toml::Value::as_table);
+        let table: Table = table_of("procedures")
+            .and_then(|p| p.get("promote"))
+            .ok_or("device.toml has no [procedures.promote]")?
+            .clone()
+            .try_into()
+            .map_err(|e| format!("[procedures.promote]: {e}"))?;
+        let serial = table_of("fastboot")
+            .and_then(|f| f.get("serial"))
+            .and_then(toml::Value::as_str)
+            .ok_or("device.toml says no [fastboot] serial")?
+            .to_string();
+        let folder = device.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let images = table_of("images").cloned().unwrap_or_default();
+        let images_dir = expand(
+            images
+                .get("dir")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(""),
+            &folder,
+        );
+        let (shape, writes) = shape(&table)?;
+        let switches = table_of("fastboot")
+            .and_then(|f| f.get("slot_switch"))
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false);
+        if matches!(shape, Shape::Slots(_)) && !switches {
+            return Err("device.toml does not say [fastboot] slot_switch = true: `lpoco lab fastboot set-active` refuses without it, and a slot written could be neither made active nor put back".into());
+        }
+        for (key, seconds) in [
+            ("root_wait", table.root_wait),
+            ("verdict_wait", table.verdict_wait),
+            ("fastboot_wait", table.fastboot_wait),
+        ] {
+            if seconds == 0 {
+                return Err(format!("[procedures.promote] {key} is at least 1 second"));
+            }
+        }
+        Ok(Declared {
+            battery_floor_mv: table_of("health")
+                .and_then(|h| h.get("battery_floor_mv"))
+                .and_then(toml::Value::as_integer)
+                .and_then(|n| u32::try_from(n).ok()),
+            shape,
+            writes,
+            table,
+            folder,
+            serial,
+            images_dir,
+            images,
+        })
+    }
+
+    /// A path of the table: `~/` is the home, a relative one is from the device.toml's folder.
+    pub fn path(&self, path: &str) -> PathBuf {
+        expand(path, &self.folder)
+    }
+
+    /// `[images.NAME]`: its file.
+    pub fn image(&self, name: &str) -> Result<Image, String> {
+        let path = self
+            .images
+            .get(name)
+            .and_then(|i| i.get("path"))
+            .and_then(toml::Value::as_str)
+            .ok_or(format!("device.toml declares no [images.{name}] path"))?;
+        Ok(Image {
+            path: expand(path, &self.images_dir),
+        })
+    }
+
+    /// The programs the procedure runs on the written root: what its lines name, and lpoco-health's verdict.
+    pub fn root_programs(&self) -> Result<Vec<String>, String> {
+        let lines = [Some(&self.table.to_bootloader), self.table.mark.as_ref()];
+        let mut programs = vec!["lpoco-health".to_string()];
+        for line in lines.into_iter().flatten() {
+            let program = line.split_whitespace().next().ok_or("a blank command")?;
+            programs.push(program.to_string());
+        }
+        Ok(programs)
+    }
+
+    /// The argv with `{serial}` written in.
+    pub fn argv(&self, argv: &[String]) -> Vec<String> {
+        argv.iter()
+            .map(|w| w.replace("{serial}", &self.serial))
+            .collect()
+    }
+}
+
+fn expand(path: &str, from: &Path) -> PathBuf {
+    match path.strip_prefix("~/") {
+        Some(rest) => Path::new(&std::env::var("HOME").unwrap_or_default()).join(rest),
+        None => from.join(path),
+    }
+}
+
+/// The shape the writes say, and the refusals that need no file: a write nobody makes, a mix of slot and named
+/// partitions, a slot phone without its kept slot or its marks.
+fn shape(t: &Table) -> Result<(Shape, Vec<String>), String> {
+    const AT: &str = "[procedures.promote]";
+    let writes = words(&t.writes);
+    if writes.is_empty() {
+        return Err(format!("{AT} writes names no partition"));
+    }
+    let slots = writes.iter().filter(|w| w.ends_with("_{other}")).count();
+    if slots != 0 && slots != writes.len() {
+        return Err(format!(
+            "{AT} writes mixes partitions of a slot (NAME_{{other}}) and partitions by name"
+        ));
+    }
+    for write in &writes {
+        let base = write.strip_suffix("_{other}").unwrap_or(write);
+        Partlabel::parse(base).map_err(|e| format!("{AT} writes {write:?}: {e}"))?;
+        if slots == 0 && (base.ends_with("_a") || base.ends_with("_b")) {
+            return Err(format!(
+                "{AT} writes {write:?}: a slot's partition is written as NAME_{{other}}, never by its letter"
+            ));
+        }
+    }
+    let slot_keys = [
+        ("kept_slot", t.kept_slot.is_some()),
+        ("mark", t.mark.is_some()),
+        ("mark_kept", t.mark_kept.is_some()),
+    ];
+    if slots == 0 {
+        if let Some((key, _)) = slot_keys.iter().find(|(_, is)| *is) {
+            return Err(format!(
+                "{AT} {key} is a phone's with slots, and writes names no partition of one"
+            ));
+        }
+        return Ok((Shape::Partitions, writes));
+    }
+    let missing =
+        |key: &str| format!("{AT} {key} is needed where writes names a slot's partitions");
+    let kept = t.kept_slot.as_deref().ok_or_else(|| missing("kept_slot"))?;
+    let kept = match kept {
+        "a" => Slot::A,
+        "b" => Slot::B,
+        other => return Err(format!("{AT} kept_slot = {other:?}: a slot is a or b")),
+    };
+    let mark = t.mark.clone().ok_or_else(|| missing("mark"))?;
+    let mark_kept = words(t.mark_kept.as_deref().ok_or_else(|| missing("mark_kept"))?);
+    if mark.trim().is_empty() || mark_kept.is_empty() {
+        return Err(format!("{AT} mark and mark_kept each name a command"));
+    }
+    Ok((
+        Shape::Slots(Slots {
+            kept,
+            mark,
+            mark_kept,
+        }),
+        writes,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table(writes: &str, more: &str) -> Table {
+        toml::from_str(&format!(
+            "candidate = \"c\"\nplan = \"p\"\nwrites = {writes:?}\nproduct = \"x\"\nroot = \"r\"\n\
+             to_bootloader = \"t\"\nroot_wait = 1\nverdict_wait = 1\nfastboot_wait = 1\nhands = \"h\"\n{more}"
+        ))
+        .unwrap()
+    }
+
+    const SLOT_KEYS: &str = "kept_slot = \"b\"\nmark = \"m\"\nmark_kept = \"k\"\n";
+
+    #[test]
+    fn the_shape_is_what_the_writes_say_and_what_cannot_be_run_is_refused() {
+        let slots = table("boot_{other} system_{other}", SLOT_KEYS);
+        assert!(matches!(shape(&slots), Ok((Shape::Slots(_), _))));
+        let named = table("boot userdata", "");
+        assert!(matches!(shape(&named), Ok((Shape::Partitions, _))));
+        for (writes, more, said) in [
+            ("boot_{other} userdata", SLOT_KEYS, "mixes"),
+            ("boot_a", "", "never by its letter"),
+            ("persist", "", "nobody writes it"),
+            ("xbl_{other}", SLOT_KEYS, "nobody writes it"),
+            ("modem_{other}", SLOT_KEYS, "nobody writes it"),
+            ("boot_{other}", "", "kept_slot is needed"),
+            ("boot", "kept_slot = \"b\"\n", "a phone's with slots"),
+            ("", "", "names no partition"),
+        ] {
+            let refused = shape(&table(writes, more)).map(|_| ()).unwrap_err();
+            assert!(refused.contains(said), "{writes:?}: {refused}");
+        }
+    }
+}

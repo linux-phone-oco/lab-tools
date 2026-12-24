@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "WayBack",
+  "description": "The way back's files (TOML, `[procedures.promote] way_back` names it): each with its sum and the copies of it.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Kept"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "file"
+  ],
+  "definitions": {
+    "Kept": {
+      "description": "One file of the way back that must be on two devices, and how each copy is read.",
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "holds": {
+          "description": "where this is an archive: the sums of the files of the way back it holds",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "copy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Copy"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "copy"
+      ]
+    },
+    "Copy": {
+      "description": "A command of this machine that prints the copy's sum, or the record of the day it was read (where the copy is on a\ndevice this lab may not touch).",
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "record": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

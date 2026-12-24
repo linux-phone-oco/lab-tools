@@ -946,6 +946,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "lpoco-promote"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "image-install 0.2.2",
+ "lpoco-attended",
+ "lpoco-bringup",
+ "lpoco-manifest 0.71.7",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+ "toml_edit",
+ "xz2",
+]
+
+[[package]]
 name = "lpoco-root-finder"
 version = "0.1.0"
 dependencies = [

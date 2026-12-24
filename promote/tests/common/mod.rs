@@ -1,0 +1,719 @@
+//! A lab of a stand-in phone for the procedure's tests: its device.toml, the plan image-install's own library makes of
+//! its declaration and images, the judge's answers, the records the gate reads and the programs of
+//! `examples/stand-in-phone.rs` on its PATH. The root image is a real ext4 (`mke2fs -d`) holding the programs the
+//! lab's lines name, and the boot images are real ones of lpoco-bringup's packer; every other byte is made up.
+
+#![allow(dead_code)]
+
+use image_install::plan::Images;
+use lpoco_promote::rows::{Holds, Row, Starts};
+use serde_json::{json, Value};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+pub const SERIAL: &str = "SERIAL0001";
+
+pub fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The built example `name`, from wherever cargo put this test's binary.
+fn example(name: &str) -> PathBuf {
+    let here = std::env::current_exe().unwrap();
+    here.ancestors()
+        .map(|d| d.join("examples").join(name))
+        .find(|f| f.is_file())
+        .unwrap_or_else(|| panic!("examples/{name} is not built beside {}", here.display()))
+}
+
+/// A newc cpio of the files, gzipped, as a ramdisk is.
+pub fn ramdisk(files: &[(&str, &str)]) -> Vec<u8> {
+    let mut cpio = Vec::new();
+    let mut entry = |name: &str, mode: u32, data: &[u8]| {
+        let fields = [
+            1,
+            mode,
+            0,
+            0,
+            1,
+            0,
+            data.len() as u32,
+            0,
+            0,
+            0,
+            0,
+            name.len() as u32 + 1,
+            0,
+        ];
+        cpio.extend_from_slice(b"070701");
+        for field in fields {
+            cpio.extend_from_slice(format!("{field:08x}").as_bytes());
+        }
+        cpio.extend_from_slice(name.as_bytes());
+        cpio.push(0);
+        cpio.resize(cpio.len().next_multiple_of(4), 0);
+        cpio.extend_from_slice(data);
+        cpio.resize(cpio.len().next_multiple_of(4), 0);
+    };
+    for (name, text) in files {
+        entry(name, 0o100755, text.as_bytes());
+    }
+    entry("TRAILER!!!", 0, b"");
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&cpio).unwrap();
+    gz.finish().unwrap()
+}
+
+/// A boot image of this kernel and ramdisk, by lpoco-bringup's packer.
+pub fn boot_image(kernel: &str, files: &[(&str, &str)]) -> Vec<u8> {
+    let manifest = lpoco_manifest::Manifest::parse(
+        "[boot]\nheader_version = 0\nbase = 0x0\nkernel_offset = 0x8000\nramdisk_offset = 0x1000000\n\
+         tags_offset = 0x100\npagesize = 4096\ncmdline = \"panic=5\"\n",
+    )
+    .unwrap();
+    let boot = manifest.boot.unwrap();
+    lpoco_bringup::image::pack(&boot, kernel.as_bytes(), &ramdisk(files)).unwrap()
+}
+
+/// The judged sibling's ramdisk, and the written image's where it differs from it.
+pub const SIBLING: [(&str, &str); 3] = [
+    ("bin/lpoco-lease-petter", "petter"),
+    ("init", "wait for the lab's root"),
+    ("lib/modules/qcom-wdt.ko", "module"),
+];
+pub const WRITTEN: [(&str, &str); 3] = [
+    ("bin/lpoco-lease-petter", "petter"),
+    ("init", "enter the root on the partition"),
+    ("lib/modules/qcom-wdt.ko", "module"),
+];
+
+/// An ext4 root holding these programs, `/bin` a link to `/usr/bin` as the distributions have it.
+fn root_image(dir: &Path, programs: &[&str]) -> Vec<u8> {
+    let staged = dir.join("staged");
+    let _ = std::fs::remove_dir_all(&staged);
+    std::fs::create_dir_all(staged.join("usr/bin")).unwrap();
+    std::os::unix::fs::symlink("usr/bin", staged.join("bin")).unwrap();
+    for program in programs {
+        std::fs::write(staged.join("usr/bin").join(program), "a program").unwrap();
+    }
+    let image = dir.join("rootfs.img");
+    let _ = std::fs::remove_file(&image);
+    let out = Command::new("mke2fs")
+        .args(["-q", "-t", "ext4", "-L", "debian", "-d"])
+        .arg(&staged)
+        .arg(&image)
+        .arg("4M")
+        .output()
+        .expect("mke2fs (e2fsprogs) makes the test's root");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::read(image).unwrap()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Slots,
+    Partitions,
+}
+
+/// A report's lines of these checks, all passing.
+fn report(checks: &[&str]) -> String {
+    checks
+        .iter()
+        .map(|c| {
+            json!({"boot": "boot-from-memory", "component": "kernel", "test": c, "outcome": "pass", "detail": "counted 3"})
+                .to_string()
+                + "\n"
+        })
+        .collect()
+}
+
+pub struct Lab {
+    pub dir: PathBuf,
+    pub kind: Kind,
+    /// the keys of [procedures.promote], in order
+    pub table: Vec<(String, String)>,
+}
+
+pub struct Run {
+    pub code: i32,
+    pub said: String,
+}
+
+impl Run {
+    pub fn assert_passed(&self) {
+        assert_eq!(self.code, 0, "{}", self.said);
+    }
+
+    pub fn assert_failed_saying(&self, words: &str) {
+        assert_ne!(self.code, 0, "{}", self.said);
+        assert!(self.said.contains(words), "no {words:?} in:\n{}", self.said);
+    }
+}
+
+impl Lab {
+    pub fn new(name: &str, kind: Kind) -> Lab {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("promote-{name}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in [
+            "bin",
+            "lab/set",
+            "lab/images",
+            "lab/research",
+            "stand",
+            "home",
+        ] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        for program in ["devlab", "image-install", "adb"] {
+            std::os::unix::fs::symlink(example("stand-in-phone"), dir.join("bin").join(program))
+                .unwrap();
+        }
+        let mut lab = Lab {
+            dir,
+            kind,
+            table: Vec::new(),
+        };
+        lab.stand_phone();
+        lab.make(kind);
+        lab
+    }
+
+    pub fn file(&self, name: &str) -> PathBuf {
+        self.dir.join("lab").join(name)
+    }
+
+    pub fn write(&self, name: &str, text: impl AsRef<[u8]>) -> PathBuf {
+        let file = self.file(name);
+        std::fs::write(&file, text).unwrap();
+        file
+    }
+
+    fn stand(&self, name: &str) -> PathBuf {
+        self.dir.join("stand").join(name)
+    }
+
+    /// The stand-in phone as it stands before the run.
+    fn stand_phone(&self) {
+        let slots = self.kind == Kind::Slots;
+        let phone = json!({
+            "at": if slots { "android" } else { "fastboot" },
+            "slots": slots,
+            "current": "b",
+            "tries": {"a": 0, "b": 1},
+            "successful": {"a": false, "b": true},
+            "unbootable": {"a": false, "b": false},
+            "partitions": if slots {
+                json!({"boot_a": "before", "system_a": "before", "boot_b": "android", "system_b": "android"})
+            } else {
+                json!({"boot": "before", "userdata": "before"})
+            },
+        });
+        std::fs::write(self.stand("phone.json"), phone.to_string()).unwrap();
+        self.faults(json!({}));
+    }
+
+    pub fn phone(&self) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(self.stand("phone.json")).unwrap()).unwrap()
+    }
+
+    pub fn set_phone(&self, change: impl FnOnce(&mut Value)) {
+        let mut phone = self.phone();
+        change(&mut phone);
+        std::fs::write(self.stand("phone.json"), phone.to_string()).unwrap();
+    }
+
+    pub fn faults(&self, faults: Value) {
+        std::fs::write(self.stand("faults.json"), faults.to_string()).unwrap();
+    }
+
+    /// The images, the plan of them by image-install's own library, the judge's answers and the records.
+    fn make(&mut self, kind: Kind) {
+        let programs: &[&str] = match kind {
+            Kind::Slots => &["lpoco-health", "qbootctl", "restart2"],
+            Kind::Partitions => &["lpoco-health", "restart2"],
+        };
+        root_image(&self.dir.join("lab/set"), programs);
+        let sibling = boot_image("kernel", &SIBLING);
+        let written = match kind {
+            Kind::Slots => sibling.clone(),
+            Kind::Partitions => boot_image("kernel", &WRITTEN),
+        };
+        self.write("set/boot.img", &written);
+        self.write("set/root.tar.gz", "the root");
+        self.write("images/cand.img", &sibling);
+        self.write("images/word.img", &written);
+        self.plan(kind);
+        self.write(
+            "memory.jsonl",
+            report(&["boot-warnings", "composed-base", "root-fills-its-partition"]),
+        );
+        self.defaults(kind);
+        self.judged(kind, None);
+        self.records();
+        self.declare();
+    }
+
+    fn images(&self) -> Images {
+        let measured = |name: &str| {
+            let file = self.file(&format!("set/{name}"));
+            let sum = sha256(&std::fs::read(&file).unwrap());
+            (file.display().to_string(), sum)
+        };
+        Images {
+            rootfs: measured("rootfs.img"),
+            boot: measured("boot.img"),
+            root: measured("root.tar.gz"),
+        }
+    }
+
+    /// The declaration of the plan alone, and the plan image-install makes of it.
+    pub fn declaration(&self, kind: Kind) -> String {
+        let head = "[device]\ncodename = \"google-walleye\"\n[boot]\nback_wait = 60\n";
+        let fastboot = "[\"fastboot\", \"-s\", \"{serial}\", \"getvar\", \"product\"]";
+        match kind {
+            Kind::Slots => format!(
+                "{head}[install]\nafter = \"stay\"\n\
+                 [install.android]\nstage = \"/data/local/tmp\"\nby_name = \"/dev/block/by-name\"\nwait = 60\nwrite_wait = 60\n\
+                 [install.from_android]\nprobe = [\"adb\", \"-s\", \"{{serial}}\", \"get-state\"]\n\
+                 reboot = [\"adb\", \"-s\", \"{{serial}}\", \"reboot\", \"bootloader\"]\n\
+                 fastboot = [\"fastboot\", \"-s\", \"{{serial}}\", \"getvar\", \"product\"]\nwait = 60\n\
+                 [install.way_back]\nback_on = [\"adb\", \"-s\", \"{{serial}}\", \"get-state\"]\n\
+                 [[install.step]]\nwrite = \"rootfs\"\nto = \"system_{{other}}\"\nvia = \"android-dd\"\n\
+                 [[install.step]]\nwrite = \"boot\"\nto = \"boot_{{other}}\"\nvia = \"fastboot\"\n"
+            ),
+            Kind::Partitions => {
+                let way_back: String = ["u-boot.img", "old.img"]
+                    .iter()
+                    .zip(["boot", "userdata"])
+                    .map(|(name, label)| {
+                        let file = self.write(name, format!("the way back's {name}"));
+                        format!(
+                            "{{ file = {file:?}, sha256 = \"{}\", partlabel = \"{label}\" }},",
+                            sha256(&std::fs::read(&file).unwrap())
+                        )
+                    })
+                    .collect();
+                let writer = self.write("writer.img", boot_image("writer", &SIBLING));
+                format!(
+                    "{head}[install]\nafter = \"stay\"\n\
+                     [install.connection]\naddress = \"172.16.44.1\"\nshell_port = 23\nwait = 60\n\
+                     [install.root]\nport = 9001\nreceive = \"nc -l -p 9001\"\nto = \"/tmp/root.tar.gz\"\nwait = 180\npath = \"/mm\"\nsize_mib = 1024\ncommand = \"/sbin/init\"\n\
+                     [install.way_back]\ncommand = \"sync; echo b > /proc/sysrq-trigger\"\nback_on = {fastboot}\n\
+                     [install.lease.writer]\npath = \"/run/surya/lease\"\nreach = 13\nperiod = 1\nhard_limit = 4500\n\
+                     [install.partition_write]\nallow = [\"boot\", \"userdata\"]\nport = 9004\nsend_wait = 300\nstall_wait = 60\nwait = 300\n\
+                     way_back_files = [{way_back}]\n\
+                     [install.partition_write.writer]\nfile = {writer:?}\nsha256 = \"{}\"\nlease = \"writer\"\n\
+                     [[install.partition_write.partition]]\nwrite = \"boot\"\npartlabel = \"boot\"\nsize = 134217728\n\
+                     [[install.partition_write.partition]]\nwrite = \"rootfs\"\npartlabel = \"userdata\"\nsize = 1073741824\ndiscard = true\next4_label = \"debian\"\n",
+                    sha256(&std::fs::read(&writer).unwrap())
+                )
+            }
+        }
+    }
+
+    pub fn plan(&self, kind: Kind) {
+        let text = self.declaration(kind);
+        self.plan_of(&text);
+    }
+
+    pub fn plan_of(&self, declaration: &str) {
+        let file = self.write("set/plan-device.toml", declaration);
+        // the set's image name is the one whose lease the writer reads
+        let name = (self.kind == Kind::Partitions).then_some("writer");
+        image_install::plan::write_plan(
+            &self.file("set"),
+            &file,
+            declaration,
+            &self.images(),
+            name,
+            false,
+        )
+        .unwrap();
+    }
+
+    pub fn plan_file(&self) -> PathBuf {
+        self.file(match self.kind {
+            Kind::Slots => "set/install-steps.toml",
+            Kind::Partitions => "set/install-write.toml",
+        })
+    }
+
+    fn defaults(&mut self, kind: Kind) {
+        let (writes, plan) = match kind {
+            Kind::Slots => ("boot_{other} system_{other}", "set/install-steps.toml"),
+            Kind::Partitions => ("boot userdata", "set/install-write.toml"),
+        };
+        for (key, value) in [
+            ("candidate", "cand"),
+            ("plan", plan),
+            ("writes", writes),
+            ("product", "standin"),
+            ("root", "root"),
+            ("to_bootloader", "restart2 --command bootloader"),
+            (
+                "hands",
+                "hold volume down and power until the screen says FASTBOOT",
+            ),
+            ("shown_write", "research/write.toml"),
+            ("shown_good_root", "research/good.toml"),
+            ("shown_failing_root", "research/failing.toml"),
+            ("shown_hanging_root", "research/hanging.toml"),
+            ("read_by", "research/read.toml"),
+        ] {
+            self.set(key, value);
+        }
+        // without slots the waits are past the writer's lease reach (13 s) and the word's seconds
+        let (root_wait, fastboot_wait) = match kind {
+            Kind::Slots => ("4", "4"),
+            Kind::Partitions => ("18", "18"),
+        };
+        for (key, seconds) in [
+            ("root_wait", root_wait),
+            ("verdict_wait", "4"),
+            ("fastboot_wait", fastboot_wait),
+        ] {
+            self.table.push((key.into(), seconds.into()));
+        }
+        match kind {
+            Kind::Slots => {
+                self.set("kept_slot", "b");
+                self.set("mark", "qbootctl -m");
+                self.set(
+                    "mark_kept",
+                    "adb -s {serial} shell bootctl mark-boot-successful",
+                );
+            }
+            Kind::Partitions => {
+                self.set("word", "word");
+                self.set("join_differs", "init");
+                self.set("shown_lapse", "research/lapse.toml");
+                self.set("shown_killed_petter", "research/killed.toml");
+                self.set("way_back", "way-back.toml");
+                self.way_back(2);
+            }
+        }
+    }
+
+    /// A word value of the table.
+    pub fn set(&mut self, key: &str, value: &str) {
+        self.unset(key);
+        self.table.push((key.into(), format!("{value:?}")));
+    }
+
+    pub fn unset(&mut self, key: &str) {
+        self.table.retain(|(k, _)| k != key);
+    }
+
+    /// device.toml as the table now stands.
+    pub fn declare(&self) {
+        let sum = |name: &str| sha256(&std::fs::read(self.file(name)).unwrap());
+        let root = sum("set/rootfs.img");
+        let table: String = self
+            .table
+            .iter()
+            .map(|(k, v)| format!("{k} = {v}\n"))
+            .collect();
+        self.write(
+            "device.toml",
+            format!(
+                "# the lab\n[device]\ncodename = \"google-walleye\"\n[fastboot]\nserial = \"{SERIAL}\"\nslot_switch = true\n\
+                 [health]\nbattery_floor_mv = 3700\nbattery_source = \"fastboot-getvar\"\n\
+                 [images]\ndir = \"images\"\n\
+                 [images.cand]\npath = \"cand.img\"\nsha256 = \"{}\"\nroot_sha256 = \"{root}\"\n\
+                 [images.word]\npath = \"word.img\"\nsha256 = \"{}\"\n\
+                 [procedures.promote]\n{table}",
+                sum("images/cand.img"),
+                sum("images/word.img"),
+            ),
+        );
+    }
+
+    /// The judge's answers: the candidate held to `against`, and the written image's own.
+    pub fn judged(&self, kind: Kind, against: Option<&str>) {
+        let sum = |name: &str| sha256(&std::fs::read(self.file(name)).unwrap());
+        let mut all = json!({"cand": {
+            "composition": "cand", "kind": "root", "sha256": sum("images/cand.img"),
+            "root_sha256": sum("set/rootfs.img"), "against": against,
+            "report": self.file("memory.jsonl"),
+        }});
+        if kind == Kind::Partitions {
+            all["word"] = json!({
+                "composition": "word", "kind": "word", "sha256": sum("images/word.img"),
+                "root_sha256": null, "against": null, "within": 4, "report": null,
+            });
+        }
+        std::fs::write(self.stand("judge.json"), all.to_string()).unwrap();
+    }
+
+    pub fn record(&self, kind: &str, plan_sha256: &str) -> String {
+        let images = self.images();
+        format!(
+            "kind = \"{kind}\"\nplan_sha256 = \"{plan_sha256}\"\nwrite_tool = \"image-install 0.2.0\"\n\
+             [images]\nboot = \"{}\"\nrootfs = \"{}\"\n",
+            images.boot.1, images.rootfs.1
+        )
+    }
+
+    /// Every record the gate reads, of the plan in hand.
+    pub fn records(&self) {
+        let plan = sha256(&std::fs::read(self.plan_file()).unwrap());
+        for (name, kind) in [
+            ("write", "write"),
+            ("good", "good-root"),
+            ("failing", "failing-root"),
+            ("hanging", "hanging-root"),
+            ("lapse", "lapse"),
+            ("killed", "killed-petter"),
+        ] {
+            self.write(&format!("research/{name}.toml"), self.record(kind, &plan));
+        }
+        let readers =
+            "[[reader]]\nwho = \"lane coordinator\"\nat = \"2026-12-24T10:00:00+01:00\"\n\
+                       [[reader]]\nwho = \"Top Coordinator\"\nat = \"2026-12-24T11:00:00+01:00\"\n";
+        self.write("research/read.toml", self.record("read", &plan) + readers);
+    }
+
+    /// The way back's file with `copies` copies: the host's own sum of it, then records of the day it was read.
+    pub fn way_back(&self, copies: usize) {
+        let kept = self.write("way-back.tar", "the way back");
+        let sum = sha256(&std::fs::read(&kept).unwrap());
+        self.write("research/pixel.md", format!("read on the Pixel 2: {sum}\n"));
+        // the archive holds the files the plan puts back
+        let held: Vec<String> = ["u-boot.img", "old.img"]
+            .iter()
+            .map(|name| format!("\"{}\"", sha256(&std::fs::read(self.file(name)).unwrap())))
+            .collect();
+        let mut text = format!(
+            "[[file]]\nsha256 = \"{sum}\"\nholds = [{}]\n",
+            held.join(", ")
+        );
+        let all = [
+            format!("[[file.copy]]\ncommand = [\"sha256sum\", {kept:?}]\n"),
+            format!(
+                "[[file.copy]]\nrecord = \"research/pixel.md\"\nat = \"2026-12-24\"\nsha256 = \"{sum}\"\n"
+            ),
+        ];
+        text.extend(all.iter().take(copies).cloned());
+        self.write("way-back.toml", text);
+    }
+
+    pub fn run_with(&self, args: &[&str]) -> Run {
+        let path = format!(
+            "{}:{}",
+            self.dir.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let log = self.dir.join("run.log");
+        let _ = std::fs::remove_file(&log);
+        // what each partition held as this run began: a row's "as before" is measured against it
+        std::fs::write(
+            self.stand("start.json"),
+            self.phone()["partitions"].to_string(),
+        )
+        .unwrap();
+        for left in ["calls", "trace.jsonl", "scripts"] {
+            let _ = std::fs::remove_file(self.stand(left));
+        }
+        let out = Command::new(example("promote"))
+            .arg("--device")
+            .arg(self.file("device.toml"))
+            .arg("--log")
+            .arg(&log)
+            .args(args)
+            .current_dir(self.file(""))
+            .env("PATH", path)
+            .env("HOME", self.dir.join("home"))
+            .env("STAND_IN", self.dir.join("stand"))
+            .env("STAND_IN_LOG", &log)
+            .env("LPOCO_ATTENDED_NOTIFY", "/nonexistent/no-notify")
+            .env_remove("LPOCO_ATTENDED_DEVLAB")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        Run {
+            code: out.status.code().unwrap_or(-1),
+            said: format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        }
+    }
+
+    pub fn run(&self) -> Run {
+        self.declare();
+        self.run_with(&[])
+    }
+
+    fn lines(&self, file: &str) -> Vec<String> {
+        std::fs::read_to_string(self.stand(file))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.lines("calls")
+    }
+
+    /// No call that reaches the phone or changes it: the judge's answers and the tool's version are of this machine.
+    pub fn untouched(&self) -> bool {
+        self.calls()
+            .iter()
+            .all(|c| c.contains(" judge accepted ") || c == "image-install --version")
+    }
+
+    /// The calls that change the phone, in order.
+    pub fn changes(&self) -> Vec<String> {
+        self.calls()
+            .iter()
+            .filter(|c| {
+                c.contains("set-active")
+                    || c.contains("run now")
+                    || c.contains("mark-boot-successful")
+                    || c.contains("fastboot boot")
+            })
+            .map(|c| c.replace(&self.file("").display().to_string(), ""))
+            .collect()
+    }
+
+    pub fn scripts(&self) -> String {
+        self.lines("scripts").join("\n")
+    }
+
+    pub fn rows(&self) -> Vec<Row> {
+        std::fs::read_to_string(self.dir.join("run.log"))
+            .unwrap()
+            .lines()
+            .filter_map(|l| {
+                let (_, rest) = l.split_once(' ')?;
+                let rest = rest.strip_prefix("row ")?;
+                let (_, json) = rest.split_once(": ")?;
+                Some(serde_json::from_str(json).expect("a logged row"))
+            })
+            .collect()
+    }
+
+    /// Every row the run logged, held to what the stand-in phone then really held after each call made in it, and
+    /// to what its bootloader would have started had it died there.
+    pub fn rows_hold(&self) {
+        let rows = self.rows();
+        let start: Value =
+            serde_json::from_str(&std::fs::read_to_string(self.stand("start.json")).unwrap())
+                .unwrap();
+        let mut held = 0;
+        for line in self.lines("trace.jsonl") {
+            let snap: Value = serde_json::from_str(&line).unwrap();
+            let Some(id) = snap["moment"].as_str() else {
+                continue;
+            };
+            let row = rows
+                .iter()
+                .rev()
+                .find(|r| r.id == id)
+                .expect("the moment's row was logged");
+            if let Err(why) = holds(row, &snap, self.kind, &start) {
+                panic!("moment {id} does not hold: {why}\n{}\n{line}", row.lines());
+            }
+            held += 1;
+        }
+        assert!(held > 0, "no call was made under a moment");
+    }
+}
+
+/// One row against one snapshot of the stand-in phone.
+fn holds(row: &Row, snap: &Value, kind: Kind, start: &Value) -> Result<(), String> {
+    for (partition, wanted) in &row.now {
+        let is = snap["partitions"][partition].as_str().unwrap_or("");
+        let before = start[partition].as_str().unwrap_or("");
+        let ok = match wanted {
+            Holds::Before => is == before,
+            Holds::WholeOrNothing => {
+                is == before || ["partial", "candidate", "refused"].contains(&is)
+            }
+            Holds::Candidate => ["candidate", "refused"].contains(&is),
+        };
+        if !ok {
+            return Err(format!("{partition} holds {is}, the row says {wanted:?}"));
+        }
+    }
+    let written = "a";
+    let refused = snap["partitions"]["boot_a"] == "refused";
+    // a slot the bootloader gave up is a phone that has already done what the row says it does when it dies
+    let given_up = snap["given_up"]
+        .as_array()
+        .is_some_and(|g| g.iter().any(|s| s == written));
+    if let Some((slot, marked)) = &row.current {
+        if !given_up {
+            if snap["current"] != json!(slot) {
+                return Err(format!("the current slot is {}", snap["current"]));
+            }
+            if marked.is_some_and(|m| snap["marked"] != json!(m)) {
+                return Err(format!("the current slot's mark is {}", snap["marked"]));
+            }
+        }
+    }
+    if kind == Kind::Partitions {
+        let starts = snap["if_it_died"]["starts"].as_str().unwrap_or("");
+        let (boot, root) = (
+            snap["partitions"]["boot"].as_str().unwrap_or(""),
+            snap["partitions"]["userdata"].as_str().unwrap_or(""),
+        );
+        // what the written boot image comes to, by what userdata holds
+        let written = |old_root: bool| match root {
+            "candidate" => "root",
+            "before" if old_root => "root",
+            _ => "fastboot",
+        };
+        let ok = match row.if_it_dies_here {
+            // the old system, or the earlier default of ours
+            Starts::Before => starts == "old" || starts == "root",
+            Starts::BootBeingWritten { old_root } => match boot {
+                "before" => starts == "old" || starts == "root",
+                "candidate" => starts == written(old_root),
+                _ => starts == "fastboot",
+            },
+            Starts::WrittenBoot { old_root } => starts == written(old_root),
+            Starts::NewDefault => starts == "root",
+            _ => false,
+        };
+        return ok.then_some(()).ok_or(format!(
+            "it would start {starts}, the row says {:?}",
+            row.if_it_dies_here
+        ));
+    }
+    let starts: Vec<&str> = snap["if_it_died"]["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap())
+        .collect();
+    let of_written = starts.iter().take_while(|s| **s == written).count();
+    let kept_after = starts[of_written..].iter().all(|s| *s == "b");
+    let ok = match row.if_it_dies_here {
+        Starts::KeptSlot => of_written == 0 && kept_after,
+        Starts::WrittenSlot { at_least, at_most } => {
+            kept_after
+                && (refused || given_up || of_written >= at_least.unwrap_or(0) as usize)
+                && of_written <= at_most.map_or(starts.len(), |n| n as usize)
+        }
+        Starts::WrittenSlotForGood => of_written == starts.len(),
+        // the one made current for its tries, then the other for good (or fastboot): one change at most
+        Starts::EitherSlot => starts.windows(2).filter(|w| w[0] != w[1]).count() <= 1,
+        _ => false,
+    };
+    ok.then_some(()).ok_or(format!(
+        "it would start {starts:?}, the row says {:?}",
+        row.if_it_dies_here
+    ))
+}

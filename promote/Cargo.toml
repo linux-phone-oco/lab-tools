@@ -1,0 +1,33 @@
+[package]
+name = "lpoco-promote"
+# released on its own, tag prefix lpoco-promote-v (release-plz.toml)
+version = "0.1.0"
+edition = "2021"
+description = "The one procedure that makes a judged candidate a phone's default: the only step of the flow that writes a phone's storage"
+license = "0BSD"
+
+[lib]
+name = "lpoco_promote"
+
+[dependencies]
+# the runner: named steps, way backs, the dry run and the log
+lpoco-attended = { path = "../attended" }
+# the plan is read by the tool that writes it, never from its file's text
+image-install = { path = "../image-install" }
+# the two boot images are read by the tool that packs them
+lpoco-bringup = { path = "../bringup" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+# the proposed device.toml keeps the lab's comments
+toml_edit = "0.22"
+sha2 = "0.11"
+# the ramdisks of the two boot images
+flate2 = "1"
+xz2 = "0.1"
+# the records a gate reads have a committed schema
+schemars = "1"
+
+[dev-dependencies]
+# the tests' boot images are lpoco-bringup's own, of a manifest's [boot]
+lpoco-manifest = { path = "../manifest" }

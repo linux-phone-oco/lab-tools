@@ -133,6 +133,14 @@ changelog_include = []
 git_tag_name = "image-install-v{{ version }}"
 git_release_enable = true
 
+# lpoco-promote: the procedure that writes a phone's default, used from a lab's rust-script by git tag. Not in the
+# family: a lab pins the release that writes its phone, and it moves only for a change of its own.
+[[package]]
+name = "lpoco-promote"
+changelog_include = []
+git_tag_name = "lpoco-promote-v{{ version }}"
+git_release_enable = true
+
 # lpoco-lease-petter: the watchdog petter a phone's ramdisk runs, pinned by the sha256 of its static aarch64 binary,
 # which .github/workflows/assets.yml attaches to its release (proof: lease-petter/tests/release.rs).
 # Not in the family: a version of its own, so it is tagged only when its own files change and a pinned hash moves only then.

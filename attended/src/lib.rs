@@ -40,6 +40,7 @@ mod notify;
 mod outside;
 mod phone;
 mod procedure;
+mod program;
 pub(crate) mod prompt;
 mod run;
 mod source;
@@ -60,6 +61,7 @@ pub use entry::{
 pub use group::{group, run_group, Group, Item};
 pub use phone::{phone, phone_on, Phone};
 pub use procedure::{procedure, refuse_renamed_flags, Run};
+pub use program::{host, record, run_info, RunInfo};
 pub use run::run_step;
 pub use step::{Kind, Outcome, Step};
 pub use values::Val;

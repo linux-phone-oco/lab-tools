@@ -33,6 +33,7 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `ffs-acm/` | phone-side helpers: a serial console through FunctionFS (`ffs-acm`), `restart2`, which restarts the phone into its bootloader (released as a static aarch64 binary with its sha256), and `console-scale`, which sets the console font from the panel's own size |
 | `lease-petter/` | `lpoco-lease-petter`, run by a phone's ramdisk: pets the hardware watchdog of the named driver while the boot's window or the host's lease holds, then restarts the phone; released on its own tag as a static aarch64 binary with its sha256 |
 | `root-finder/` | `lpoco-root-finder`, run by an image's ramdisk before it enters a root: is there one of ours on the one partition of this name; reads only, answers one declared JSON line, restarts by a word if asked; released on its own tag as a static aarch64 binary with its sha256 |
+| `promote/` | `lpoco-promote`: the one procedure that makes a judged candidate a phone's default, the only step of the flow that writes its storage; a lab runs it as a procedure of its own with `[procedures.promote]`; released on its own tag (`promote/README.md`) |
 | `packaging/` | the Alpine package and signed repository key; the release conveyor |
 
 One crate per folder, each with its README and CHANGELOG, and `parts/`: osfact parts shared by many phones. Never at the top: run outputs, recordings, worktrees.

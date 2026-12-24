@@ -96,6 +96,8 @@ pub(crate) struct Config {
     pub(crate) from: Option<String>,
     /// the device.toml of the procedure's device, the one devlab is handed
     pub(crate) device: std::path::PathBuf,
+    /// the log the run writes
+    pub(crate) log: std::path::PathBuf,
     /// what that file declares: steps read their keys from it
     pub(crate) manifest: lpoco_manifest::Manifest,
     /// the same file as the tables it says, for the keys a procedure reads by name

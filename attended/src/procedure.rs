@@ -103,6 +103,7 @@ pub fn procedure(name: &str, device: &str) -> Run {
         stage,
         from,
         device: device_file,
+        log: std::path::PathBuf::from(&path),
         manifest,
         raw,
         devlab,

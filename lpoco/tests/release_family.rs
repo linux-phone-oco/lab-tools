@@ -13,6 +13,7 @@ const OWN: &[&str] = &[
     "lpoco-attended",
     "lpoco-lease-petter",
     "lpoco-manifest",
+    "lpoco-promote",
     "lpoco-root-finder",
     "osfact",
     "text-tidy",
