@@ -97,10 +97,22 @@ while :; do sleep 1; done
 ";
 
 /// The applets the root's init uses.
-const APPLETS: [&str; 15] = [
+const APPLETS: [&str; 16] = [
     "sh", "mount", "grep", "cat", "readlink", "pidof", "dmesg", "tail", "cut", "mkdir", "sleep",
-    "kill", "echo", "tr", "nc",
+    "kill", "echo", "tr", "nc", "reboot",
 ];
+
+/// How systemd ends a system (its shutdown's killing of what is left): everything stopped, then asked to end, then
+/// continued - by PID 1, which `kill -1` leaves out - and the reboot. The wait lets whatever lived give its word
+/// first; it is counted on the uptime, since the shell's sleep is woken by each child it reaps.
+const SHUTDOWN: &str = "tell 'shutting down'
+kill -STOP -1
+kill -TERM -1
+kill -CONT -1
+down=$(cut -d. -f1 /proc/uptime)
+while [ $(cut -d. -f1 /proc/uptime) -lt $((down + 4)) ]; do sleep 1; done
+pidof lpoco-lease-petter > /dev/null || tell 'petter ended'
+reboot -f";
 
 struct Scenario {
     name: &'static str,
@@ -233,6 +245,16 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
             until: 1000,
             by_the_word: true,
         },
+        // a shutdown that was asked for ends every process before it reboots: no word may come of that
+        Scenario {
+            name: "word-shutdown",
+            beat: Some(1),
+            hard: 120,
+            asks: "ask /mm /sbin/init".into(),
+            then: SHUTDOWN,
+            until: 1000,
+            by_the_word: true,
+        },
     ];
     let runs: Vec<Run> = std::thread::scope(|s| {
         let running: Vec<_> = scenarios
@@ -251,9 +273,24 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
             sc.name
         );
     }
-    let [handed, hard, killed, refused, word, word_killed] = &runs[..] else {
+    let [handed, hard, killed, refused, word, word_killed, shutdown] = &runs[..] else {
         unreachable!()
     };
+
+    let console = &shutdown.seen.console;
+    assert!(
+        shutdown.has("ROOT shutting down")
+            && shutdown.has("ROOT petter ended")
+            && shutdown.has("reboot: Restarting system"),
+        "{console}"
+    );
+    // neither the petter nor the init's wrapper restarted the phone in the shutdown's stead
+    assert!(
+        !shutdown.has("command 'bootloader'")
+            && !shutdown.has("sysrq: Resetting")
+            && !shutdown.has("lpoco-lease-petter: the petting process"),
+        "{console}"
+    );
 
     let by_the_word = "reboot: Restarting system with command 'bootloader'";
     let console = &word.seen.console;
@@ -350,6 +387,72 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
         "{why}\n{}",
         refused.seen.console
     );
+}
+
+/// The waiting process is the wrapper's child, so its end wakes the init's wrapper in the emptied ramdisk and the
+/// petting process at once: the wrapper has only its plain sysrq there and must not be first. Ten boots, since a
+/// race that is lost is not lost every time.
+const WAITER_KILLED: [&str; 10] = [
+    "waiter-killed-0",
+    "waiter-killed-1",
+    "waiter-killed-2",
+    "waiter-killed-3",
+    "waiter-killed-4",
+    "waiter-killed-5",
+    "waiter-killed-6",
+    "waiter-killed-7",
+    "waiter-killed-8",
+    "waiter-killed-9",
+];
+
+/// The root's init kills the one of the petter's two processes whose parent is not the other.
+const KILL_THE_WAITER: &str = "pids=$(pidof lpoco-lease-petter)
+waiting=
+for p in $pids; do
+    case \" $pids \" in *\" $(grep '^PPid:' /proc/$p/status | tr -dc 0-9) \"*) ;; *) waiting=$p ;; esac
+done
+tell \"killing the waiting process of $pids: $waiting\"
+kill -9 $waiting";
+
+#[test]
+fn by_the_word_the_waiting_process_killed_after_the_hand_over_the_word_is_seen_each_time() {
+    let Some(parts) = common::parts(&MODULES) else {
+        return;
+    };
+    let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");
+    let restart2 = common::built("lpoco-ffs-acm", "restart2");
+    let scenarios = WAITER_KILLED.map(|name| Scenario {
+        name,
+        beat: Some(1),
+        hard: 120,
+        asks: "ask /mm /sbin/init".into(),
+        then: KILL_THE_WAITER,
+        until: 1000,
+        by_the_word: true,
+    });
+    let mut lost = Vec::new();
+    // five machines at a time
+    for five in scenarios.chunks(5) {
+        std::thread::scope(|s| {
+            let running: Vec<_> = five
+                .iter()
+                .map(|sc| (sc.name, s.spawn(|| boot(&parts, &petter, &restart2, sc))))
+                .collect();
+            for (name, run) in running {
+                let run = run.join().unwrap();
+                let console = &run.seen.console;
+                assert!(run.seen.ended_by_itself, "{name}: hung:\n{console}");
+                assert!(
+                    run.has("ROOT up as pid 1") && run.has("ROOT killing the waiting process"),
+                    "{name}:\n{console}"
+                );
+                if !run.has("command 'bootloader'") || run.has("sysrq: Resetting") {
+                    lost.push(name);
+                }
+            }
+        });
+    }
+    assert!(lost.is_empty(), "the word was lost in {lost:?}");
 }
 
 fn boot(parts: &Parts, petter: &Path, restart2: &Path, sc: &Scenario) -> Run {

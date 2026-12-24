@@ -3,6 +3,7 @@
 
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -96,20 +97,29 @@ fn by_the_word_an_ended_program_has_restart2_give_it_and_the_sysrq_does_not_wait
         "word",
         &starting(BY_THE_WORD, &entry(&["/bin/sh", "-c", "exit 7"])),
     );
-    let said = folder("word-run").join("restart2");
-    // the kernel log and the sysrq trigger are standard output here; restart2 is a stand-in that hangs, as a restart
-    // by the word does where the device shutdown does not end
+    let dir = folder("word-run");
+    let said = dir.join("said");
+    // restart2 is a stand-in that hangs, as a restart by the word does where the device shutdown does not end
+    let restart2 = dir.join("restart2");
+    fs::write(
+        &restart2,
+        format!(
+            "#!/bin/sh\necho \"$*\" > '{}'\nsleep 2\necho restart2 returned\n",
+            said.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&restart2, fs::Permissions::from_mode(0o755)).unwrap();
+    // the kernel log and the sysrq trigger are standard output here
     let run = line(&s, "/bin/sh ")
         .replace("/dev/kmsg", "/dev/stdout")
         .replace("/proc/sysrq-trigger", "/dev/stdout")
-        .replace("/bin/restart2", "restart2");
+        .replace("/bin/restart2", restart2.to_str().unwrap());
     let o = Command::new("sh")
         .args([
             "-c",
             &format!(
-                "sleep() {{ echo \"sleep $1\"; }}\nreboot() {{ echo \"reboot $*\"; }}\n\
-                 restart2() {{ echo \"$*\" > '{}'; command sleep 2; echo restart2 returned; }}\n{run}\nwait\n",
-                said.display()
+                "sleep() {{ echo \"sleep $1\"; }}\nreboot() {{ echo \"reboot $*\"; }}\n{run}\nwait\n"
             ),
         ])
         .output()
@@ -121,7 +131,7 @@ fn by_the_word_an_ended_program_has_restart2_give_it_and_the_sysrq_does_not_wait
             .collect::<Vec<_>>(),
         [
             "walleye-init: /bin/sh ended (7): self-reboot now",
-            "sleep 20",
+            "sleep 25",
             "s",
             "sleep 1",
             "b",
@@ -135,7 +145,7 @@ fn by_the_word_an_ended_program_has_restart2_give_it_and_the_sysrq_does_not_wait
 }
 
 #[test]
-fn by_the_word_with_a_hand_over_the_line_still_resets_by_the_held_sysrq_where_restart2_is_gone() {
+fn by_the_word_with_a_hand_over_the_wrapper_waits_with_restart2_or_without() {
     let s = init(
         "word-hand-over",
         &starting(
@@ -143,22 +153,49 @@ fn by_the_word_with_a_hand_over_the_line_still_resets_by_the_held_sysrq_where_re
             &entry(&["/bin/sh", "-c", "exit 7"]),
         ),
     );
-    let dir = folder("word-hand-over-run");
-    // after switch_root the ramdisk is emptied: there is no restart2 to run
-    let run = line(&s, "/bin/sh ")
-        .replace("/proc/sysrq-trigger", dir.join("sysrq").to_str().unwrap())
-        .replace("/dev/kmsg", dir.join("kmsg").to_str().unwrap())
-        .replace("/bin/restart2", "/nonexistent/restart2");
-    let o = Command::new("sh")
-        .args([
-            "-c",
-            &format!("sleep() {{ :; }}\nreboot() {{ :; }}\n{run}\nwait\n"),
-        ])
-        .output()
-        .unwrap();
-    assert!(o.status.success(), "{run}\n{o:?}");
-    assert_eq!(fs::read_to_string(dir.join("sysrq")).unwrap(), "s\nb\n");
-    assert!(run.contains("/nonexistent/restart2 --command bootloader &"));
+    // after switch_root the ramdisk is emptied: there is no restart2 to run, and still the petting process may be
+    // on its way to the word
+    for there in [false, true] {
+        let dir = folder(if there {
+            "word-hand-over-before"
+        } else {
+            "word-hand-over-after"
+        });
+        let said = dir.join("said");
+        let restart2 = dir.join("restart2");
+        if there {
+            fs::write(
+                &restart2,
+                format!("#!/bin/sh\necho \"$*\" > '{}'\n", said.display()),
+            )
+            .unwrap();
+            fs::set_permissions(&restart2, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let run = line(&s, "/bin/sh ")
+            .replace("/proc/sysrq-trigger", dir.join("sysrq").to_str().unwrap())
+            .replace("/dev/kmsg", dir.join("kmsg").to_str().unwrap())
+            .replace("/bin/restart2", restart2.to_str().unwrap());
+        let slept = dir.join("slept");
+        let o = Command::new("sh")
+            .args([
+                "-c",
+                &format!(
+                    "sleep() {{ echo \"$1\" >> '{}'; }}\nreboot() {{ :; }}\n{run}\nwait\n",
+                    slept.display()
+                ),
+            ])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{run}\n{o:?}");
+        assert_eq!(String::from_utf8_lossy(&o.stderr), "", "{run}");
+        assert_eq!(fs::read_to_string(dir.join("sysrq")).unwrap(), "s\nb\n");
+        assert_eq!(fs::read_to_string(slept).unwrap(), "25\n1\n5\n", "{run}");
+        assert_eq!(
+            fs::read_to_string(said).ok().as_deref(),
+            there.then_some("--command bootloader\n"),
+            "{run}"
+        );
+    }
 }
 
 /// The image of `d` packed from a spec of its `/init` and these lines.
@@ -191,6 +228,11 @@ fn by_the_word_a_ramdisk_without_restart2_is_refused_whatever_it_starts() {
             e.contains("/bin/restart2") && e.contains("fall_back"),
             "{e}"
         );
+        let o = pack(
+            &d,
+            &format!("{program}file /bin/restart2 program 644 0 0\n"),
+        );
+        assert!(!o.status.success(), "{name}: one that cannot be run");
         let o = pack(&d, &format!("{program}{restart2}"));
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     }
@@ -235,6 +277,12 @@ fn by_the_word_the_petters_line_is_given_the_fall_back_boot_declares() {
             "'--fall-back=bootloader'",
         ),
         ("", &["--fall-back", "restart"][..], "--fall-back restart"),
+        // [boot] declares nothing: what the petter is told is the device's own, as before the key
+        (
+            "",
+            &["--fall-back", "bootloader"][..],
+            "--fall-back bootloader",
+        ),
     ] {
         let run: Vec<&str> = run.iter().chain(said).copied().collect();
         let s = init("petter-said", &starting(lines, &entry(&run)));
@@ -260,7 +308,11 @@ fn a_petter_line_that_says_another_fall_back_than_boot_is_refused_naming_both() 
     for (lines, said, declared) in [
         (BY_THE_WORD, &["--fall-back", "restart"][..], "bootloader"),
         (BY_THE_WORD, &["--fall-back=restart"][..], "bootloader"),
-        ("", &["--fall-back", "bootloader"][..], "restart"),
+        (
+            "fall_back = \"restart\"\n",
+            &["--fall-back", "bootloader"][..],
+            "restart",
+        ),
         // the last one is the one the petter would take
         (
             BY_THE_WORD,
@@ -278,6 +330,35 @@ fn a_petter_line_that_says_another_fall_back_than_boot_is_refused_naming_both() 
                 && e.contains("--fall-back")
                 && e.contains(&format!("[boot] fall_back is {declared}")),
             "{e}"
+        );
+    }
+}
+
+/// An older petter refuses `--fall-back` and ends at once: with nothing done on its end, the phone would stay up
+/// with no one to end it.
+#[test]
+fn by_the_word_a_petter_that_is_not_restarted_on_its_end_is_refused() {
+    let not_restarted = |said: &[&str]| {
+        let run: Vec<&str> = [PETTER].iter().chain(said).copied().collect();
+        entry(&run).replace("on_exit = \"restart\"", "on_exit = \"nothing\"")
+    };
+    for said in [&[][..], &["--fall-back", "bootloader"][..]] {
+        let o = run_init(
+            "petter-nothing",
+            &starting(BY_THE_WORD, &not_restarted(said)),
+        );
+        let e = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success(), "{said:?} was accepted");
+        assert!(
+            e.contains("[[boot.start]] entry 1") && e.contains("on_exit = \"restart\""),
+            "{e}"
+        );
+    }
+    // without the word declared it is as before
+    for lines in ["", "fall_back = \"restart\"\n"] {
+        init(
+            "petter-nothing-plain",
+            &starting(lines, &not_restarted(&[])),
         );
     }
 }

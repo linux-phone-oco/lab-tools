@@ -84,13 +84,13 @@ fi
 
 /// The init text for this gadget at 172.16.`net`.1, starting the `[[boot.start]]` programs and, with `hand_over`,
 /// handing over to a root when its shell asks (handover.rs); where it gives up itself, it sends the phone as
-/// `fall_back` says. The address is rewritten in the template first, the device's own words after, so a serial that
-/// looks like an address comes out as written.
+/// `fall_back` says, plainly where none is declared. The address is rewritten in the template first, the device's own
+/// words after, so a serial that looks like an address comes out as written.
 pub fn make(
     g: &BootGadget,
     start: &[Start],
     hand_over: bool,
-    fall_back: FallBack,
+    fall_back: Option<FallBack>,
     net: u8,
 ) -> Result<String, String> {
     let template = if net == DEFAULT_NET {

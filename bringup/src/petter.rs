@@ -3,23 +3,33 @@
 //! release the family with every petter release (release-plz.toml); the rest of the line the petter reads itself,
 //! at its start.
 
-use crate::boot::{FallBack, Start};
+use crate::boot::{FallBack, OnExit, Start};
 use std::path::Path;
 
 const PROGRAM: &str = "lpoco-lease-petter";
 const FLAG: &str = "--fall-back";
 
 /// The words the init adds after entry `n`'s own, so that its petter falls back as `[boot]` says: none for another
-/// program, for a line that says it already, and for a plain restart, the petter's own default. A line that says
-/// otherwise than `[boot]` is refused.
+/// program, where `[boot]` declares nothing (the line is then the device's own, as it was before the key), for a line
+/// that says it already, and for a plain restart, the petter's own default. A line that says otherwise than `[boot]`
+/// is refused; so is, by the word, a petter whose end is not a restart: one that does not take `--fall-back` ends at
+/// once, and nothing would end that phone.
 pub(crate) fn added_words(
     n: i32,
     entry: &Start,
-    declared: FallBack,
+    declared: Option<FallBack>,
 ) -> Result<&'static [&'static str], String> {
     let words = entry.run.words();
     if Path::new(entry.run.program()).file_name() != Some(PROGRAM.as_ref()) {
         return Ok(&[]);
+    }
+    let Some(declared) = declared else {
+        return Ok(&[]);
+    };
+    if declared == FallBack::Bootloader && entry.on_exit != OnExit::Restart {
+        return Err(format!(
+            "[[boot.start]] entry {n}: with [boot] fall_back = \"bootloader\" the petter's entry has on_exit = \"restart\": a petter that does not take {FLAG} ends at once, and nothing would end that phone"
+        ));
     }
     let want = word(declared);
     match said(&words[1..]) {
