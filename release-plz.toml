@@ -141,3 +141,11 @@ name = "lpoco-lease-petter"
 changelog_include = []
 git_tag_name = "lpoco-lease-petter-v{{ version }}"
 git_release_enable = true
+
+# lpoco-root-finder: the program an image's ramdisk runs before it enters a root, pinned by the sha256 of its static
+# aarch64 binary as the petter is (proof: root-finder/tests/release.rs). Not in the family, for the petter's reason.
+[[package]]
+name = "lpoco-root-finder"
+changelog_include = []
+git_tag_name = "lpoco-root-finder-v{{ version }}"
+git_release_enable = true

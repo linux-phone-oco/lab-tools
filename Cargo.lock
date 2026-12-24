@@ -946,6 +946,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lpoco-root-finder"
+version = "0.1.0"
+dependencies = [
+ "argenv-resolve",
+ "jsonschema",
+ "libc",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lpoco-tone"
 version = "0.65.7"
 dependencies = [

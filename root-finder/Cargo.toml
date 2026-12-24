@@ -1,0 +1,28 @@
+[package]
+name = "lpoco-root-finder"
+# released on its own (release-plz.toml): tagged only when its files change, so a pinned binary's hash moves only then
+version = "0.1.0"
+edition = "2021"
+description = "lpoco-root-finder: find the root of ours on the one partition of a name, reading only, say what was found as one declared line, and restart by a word if asked"
+license = "0BSD"
+publish = false
+
+[lib]
+name = "lpoco_root_finder"
+
+[[bin]]
+name = "lpoco-root-finder"
+path = "src/main.rs"
+
+[dependencies]
+# the command line is declared once (argenv), not parsed by hand
+argenv-resolve = "0.4"
+libc = "0.2"
+# the line's shape is declared from the type that writes it (schema/report.schema.json)
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# the line and the committed schema are held to each other
+jsonschema = { version = "0.64.1", default-features = false }
