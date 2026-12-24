@@ -601,6 +601,13 @@
               "$ref": "#/definitions/Console"
             }
           ]
+        },
+        "dhcp_lease": {
+          "description": "seconds of the one DHCP lease the init's udhcpd gives the lab machine on the cable (udhcpd.conf, written by\n`lpoco-bringup initramfs files`); 3600 when not declared, at least 120. After a hand-over the root's own DHCP\nserver renews it only if it answers for a lease it did not give (dnsmasq: `dhcp-authoritative`): give the\nlength that server gives",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 120,
+          "default": 3600
         }
       },
       "additionalProperties": false,
