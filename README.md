@@ -69,7 +69,10 @@ checks from its lab repository and what the manifest's `[health]` expects of thi
 was itself built from and copies it with that tree's checks instead, to try what is not released yet;
 `--runner FILE` copies a runner built elsewhere. A timer runs the suite 120 s after
 every boot; `lpoco lab suite run` runs it now and passes on what the phone says; `lpoco lab suite latest`
-reads its latest report.
+reads its latest report. `lpoco lab gather now` brings the reports the phone keeps into the lab machine's
+state, `~/.local/state/devlab/DEVICE/reports/RUN.jsonl` (RUN-BOOT.jsonl for another start of the same name: a
+phone with no clock stamps two alike), never into a repository, and files their rows into the lab's base;
+`lpoco host check` names a phone's stale pieces from the phone's latest of them.
 
 Each check is a small shell file in postmarketOS's test shape that prints `pass|fail|skip TEST
 COMPONENT detail`, base layer first (the hardware and the system, no shell in the way), then the

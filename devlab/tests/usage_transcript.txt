@@ -12,7 +12,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -49,7 +49,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -399,7 +399,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab gather [OPTIONS] NOW
 
-Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
 
 Arguments:
   NOW                        The word `now`: it changes the phone or this lab, so it is said.
@@ -416,7 +416,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab gather [OPTIONS] NOW
 
-Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
 
 Arguments:
   NOW                        The word `now`: it changes the phone or this lab, so it is said.
@@ -1341,7 +1341,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -1403,7 +1403,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -1443,7 +1443,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -1505,7 +1505,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -1545,7 +1545,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -1922,7 +1922,7 @@ lpoco-lab: the argument NOW is needed
 
 Usage: lpoco-lab gather [OPTIONS] NOW
 
-Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
 
 Arguments:
   NOW                        The word `now`: it changes the phone or this lab, so it is said.
@@ -2471,7 +2471,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
@@ -2508,7 +2508,7 @@ Commands:
   test       Run the device's checks now
   hear       Listen: play a tone on each speaker and hear it through the lab's microphone
   health     The checks against everything that worked before; exit 1 on a regression
-  gather     Gather (say `now`): every report the phone keeps that the lab lacks, into this lab's tests/results, and every run not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
+  gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
   watch      Watch the phone: health after every boot, silent when well, a journal line when not
