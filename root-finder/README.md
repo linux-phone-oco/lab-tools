@@ -29,15 +29,15 @@ block 0 first.
 Before it reads, the node has to be a block device with the number sysfs lists under its name, and is set read-only;
 where either fails, the answer is `unread`.
 
-Exit status: 0 `root`, 1 `no-root`, 2 `unread`, 3 `unclean`; 4 the restart did not happen; 64 a wrong line, and
-`--help`. `--wait` and `--listen-for` are at most 3600 s.
+Exit status: 0 `root`, 1 `no-root`, 2 `unread`, 3 `unclean`; 4 the restart did not happen; 5 the word came over the
+port, whatever was found; 64 a wrong line, and `--help`. `--wait` and `--listen-for` are at most 3600 s.
 
 ## For an init that runs it
 
 - `--restart` restarts whatever was found, a root of ours too: an init that goes on into the root by itself does not
   pass it.
-- The exit status is the verdict and cannot say that the word came over the port (the lab machine's "stay"): an init
-  that needs that asks for it another way.
+- Without `--restart`, the word over the port (the lab machine's "stay") is exit 5, not the verdict: an init enters a
+  root on 0 alone, and goes to the bootloader on every other status.
 - A read that hangs in the kernel is not ended by this program: it answers `unread` after its wait, and only the
   unpetted watchdog ends what stays stuck.
 - With `--port` and `--word` an answer of the word on the port ends the wait; the port says nothing but the line and

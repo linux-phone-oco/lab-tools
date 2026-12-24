@@ -130,6 +130,60 @@ fn the_exit_status_is_the_verdicts() {
     fs::remove_dir_all(&at).unwrap();
 }
 
+/// Without --restart the word over the port is its own status, not the verdict's: an init does not enter a root the lab
+/// machine said no to. A wait that ends by its time gives the verdict's.
+#[test]
+fn the_word_over_the_port_is_its_own_exit_status() {
+    let at = std::env::temp_dir().join(format!("lpoco-root-finder-word-{}", std::process::id()));
+    fs::create_dir_all(at.join("sys/class/block/sda16")).unwrap();
+    fs::write(
+        at.join("sys/class/block/sda16/uevent"),
+        include_str!("fixtures/uevent-partition.txt"),
+    )
+    .unwrap();
+    for (answer, status) in [
+        (Some("bootloader"), 5),
+        (Some("not-the-word"), 1),
+        (None, 1),
+    ] {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut finder = Command::new(FINDER)
+            .args([
+                "--partition",
+                "userdata",
+                "--label",
+                "debian",
+                "--wait",
+                "0",
+            ])
+            .args(["--word", "bootloader", "--listen-for", "4", "--port"])
+            .arg(port.to_string())
+            .arg("--sys")
+            .arg(at.join("sys"))
+            .spawn()
+            .unwrap();
+        if let Some(answer) = answer {
+            let until = Instant::now() + Duration::from_secs(20);
+            let mut stream = loop {
+                match TcpStream::connect(("127.0.0.1", port)) {
+                    Ok(stream) => break stream,
+                    Err(e) => assert!(Instant::now() < until, "no port: {e}"),
+                }
+                thread::sleep(Duration::from_millis(100));
+            };
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            writeln!(stream, "{answer}").unwrap();
+        }
+        assert_eq!(finder.wait().unwrap().code(), Some(status), "{answer:?}");
+    }
+    fs::remove_dir_all(&at).unwrap();
+}
+
 /// The finder is shared by every phone, so it knows none.
 #[test]
 fn the_usage_names_no_device() {
