@@ -12,8 +12,10 @@
 
 pub mod cli;
 pub mod klog;
+pub mod pair;
 pub mod phone;
 pub mod watchdog;
+pub mod way_back;
 
 /// Where the fall back sends the phone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,6 +235,8 @@ pub enum Why {
     HardLimit,
     /// the uptime could not be read: a deadman that cannot tell the time does not hold
     NoClock,
+    /// the process that restarts the phone should the petting one end has itself ended (pair.rs)
+    Unwatched,
 }
 
 impl std::fmt::Display for Why {
@@ -249,6 +253,7 @@ impl std::fmt::Display for Why {
             }
             Why::HardLimit => write!(f, "the hard limit"),
             Why::NoClock => write!(f, "the uptime cannot be read"),
+            Why::Unwatched => write!(f, "the process that waits for this one has ended"),
         }
     }
 }

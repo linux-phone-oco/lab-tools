@@ -1,12 +1,15 @@
-//! lpoco-lease-petter: the ramdisk's deadman. Every beat: enter the root once it is mounted, take the watchdog if
-//! it is not held yet, read the lease only if one is held, and by the rule (lib.rs) pet or restart the phone. It
-//! ends only by the restart.
+//! lpoco-lease-petter: the ramdisk's deadman. It reads its line, opens the way back and splits in two (pair.rs):
+//! one process waits, the other pets. Every beat that one does: enter the root once it is mounted, take the
+//! watchdog if it is not held yet, read the lease only if one is held, and by the rule (lib.rs) pet or restart the
+//! phone. It ends only by the restart.
 
 use argenv_resolve::InputResolveExt;
 use lpoco_lease_petter::cli::{self, Contract as C, Line};
 
+use lpoco_lease_petter::pair::{self, Side, Waiter};
 use lpoco_lease_petter::phone::{LeaseFiles, Phone, Standing};
-use lpoco_lease_petter::{beat, klog, watchdog, Beat, Guard, Held, Limits, Written};
+use lpoco_lease_petter::way_back::WayBack;
+use lpoco_lease_petter::{beat, klog, watchdog, Beat, Guard, Held, Limits, Why, Written};
 
 fn main() {
     let r = C::parse_and_lint(argenv_resolve::OnProblems::FailOnError);
@@ -19,6 +22,15 @@ fn main() {
         return;
     }
     let line = Line::of(&r).unwrap_or_else(|why| refuse(&why));
+    let way_back = WayBack::open(line.fall_back, klog::KERNEL_LOG.as_ref());
+    match pair::split(&way_back) {
+        Side::Waits(petter) => petter.wait_then_restart(&way_back),
+        Side::Pets(waiter) => pet(line, way_back, waiter),
+    }
+}
+
+/// The petting process: beat after beat until the end is decided.
+fn pet(line: Line, way_back: WayBack, waiter: Waiter) -> ! {
     let limits = line.limits;
     let pause = std::time::Duration::from_secs(line.beat_s);
     let mut standing = match line.root {
@@ -30,7 +42,7 @@ fn main() {
         line.watchdog.into(),
         line.watchdog_driver,
         watchdog::SYS.into(),
-        klog::KERNEL_LOG.as_ref(),
+        way_back,
     );
     let mut written = [Written::default(), Written::default()];
     let mut held = Held::default();
@@ -43,15 +55,21 @@ fn main() {
         };
         let now = phone.uptime_s(); // after the read: a deadline written at the reach's end is not a second too far
         held = taken(held, &mut written, &texts, now, limits, &mut phone);
-        match beat(now, held, guard, limits) {
+        let said = if waiter.gone() {
+            Beat::FallBack(Why::Unwatched)
+        } else {
+            beat(now, held, guard, limits)
+        };
+        match said {
             Beat::Pet => phone.pet(),
             Beat::FallBack(why) => {
                 phone.say(&format!("falling back at {} s: {why}", now.unwrap_or(0)));
-                phone.fall_back(line.fall_back);
-                std::process::exit(1); // not restarted: the watchdog, no longer petted, bites
+                phone.fall_back();
+                // not restarted: the waiting process backstops it, and the watchdog, no longer petted, bites
+                std::process::exit(pair::FELL_BACK);
             }
         }
-        std::thread::sleep(pause);
+        waiter.pause(pause);
     }
 }
 

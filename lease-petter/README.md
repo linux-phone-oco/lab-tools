@@ -45,8 +45,9 @@ With no `--root` it stays where it started. Each option also has an environment 
 The init mounts `/proc`, `/sys` and `/dev` before it starts the petter: the watchdog is asked of sysfs before it is
 opened, and opened through `/proc`.
 
-A petter that ends without the restart must be followed by the init's own, on the same line, so no boot is left with no
-deadman:
+The init follows the petter's end with its own restart, on the same line: the outermost net, for a line the petter
+refuses and for a restart of its own that did not come:
+
 
     ( /bin/lpoco-lease-petter ... ; reboot -f; sleep 5; echo b > /proc/sysrq-trigger ) &
 
@@ -137,14 +138,37 @@ ended because its device shutdown hung in the IPA driver (google-walleye-lab's r
 `walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa`).
 
 `--fall-back bootloader` needs reboot(2) for its word (RESTART2 `bootloader`), so it comes first after the sync: the
-devices are shut down, and where that hangs, a sysrq `b` 20 s later (said on the kernel log) and the unpetted
-watchdog's bite still restart the phone, and the word may be lost. **The word has not been shown to stop a phone in its
-bootloader from this program.**
+devices are shut down, and where that hangs, a sysrq `b` 20 s later (from a process forked for it before the shutdown;
+said on the kernel log) and the unpetted watchdog's bite still restart the phone, and the word may be lost. **The word
+has not been shown to stop a phone in its bootloader from this program.**
+
+### However the petter ends
+
+The petter is two processes of the one program. It reads its line first (a refused line ends it there, exit 2, before
+anything is opened), then forks: the new process pets, as above; the first one only waits for it. The waiting one holds
+the kernel log and the sysrq trigger and no other file (standard error only where there is no kernel log), opens no
+watchdog, locks its memory, takes the lowest `oom_score_adj` and allocates nothing after the fork. Each watches the
+other, and both restart by the same path, the one above:
+
+- **The petting process ends**, with any status or by any signal, the OOM killer's included, **or is stopped** (it is
+  then killed): the waiting one restarts the phone, by `--fall-back`.
+- **The petting process decided to fall back and no restart came of it** (it ends with status 40, the one of a decided
+  end): the waiting one gives a restart still on its way 20 s, then restarts plainly, without a second word.
+- **The waiting process ends:** the petting one is sent SIGCONT, which also continues it if it is stopped, finds its
+  parent gone and falls back itself, by `--fall-back`.
+
+There is no end of the petting process after which the phone is meant to go on. **Handing the watchdog over to a root's
+own service is not there yet**: when it is, that end gets a status of its own in the decided set (`pair::DECIDED`).
+
+A petting process that ended leaves its watchdog running and unpetted (it never writes the magic close, so `nowayout`
+changes nothing): the bite stays behind every restart here, and the 20 s given to a device shutdown stay under its 30 s.
 
 **What still restarts plainly, without the word, under `--fall-back bootloader`:**
 
-- a petter that dies, or refuses its line: the init's own wrapper (above) restarts, and it knows no word. A later
-  piece, the generated init's `[boot] fall_back`, closes this; no device passes the flag before that piece is in;
+- a refused line: the init's own wrapper (above) restarts, and it knows no word;
+- the waiting process ending while the ramdisk is whole: the wrapper follows its end with `reboot -f` and is there
+  before the petting one's word (after switch_root the wrapper has nothing left to restart with, and the word goes);
+- both processes killed at once: the watchdog's bite (before switch_root, the wrapper);
 - the watchdog's bite and a kernel panic;
 - a kernel without a reboot-mode driver: it restarts plainly, with no error;
 - a device shutdown that hung, ended by the sysrq `b` or the bite.
@@ -152,8 +176,16 @@ bootloader from this program.**
 A restart that loses the word starts the default again, which may fail the same way: a loop, which only what waits for
 the host on the way up can end.
 
+**What only the watchdog's bite ends, so nothing does on an unguarded boot after switch_root:** both processes killed
+at once; the waiting one stopped while the petting one ends; a petting process that stands still without ending or
+being stopped (frozen with its cgroup, or a wait in the kernel).
+
+The generated init's `[boot] fall_back` is what will give the wrapper the word; no device passes the flag before that
+piece is in.
+
 **The released binary is pinned before the line is written:** an older petter refuses `--hard-limit none` and
 `--fall-back`, and its init would restart the phone within seconds, again and again.
+
 
 On surya the watchdog's bite is the last way back and the petter's own restart the main one: one half-alive hang there
 saw the watchdog warn and not reset (surya-lab research `2026-11-18-probe-drop-1358-read`).
@@ -164,9 +196,9 @@ The petter ran on walleye as `walleye-petter`, static for arm64: in run 36 it to
 at 7.9 s and held the boot past the 180 s window, then restarted the phone by itself after the renewals stopped
 (google-walleye-lab's research `walleye-proven-4-lease-run-36-the-lease-holds-and-lapses`); runs 38 and 39 booted the
 same image. The hard limit was not reached there. What ran was walleye's build of the source this crate was moved
-from, **not this binary**, and nothing has run **on surya** yet. The tests here hold the rule, and the hand-over in
-QEMU on the host's build where the host has QEMU: **CI skips that one**, it runs on the lab host alone
-(`LEASE_PETTER_HANDOVER=required` makes a skip a failure there).
+from, **not this binary**, and nothing has run **on surya** yet. The tests here hold the rule, and the hand-over and
+the ends of the two processes in QEMU on the host's build where the host has QEMU: **CI skips those**, they run on the
+lab host alone (`LEASE_PETTER_HANDOVER=required` makes a skip a failure there).
 
 walleye's move to this crate adds `--lease`, `--watchdog` and `--watchdog-driver` to its init's line: its
 `walleye-petter` had a default for the first two and no third.

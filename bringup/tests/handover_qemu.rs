@@ -290,7 +290,8 @@ fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
         hard.seen.console
     );
 
-    // a petter that ends after the hand-over is still followed by the restart, by the handle held from before
+    // a petter ended after the hand-over, both its processes (`pidof` names the two), is still followed by the
+    // restart, by the handle held from before
     let console = &killed.seen.console;
     assert!(
         killed.has("ROOT up as pid 1")
