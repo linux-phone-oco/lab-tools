@@ -341,7 +341,7 @@ reads that table). Proof: `manifest/tests/image_unproven_part.rs`.
 
 An image names the sum of its root beside its boot image's: `[images.NAME] sha256` is the boot image's, `root_sha256`
 (64 lowercase hex digits; anything else is refused when the manifest is read) is the sha256 of the root image
-`osfact pack now --image NAME` packs for it - `OUT/rootfs.img`, the raw ext4 image file as it is (uncompressed, not in
+`osfact pack now --image NAME` packs for it - `OUT/SHA12/rootfs.img`, the raw ext4 image file as it is (uncompressed, not in
 Android's sparse-image format), the file a `[[install.step]] write = "rootfs"` puts on its partition. Not the sum of
 `root.tar.gz` (the root a boot from RAM pushes). The pack refuses a root of another sum, naming the image and both
 sums, and its dry run names the declared sum; where none is declared it says the sum is not declared. A lab's check

@@ -7,9 +7,9 @@ depends on no osfact and no lpoco crate (`tests/sides`, `tests/boundary.rs`); it
 
     image-install check --device DEVICE.toml [--image NAME] [--plan FILE]
     -> nothing written: [install] reads, its way back has a wait, a plan can be made (of the image named, or of each image that declares a lease), a plan's declaration reads as when it was made and its images are the files whose sha256 it names
-    image-install plan now --device DEVICE.toml --set OUT/image-set.json [--dry-run]
-    -> OUT/install.toml, and where the device declares [[install.step]], OUT/install-steps.toml and OUT/install-steps-left-to-itself.toml, each with the command that runs it
-    image-install run now --plan OUT/install.toml [--dry-run]
+    image-install plan now --device DEVICE.toml --set DIR/image-set.json [--dry-run]
+    -> DIR/install.toml, and where the device declares [[install.step]], DIR/install-steps.toml and DIR/install-steps-left-to-itself.toml, each with the command that runs it
+    image-install run now --plan DIR/install.toml [--dry-run]
     image-install schema --kind install
 
 Of the declaration it reads `[device]` (`codename`, `arch`, `serial_env`), `[boot] back_wait` and `[install]`; every
@@ -60,7 +60,7 @@ What changes in a lab's procedures and scripts:
 
 | before | now |
 |---|---|
-| `osfact pack now ... --out OUT` packed the images and wrote the plans | `osfact pack now ... --out OUT`, then `image-install plan now --device DEVICE.toml --set OUT/image-set.json` |
+| `osfact pack now ... --out OUT` packed the images and wrote the plans | `osfact pack now ... --out OUT`, which ends with `pack folder: DIR` (a folder in OUT named by its content), then `image-install plan now --device DEVICE.toml --set DIR/image-set.json` |
 | `osfact install now --plan FILE [--dry-run]` | `image-install run now --plan FILE [--dry-run]` |
 | `osfact pack` refused a bad `[install]` before it built | ask `image-install check --device DEVICE.toml [--image NAME]` before the pack; the pack reads no `[install]` |
 | every `osfact pack` wrote the plans again, so a plan never fell behind device.toml | make the plan again after every pack and after every change to what image-install reads of device.toml: `run now` refuses the plan until then ([the declaration a plan was made from](#the-declaration-a-plan-was-made-from)) |
