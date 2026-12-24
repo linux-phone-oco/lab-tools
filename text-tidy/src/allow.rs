@@ -6,9 +6,10 @@
 //!   everywhere in the repository and is never masked; a file or key that is not there is an error.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "allow")]
 use std::path::{Component, Path};
 
-use crate::{find, Kind, Value};
+use crate::{Kind, Value};
 
 /// The file read from a repository's root.
 pub const FILE: &str = "text-tidy-allow.txt";
@@ -44,6 +45,8 @@ impl Public {
 pub struct Allow {
     pub excused: Exceptions,
     pub public: Public,
+    /// Where each public value is declared: what a run says it publishes.
+    pub declared: Vec<Declared>,
 }
 
 fn bad(line: usize, why: &str) -> String {
@@ -70,9 +73,10 @@ pub fn parse(text: &str) -> Result<(Exceptions, Vec<Declared>), String> {
             let [kind, file, key] = words[..] else {
                 return Err(bad("not public KIND FILE KEY"));
             };
+            // an address says where someone is: only a serial number is ever declared public
             let kind = Kind::of_word(kind)
-                .filter(|&k| k != Kind::Name)
-                .ok_or_else(|| bad("no such kind"))?;
+                .filter(|&k| k == Kind::Serial)
+                .ok_or_else(|| bad("only a serial can be public"))?;
             declared.push(Declared {
                 kind,
                 file: file.into(),
@@ -102,7 +106,25 @@ pub fn parse(text: &str) -> Result<(Exceptions, Vec<Declared>), String> {
     Ok((excused, declared))
 }
 
+/// Whether the file is one git tracks in the repository, and a regular one: what is declared public is in the
+/// repository for all to read, not beside it.
+#[cfg(feature = "allow")]
+fn tracked_file(root: &Path, file: &str) -> bool {
+    let regular = root
+        .join(file)
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file());
+    regular
+        && std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["ls-files", "--error-unmatch", "--", file])
+            .output()
+            .is_ok_and(|o| o.status.success())
+}
+
 /// The value at a declaration's file and key, in the repository at `root`.
+#[cfg(feature = "allow")]
 fn value_of(root: &Path, d: &Declared) -> Result<Value, String> {
     let bad = |why: &str| bad(d.line, why);
     let inside = Path::new(&d.file)
@@ -110,6 +132,9 @@ fn value_of(root: &Path, d: &Declared) -> Result<Value, String> {
         .all(|c| matches!(c, Component::Normal(_)));
     if !inside {
         return Err(bad("the file is not a path inside the repository"));
+    }
+    if !tracked_file(root, &d.file) {
+        return Err(bad("the declaring file is not a tracked regular file"));
     }
     let text = std::fs::read_to_string(root.join(&d.file))
         .map_err(|e| bad(&format!("the declaring file: {e}")))?;
@@ -124,17 +149,11 @@ fn value_of(root: &Path, d: &Declared) -> Result<Value, String> {
         .and_then(toml::Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| bad("no text at that key"))?;
-    if d.kind == Kind::Serial {
-        return Ok(Value::Serial(said.into()));
-    }
-    find(said)
-        .into_iter()
-        .map(|f| f.value)
-        .find(|v| v.kind() == d.kind)
-        .ok_or_else(|| bad("what stands there is not of that kind"))
+    Ok(Value::Serial(said.into()))
 }
 
 /// What the repository at `root` excuses; nothing when it has no list.
+#[cfg(feature = "allow")]
 pub fn load(root: &Path) -> Result<Allow, String> {
     let text = match std::fs::read_to_string(root.join(FILE)) {
         Ok(text) => text,
@@ -149,5 +168,6 @@ pub fn load(root: &Path) -> Result<Allow, String> {
     Ok(Allow {
         excused,
         public: Public(public),
+        declared,
     })
 }
