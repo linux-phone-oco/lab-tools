@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.53](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.52...lpoco-attended-v0.47.53) - 2026-12-24
+
+### Other
+
+- *(attended)* a run's first sign is waited for as long as a busy machine needs to build it ([#920](https://github.com/linux-phone-oco/lab-tools/pull/920))
+
 ## [0.47.52](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.51...lpoco-attended-v0.47.52) - 2026-12-24
 
 ### Fixed
