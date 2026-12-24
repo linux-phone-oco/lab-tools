@@ -26,6 +26,7 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `layer/` | `lpoco layer`: a phone's device layer packed as distribution packages |
 | `tone/` | `lpoco tone`: a test tone made, and found in a recording |
 | `osfact/` | osfact (os-factory): one distribution built for one device from parts - the device's declaration, the distribution file and the parts composed into the image; depends on no lpoco crate, extractable (its own docs/) |
+| `text-tidy/` | `text-tidy check`: tracked text holds only stand-ins for hardware and network addresses, IMEI and serial numbers, named by file, line and kind, never the value; `text-tidy mask` puts the stand-ins in, the same value the same stand-in on one lab machine. What it refuses and what it does not catch: `text-tidy/README.md` |
 | `image-set/` | `image-set.json`, the files one run of osfact made for one device: what crosses from the making of images to their installing |
 | `image-install/` | `image-install`: a device's image files put on the device from their set and `[install]`, and the way back; depends on neither osfact nor any lpoco crate |
 | `parts/` | osfact parts shared by many phones (data, not a crate): one file is one part, its name its path (`qcom/modem-userland`); a device's own parts are in its lab's `parts/` |
