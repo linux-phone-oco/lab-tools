@@ -1,13 +1,14 @@
-//! Every value below is made up here (no captured text): the forms are those the labs' captures take - a kernel
-//! log's colons, a D-Bus path's underscores, a DHCP lease's client identifier, `ip addr`'s link-local address.
-//! Values that the check must refuse are put together from parts, so that this file passes the check itself.
+//! Every value below is made up here (no captured text): the forms are those captures take - a kernel log's
+//! colons, a D-Bus path's underscores, a DHCP lease's client identifier, `ip addr`'s link-local address, tcpdump's
+//! ports. Values that the check must refuse are put together from parts, so that this file passes the check itself.
 
 use std::collections::HashSet;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
+use text_tidy::map::{self, Start};
 use text_tidy::standins::StandIns;
-use text_tidy::{allow, find, luhn, Kind};
+use text_tidy::{allow, find, luhn, Kind, Value};
 
 fn mac(sep: &str) -> String {
     ["0a", "1b", "2c", "3d", "4e", "5f"].join(sep)
@@ -17,8 +18,17 @@ fn home(last: u8) -> String {
     format!("192.168.{}.{last}", 99)
 }
 
+/// An invented one: a reporting body's two digits, ones, and its check digit.
 fn imei() -> String {
-    format!("{}{}", "3569380356", "43809")
+    let body = format!("35{}", "1".repeat(12));
+    (0..10)
+        .map(|c| format!("{body}{c}"))
+        .find(|d| luhn(d))
+        .unwrap()
+}
+
+fn serial() -> String {
+    format!("ZZ{}", "9XQ7TEST01")
 }
 
 fn refused(line: &str) -> Vec<Kind> {
@@ -31,58 +41,100 @@ fn refused(line: &str) -> Vec<Kind> {
 
 #[test]
 fn each_written_form_is_found() {
-    for sep in [":", "-", "_"] {
-        assert_eq!(
-            refused(&format!("wlan0: with {} now", mac(sep))),
-            [Kind::Mac],
-            "{sep}"
-        );
+    let link = || format!("{}::81b:2cff:{}", "fd99", "fe3d:4e5f");
+    let dotted = || ["0a1b", "2c3d", "4e5f"].join(".");
+    let short = || ["a", "1b", "2", "3d", "4e", "f"].join(":");
+    for (line, kind) in [
+        (format!("wlan0: with {} now", mac(":")), Kind::Mac),
+        (format!("with {} now", mac("-")), Kind::Mac),
+        (format!("dev_{}/fd0", mac("_")), Kind::Mac),
+        (format!("url?m={}&x", mac("%3A")), Kind::Mac),
+        (format!("BD Address: {} ACL", mac(" ")), Kind::Mac),
+        (format!("mac {} up", short()), Kind::Mac),
+        (format!("arp {}.", dotted()), Kind::Mac),
+        (format!("mac-address={}", mac("")), Kind::Mac),
+        (format!("Address: {}", mac("")), Kind::Mac),
+        (format!("androidboot.wifimacaddr={}", mac("")), Kind::Mac),
+        (format!("[ro.boot.btmacaddr]: [{}]", mac("")), Kind::Mac),
+        (format!("renamed to enx{}", mac("")), Kind::Mac),
+        (format!("mac:{}", mac(":")), Kind::Mac),
+        (format!("MAC-{}", mac("-")), Kind::Mac),
+        (format!("\x1b[1m{}\x1b[0m", mac(":")), Kind::Mac),
+        (format!("\"a\\n{}\"", mac(":")), Kind::Mac),
+        (format!("up, address {}/24.", home(7)), Kind::Ipv4),
+        (format!("IP {}.443 > x", home(5)), Kind::Ipv4),
+        (format!("[::ffff:{}]:22", home(5)), Kind::Ipv4),
+        (format!("ip {}.{}", "192.168", "099.007"), Kind::Ipv4),
+        (
+            format!("from {}.{} port", "91.64", "33.12"),
+            Kind::Ipv4Public,
+        ),
+        (
+            format!("inet6 {}::81b:2cff:{}/64", "fe80", "fe3d:4e5f"),
+            Kind::Ipv6,
+        ),
+        (format!("inet6:{}", link()), Kind::Ipv6),
+        (format!("IP6 {}.443 > x", link()), Kind::Ipv6),
+        (format!("addr {}::7: up", "fd12:3456"), Kind::Ipv6),
+        (format!("\"imei\":\"{}\"", imei()), Kind::Imei),
+        (format!("androidboot.serialno={}", serial()), Kind::Serial),
+        (format!("usb 3-1: SerialNumber: {}", serial()), Kind::Serial),
+        (format!("  iSerial     3 {}", serial()), Kind::Serial),
+        (format!("serial = \"{}\"", serial()), Kind::Serial),
+        (format!("E: ID_SERIAL_SHORT={}", serial()), Kind::Serial),
+    ] {
+        assert_eq!(refused(&line), [kind], "{line:?}");
     }
-    assert_eq!(refused(&format!("dev_{}/fd0", mac("_"))), [Kind::Mac]);
     assert_eq!(
         refused(&format!("10 {} x * 01:{}", mac(":"), mac(":"))),
         [Kind::Mac, Kind::Mac]
     );
-    assert_eq!(
-        refused(&format!("BD Address: {} ACL", mac(":").to_uppercase())),
-        [Kind::Mac]
-    );
-    assert_eq!(refused(&format!("bdaddr={}", mac(""))), [Kind::Mac]);
-    assert_eq!(
-        refused(&format!("wlan0 up, address {}/24.", home(7))),
-        [Kind::Ipv4]
-    );
-    assert_eq!(
-        refused(&format!(
-            "inet6 {}::81b:2cff:{}/64 scope link",
-            "fe80", "fe3d:4e5f"
-        )),
-        [Kind::Ipv6]
-    );
-    assert_eq!(
-        refused(&format!("addr {}::7: up", "fd12:3456")),
-        [Kind::Ipv6]
-    );
-    assert_eq!(refused(&format!("\"imei\":\"{}\"", imei())), [Kind::Imei]);
 }
 
 #[test]
 fn what_says_nothing_of_a_place_passes() {
     for line in [
-        "00:00:5e:00:53:01 52:54:00:12:34:56 ff:ff:ff:ff:ff:ff 00:00:00:00:00:00",
-        "192.0.2.1 198.51.100.7 127.0.0.1 172.16.42.1 172.16.44.255 255.255.255.0 8.8.8.8",
-        "megasas: 07.734.00.00-rc1 version 1.02.0.100 oid 1.3.6.1.4.1",
-        "SHA256 aa:bb:cc:dd:ee:ff:aa:bb:cc:dd:ee:ff 12:34:56 std::io::Error dead::beef",
-        "2001:db8::1 fe80::1 fe80::5054:ff:fe12:3456 ::1",
-        "max_idle_ns: 1911260446275000 ns, 000000000000000, 17:14.015777652",
+        "00:00:5e:00:53:01 02:00:5e:53:00:01 52:54:00:12:34:56 ff:ff:ff:ff:ff:ff 00:00:00:00:00:00 02:42:ac:10:2b:01",
+        "192.0.2.1 198.51.100.7 198.18.0.1 127.0.0.1 172.16.42.1 172.16.44.255 255.255.255.0 8.8.8.8 1.1.1.1",
+        "megasas: 07.734.00.00-rc1 oid 1.3.6.1.4.1 firmware 10.4.1.223 version: 10.0.0.7 v10.1.2.3 rom_ver 1.02.0.100",
+        "SHA256 aa:bb:cc:dd:ee:ff:aa:bb:cc:dd:ee:ff 12:34:56 std::io::Error dead::beef Foo::add 1:2:3:4:5:6",
+        "2001:db8::1 fe80::1 fe80::5054:ff:fe12:3456 ::1 01:80:c2:00:00:0e",
+        "snap_24_12_26_10_30_00.log at 24-12-26-10-30-00, dump 75 66 73 68 63 00",
+        "max_idle_ns: 100000000000009 ns, 000000000000000, 17:14.015777652",
+        "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7 2000::/3 169.254.169.254 10.0.2.15",
+        "serial: desired_rate serialno: Option SerialNumber: walleye-first-boot serialno=REDACTED SerialNumber=3",
     ] {
         assert!(refused(line).is_empty(), "{line}");
     }
-    assert!(luhn(&imei()));
     assert!(
         refused(&format!("+{}", imei())).is_empty(),
         "a telephone number"
     );
+}
+
+#[test]
+fn a_long_line_is_read_once() {
+    let line = "key:ab ".repeat(100_000) + &format!("{}::1 ", "fd99").repeat(20_000);
+    let began = std::time::Instant::now();
+    assert_eq!(find(&line).len(), 20_000);
+    assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
+}
+
+#[test]
+fn a_value_prints_its_kind_only() {
+    let line = format!("{} {}", mac(":"), home(1));
+    let printed = format!("{:?}", find(&line));
+    assert!(
+        !printed.contains("0a") && !printed.contains("99"),
+        "{printed}"
+    );
+    let mut map = StandIns::default();
+    masked(&mut map, &line);
+    assert_eq!(format!("{map:?}"), "StandIns(2 values, 0 names)");
+}
+
+fn masked(map: &mut StandIns, text: &str) -> String {
+    String::from_utf8(map.mask(text.as_bytes(), &HashSet::new()).unwrap()).unwrap()
 }
 
 #[test]
@@ -94,82 +146,93 @@ fn the_same_value_has_the_same_stand_in_in_every_form() {
     );
     assert_eq!(first, "00:00:5e:00:53:01 00-00-5E-00-53-01 gw 192.0.2.1\n");
     let mut again = StandIns::parse(&map.text()).unwrap();
+    let dotted = ["0a1b", "2c3d", "4e5f"].join(".");
     assert_eq!(
-        masked(&mut again, &format!("serial {} at {}/24", mac(""), home(1))),
-        "serial 00005e005301 at 192.0.2.1/24"
+        masked(
+            &mut again,
+            &format!("{} {dotted} {} at {}/24", mac(""), mac("%3A"), home(1))
+        ),
+        "00005e005301 0000.5e00.5301 00%3A00%3A5E%3A00%3A53%3A01 at 192.0.2.1/24"
     );
     assert!(refused(&first).is_empty());
 }
 
-fn masked(map: &mut StandIns, text: &str) -> String {
-    String::from_utf8(map.mask(text.as_bytes(), &HashSet::new()).unwrap()).unwrap()
+#[test]
+fn each_prefix_of_one_interface_has_its_own_stand_in() {
+    let mut map = StandIns::default();
+    let at = |prefix: &str| format!("{prefix}::81b:2cff:{}", "fe3d:4e5f");
+    let line = format!("{} {} {}", at("fe80"), at("fd99"), at("fd98"));
+    assert_eq!(
+        masked(&mut map, &line),
+        "2001:db8:0:1:200:5eff:fe00:5301 2001:db8:0:2:200:5eff:fe00:5301 2001:db8:0:3:200:5eff:fe00:5301"
+    );
 }
 
 #[test]
-fn a_value_glued_to_what_stands_before_it_is_found() {
-    let link = || format!("{}::81b:2cff:{}", "fd99", "fe3d:4e5f");
-    for (line, kind) in [
-        (format!("mac:{}", mac(":")), Kind::Mac),
-        (format!("MAC-{}", mac("-")), Kind::Mac),
-        (format!("\x1b[1m{}\x1b[0m", mac(":")), Kind::Mac),
-        (format!("\"a\\n{}\"", mac(":")), Kind::Mac),
-        (format!("androidboot.wifimacaddr={}", mac("")), Kind::Mac),
-        (format!("[ro.boot.btmacaddr]: [{}]", mac("")), Kind::Mac),
-        (format!("renamed to enx{}", mac("")), Kind::Mac),
-        (format!("inet6:{}", link()), Kind::Ipv6),
-        (format!("[::ffff:{}]:22", home(5)), Kind::Ipv4),
-        (format!("IP {}.443 > x", home(5)), Kind::Ipv4),
-    ] {
-        assert_eq!(refused(&line), [kind], "{line:?}");
+fn stand_ins_go_on_past_the_documentation_ranges_and_given_ones_stay() {
+    let mut map = StandIns::default();
+    let macs: Vec<Value> = (0..300u16)
+        .map(|n| {
+            let [high, low] = n.to_be_bytes();
+            Value::Mac([0x0a, 0x1b, 0x2c, 0x3d, high, low])
+        })
+        .collect();
+    let given: Vec<Value> = macs.iter().map(|m| map.stand_in(m).unwrap()).collect();
+    assert!(given.iter().all(Value::is_harmless));
+    assert_eq!(given.iter().collect::<HashSet<_>>().len(), 300);
+    for n in 0..600u16 {
+        let [high, low] = n.to_be_bytes();
+        let s = map
+            .stand_in(&Value::Ipv4([10, 9, high, low].into()))
+            .unwrap();
+        assert!(s.is_harmless());
     }
-    for line in [
-        "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7 2000::/3 169.254.169.254 10.0.2.15",
-        "oid 1.3.10.1.2.3.4 std::io Foo::add 01:80:c2:00:00:0e",
-    ] {
-        assert!(refused(line).is_empty(), "{line}");
-    }
+    let mut again = StandIns::parse(&map.text()).unwrap();
+    assert!(macs
+        .iter()
+        .zip(&given)
+        .all(|(m, s)| &again.stand_in(m).unwrap() == s));
 }
 
 #[test]
-fn a_map_with_an_empty_field_is_refused() {
+fn names_are_replaced_as_whole_words_in_any_case() {
+    let mut map = StandIns::parse("name\tmyhost\tlabhost\nname\tCafé\tplace\n").unwrap();
+    assert_eq!(
+        masked(&mut map, "me@MyHost: myhostname MYHOST. at Café – ô"),
+        "me@labhost: myhostname LABHOST. at place – ô"
+    );
     assert!(StandIns::parse("name\t\tlabhost\n").is_err());
 }
 
 #[test]
-fn a_name_beyond_ascii_and_the_bytes_around_it_are_kept_right() {
-    let mut map = StandIns::parse("name\tCafé\tplace\n").unwrap();
-    assert_eq!(masked(&mut map, "at Café – ô"), "at place – ô");
+fn an_exception_is_a_path_a_kind_and_a_count_with_a_reason() {
+    for bad in [
+        "hardware-address 1 a.txt",
+        "hardware-address 1 a.txt  #  ",
+        "hardware-address 0 a.txt  # why",
+        "no-kind 1 a.txt  # why",
+        "hardware-address 1  # why",
+        "hardware-address 1 a  # why\nhardware-address 2 a  # why",
+    ] {
+        assert!(allow::parse(bad).is_err(), "{bad}");
+    }
+    let good = allow::parse("# about\nserial 2 a b.txt  # why\n").unwrap();
+    assert_eq!(good[&("a b.txt".into(), Kind::Serial)], 2);
 }
 
-#[test]
-fn a_link_local_address_follows_its_hardware_address() {
-    let mut map = StandIns::default();
-    let line = format!("{} {}::81b:2cff:{}", mac(":"), "fe80", "fe3d:4e5f");
-    assert_eq!(
-        masked(&mut map, &line),
-        "00:00:5e:00:53:01 2001:db8:0:1:200:5eff:fe00:5301"
-    );
+/// A folder of the test's own, outside every git work tree.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("text-tidy-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
 }
 
-#[test]
-fn names_are_replaced_as_whole_words() {
-    let mut map = StandIns::parse("name\tmyhost\tlabhost\n").unwrap();
-    assert_eq!(
-        masked(&mut map, "me@myhost: myhostname myhost."),
-        "me@labhost: myhostname labhost."
-    );
-}
-
-#[test]
-fn an_allowed_value_needs_a_reason() {
-    assert!(allow::parse(&home(1)).is_err());
-    assert!(allow::parse(&format!("{}  #  ", home(1))).is_err());
-    assert_eq!(
-        allow::parse(&format!("# about\n{}  # a guide's example\n", home(1)))
-            .unwrap()
-            .len(),
-        1
-    );
+fn repository(dir: &Path) -> PathBuf {
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    repo
 }
 
 fn git(repo: &Path, args: &[&str]) {
@@ -182,48 +245,206 @@ fn git(repo: &Path, args: &[&str]) {
         .success());
 }
 
+fn tidy(repo: &Path, args: &[&str]) -> (i32, String) {
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = Command::new(env!("CARGO_BIN_EXE_text-tidy"))
+        .args(args)
+        .current_dir(repo)
+        .env_remove("TEXT_TIDY_MAP")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&stdout).into_owned() + &String::from_utf8_lossy(&stderr);
+    (status.code().unwrap(), said)
+}
+
+fn holds_no_value(said: &str) {
+    for value in [mac(":"), mac("-"), mac(""), home(5), imei(), serial()] {
+        assert!(!said.contains(&value), "{said}");
+    }
+}
+
 #[test]
 fn check_names_file_line_and_kind_and_no_value_then_passes_after_mask() {
-    let repo = Path::new(env!("CARGO_TARGET_TMPDIR")).join("tidy-repo");
-    let _ = std::fs::remove_dir_all(&repo);
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
+    let dir = scratch("flow");
+    let repo = repository(&dir);
     let mut bytes = format!("first\nat {} and {}\r\n", mac(":"), home(5)).into_bytes();
     bytes.push(0xf0);
-    std::fs::write(repo.join("log.txt"), &bytes).unwrap();
+    std::fs::create_dir(repo.join("sub")).unwrap();
+    std::fs::write(repo.join("sub/log.txt"), &bytes).unwrap();
+    std::fs::write(repo.join("kept.sh"), format!("tap {}\n", mac(":"))).unwrap();
+    std::fs::write(
+        repo.join(allow::FILE),
+        "hardware-address 1 kept.sh  # a made-up tap\n",
+    )
+    .unwrap();
     git(&repo, &["add", "."]);
-    let tidy = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_text-tidy"))
-            .args(args)
-            .arg("--repo")
-            .arg(&repo)
-            .output()
-            .unwrap()
-    };
-    let checked = tidy(&["check"]);
-    let said = String::from_utf8(checked.stdout).unwrap();
-    assert_eq!(checked.status.code(), Some(1), "{said}");
-    assert!(said.contains("log.txt:2: hardware-address"), "{said}");
-    assert!(said.contains("log.txt:2: private-ipv4"), "{said}");
-    assert!(
-        !said.contains(&mac(":")) && !said.contains(&home(5)),
-        "{said}"
-    );
-    let inside = repo.join("map");
-    assert!(!tidy(&["mask", "--map", inside.to_str().unwrap()])
-        .status
-        .success());
-    let map = Path::new(env!("CARGO_TARGET_TMPDIR")).join("tidy-map");
-    let _ = std::fs::remove_file(&map);
-    assert!(tidy(&["mask", "--map", map.to_str().unwrap()])
-        .status
-        .success());
-    let kept = std::fs::read(repo.join("log.txt")).unwrap();
+    // asked from a folder inside, the whole repository is read
+    let (code, said) = tidy(&repo.join("sub"), &["check"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("sub/log.txt:2: hardware-address"), "{said}");
+    assert!(said.contains("sub/log.txt:2: private-ipv4"), "{said}");
+    assert!(!said.contains("kept.sh"), "{said}");
+    holds_no_value(&said);
+
+    let map = dir.join("map");
+    let at = map.to_str().unwrap();
+    let (code, said) = tidy(&repo, &["mask", "--map", at]);
+    assert_eq!(code, 2, "a wrong path starts no map: {said}");
+    let (code, said) = tidy(&repo, &["mask", "--map", at, "--new-map"]);
+    assert_eq!(code, 0, "{said}");
+    holds_no_value(&said);
+    let kept = std::fs::read(repo.join("sub/log.txt")).unwrap();
     assert_eq!(kept, b"first\nat 00:00:5e:00:53:01 and 192.0.2.5\r\n\xf0");
-    assert!(tidy(&["check"]).status.success());
+    assert!(std::fs::read_to_string(repo.join("kept.sh"))
+        .unwrap()
+        .contains(&mac(":")));
+    assert_eq!(tidy(&repo, &["check"]).0, 0);
     use std::os::unix::fs::PermissionsExt as _;
     assert_eq!(
         std::fs::metadata(&map).unwrap().permissions().mode() & 0o777,
         0o600
     );
+
+    // one more than excused is refused and not masked over; one fewer is a stale exception
+    std::fs::write(
+        repo.join("kept.sh"),
+        format!("tap {}\ntap {}\n", mac(":"), mac("-")),
+    )
+    .unwrap();
+    let (code, said) = tidy(&repo, &["check"]);
+    assert!(code == 1 && said.contains("1 excused, 2 found"), "{said}");
+    assert_eq!(tidy(&repo, &["mask", "--map", at]).0, 1);
+    std::fs::write(repo.join("kept.sh"), "tap\n").unwrap();
+    let (code, said) = tidy(&repo, &["check"]);
+    assert!(code == 1 && said.contains("and none is there"), "{said}");
+}
+
+#[test]
+fn what_cannot_be_rewritten_fails_the_mask_and_names_are_covered() {
+    let dir = scratch("cannot");
+    let repo = repository(&dir);
+    let utf16: Vec<u8> = [0xff, 0xfe]
+        .into_iter()
+        .chain(
+            format!("at {}\n", home(5))
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect();
+    std::fs::write(repo.join("wide.txt"), &utf16).unwrap();
+    std::fs::write(repo.join("nul.bin"), format!("\0{}\n", mac(":"))).unwrap();
+    std::os::unix::fs::symlink(format!("/srv/{}", home(5)), repo.join("link")).unwrap();
+    std::fs::write(repo.join(format!("dump-{}.txt", mac("-"))), "x\n").unwrap();
+    git(&repo, &["add", "."]);
+    let (code, said) = tidy(&repo, &["check"]);
+    assert_eq!(code, 1, "{said}");
+    for line in [
+        "wide.txt:1: private-ipv4",
+        "nul.bin:1: hardware-address",
+        "link:1: private-ipv4",
+        "dump-***.txt:0: hardware-address in the file's name",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+    holds_no_value(&said);
+    let map = dir.join("map");
+    let (code, said) = tidy(
+        &repo,
+        &["mask", "--map", map.to_str().unwrap(), "--new-map"],
+    );
+    assert_eq!(code, 1, "{said}");
+    for why in [
+        "it is UTF-16",
+        "it holds NUL bytes",
+        "it is a link",
+        "in the name",
+    ] {
+        assert!(said.contains(why), "{why}: {said}");
+    }
+    holds_no_value(&said);
+    assert_eq!(std::fs::read(repo.join("wide.txt")).unwrap(), utf16);
+}
+
+#[test]
+fn what_cannot_be_done_ends_2() {
+    let dir = scratch("two");
+    let repo = repository(&dir);
+    let map = dir.join("map");
+    let at = map.to_str().unwrap();
+    for args in [
+        &["check", "--no-such"][..],
+        &["check", "more"],
+        &["clean"],
+        &[],
+        &["mask"],
+    ] {
+        assert_eq!(tidy(&repo, args).0, 2, "{args:?}");
+    }
+    assert_eq!(tidy(&dir, &["check"]).0, 2, "no repository");
+    std::fs::write(&map, "").unwrap();
+    assert_eq!(tidy(&repo, &["mask", "--map", at]).0, 2, "an empty map");
+    std::fs::remove_file(&map).unwrap();
+    std::fs::create_dir(&map).unwrap();
+    assert_eq!(
+        tidy(&repo, &["mask", "--map", at]).0,
+        2,
+        "an unreadable map"
+    );
+    assert_eq!(
+        tidy(&repo, &["check", "--map", at]).0,
+        2,
+        "an unreadable map"
+    );
+    // inside any work tree, this one or another, no map is kept
+    let other = repository(&dir.join("other"));
+    let inside = other.join("map");
+    let (code, said) = tidy(
+        &repo,
+        &["mask", "--map", inside.to_str().unwrap(), "--new-map"],
+    );
+    assert!(code == 2 && said.contains("work tree"), "{said}");
+}
+
+#[test]
+fn check_refuses_the_maps_names_when_the_map_is_there() {
+    let dir = scratch("names");
+    let repo = repository(&dir);
+    std::fs::write(repo.join("a.txt"), "on myhost\n").unwrap();
+    git(&repo, &["add", "."]);
+    let map = dir.join("map");
+    let at = map.to_str().unwrap();
+    assert_eq!(tidy(&repo, &["check", "--map", at]).0, 0, "no map: CI");
+    std::fs::write(&map, "name\tmyhost\tlabhost\n").unwrap();
+    let (code, said) = tidy(&repo, &["check", "--map", at]);
+    assert!(code == 1 && said.contains("a.txt:1: name"), "{said}");
+    assert!(!said.contains("myhost"), "{said}");
+    assert_eq!(tidy(&repo, &["mask", "--map", at]).0, 0);
+    assert_eq!(tidy(&repo, &["check", "--map", at]).0, 0);
+}
+
+#[test]
+fn holders_of_one_map_lose_no_entry() {
+    let dir = scratch("together");
+    let at = dir.join("map");
+    map::locked(&at, Start::New, |_| Ok(())).unwrap();
+    std::thread::scope(|s| {
+        for n in 0..8u8 {
+            let at = &at;
+            s.spawn(move || {
+                for m in 0..8u8 {
+                    map::locked(at, Start::Existing, |map| {
+                        map.stand_in(&Value::Mac([0x0a, 0x1b, 0x2c, 0x3d, n, m]))
+                    })
+                    .unwrap();
+                }
+            });
+        }
+    });
+    let text = std::fs::read_to_string(&at).unwrap();
+    assert_eq!(text.lines().count(), 1 + 64);
+    let stand_ins: HashSet<&str> = text.lines().filter_map(|l| l.split('\t').nth(2)).collect();
+    assert_eq!(stand_ins.len(), 64);
 }

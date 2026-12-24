@@ -11,4 +11,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- *(text-tidy)* check refuses a tracked value that is no stand-in; mask puts the stand-ins in
+- *(text-tidy)* check refuses a tracked value that is no stand-in; mask puts the stand-ins in; exceptions by path, kind and count; the map under one lock, for gather and the capture steps to call
