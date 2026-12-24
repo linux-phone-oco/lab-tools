@@ -44,6 +44,10 @@ const COMMONS: &[(&str, &str)] = &[
         "qcom/modem-userland",
         include_str!("../../parts/qcom/modem-userland.toml"),
     ),
+    (
+        "stays-as-built",
+        include_str!("../../parts/stays-as-built.toml"),
+    ),
 ];
 
 /// The sums the manifest declares for an image: a read counts only while they are still the image's.
