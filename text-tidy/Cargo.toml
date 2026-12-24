@@ -24,3 +24,5 @@ cli = ["dep:argenv-resolve"]
 # the command line is declared once (argenv), not parsed by hand
 argenv-resolve = { version = "0.4", optional = true }
 regex = "1"
+# a public value is read from the file that declares it
+toml = "0.8"

@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+use crate::allow::Public;
 use crate::{find, luhn, mac_of, Kind, Value};
 
 #[derive(Clone, Default)]
@@ -221,15 +222,21 @@ impl StandIns {
     }
 
     /// The bytes with every value that is not harmless replaced, in the form it was written in; then every hardware
-    /// address already known written without separators, and every name. Kinds in `skip` are left as they are, and
-    /// so are all other bytes, text or not.
-    pub fn mask(&mut self, bytes: &[u8], skip: &HashSet<Kind>) -> Result<Vec<u8>, String> {
+    /// address already known written without separators, and every name. Kinds in `skip` and the values declared
+    /// public are left as they are, and so are all other bytes, text or not.
+    pub fn mask(
+        &mut self,
+        bytes: &[u8],
+        skip: &HashSet<Kind>,
+        public: &Public,
+    ) -> Result<Vec<u8>, String> {
         let text = latin1(bytes);
         let mut out = String::with_capacity(text.len());
         for line in text.split_inclusive('\n') {
             let mut at = 0;
             for f in find(line) {
-                if f.value.is_harmless() || skip.contains(&f.value.kind()) {
+                if f.value.is_harmless() || skip.contains(&f.value.kind()) || public.holds(&f.value)
+                {
                     continue;
                 }
                 let stand_in = self.stand_in(&f.value)?;
@@ -240,7 +247,7 @@ impl StandIns {
             out += &line[at..];
         }
         if !skip.contains(&Kind::Mac) {
-            out = self.bare_macs(&out);
+            out = self.bare_macs(&out, public);
         }
         if !skip.contains(&Kind::Name) {
             for (from, to) in &self.names {
@@ -252,7 +259,7 @@ impl StandIns {
     }
 
     /// Every run of exactly twelve hex digits that is a hardware address the map knows.
-    fn bare_macs(&self, text: &str) -> String {
+    fn bare_macs(&self, text: &str, public: &Public) -> String {
         let mut out = String::with_capacity(text.len());
         let mut word = String::new();
         let flush = |word: &mut String, out: &mut String| {
@@ -263,6 +270,7 @@ impl StandIns {
                     let b = n.to_be_bytes();
                     Value::Mac([b[2], b[3], b[4], b[5], b[6], b[7]])
                 })
+                .filter(|v| !public.holds(v))
                 .and_then(|v| self.of.get(&v));
             match known {
                 Some(stand_in) => *out += &in_form_of(word, stand_in),

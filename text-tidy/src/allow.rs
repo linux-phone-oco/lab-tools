@@ -1,10 +1,14 @@
-//! A repository's exceptions, by path, kind and count, never by value: `KIND COUNT PATH  # reason`, a line each.
-//! Exactly COUNT values of that kind in that file pass; one more or one fewer fails, so the list only says what
-//! is there.
+//! A repository's exceptions, never a value in them. Two forms, a line each, each with its reason:
+//!
+//! - `KIND COUNT PATH  # reason`: exactly COUNT values of that kind in that file pass; one more or one fewer fails,
+//!   so the list only says what is there.
+//! - `public KIND FILE KEY  # reason`: the value declared at KEY of the TOML file FILE is public. It passes
+//!   everywhere in the repository and is never masked; a file or key that is not there is an error.
 
 use std::collections::BTreeMap;
+use std::path::{Component, Path};
 
-use crate::Kind;
+use crate::{find, Kind, Value};
 
 /// The file read from a repository's root.
 pub const FILE: &str = "text-tidy-allow.txt";
@@ -12,20 +16,72 @@ pub const FILE: &str = "text-tidy-allow.txt";
 /// Path and kind to the count excused.
 pub type Exceptions = BTreeMap<(String, Kind), usize>;
 
-/// The exceptions a list holds. A line without a reason, a kind, a count or a path is refused by its number.
-pub fn parse(text: &str) -> Result<Exceptions, String> {
+/// Where a public value is declared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declared {
+    pub kind: Kind,
+    pub file: String,
+    pub key: String,
+    line: usize,
+}
+
+/// The values a repository declares public.
+#[derive(Debug, Default)]
+pub struct Public(Vec<Value>);
+
+impl Public {
+    /// A serial number is the same in either case.
+    pub fn holds(&self, value: &Value) -> bool {
+        self.0.iter().any(|v| match (v, value) {
+            (Value::Serial(a), Value::Serial(b)) => a.eq_ignore_ascii_case(b),
+            _ => v == value,
+        })
+    }
+}
+
+/// What a repository excuses.
+#[derive(Debug, Default)]
+pub struct Allow {
+    pub excused: Exceptions,
+    pub public: Public,
+}
+
+fn bad(line: usize, why: &str) -> String {
+    format!("{FILE}:{line}: {why}")
+}
+
+/// The exceptions and the declarations a list holds. A line without a reason or a part is refused by its number.
+pub fn parse(text: &str) -> Result<(Exceptions, Vec<Declared>), String> {
     let mut excused = Exceptions::new();
-    for (number, line) in text.lines().enumerate() {
+    let mut declared = Vec::new();
+    for (number, line) in (1..).zip(text.lines()) {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let bad = |why: &str| format!("{FILE}:{}: {why}", number + 1);
+        let bad = |why: &str| bad(number, why);
         let (entry, reason) = line.split_once("  #").ok_or_else(|| bad("no reason"))?;
         if reason.trim().is_empty() {
             return Err(bad("no reason"));
         }
-        let mut words = entry.trim().splitn(3, ' ');
+        let entry = entry.trim();
+        if let Some(rest) = entry.strip_prefix("public ") {
+            let words: Vec<&str> = rest.split_whitespace().collect();
+            let [kind, file, key] = words[..] else {
+                return Err(bad("not public KIND FILE KEY"));
+            };
+            let kind = Kind::of_word(kind)
+                .filter(|&k| k != Kind::Name)
+                .ok_or_else(|| bad("no such kind"))?;
+            declared.push(Declared {
+                kind,
+                file: file.into(),
+                key: key.into(),
+                line: number,
+            });
+            continue;
+        }
+        let mut words = entry.splitn(3, ' ');
         let (Some(kind), Some(count), Some(path)) = (words.next(), words.next(), words.next())
         else {
             return Err(bad("not KIND COUNT PATH"));
@@ -43,5 +99,55 @@ pub fn parse(text: &str) -> Result<Exceptions, String> {
             return Err(bad("this path and kind stand already"));
         }
     }
-    Ok(excused)
+    Ok((excused, declared))
+}
+
+/// The value at a declaration's file and key, in the repository at `root`.
+fn value_of(root: &Path, d: &Declared) -> Result<Value, String> {
+    let bad = |why: &str| bad(d.line, why);
+    let inside = Path::new(&d.file)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_)));
+    if !inside {
+        return Err(bad("the file is not a path inside the repository"));
+    }
+    let text = std::fs::read_to_string(root.join(&d.file))
+        .map_err(|e| bad(&format!("the declaring file: {e}")))?;
+    // the parser's message quotes the line it stopped at: it is not passed on
+    let table: toml::Table = text
+        .parse()
+        .map_err(|_| bad("the declaring file is not TOML"))?;
+    let mut keys = d.key.split('.');
+    let first = keys.next().and_then(|k| table.get(k));
+    let at = keys.fold(first, |at, k| at.and_then(|v| v.get(k)));
+    let said = at
+        .and_then(toml::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| bad("no text at that key"))?;
+    if d.kind == Kind::Serial {
+        return Ok(Value::Serial(said.into()));
+    }
+    find(said)
+        .into_iter()
+        .map(|f| f.value)
+        .find(|v| v.kind() == d.kind)
+        .ok_or_else(|| bad("what stands there is not of that kind"))
+}
+
+/// What the repository at `root` excuses; nothing when it has no list.
+pub fn load(root: &Path) -> Result<Allow, String> {
+    let text = match std::fs::read_to_string(root.join(FILE)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Allow::default()),
+        Err(e) => return Err(format!("{FILE}: {e}")),
+    };
+    let (excused, declared) = parse(&text)?;
+    let public = declared
+        .iter()
+        .map(|d| value_of(root, d))
+        .collect::<Result<_, _>>()?;
+    Ok(Allow {
+        excused,
+        public: Public(public),
+    })
 }

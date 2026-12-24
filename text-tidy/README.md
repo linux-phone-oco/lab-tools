@@ -24,6 +24,14 @@ it cannot rewrite (a UTF-16 file, a file holding NUL bytes, a link, a file's nam
 Exactly COUNT values of that kind in that file pass; one more or one fewer fails. `mask` leaves them, and fails
 rather than guess when the count is off. KIND is the word `check` prints.
 
+A value that is public and already declared in the repository is named by where it stands, never written again:
+
+    public KIND FILE KEY  # reason
+
+for example `public serial device.toml fastboot.serial`. `check` and `mask` read it from that TOML file, pass it in
+every file and never mask it; a file or key that is not there ends 2. A tool that masks text itself takes the same
+from `allow::load(root)?.public`.
+
 ## What it takes as harmless
 
 The documentation ranges (RFC 7042, 5737, 3849), the benchmarking range (RFC 2544), the stand-ins, QEMU's and
