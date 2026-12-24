@@ -3,7 +3,7 @@ name = "lpoco-lease-petter"
 # released on its own (release-plz.toml): tagged only when its files change, so a pinned binary's hash moves only then
 version = "0.2.0"
 edition = "2021"
-description = "lpoco-lease-petter: pet the hardware watchdog while the boot's window is open or a lease the host renews is ahead; else, or at the hard limit, restart the phone"
+description = "lpoco-lease-petter: pet the hardware watchdog while the boot's window is open or a lease the host renews is ahead; else, or at the hard limit where the line has one, restart the phone"
 license = "0BSD"
 publish = false
 

@@ -192,6 +192,12 @@ fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
             renew: renew_until(14),
             ..scenario("taken-late")
         },
+        // a default boot's line: no hard limit, and the fall back carries the word, from the emptied ramdisk after
+        // the hand-over
+        Scenario {
+            args: Some("--window 8 --hard-limit none --lease-ahead 4 --beat 1 --lease /run/lease-petter/lease --watchdog /dev/watchdog0 --watchdog-driver stand_in_wdt --root /mm --fall-back bootloader"),
+            ..scenario("by-the-word")
+        },
     ];
     let seen: Vec<Seen> = std::thread::scope(|s| {
         let runs: Vec<_> = scenarios
@@ -213,7 +219,7 @@ fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
             sc.name, seen.console
         );
     }
-    let [no_lease, quiet, forever, too_far, never_entered, long_install, refused, no_watchdog, unnamed_lease, unnamed_watchdog, unnamed_driver, another_driver, cannot_say, swapped, no_driver, as_surya, renewed_unguarded, taken_late] =
+    let [no_lease, quiet, forever, too_far, never_entered, long_install, refused, no_watchdog, unnamed_lease, unnamed_watchdog, unnamed_driver, another_driver, cannot_say, swapped, no_driver, as_surya, renewed_unguarded, taken_late, by_the_word] =
         &seen[..]
     else {
         unreachable!()
@@ -327,6 +333,23 @@ fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
         "surya-shape: {at} {why}, {} pets\n{}",
         as_surya.pets,
         as_surya.console
+    );
+
+    // the kernel says which word it was restarted with (kernel/reboot.c, `reboot: Restarting system with command`)
+    let (at, why) = by_the_word.fell_back();
+    assert!(
+        (WINDOW..=WINDOW + 1).contains(&at)
+            && why.contains("no lease was taken")
+            && by_the_word.console.contains("ROOT-UP")
+            && by_the_word
+                .console
+                .contains("lpoco-lease-petter: entered the root")
+            && by_the_word
+                .console
+                .contains("Restarting system with command 'bootloader'")
+            && !by_the_word.console.contains("sysrq: Resetting"),
+        "by-the-word: {at} {why}\n{}",
+        by_the_word.console
     );
 
     // a petter that holds its watchdog never writes the word

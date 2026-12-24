@@ -6,7 +6,7 @@
 //! kernel log is open, no read without a bound.
 
 use crate::klog::{record, Guarding, Stated};
-use crate::{watchdog, Guard};
+use crate::{watchdog, FallBack, Guard};
 use std::ffi::CString;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -150,7 +150,14 @@ impl Phone {
     /// there a 'reboot -f' never ended, its device shutdown hanging in the IPA driver (google-walleye-lab's
     /// research walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa). Then reboot(2). Returning means
     /// neither restarted it: the caller ends, the watchdog is no longer petted and bites.
-    pub fn fall_back(&mut self) {
+    ///
+    /// For the bootloader the order is the other way round, since only reboot(2) carries the word: sysrq s, then
+    /// RESTART2 with `bootloader`, which shuts the devices down and may hang there; a thread restarts plainly by
+    /// sysrq b if it has not come in [`SHUTDOWN_S`], and the unpetted watchdog bites as well. Either may lose the word.
+    pub fn fall_back(&mut self, way: FallBack) {
+        if way == FallBack::Bootloader {
+            self.restart_by_the_word();
+        }
         if let Some(trigger) = &mut self.sysrq_trigger {
             let _ = trigger.write_all(b"s");
             std::thread::sleep(std::time::Duration::from_secs(1));
@@ -161,7 +168,61 @@ impl Phone {
         // SAFETY: reboot(RB_AUTOBOOT) takes no pointers.
         unsafe { libc::reboot(libc::RB_AUTOBOOT) };
     }
+
+    /// Returns only when the word could not be tried, or RESTART2 came back.
+    fn restart_by_the_word(&mut self) {
+        if let Some(trigger) = &mut self.sysrq_trigger {
+            let _ = trigger.write_all(b"s");
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        // the shutdown is not started without the sysrq b behind it: unguarded, nothing else would end a hung one.
+        // With no trigger at all there is no plain restart without a shutdown either, so the word is tried
+        if let Some(trigger) = &self.sysrq_trigger {
+            let mut kernel_log = self
+                .kernel_log
+                .as_ref()
+                .and_then(|log| log.try_clone().ok());
+            let armed = trigger.try_clone().and_then(|mut trigger| {
+                std::thread::Builder::new().spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(SHUTDOWN_S));
+                    log(
+                        &mut kernel_log,
+                        "the device shutdown has not ended: sysrq b, without the word",
+                    );
+                    let _ = trigger.write_all(b"b");
+                })
+            });
+            if let Err(e) = armed {
+                self.say(&format!(
+                    "no sysrq b behind a restart by the word: {e}; restarting plainly"
+                ));
+                return;
+            }
+        }
+        self.say("restarting by the word bootloader");
+        // SAFETY: reboot(2) with RESTART2 reads the NUL-terminated string, which is static.
+        unsafe {
+            libc::syscall(
+                libc::SYS_reboot,
+                libc::LINUX_REBOOT_MAGIC1,
+                libc::LINUX_REBOOT_MAGIC2,
+                libc::LINUX_REBOOT_CMD_RESTART2,
+                WORD.as_ptr(),
+            );
+        }
+        let why = std::io::Error::last_os_error();
+        self.say(&format!(
+            "the restart by the word came back: {why}; restarting plainly"
+        ));
+    }
 }
+
+/// Seconds the device shutdown of a restart by the word may take: short of the watchdog's own bite (qcom_wdt's 30 s),
+/// which comes without a line in the log.
+const SHUTDOWN_S: u64 = 20;
+/// The word a phone's bootloader is asked to stop in fastboot for; that walleye's or surya's stops for it from this
+/// program is not shown.
+const WORD: &std::ffi::CStr = c"bootloader";
 
 /// One record on the kernel log; on stderr, without the priority, only when there is no kernel log, and never
 /// minding whether stderr took it.
