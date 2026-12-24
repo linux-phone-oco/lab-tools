@@ -113,9 +113,11 @@ pub fn read(image: &[u8]) -> Result<Option<Footer>, String> {
     }
     let rollback_index = be64(meta, 112)?;
     let release = slice(meta, 128, 48)?;
+    // swap writes it into the image it makes: read as written or not at all
     let release =
-        String::from_utf8_lossy(&release[..release.iter().position(|&b| b == 0).unwrap_or(48)])
-            .into_owned();
+        std::str::from_utf8(&release[..release.iter().position(|&b| b == 0).unwrap_or(48)])
+            .map_err(|_| "the release string is not UTF-8".to_string())?
+            .to_string();
     if auth != 0 {
         return Err("the control's vbmeta has an authentication block: swap rebuilds only algorithm NONE footers".into());
     }
@@ -310,4 +312,34 @@ pub fn add_footer(image: &[u8], partition_size: usize, f: &Footer) -> Result<Vec
     out.extend((blob.len() as u64).to_be_bytes());
     out.resize(partition_size, 0);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_string_that_is_no_text_is_refused_never_carried_over_changed() {
+        let footer = Footer {
+            original: 4096,
+            partition: "boot".into(),
+            salt: vec![1; 32],
+            hash_algorithm: "sha256".into(),
+            rollback_index: 0,
+            do_not_use_ab: false,
+            props: vec![],
+            held: vec![],
+            described: 0,
+            release: "a release".into(),
+        };
+        let mut image = add_footer(&vec![7u8; 4096], 65536, &footer).unwrap();
+        assert_eq!(read(&image).unwrap().unwrap().release, "a release");
+        let at = image
+            .windows(footer.release.len())
+            .position(|w| w == footer.release.as_bytes())
+            .unwrap();
+        image[at] = 0x80;
+        let why = read(&image).expect_err("0x80 is no UTF-8");
+        assert!(why.contains("release string"), "{why}");
+    }
 }

@@ -60,7 +60,10 @@ pub(super) fn land_pin(st: &State, pinned: &str, newest: &str) -> Result<(), Str
             .output()
             .map_err(|e| format!("cannot run git: {e}"))?;
         if o.status.success() {
-            Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+            // a path and an address handed on to the next git command
+            let said = String::from_utf8(o.stdout)
+                .map_err(|_| format!("git {}: its output is not text (UTF-8)", args.join(" ")))?;
+            Ok(said.trim().to_string())
         } else {
             Err(format!(
                 "git {}: {}",

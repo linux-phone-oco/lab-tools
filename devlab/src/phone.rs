@@ -73,16 +73,49 @@ impl Output {
         Ok((self.ok, self.bytes))
     }
 
-    /// For a caller that reads words and lines from the output. What came through a tty has every carriage
-    /// return dropped, as it always had: a reader of lines is not handed a stray one.
-    fn into_text(self) -> (bool, String) {
-        let text = String::from_utf8_lossy(&self.bytes);
-        let text = match self.through_a_tty {
-            true => text.replace('\r', ""),
-            false => text.into_owned(),
+    /// For a caller that stores, compares or passes on the words: the text `script` wrote, or an error that
+    /// names it.
+    fn into_text(self, script: &str) -> Result<(bool, String)> {
+        let text = String::from_utf8(self.bytes)
+            .ok()
+            .filter(|_| self.as_written);
+        let Some(text) = text else {
+            bail!(
+                "`{}` ran on the phone and {}, but its output is not text (UTF-8, over telnet with no telnet command in it), so it is not read as words; `lpoco-lab phone sh|root` over ssh or adb passes it on byte for byte",
+                first_line(script),
+                if self.ok { "succeeded" } else { "failed" }
+            );
         };
-        (self.ok, text)
+        Ok((self.ok, of_lines(text, self.through_a_tty)))
     }
+
+    /// For a caller that only shows the output to a person, searches it for a text of our own, or reads nothing
+    /// but the status: a byte that is no text shows as U+FFFD, and every valid one stays as it is.
+    fn into_shown(self) -> (bool, String) {
+        let text = String::from_utf8_lossy(&self.bytes).into_owned();
+        (self.ok, of_lines(text, self.through_a_tty))
+    }
+}
+
+/// What came through a tty has every carriage return dropped, as it always had: a reader of lines is not handed
+/// a stray one.
+fn of_lines(text: String, through_a_tty: bool) -> String {
+    match through_a_tty {
+        true => text.replace('\r', ""),
+        false => text,
+    }
+}
+
+/// A script as an error names it: its first line, cut short.
+fn first_line(script: &str) -> String {
+    script
+        .trim_start()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(80)
+        .collect()
 }
 
 /// How ssh proves who the lab is: the phone user's password (through sshpass) or a private key file.
@@ -281,9 +314,14 @@ impl Phone {
         }
     }
 
-    /// As the user: (succeeded, standard output as text).
+    /// As the user: (succeeded, standard output as text). Output that is not text is an error.
     pub fn sh(&self, script: &str) -> Result<(bool, String)> {
-        Ok(self.output(script, Shell::User)?.into_text())
+        self.output(script, Shell::User)?.into_text(script)
+    }
+
+    /// As `sh`, where the output is only shown to a person or only the status is read.
+    pub fn sh_shown(&self, script: &str) -> Result<(bool, String)> {
+        Ok(self.output(script, Shell::User)?.into_shown())
     }
 
     /// As the user: (succeeded, standard output as the bytes the script wrote).
@@ -292,9 +330,14 @@ impl Phone {
     }
 
     /// As root: (succeeded, standard output as text). ssh asks sudo with the password; a shell with no login
-    /// (telnet, adb) is the phone's own and runs the script as it is.
+    /// (telnet, adb) is the phone's own and runs the script as it is. Output that is not text is an error.
     pub fn root(&self, script: &str) -> Result<(bool, String)> {
-        Ok(self.output(script, Shell::Root)?.into_text())
+        self.output(script, Shell::Root)?.into_text(script)
+    }
+
+    /// As `root`, where the output is only shown to a person or only the status is read.
+    pub fn root_shown(&self, script: &str) -> Result<(bool, String)> {
+        Ok(self.output(script, Shell::Root)?.into_shown())
     }
 
     /// As root: (succeeded, standard output as the bytes the script wrote).
@@ -699,7 +742,7 @@ pub fn reboot(device: &Device, phone: &Phone) -> Result<Phone> {
     let before = phone
         .boot_id()
         .context("reading the boot id before rebooting")?;
-    phone.root("systemd-run --on-active=2 systemctl reboot >/dev/null\n")?;
+    phone.root_shown("systemd-run --on-active=2 systemctl reboot >/dev/null\n")?;
     std::thread::sleep(std::time::Duration::from_secs(20));
     for _ in 0..90 {
         if let Ok(p) = Phone::find(device) {
@@ -817,7 +860,32 @@ mod telnet_review_tests {
     fn a_reader_of_lines_gets_no_carriage_return_from_a_tty_as_before() {
         // the phone's own \r\n comes as \r\r\n through a tty: read as text it is the line alone
         let answer = telnet_answer(b"B1\r\nhi\r\r\na\rb\r\nE1-0\r\n", "B1", "E1-").unwrap();
-        assert_eq!(answer.into_text(), (true, "hi\nab\n".to_string()));
+        assert_eq!(answer.into_shown(), (true, "hi\nab\n".to_string()));
+    }
+
+    #[test]
+    fn output_read_as_words_is_the_text_the_script_wrote_or_an_error_naming_the_script() {
+        let answer = |bytes: &[u8]| Output {
+            ok: true,
+            bytes: bytes.to_vec(),
+            as_written: true,
+            through_a_tty: false,
+        };
+        let read = answer(b"7.1.0\n").into_text("uname -r\n").unwrap();
+        assert_eq!(read, (true, "7.1.0\n".to_string()));
+        let why = answer(b"7.1\x80\n")
+            .into_text("uname -r\nrest\n")
+            .expect_err("not text")
+            .to_string();
+        assert!(
+            why.contains("`uname -r`") && why.contains("not text") && why.contains("succeeded"),
+            "{why}"
+        );
+        assert_eq!(
+            answer(b"7.1\x80\n").into_shown(),
+            (true, "7.1\u{fffd}\n".to_string()),
+            "a person is shown what there is"
+        );
     }
 
     #[test]

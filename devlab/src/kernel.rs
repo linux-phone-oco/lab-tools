@@ -116,7 +116,9 @@ fn run(cmd: &mut Command) -> Result<String> {
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    // its lines name files and releases: a changed name would be another file
+    String::from_utf8(out.stdout)
+        .map_err(|_| anyhow::anyhow!("{cmd:?}: its output is not text (UTF-8)"))
 }
 
 /// A fixed shell pipeline, its paths as arguments ($1, $2...), never spliced into the script.
@@ -244,7 +246,7 @@ pub fn install(
              echo \"installed: pmos-{name}+1-0.conf (one try), kernel {release}, $(find /lib/modules/{release} -name '*.ko*' | wc -l) modules\"\n",
             entry = entry(name, dtbname, &format!("$options{}{extra}", if extra.is_empty() { "" } else { " " }), &release)
         );
-        let (ok, out) = phone.root(&script)?;
+        let (ok, out) = phone.root_shown(&script)?;
         eprint!("{out}");
         if !ok {
             bail!("installing on the phone failed");
@@ -291,7 +293,7 @@ pub fn with_dtb(phone: &Phone, name: &str, dtb: &Path) -> Result<String> {
         bail!("{file:?}: a device tree is a .dtb, its name letters, digits, - _ and .");
     }
     phone.put(dtb.to_str().context("path")?, "/tmp/te-dtb")?;
-    let (ok, out) = phone.root(&with_dtb_script(name, file))?;
+    let (ok, out) = phone.root_shown(&with_dtb_script(name, file))?;
     eprint!("{out}");
     if !ok {
         bail!("setting up the device-tree try failed");
@@ -354,7 +356,7 @@ pub fn with_cmdline(phone: &Phone, name: &str, args: &str) -> Result<String> {
     let put = phone.put(local.to_str().context("path")?, "/tmp/te-cmdline");
     let _ = std::fs::remove_file(&local);
     put?;
-    let (ok, out) = phone.root(&with_cmdline_script(name))?;
+    let (ok, out) = phone.root_shown(&with_cmdline_script(name))?;
     eprint!("{out}");
     if !ok {
         bail!("setting up the command-line try failed");
@@ -366,7 +368,7 @@ pub fn try_once(phone: &Phone, name: &str) -> Result<()> {
     if !valid_name(name) {
         bail!("{}", name_refusal(name));
     }
-    let (ok, out) = phone.root(&format!(
+    let (ok, out) = phone.root_shown(&format!(
         "set -e\nls /boot/loader/entries/ | grep -q '^pmos-{name}+[1-9]' || {{ echo 'pmos-{name} has no try left: install it again' >&2; exit 1; }}\n\
          rm -f /boot/test-boot.log /boot/test-boot.dmesg /boot/test-boot.stage\nsync; systemd-run --on-active=2 systemctl reboot >/dev/null\necho 'trying pmos-{name} once'\n"
     ))?;
@@ -420,7 +422,7 @@ pub fn keep(phone: &Phone, name: &str) -> Result<()> {
     if !valid_name(name) {
         bail!("{}", name_refusal(name));
     }
-    let (ok, out) = phone.root(&keep_script(name))?;
+    let (ok, out) = phone.root_shown(&keep_script(name))?;
     eprint!("{out}");
     if !ok {
         bail!("keeping pmos-{name} failed");
@@ -432,7 +434,7 @@ pub fn unkeep(phone: &Phone, name: &str) -> Result<()> {
     if !valid_name(name) {
         bail!("{}", name_refusal(name));
     }
-    let (ok, out) = phone.root(&unkeep_script(name))?;
+    let (ok, out) = phone.root_shown(&unkeep_script(name))?;
     eprint!("{out}");
     if !ok {
         bail!("unkeeping pmos-{name} failed");
@@ -441,7 +443,7 @@ pub fn unkeep(phone: &Phone, name: &str) -> Result<()> {
 }
 
 pub fn log(phone: &Phone) -> Result<()> {
-    let (_, out) = phone.root("for f in /boot/test-boot.log /boot/test-boot.dmesg /boot/test-boot.stage; do [ -f $f ] && { echo \"== $f\"; tail -60 $f; }; done; true\n")?;
+    let (_, out) = phone.root_shown("for f in /boot/test-boot.log /boot/test-boot.dmesg /boot/test-boot.stage; do [ -f $f ] && { echo \"== $f\"; tail -60 $f; }; done; true\n")?;
     print!("{out}");
     Ok(())
 }
@@ -450,7 +452,7 @@ pub fn remove(phone: &Phone, name: &str) -> Result<()> {
     if !valid_name(name) {
         bail!("{}", name_refusal(name));
     }
-    let (ok, out) = phone.root(&remove_script(name))?;
+    let (ok, out) = phone.root_shown(&remove_script(name))?;
     eprint!("{out}");
     if !ok {
         bail!("removing failed");
@@ -496,6 +498,14 @@ fn tempdir() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listing_that_is_not_text_is_an_error_naming_the_command() {
+        let why = run(Command::new("printf").arg("lib/\\200\\n"))
+            .expect_err("0x80 is no UTF-8")
+            .to_string();
+        assert!(why.contains("printf") && why.contains("not text"), "{why}");
+    }
 
     #[test]
     fn a_kept_kernel_is_blessed_once_and_falls_back_after_three_bad_boots() {

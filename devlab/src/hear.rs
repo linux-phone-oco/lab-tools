@@ -137,7 +137,7 @@ pub fn hear(device: &Device, phone: &Phone) -> Result<Vec<Check>> {
                 device.hear.volume()
             );
             record(&mic, &heard_file, SECONDS + 2.5, || {
-                let (ok, out) = phone.sh(&play)?;
+                let (ok, out) = phone.sh_shown(&play)?;
                 if !ok {
                     bail!("the phone could not play the tone: {}", out.trim());
                 }

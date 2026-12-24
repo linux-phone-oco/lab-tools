@@ -225,22 +225,21 @@ impl Tracing {
             .filter(|l| l.contains("irq_handler_entry"))
             .count();
         let dmesg = match Command::new("dmesg").output() {
-            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
+            Ok(o) if o.status.success() => o.stdout,
             Ok(o) => {
                 problems.push(format!("dmesg failed: {}", o.status));
-                String::new()
+                Vec::new()
             }
             Err(e) => {
                 problems.push(format!("dmesg not run: {e}"));
-                String::new()
+                Vec::new()
             }
         };
-        let lines: Vec<&str> = dmesg.lines().collect();
-        let tail = lines[lines.len().saturating_sub(DMESG_LINES)..].join("\n");
         let trace_file = self.out.join("cycle.trace");
         let dmesg_file = self.out.join("cycle.dmesg");
-        for (file, text) in [(&trace_file, trace), (&dmesg_file, format!("{tail}\n"))] {
-            if let Err(e) = std::fs::write(file, text) {
+        let tail = last_lines(&dmesg, DMESG_LINES);
+        for (file, said) in [(&trace_file, trace.into_bytes()), (&dmesg_file, tail)] {
+            if let Err(e) = std::fs::write(file, said) {
                 problems.push(format!("{}: {e}", file.display()));
             }
         }
@@ -270,5 +269,26 @@ impl Drop for Tracing {
     fn drop(&mut self) {
         // a cycle that leaves early still switches the sites off
         let _ = self.put_back();
+    }
+}
+
+/// The last `count` lines of what was said, as the bytes they are (the file is evidence), ending with a newline.
+fn last_lines(said: &[u8], count: usize) -> Vec<u8> {
+    let lines: Vec<&[u8]> = said.split_inclusive(|&b| b == b'\n').collect();
+    let mut tail = lines[lines.len().saturating_sub(count)..].concat();
+    if !tail.ends_with(b"\n") {
+        tail.push(b'\n');
+    }
+    tail
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_kept_kernel_log_is_its_last_lines_byte_for_byte() {
+        assert_eq!(last_lines(b"old\n\x80 one\ntwo", 2), b"\x80 one\ntwo\n");
+        assert_eq!(last_lines(b"", 2), b"\n");
     }
 }

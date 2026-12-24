@@ -218,6 +218,21 @@ fn a_revision_without_a_manifest_or_with_one_that_does_not_parse_is_refused() {
         text(&o.stderr)
     );
 
+    // a byte that is no UTF-8, in a comment: read with it changed, the declaration would have parsed
+    let dir = repo("bytes");
+    let mut declared = b"# \x80\n".to_vec();
+    declared.extend(fs::read(dir.join("device.toml")).unwrap());
+    fs::write(dir.join("device.toml"), declared).unwrap();
+    git(&dir, &["commit", "-q", "-am", "bytes"]);
+    device(&dir, "console=ttyMSM0 a=1", "console=ttyMSM0 b=1", B);
+    let o = since(&dir, "HEAD");
+    assert!(!o.status.success());
+    assert!(
+        text(&o.stderr).contains("device.toml at HEAD: git show: its output is not text"),
+        "{}",
+        text(&o.stderr)
+    );
+
     let dir = repo("garbled");
     fs::write(dir.join("device.toml"), "[images.x\nnot toml").unwrap();
     git(&dir, &["commit", "-q", "-am", "garbled"]);

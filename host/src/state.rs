@@ -144,7 +144,7 @@ fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
     let Some(dir) = p.parent() else {
         return Ok((file()?, None));
     };
-    let git = |args: &[&str]| -> Result<String, String> {
+    let git = |args: &[&str]| -> Result<Vec<u8>, String> {
         let o = Proc::new("git")
             .arg("-C")
             .arg(dir)
@@ -163,12 +163,17 @@ fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
             .output()
             .map_err(|e| e.to_string())?;
         if o.status.success() {
-            Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+            Ok(o.stdout)
         } else {
             Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
         }
     };
-    let top = match git(&["rev-parse", "--show-toplevel"]) {
+    // what git answers with, the declaration itself among it: taken as written or not at all
+    let not_text = |what: &str| format!("{what}: not text (UTF-8)");
+    let words = |args: &[&str]| -> Result<String, String> {
+        String::from_utf8(git(args)?).map_err(|_| not_text(&format!("git {}", args.join(" "))))
+    };
+    let top = match words(&["rev-parse", "--show-toplevel"]) {
         Ok(t) if !t.trim().is_empty() => PathBuf::from(t.trim()),
         Ok(_) => return Ok((file()?, None)),
         Err(e) if e.contains("not a git repository") => return Ok((file()?, None)),
@@ -189,11 +194,14 @@ fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
     if git(&["rev-parse", "--verify", "--quiet", "origin/main"]).is_err() {
         return lie(&format!("no origin/main{stale}"));
     }
-    let Ok(text) = git(&["show", &format!("origin/main:{}", rel.display())]) else {
+    let Ok(shown) = git(&["show", &format!("origin/main:{}", rel.display())]) else {
         return lie(&format!("not in origin/main{stale}"));
     };
-    let sha = git(&["rev-parse", "--short", "origin/main"]).unwrap_or_default();
-    let behind = match git(&["rev-list", "--count", "HEAD..origin/main"]) {
+    // main's own copy that is no text is an error: the file as it lies is no stand-in for it
+    let text = String::from_utf8(shown)
+        .map_err(|_| not_text(&format!("{} at origin/main", p.display())))?;
+    let sha = words(&["rev-parse", "--short", "origin/main"]).unwrap_or_default();
+    let behind = match words(&["rev-list", "--count", "HEAD..origin/main"]) {
         Ok(n) if !n.trim().is_empty() => n.trim().to_string(),
         _ => "unknown".to_string(),
     };
@@ -213,7 +221,41 @@ fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::default_lab;
+    use super::{declared_text, default_lab};
+
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}: {o:?}");
+    }
+
+    #[test]
+    fn a_declaration_at_origin_main_that_is_not_text_is_an_error_never_the_file_as_it_lies() {
+        let dir = std::env::temp_dir().join(format!("lpoco-host-bytes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        let file = dir.join("device.toml");
+        std::fs::write(&file, b"# a byte that is no UTF-8: \x80\n").unwrap();
+        git(&dir, &["add", "device.toml"]);
+        git(&dir, &["commit", "-qm", "declaration"]);
+        // origin is the clone itself: its main is what was just committed
+        git(&dir, &["remote", "add", "origin", "."]);
+        git(&dir, &["fetch", "-q", "origin"]);
+        std::fs::write(&file, "# the file as it lies is text\n").unwrap();
+        let read = declared_text(&file);
+        let _ = std::fs::remove_dir_all(&dir);
+        let why = read.expect_err("main's copy is not text");
+        assert!(
+            why.contains("origin/main") && why.contains("not text"),
+            "{why}"
+        );
+    }
 
     /// The lab-machine clone lives under grenudi (grenudi/lab-machine #259): the default lab.toml is there.
     #[test]

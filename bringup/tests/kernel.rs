@@ -159,6 +159,20 @@ fn text(o: &Output) -> String {
     )
 }
 
+/// The report names what gets pinned: one with a byte that is no UTF-8 (0x80) is refused, never read changed.
+#[test]
+fn an_assemble_report_that_is_not_text_is_refused_by_name() {
+    let mut l = lab("bytes", "FROMLIST(one): a series");
+    l.rhizoid = script(
+        &l.dir,
+        "rhizoid-bytes",
+        "printf '{\"tag\":\"int/\\200\"}\\n'",
+    );
+    let o = assemble(&l);
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("report is not text"), "{}", text(&o));
+}
+
 #[test]
 fn a_clean_list_calls_rhizoid_assemble() {
     let l = lab("clean", "FROMLIST(one): a series");

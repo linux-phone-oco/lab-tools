@@ -130,7 +130,7 @@ pub fn trouble_lines(dmesg: &str) -> Vec<&str> {
 /// lockup (bring-up step dmesg-clean).
 pub fn dmesg_clean() -> Step {
     Step::new(Kind::Check, "dmesg shows no oops, BUG or panic", || {
-        let log = crate::phone().root("dmesg")?;
+        let log = crate::phone().kernel_log()?;
         let bad = trouble_lines(&log);
         if bad.is_empty() {
             Ok(())
@@ -178,7 +178,7 @@ pub fn read_dmesg(text: &str) -> Step {
         if text.trim().is_empty() {
             return Err("not a dmesg text: it is empty".into());
         }
-        let log = crate::phone().root("dmesg")?;
+        let log = crate::phone().kernel_log()?;
         if log.contains(&text) {
             Ok(())
         } else {

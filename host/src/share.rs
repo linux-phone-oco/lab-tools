@@ -317,12 +317,14 @@ pub fn uplink(route: &str) -> Option<String> {
     w.get(i + 1).map(|s| s.to_string())
 }
 
-fn output(cmd: &str, args: &[&str]) -> String {
-    std::process::Command::new(cmd)
+/// What the command printed: its words name the interfaces of the unit that is started.
+fn output(cmd: &str, args: &[&str]) -> Result<String, String> {
+    let o = std::process::Command::new(cmd)
         .args(args)
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
+        .map_err(|e| format!("cannot run {cmd}: {e}"))?;
+    String::from_utf8(o.stdout)
+        .map_err(|_| format!("{cmd} {}: its output is not text (UTF-8)", args.join(" ")))
 }
 
 fn sysctl_run(args: &[&str]) -> Result<(), String> {
@@ -345,12 +347,18 @@ pub fn probe(codename: &str, phone_addr: Option<&str>, fs_root: &str) -> Measure
     let Some(addr) = phone_addr else {
         return Measured::NotMeasured(format!("{codename} declares no [connection] address"));
     };
-    let Some((usb, _)) = on_subnet(&output("ip", &["-o", "-4", "addr"]), addr) else {
+    let asked = output("ip", &["-o", "-4", "addr"])
+        .and_then(|a| Ok((a, output("ip", &["route", "show", "default"])?)));
+    let (addresses, routes) = match asked {
+        Ok(said) => said,
+        Err(why) => return Measured::NotMeasured(format!("{codename}: {why}")),
+    };
+    let Some((usb, _)) = on_subnet(&addresses, addr) else {
         return Measured::NotMeasured(format!(
             "{codename}: this host has no interface on {addr}'s subnet (the phone is not attached)"
         ));
     };
-    let Some(up) = uplink(&output("ip", &["route", "show", "default"])) else {
+    let Some(up) = uplink(&routes) else {
         return Measured::NotMeasured("this host has no default route to share".into());
     };
     let inst = format!("{usb}--{up}");
@@ -395,6 +403,13 @@ pub fn probe(codename: &str, phone_addr: Option<&str>, fs_root: &str) -> Measure
 #[cfg(test)]
 mod probe_tests {
     use super::*;
+
+    #[test]
+    fn words_of_this_host_that_are_not_text_are_an_error_naming_the_command() {
+        assert_eq!(output("printf", &["dev eth0"]), Ok("dev eth0".into()));
+        let why = output("printf", &["dev \\200"]).expect_err("0x80 is no UTF-8");
+        assert!(why.contains("printf") && why.contains("not text"), "{why}");
+    }
 
     #[test]
     fn the_lab_side_of_the_phones_subnet_is_found_by_the_declared_address() {

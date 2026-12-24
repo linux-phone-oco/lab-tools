@@ -197,7 +197,7 @@ impl Door {
         }
         let (_, verdict) = said(
             self.phone()?
-                .root("journalctl -t lpoco-health -o cat -n 1 --no-pager\n"),
+                .root_shown("journalctl -t lpoco-health -o cat -n 1 --no-pager\n"),
         )?;
         Ok(format!(
             "{}the phone says: {}",
@@ -296,7 +296,7 @@ impl Door {
     /// Which kernel runs, which boot entries there are, and whether a timed-out try left a log.
     #[tool]
     async fn kernel_status(&self) -> Result<String, String> {
-        let (_, out) = said(self.phone()?.root(
+        let (_, out) = said(self.phone()?.root_shown(
             "echo \"running: $(uname -r)\"; echo entries:; ls /boot/loader/entries/ | sed 's/^/  /'; \
              [ -f /boot/test-boot.log ] && echo 'a timed-out try left its log (lpoco-lab kernel log)'; true\n",
         ))?;

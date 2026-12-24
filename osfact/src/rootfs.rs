@@ -1385,6 +1385,12 @@ fn publish(sh: &Shell, req: &Request, first: &Path, second: &Path) -> Result<(),
     Ok(())
 }
 
+/// What a command printed, as words osfact records and compares: a byte that is no text is refused.
+fn printed(argv: &[String], stdout: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(stdout)
+        .map_err(|_| format!("{}: its output is not text (UTF-8)", argv.join(" ")))
+}
+
 /// Runs a command, or in a dry run prints it: the one place osfact starts a program.
 struct Shell {
     dry: bool,
@@ -1415,18 +1421,14 @@ impl Shell {
 
     /// Runs a command and gives what it printed (a dry run runs none and prints nothing).
     fn output(&self, argv: &[String], env: &[(&str, &str)]) -> Result<String, String> {
-        Ok(self
-            .ran(argv, env, false)?
-            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-            .unwrap_or_default())
+        self.ran(argv, env, false)?
+            .map_or(Ok(String::new()), |out| printed(argv, out.stdout))
     }
 
     /// `output` of a command whose failure is explained in what it prints as well as in its errors: both are said.
     fn listing(&self, argv: &[String], env: &[(&str, &str)]) -> Result<String, String> {
-        Ok(self
-            .ran(argv, env, true)?
-            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-            .unwrap_or_default())
+        self.ran(argv, env, true)?
+            .map_or(Ok(String::new()), |out| printed(argv, out.stdout))
     }
 
     /// Runs a command and gives all it said, on both streams: for one whose ending does not say whether it did.
@@ -1510,6 +1512,16 @@ mod tests {
     use crate::package_file::PackageName;
     use image_set::digest::Sha256Word;
     use std::process::Command;
+
+    #[test]
+    fn words_a_command_printed_that_are_not_text_are_an_error_naming_it() {
+        let sh = Shell { dry: false };
+        let argv = ["printf", "Package: \\200\\n"].map(String::from);
+        for said in [sh.output(&argv, &[]), sh.listing(&argv, &[])] {
+            let why = said.expect_err("0x80 is no UTF-8");
+            assert!(why.contains("printf") && why.contains("not text"), "{why}");
+        }
+    }
 
     #[test]
     fn a_source_a_step_of_which_fails_is_removed_with_the_key_made_for_it() {

@@ -124,13 +124,15 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
     match verb {
         Verb::Info => {
             let bytes = read(&need(Contract::IMAGE.get_from(r), "an image (IMG)")?)?;
-            print!("{}", image::read(&bytes)?.info());
+            print!("{}", image::read(&bytes)?.info()?);
             Ok(0)
         }
         Verb::Unpack => {
             let bytes = read(&need(Contract::IMAGE.get_from(r), "an image (IMG)")?)?;
             let out = need(Contract::OUT.get_from(r), "--out DIR")?;
             let img = image::read(&bytes)?;
+            // said before anything is written: a header that cannot be said leaves no half folder
+            let facts = img.info()?;
             fs::create_dir_all(&out).map_err(|e| format!("cannot make {out}: {e}"))?;
             let put = |name: &str, data: &[u8]| {
                 fs::write(Path::new(&out).join(name), data)
@@ -144,7 +146,7 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
             if let Some(dtb) = img.dtb() {
                 put("appended.dtb", dtb)?;
             }
-            put("boot.toml", img.info().as_bytes())?;
+            put("boot.toml", facts.as_bytes())?;
             Ok(0)
         }
         Verb::Pack => {
@@ -576,7 +578,9 @@ fn rebuild_changed_since(
             String::from_utf8_lossy(&shown.stderr).trim()
         ));
     }
-    let then = lpoco_manifest::Manifest::parse(&String::from_utf8_lossy(&shown.stdout))
+    let then = std::str::from_utf8(&shown.stdout)
+        .map_err(|_| "git show: its output is not text (UTF-8)".to_string())
+        .and_then(lpoco_manifest::Manifest::parse)
         .map_err(|e| format!("{file} at {rev}: {e}"))?;
     let changed = ensure::changed_since(&then, manifest);
     if changed.is_empty() {
