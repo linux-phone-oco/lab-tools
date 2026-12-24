@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.61.2...osfact-v0.62.0) - 2026-12-24
+
+### Added
+
+- *(bringup)* the cable's DHCP lease lasts as [boot.gadget] dhcp_lease says
+
+### Fixed
+
+- *(osfact)* a phone partition is mounted so that not one sector of it changes
+
 ## [0.61.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.61.1...osfact-v0.61.2) - 2026-12-24
 
 ### Fixed

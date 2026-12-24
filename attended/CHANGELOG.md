@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.56](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.55...lpoco-attended-v0.47.56) - 2026-12-24
+
+### Fixed
+
+- a real phone run held to the agents' CPUs goes on in a scope of its own in app.slice
+
+### Other
+
+- *(attended)* the golden runs say the same whether the test is held to the agents' CPUs or not
+
 ## [0.47.55](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.54...lpoco-attended-v0.47.55) - 2026-12-24
 
 ### Other

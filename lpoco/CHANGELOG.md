@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.10...lpoco-v0.65.11) - 2026-12-24
+
+### Added
+
+- *(health)* lpoco-health verdict exits by this start's latest report, so a check reads no words
+- *(health)* each report line says what its clock rests on: measured, by whom and when, or floor
+- *(lease-petter)* the petter restarts by its line however its petting process ends
+- *(bringup)* the cable's DHCP lease lasts as [boot.gadget] dhcp_lease says
+
+### Fixed
+
+- *(health)* reports carry no addresses
+- *(osfact)* a phone partition is mounted so that not one sector of it changes
+- *(devlab)* a boot of one phone waits on the lab machine's USB while another phone's keeper has it
+- a real phone run held to the agents' CPUs goes on in a scope of its own in app.slice
+
 ## [0.65.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.9...lpoco-v0.65.10) - 2026-12-24
 
 ### Other
