@@ -38,6 +38,8 @@ port, whatever was found; 64 a wrong line, and `--help`. `--wait` and `--listen-
   pass it.
 - Without `--restart`, the word over the port (the lab machine's "stay") is exit 5, not the verdict: an init enters a
   root on 0 alone, and goes to the bootloader on every other status.
+- Such an init passes `--for-entry`, with `--port` and `--word` and without `--restart`. Release 0.1.0 does not know
+  the flag and ends 64; without the flag it ends by its verdict after the word, 0 for a good root.
 - A read that hangs in the kernel is not ended by this program: it answers `unread` after its wait, and only the
   unpetted watchdog ends what stays stuck.
 - With `--port` and `--word` an answer of the word on the port ends the wait; the port says nothing but the line and

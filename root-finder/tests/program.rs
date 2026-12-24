@@ -10,6 +10,28 @@ use std::{fs, thread};
 
 const FINDER: &str = env!("CARGO_BIN_EXE_lpoco-root-finder");
 
+/// The longest a busy machine is waited for: to bring the program up, to answer, to run its restart.
+const BUSY: Duration = Duration::from_secs(120);
+
+/// `--listen-for` where the word is what ends the wait: well past [`BUSY`], so the port is still served when a busy
+/// machine gets to it.
+const UNTIL_THE_WORD_S: &str = "600";
+
+/// `--listen-for` where the wait ends by its time and one has to connect before that.
+const ONE_CONNECTS_WITHIN_S: &str = "30";
+
+/// A connection to the finder's port, as soon as it is served.
+fn connected(port: u16) -> TcpStream {
+    let until = Instant::now() + BUSY;
+    loop {
+        match TcpStream::connect(("127.0.0.1", port)) {
+            Ok(stream) => return stream,
+            Err(e) => assert!(Instant::now() < until, "no port: {e}"),
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[test]
 fn the_line_goes_over_the_port_and_the_word_ends_the_wait_with_a_restart() {
     let at = std::env::temp_dir().join(format!("lpoco-root-finder-run-{}", std::process::id()));
@@ -45,7 +67,13 @@ fn the_line_goes_over_the_port_and_the_word_ends_the_wait_with_a_restart() {
             "--wait",
             "0",
         ])
-        .args(["--word", "bootloader", "--listen-for", "60", "--port"])
+        .args([
+            "--word",
+            "bootloader",
+            "--listen-for",
+            UNTIL_THE_WORD_S,
+            "--port",
+        ])
         .arg(port.to_string())
         .arg("--sys")
         .arg(at.join("sys"))
@@ -57,14 +85,7 @@ fn the_line_goes_over_the_port_and_the_word_ends_the_wait_with_a_restart() {
         .unwrap();
 
     let read = |answer: &str| {
-        let until = Instant::now() + Duration::from_secs(20);
-        let mut stream = loop {
-            match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(stream) => break stream,
-                Err(e) => assert!(Instant::now() < until, "no port: {e}"),
-            }
-            thread::sleep(Duration::from_millis(100));
-        };
+        let mut stream = connected(port);
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).unwrap();
         writeln!(stream, "{answer}").unwrap();
@@ -78,7 +99,7 @@ fn the_line_goes_over_the_port_and_the_word_ends_the_wait_with_a_restart() {
     assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&said));
     assert!(!asked.exists(), "restarted without the word");
     assert_eq!(read("bootloader"), first);
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + BUSY;
     while !asked.exists() {
         assert!(Instant::now() < until, "no restart");
         thread::sleep(Duration::from_millis(100));
@@ -141,10 +162,11 @@ fn the_word_over_the_port_is_its_own_exit_status() {
         include_str!("fixtures/uevent-partition.txt"),
     )
     .unwrap();
-    for (answer, status) in [
-        (Some("bootloader"), 5),
-        (Some("not-the-word"), 1),
-        (None, 1),
+    for (answer, listen, status) in [
+        (Some("bootloader"), UNTIL_THE_WORD_S, 5),
+        (Some("not-the-word"), ONE_CONNECTS_WITHIN_S, 1),
+        // nobody to wait for
+        (None, "4", 1),
     ] {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
@@ -160,21 +182,14 @@ fn the_word_over_the_port_is_its_own_exit_status() {
                 "--wait",
                 "0",
             ])
-            .args(["--word", "bootloader", "--listen-for", "4", "--port"])
+            .args(["--word", "bootloader", "--listen-for", listen, "--port"])
             .arg(port.to_string())
             .arg("--sys")
             .arg(at.join("sys"))
             .spawn()
             .unwrap();
         if let Some(answer) = answer {
-            let until = Instant::now() + Duration::from_secs(20);
-            let mut stream = loop {
-                match TcpStream::connect(("127.0.0.1", port)) {
-                    Ok(stream) => break stream,
-                    Err(e) => assert!(Instant::now() < until, "no port: {e}"),
-                }
-                thread::sleep(Duration::from_millis(100));
-            };
+            let mut stream = connected(port);
             let mut line = String::new();
             BufReader::new(&stream).read_line(&mut line).unwrap();
             writeln!(stream, "{answer}").unwrap();
@@ -228,10 +243,60 @@ fn a_wrong_line_is_refused_with_64() {
     }
 }
 
+/// An init that enters a root on status 0 says so with `--for-entry`: a finder that does not know the flag ends 64,
+/// which such an init reads as no root, where without it the word over the port left a good root's status 0. Such a
+/// caller has the port and the word to be told no by, and no restart program, which would restart whatever was found.
+#[test]
+fn a_caller_that_enters_says_so_and_has_the_word_and_no_restart() {
+    let entry = ["--partition", "userdata", "--label", "d", "--wait", "0"];
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+        .to_string();
+    let port = port.as_str();
+    let nowhere = std::env::temp_dir().join("lpoco-root-finder-entry-nowhere");
+    for more in [
+        &[][..],
+        &["--port", port],
+        &["--word", "bootloader"],
+        &[
+            "--port",
+            port,
+            "--word",
+            "bootloader",
+            "--restart",
+            "/bin/true",
+        ],
+    ] {
+        let out = Command::new(FINDER)
+            .args(entry)
+            .arg("--for-entry")
+            .args(more)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(64), "{more:?}: {out:?}");
+    }
+    let out = Command::new(FINDER)
+        .args(entry)
+        .args(["--for-entry", "--port", port, "--word", "bootloader"])
+        .args(["--listen-for", "0", "--sys"])
+        .arg(&nowhere)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+}
+
 /// A peer that says nothing, one that dribbles and one that floods: none keeps the restart from coming when the
 /// port's time is up.
 #[test]
 fn no_peer_keeps_the_restart_past_the_ports_time() {
+    // the port's time, long enough that the peer is connected within it; then how long the restart is waited for,
+    // and past that how long the peer goes on, so that a restart it held up would not be seen
+    const LISTEN_S: &str = "10";
+    const RESTART_BY: Duration = Duration::from_secs(60);
+    const PEER_FOR: Duration = Duration::from_secs(90);
     let at = std::env::temp_dir().join(format!("lpoco-root-finder-peer-{}", std::process::id()));
     fs::create_dir_all(at.join("sys/class/block")).unwrap();
     let restart = at.join("restart2");
@@ -250,7 +315,7 @@ fn no_peer_keeps_the_restart_past_the_ports_time() {
     let started = Instant::now();
     let mut finder = Command::new(FINDER)
         .args(["--partition", "root", "--label", "debian", "--wait", "0"])
-        .args(["--word", "bootloader", "--listen-for", "3", "--port"])
+        .args(["--word", "bootloader", "--listen-for", LISTEN_S, "--port"])
         .arg(port.to_string())
         .arg("--sys")
         .arg(at.join("sys"))
@@ -258,9 +323,10 @@ fn no_peer_keeps_the_restart_past_the_ports_time() {
         .arg(&restart)
         .spawn()
         .unwrap();
+    let restarted = asked.clone();
     let dribble = thread::spawn(move || {
-        let until = Instant::now() + Duration::from_secs(15);
-        while Instant::now() < until {
+        let until = Instant::now() + PEER_FOR;
+        while Instant::now() < until && !restarted.exists() {
             if let Ok(mut peer) = TcpStream::connect(("127.0.0.1", port)) {
                 while peer.write_all(b"b").is_ok() && Instant::now() < until {
                     thread::sleep(Duration::from_millis(500));
@@ -271,7 +337,7 @@ fn no_peer_keeps_the_restart_past_the_ports_time() {
         }
     });
     while !asked.exists() {
-        assert!(started.elapsed() < Duration::from_secs(12), "no restart");
+        assert!(started.elapsed() < RESTART_BY, "no restart");
         thread::sleep(Duration::from_millis(100));
     }
     finder.kill().unwrap();
