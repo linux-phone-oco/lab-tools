@@ -141,3 +141,11 @@ name = "lpoco-lease-petter"
 changelog_include = []
 git_tag_name = "lpoco-lease-petter-v{{ version }}"
 git_release_enable = true
+
+# text-tidy: the check that tracked text holds only stand-ins, and the mask that puts them in: a version of its own,
+# neither depends on an lpoco crate
+[[package]]
+name = "text-tidy"
+changelog_include = []
+git_tag_name = "text-tidy-v{{ version }}"
+git_release_enable = true

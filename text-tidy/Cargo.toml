@@ -1,0 +1,20 @@
+[package]
+name = "text-tidy"
+# released on its own (release-plz.toml), tag prefix text-tidy-v
+version = "0.1.0"
+edition = "2021"
+description = "text-tidy: tracked text holds stand-ins for hardware addresses, private network addresses and IMEI numbers; check refuses anything else, mask puts the stand-ins in"
+license = "0BSD"
+publish = false
+
+[lib]
+name = "text_tidy"
+
+[[bin]]
+name = "text-tidy"
+path = "src/main.rs"
+
+[dependencies]
+# the command line is declared once (argenv), not parsed by hand
+argenv-resolve = "0.4"
+regex = "1"
