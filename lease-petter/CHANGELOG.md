@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lease-petter-v0.3.0...lpoco-lease-petter-v0.4.0) - 2026-12-24
+
+### Added
+
+- *(lease-petter)* the petter restarts by its line however its petting process ends
+
+### Fixed
+
+- *(lease-petter)* the waiting process keeps only its two descriptors; review cases are pinned
+
 ## [0.3.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lease-petter-v0.2.0...lpoco-lease-petter-v0.3.0) - 2026-12-24
 
 ### Added
