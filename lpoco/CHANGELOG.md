@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.9...lpoco-v0.65.10) - 2026-12-24
+
+### Other
+
+- land-check runs the tests a change can break, side by side, the whole when in doubt ([#928](https://github.com/linux-phone-oco/lab-tools/pull/928))
+
 ## [0.65.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.8...lpoco-v0.65.9) - 2026-12-24
 
 ### Added
