@@ -376,5 +376,9 @@ fn the_committed_schema_is_the_types() {
     if std::env::var_os("ROOT_FINDER_WRITE_SCHEMA").is_some() {
         fs::write(kept, &made).unwrap();
     }
-    assert_eq!(fs::read_to_string(kept).unwrap_or_default(), made);
+    // compared as JSON, not as text: the order of an object's keys is serde_json's `preserve_order`, which another
+    // crate of the workspace switches on for every crate built with it, and off again when this one is built alone
+    let kept: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(kept).unwrap_or_default()).unwrap_or_default();
+    assert_eq!(kept, schema());
 }
