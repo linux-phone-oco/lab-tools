@@ -7,7 +7,7 @@ holds, and restarts the phone when the host goes quiet. A phone's ramdisk runs i
 ## What it models
 
 A boot is held for its **window** with no lease, then for as long as a watchdog is held and the host keeps a lease
-ahead, and never past the **hard limit** (all in seconds of uptime). Each beat it pets the watchdog; when the rule says
+ahead, and never past the **hard limit** where its line has one (all in seconds of uptime). Each beat it pets the watchdog; when the rule says
 no, it restarts the phone. A lease further ahead than `--lease-ahead` is refused, so a quiet host is followed by the
 fall back within that reach and one beat, whatever it last wrote.
 
@@ -29,8 +29,12 @@ no lease, said once.
 
 ## How to ask it
 
-    lpoco-lease-petter --window SECONDS --hard-limit SECONDS --lease-ahead SECONDS \
-        --lease FILE --watchdog DEVICE --watchdog-driver NAME [--root FOLDER] [--beat SECONDS]
+    lpoco-lease-petter --window SECONDS --hard-limit SECONDS|none --lease-ahead SECONDS \
+        --lease FILE --watchdog DEVICE --watchdog-driver NAME [--root FOLDER] [--beat SECONDS] \
+        [--fall-back restart|bootloader]
+
+`--hard-limit none` is a boot with no end of its own: a default boot, held for as long as its root keeps the lease;
+`--lease-ahead` is then at most 3600 s, so one write does not hold it for good. `--fall-back` defaults to `restart`.
 
 `--window`, `--hard-limit`, `--lease-ahead`, `--lease`, `--watchdog` and `--watchdog-driver` have no default: a line
 without one is refused (exit 2, naming what is missing) before anything is opened or armed. `--beat` defaults to 2.
@@ -132,6 +136,25 @@ sysrq `s`, a second, sysrq `b`, then reboot(2). No device shutdown: the reason i
 ended because its device shutdown hung in the IPA driver (google-walleye-lab's research
 `walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa`).
 
+`--fall-back bootloader` needs reboot(2) for its word (RESTART2 `bootloader`), so it comes first after the sync: the
+devices are shut down, and where that hangs, a sysrq `b` 20 s later (said on the kernel log) and the unpetted
+watchdog's bite still restart the phone, and the word may be lost. **The word has not been shown to stop a phone in its
+bootloader from this program.**
+
+**What still restarts plainly, without the word, under `--fall-back bootloader`:**
+
+- a petter that dies, or refuses its line: the init's own wrapper (above) restarts, and it knows no word. A later
+  piece, the generated init's `[boot] fall_back`, closes this; no device passes the flag before that piece is in;
+- the watchdog's bite and a kernel panic;
+- a kernel without a reboot-mode driver: it restarts plainly, with no error;
+- a device shutdown that hung, ended by the sysrq `b` or the bite.
+
+A restart that loses the word starts the default again, which may fail the same way: a loop, which only what waits for
+the host on the way up can end.
+
+**The released binary is pinned before the line is written:** an older petter refuses `--hard-limit none` and
+`--fall-back`, and its init would restart the phone within seconds, again and again.
+
 On surya the watchdog's bite is the last way back and the petter's own restart the main one: one half-alive hang there
 saw the watchdog warn and not reset (surya-lab research `2026-11-18-probe-drop-1358-read`).
 
@@ -142,7 +165,8 @@ at 7.9 s and held the boot past the 180 s window, then restarted the phone by it
 (google-walleye-lab's research `walleye-proven-4-lease-run-36-the-lease-holds-and-lapses`); runs 38 and 39 booted the
 same image. The hard limit was not reached there. What ran was walleye's build of the source this crate was moved
 from, **not this binary**, and nothing has run **on surya** yet. The tests here hold the rule, and the hand-over in
-QEMU on the host's build where the host has QEMU.
+QEMU on the host's build where the host has QEMU: **CI skips that one**, it runs on the lab host alone
+(`LEASE_PETTER_HANDOVER=required` makes a skip a failure there).
 
 walleye's move to this crate adds `--lease`, `--watchdog` and `--watchdog-driver` to its init's line: its
 `walleye-petter` had a default for the first two and no third.

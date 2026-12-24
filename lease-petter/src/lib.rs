@@ -1,6 +1,7 @@
 //! The rule of the lease's watchdog petter, shared by every phone (linux-phone-oco/docs item lease-petter-shared;
 //! moved from google-walleye-lab's tools/walleye-petter at b9c3b999, its item walleye-ram-boot-held-by-a-host-lease):
-//! a RAM boot lives its window, then for as long as the host keeps a lease ahead, and never past the hard limit.
+//! a RAM boot lives its window, then for as long as the host keeps a lease ahead, and never past the hard limit,
+//! where its line has one.
 //! With no watchdog held the lease is not read and the window ends the boot: walleye-petter read it then.
 //!
 //! The lease is one line holding a deadline: whole seconds of the phone's own uptime (CLOCK_BOOTTIME, the first
@@ -14,12 +15,50 @@ pub mod klog;
 pub mod phone;
 pub mod watchdog;
 
+/// Where the fall back sends the phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FallBack {
+    /// a plain restart: the bootloader starts what it starts
+    Restart,
+    /// the word `bootloader` by reboot(2) RESTART2: the phone stops in its bootloader
+    Bootloader,
+}
+
+impl FallBack {
+    /// The word of the invocation: `restart` or `bootloader`.
+    pub fn of(word: &str) -> Result<FallBack, String> {
+        match word.trim() {
+            "restart" => Ok(FallBack::Restart),
+            "bootloader" => Ok(FallBack::Bootloader),
+            other => Err(format!(
+                "--fall-back is restart or bootloader, not {other:?}"
+            )),
+        }
+    }
+}
+
+/// The hard limit of the invocation: seconds of uptime, or `none` - a boot that runs for as long as the lease does.
+pub fn hard_limit(word: &str) -> Result<Option<u64>, String> {
+    // trimmed, as the number was read while argenv read it: a variable with its line end is no new refusal
+    match word.trim() {
+        "none" => Ok(None),
+        seconds => seconds
+            .parse()
+            .map(Some)
+            .map_err(|_| format!("--hard-limit is seconds or none, not {seconds:?}")),
+    }
+}
+
+/// The furthest a lease may lie ahead in a boot with no hard limit: one write must not hold it for good.
+const LONGEST_AHEAD_S: u64 = 3600;
+
 /// The three bounds of a boot, in seconds of uptime. Made only by [`Limits::new`], which refuses a set that
 /// could not fall back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     window_s: u64,
-    hard_s: u64,
+    /// none: the boot lives as long as its lease
+    hard_s: Option<u64>,
     lease_ahead_s: u64,
 }
 
@@ -29,8 +68,8 @@ impl Limits {
         self.window_s
     }
 
-    /// The hard limit: the uptime no lease holds the boot past.
-    pub fn hard_s(&self) -> u64 {
+    /// The hard limit: the uptime no lease holds the boot past; none where the boot has no end of its own.
+    pub fn hard_s(&self) -> Option<u64> {
         self.hard_s
     }
 
@@ -41,19 +80,27 @@ impl Limits {
 
     /// `window_s`: the boot is held this long with no lease (the image's `self_reboot_window`). `hard_s`: no
     /// lease holds it past this. `lease_ahead_s`: the furthest a lease's deadline may lie ahead.
-    pub fn new(window_s: u64, hard_s: u64, lease_ahead_s: u64) -> Result<Limits, String> {
+    pub fn new(window_s: u64, hard_s: Option<u64>, lease_ahead_s: u64) -> Result<Limits, String> {
         if window_s == 0 || lease_ahead_s == 0 {
             return Err("the window and the lease's reach must be at least 1 second".into());
         }
-        if lease_ahead_s >= hard_s {
-            return Err(format!(
-                "the lease's reach ({lease_ahead_s} s) must be short of the hard limit ({hard_s} s)"
-            ));
-        }
-        if hard_s <= window_s {
-            return Err(format!(
-                "the hard limit ({hard_s} s) must be past the window ({window_s} s)"
-            ));
+        match hard_s {
+            Some(hard_s) if lease_ahead_s >= hard_s => {
+                return Err(format!(
+                    "the lease's reach ({lease_ahead_s} s) must be short of the hard limit ({hard_s} s)"
+                ));
+            }
+            Some(hard_s) if hard_s <= window_s => {
+                return Err(format!(
+                    "the hard limit ({hard_s} s) must be past the window ({window_s} s)"
+                ));
+            }
+            None if lease_ahead_s > LONGEST_AHEAD_S => {
+                return Err(format!(
+                    "with no hard limit the lease's reach ({lease_ahead_s} s) is at most {LONGEST_AHEAD_S} s"
+                ));
+            }
+            _ => {}
         }
         Ok(Limits {
             window_s,
@@ -219,7 +266,7 @@ pub fn beat(now_s: Option<u64>, held: Held, guard: Guard, limits: Limits) -> Bea
     let Some(now_s) = now_s else {
         return Beat::FallBack(Why::NoClock);
     };
-    if now_s >= limits.hard_s {
+    if limits.hard_s.is_some_and(|hard_s| now_s >= hard_s) {
         return Beat::FallBack(Why::HardLimit);
     }
     if now_s < limits.window_s {
@@ -242,7 +289,25 @@ mod tests {
     /// One lab's values: the window every composed image declares (device.toml self_reboot_window = 180), an
     /// hour's hard limit and a lease that reaches 60 s.
     fn limits() -> Limits {
-        Limits::new(180, 3600, 60).unwrap()
+        Limits::new(180, Some(3600), 60).unwrap()
+    }
+
+    /// A default boot: no hard limit, and its lease still ends it.
+    #[test]
+    fn with_no_hard_limit_a_boot_lives_exactly_as_long_as_its_lease() {
+        let endless = Limits::new(300, None, 660).unwrap();
+        let far = 100 * 24 * 3600;
+        let held = Held::default().extended(Some(far + 600));
+        assert_eq!(beat(Some(far), held, Guard::Held, endless), Beat::Pet);
+        assert_eq!(
+            beat(Some(far + 600), held, Guard::Held, endless),
+            Beat::FallBack(Why::LeaseLapsed {
+                deadline: far + 600
+            })
+        );
+        // one write cannot hold it for good
+        assert!(Limits::new(300, None, 3601).is_err());
+        assert!(deadline_of(&(far + 661).to_string(), far, endless).is_err());
     }
 
     fn held(text: &str, now_s: u64) -> Held {
@@ -279,10 +344,10 @@ mod tests {
 
     #[test]
     fn limits_that_could_not_fall_back_are_refused() {
-        assert!(Limits::new(180, 180, 60).is_err());
-        assert!(Limits::new(0, 3600, 60).is_err());
-        assert!(Limits::new(180, 3600, 0).is_err());
-        assert!(Limits::new(180, 3600, 3600).is_err());
+        assert!(Limits::new(180, Some(180), 60).is_err());
+        assert!(Limits::new(0, Some(3600), 60).is_err());
+        assert!(Limits::new(180, Some(3600), 0).is_err());
+        assert!(Limits::new(180, Some(3600), 3600).is_err());
     }
 
     #[test]

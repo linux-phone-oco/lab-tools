@@ -47,7 +47,7 @@ fn main() {
             Beat::Pet => phone.pet(),
             Beat::FallBack(why) => {
                 phone.say(&format!("falling back at {} s: {why}", now.unwrap_or(0)));
-                phone.fall_back();
+                phone.fall_back(line.fall_back);
                 std::process::exit(1); // not restarted: the watchdog, no longer petted, bites
             }
         }
