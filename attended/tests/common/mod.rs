@@ -7,6 +7,13 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// The last net under a wait for a run's first sign (its prompt, its first publish): rust-script builds the
+/// procedure before it runs, and on a busy lab machine that build alone took more than 120 s (lab-tools' landing
+/// checks at load 56, 2026-12-24: docs sign attended-ask-in-window-leans-on-time). The wait ends by what it waits
+/// on; this only ends a run that never gets there.
+#[allow(dead_code)]
+pub const FIRST_SIGN: std::time::Duration = std::time::Duration::from_secs(1200);
+
 /// A path no file is at: a run told to read its notify file here says there is none and publishes nowhere.
 pub const NO_NOTIFY: &str = "/nonexistent/lpoco-attended-test-no-notify";
 

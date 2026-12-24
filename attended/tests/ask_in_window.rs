@@ -145,7 +145,7 @@ fn said(o: &Output) -> String {
 /// The person answers `ok` one second after the image's window has passed, counted from the ask.
 fn answer_after_the_window(dir: &Path) {
     let prompt = dir.join("prompts").join(DEVICE).join("prompt");
-    let until = Instant::now() + Duration::from_secs(120);
+    let until = Instant::now() + common::FIRST_SIGN;
     while !prompt.exists() {
         assert!(Instant::now() < until, "the run never asked");
         std::thread::sleep(Duration::from_millis(100));
