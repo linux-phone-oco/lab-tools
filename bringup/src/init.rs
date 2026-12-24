@@ -2,7 +2,7 @@
 //! `[boot.gadget]` (serial, product, label, whether RNDIS is offered), its `[[boot.start]]` programs and the
 //! gadget address. Replaces the init files each phone's lab kept for itself (walleye carried about twenty variants).
 
-use crate::boot::Start;
+use crate::boot::{FallBack, Start};
 use crate::handover;
 use crate::initramfs::{rewrite_net, DEFAULT_NET};
 use crate::start;
@@ -83,9 +83,16 @@ fi
 ";
 
 /// The init text for this gadget at 172.16.`net`.1, starting the `[[boot.start]]` programs and, with `hand_over`,
-/// handing over to a root when its shell asks (handover.rs). The address is rewritten in the template first, the
-/// device's own words after, so a serial that looks like an address comes out as written.
-pub fn make(g: &BootGadget, start: &[Start], hand_over: bool, net: u8) -> Result<String, String> {
+/// handing over to a root when its shell asks (handover.rs); where it gives up itself, it sends the phone as
+/// `fall_back` says. The address is rewritten in the template first, the device's own words after, so a serial that
+/// looks like an address comes out as written.
+pub fn make(
+    g: &BootGadget,
+    start: &[Start],
+    hand_over: bool,
+    fall_back: FallBack,
+    net: u8,
+) -> Result<String, String> {
     let template = if net == DEFAULT_NET {
         TEMPLATE.to_string()
     } else {
@@ -124,7 +131,7 @@ pub fn make(g: &BootGadget, start: &[Start], hand_over: bool, net: u8) -> Result
         .replace("@SERIAL@", g.serial.as_str())
         .replace("@MANUFACTURER@", g.manufacturer.as_str())
         .replace("@PRODUCT@", g.product.as_str());
-    let lines = start::lines(start, g.label.as_str(), hand_over)?;
+    let lines = start::lines(start, g.label.as_str(), hand_over, fall_back)?;
     fill(
         &text,
         [
