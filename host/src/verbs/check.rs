@@ -101,7 +101,7 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
                 Err(_) => println!("{} fastboot: not measured, no fastboot on PATH", d.codename),
             }
         }
-        print_stale_pieces(d);
+        print_stale_pieces(&st.home, d);
     }
     let declared: Vec<String> = st
         .devices
@@ -206,48 +206,60 @@ fn kernel_log(fs_root: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// Names what the phone's last gathered report (its newest tests/results/*.jsonl at origin/main) holds off main: a
-/// piece whose blob differs, a package off the pin, with the commit the installed copy came from. Never fails the
-/// check and never touches the phone: no report is "not measured".
-fn print_stale_pieces(d: &Device) {
-    let Some(dir) = d.path.parent() else { return };
+/// Names what the phone's last gathered report holds off main: a piece whose blob differs, a package off the pin,
+/// with the commit the installed copy came from. The report is the phone's latest as `lpoco lab gather` kept it on
+/// this machine; where it holds none, the newest of a lab that still keeps its reports in its repository. Never fails
+/// the check and never touches the phone: no report is "not measured".
+fn print_stale_pieces(home: &str, d: &Device) {
+    let Some((per, report)) = gathered_here(home, &d.codename).or_else(|| in_the_repository(d))
+    else {
+        println!(
+            "{} phone pieces: not measured, no report gathered here or at origin/main",
+            d.codename
+        );
+        return;
+    };
+    match stale_lines(d, &report, &per) {
+        Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
+        Err(e) => println!("{} phone pieces: not measured, {e}", d.codename),
+    }
+}
+
+/// The phone's latest report as devlab keeps it (devlab/src/reports.rs), with its path: the one its latest.jsonl
+/// points at - neither a name's order nor a file's time says which is latest of a phone with no clock.
+fn gathered_here(home: &str, codename: &str) -> Option<(String, String)> {
+    let dir = Path::new(home)
+        .join(".local/state/devlab")
+        .join(codename)
+        .join("reports");
+    let latest = dir.join(fs::read_link(dir.join("latest.jsonl")).ok()?);
+    let report = String::from_utf8_lossy(&fs::read(&latest).ok()?).into_owned();
+    Some((latest.display().to_string(), report))
+}
+
+/// The newest tests/results/*.jsonl at origin/main of the device's repository, with its name there.
+fn in_the_repository(d: &Device) -> Option<(String, String)> {
+    let dir = d.path.parent()?;
     let git = |args: &[&str]| {
-        Proc::new("git")
+        let o = Proc::new("git")
             .arg("-C")
             .arg(dir)
             .args(args)
             .output()
-            .ok()
-            .filter(|o| o.status.success())
+            .ok()?;
+        o.status
+            .success()
+            .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
     };
-    let Some(listing) = git(&[
+    let listing = git(&[
         "ls-tree",
         "-r",
         "--name-only",
         "origin/main",
         "tests/results/",
-    ]) else {
-        println!(
-            "{} phone pieces: not measured, no report at origin/main",
-            d.codename
-        );
-        return;
-    };
-    let listing = String::from_utf8_lossy(&listing.stdout).to_string();
+    ])?;
     // report names are YYYYMMDD-HHMMSS (devlab gather refuses any other), so the greatest name is the newest
-    let Some(newest) = listing.lines().filter(|l| l.ends_with(".jsonl")).max() else {
-        println!(
-            "{} phone pieces: not measured, no report at origin/main",
-            d.codename
-        );
-        return;
-    };
-    let Some(report) = git(&["show", &format!("origin/main:{newest}")]) else {
-        return;
-    };
-    let report = String::from_utf8_lossy(&report.stdout).to_string();
-    match stale_lines(d, &report, newest) {
-        Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
-        Err(e) => println!("{} phone pieces: not measured, {e}", d.codename),
-    }
+    let newest = listing.lines().filter(|l| l.ends_with(".jsonl")).max()?;
+    let report = git(&["show", &format!("origin/main:{newest}")])?;
+    Some((newest.to_string(), report))
 }

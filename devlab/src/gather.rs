@@ -1,49 +1,16 @@
-//! Gathering: every report the phone keeps that the lab does not have yet, brought into the device's
-//! lab repository (tests/results/RUN.jsonl, as each run was written), and every run not yet filed,
-//! filed into the tables of the device's own base (the lab repository, when it has a devicebase.toml: test_results,
-//! a row per test, and test_runs, a row per run with its counts), else of linux-phone-oco/docs Nothing is retyped: the rows are the report's lines.
+//! Gathering: every report the phone keeps that the lab machine does not have yet, brought into devlab's state
+//! (reports.rs), and every run not yet filed, filed into the tables of the device's own base (the lab repository, when it
+//! has a devicebase.toml: test_results, a row per test, and test_runs, a row per run with its counts), else of
+//! linux-phone-oco/docs. Nothing is retyped: the rows are the report's lines. No report goes into a lab's repository;
+//! a lab that still keeps some under tests/results keeps them as they are.
 
 use crate::phone::Phone;
+use crate::reports;
 use anyhow::{bail, Context, Result};
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-const ON_PHONE: &str = "/var/lib/lpoco-health";
-
-/// A report's name as the phone writes it: RUN.jsonl, RUN being YYYYMMDD-HHMMSS.
-pub fn is_report(name: &str) -> bool {
-    let Some(run) = name.strip_suffix(".jsonl") else {
-        return false;
-    };
-    let b = run.as_bytes();
-    b.len() == 15
-        && b[8] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 8 || c.is_ascii_digit())
-}
-
-/// Brings every report the phone has and `results` lacks; the names brought.
-pub fn fetch(phone: &Phone, results: &Path) -> Result<Vec<String>> {
-    std::fs::create_dir_all(results)?;
-    // only names of our own shape are taken from it: another file's stray byte must not stop the reports
-    let (_, listing) = phone.root_shown(&format!("ls {ON_PHONE} 2>/dev/null\n"))?;
-    let mut brought = Vec::new();
-    for name in listing.lines().map(str::trim).filter(|n| is_report(n)) {
-        let here = results.join(name);
-        if here.exists() {
-            continue;
-        }
-        let bytes = phone
-            .root_bytes(&format!("cat {ON_PHONE}/{name}\n"))
-            .with_context(|| format!("bringing {name}"))?;
-        std::fs::write(&here, bytes)?;
-        brought.push(name.to_string());
-    }
-    Ok(brought)
-}
 
 /// What files one run into the picture's tables: the picture's own named record, test-run (docs'
 /// records/test-run.sql: every line of the report a test_results row, the run's test_runs row counted
@@ -119,7 +86,7 @@ pub fn file(results: &Path, docs: &Path, gaps: &[String]) -> Result<Vec<String>>
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(is_report)
+                .is_some_and(|n| reports::run_of(n).is_some())
         })
         .collect();
     reports.sort();
@@ -170,10 +137,9 @@ pub fn target(here: &Path, docs: Option<PathBuf>) -> Target {
     }
 }
 
-/// Gathering, whole: the phone's reports brought, every unfiled run filed through tad - into the lab's
-/// own base when it is one, else into docs. With `land`, in devlab's own clone(s) - the lab alone for a
-/// base (reports and rows in one change), the lab and docs otherwise - each through `land`.
-/// What it did, in words.
+/// Gathering, whole: the phone's reports brought into the lab machine's state, every unfiled run of them filed through
+/// tad - into the lab's own base when it is one, else into docs. With `land`, in devlab's own clone(s) - the lab for a
+/// base, docs otherwise - each through `land`. What it did, in words.
 pub fn gather(
     device: &crate::device::Device,
     here: &Path,
@@ -198,12 +164,36 @@ pub fn gather(
         }
         Target::Docs(d) => (None, d.clone()),
     };
-    let results = lab_dir.join("tests/results");
-    let mut said = match Phone::find(device) {
-        Ok(p) => format!("brought from the phone: {}", fetch(&p, &results)?.len()),
-        Err(e) => format!("the phone is not reachable ({e:#}): filing what the lab has"),
+    let kept = reports::dir(device);
+    std::fs::create_dir_all(&kept)?;
+    let (mut said, brought) = match Phone::find(device) {
+        // what a lab that has not moved its reports still holds in git keeps its name
+        Ok(p) => {
+            let brought = reports::fetch(&p, &kept, &lab_dir.join("tests/results"))?;
+            (
+                format!("brought from the phone: {}", brought.len()),
+                brought,
+            )
+        }
+        Err(e) => (
+            format!("the phone is not reachable ({e:#}): filing what is kept here"),
+            Vec::new(),
+        ),
     };
-    let filed = file(&results, &picture_dir, &device.health.gaps)?;
+    let filed = file(&kept, &picture_dir, &device.health.gaps)?;
+    // the base files a run by its name and holds no boot id: a report whose name is filed already is kept, not filed,
+    // though it may be another start's - so it is said
+    let unfiled: Vec<&str> = brought
+        .iter()
+        .filter_map(|name| name.strip_suffix(".jsonl"))
+        .filter(|run| !filed.iter().any(|f| f == run))
+        .collect();
+    if !unfiled.is_empty() {
+        said += &format!(
+            "; not filed, their run is filed already: {}",
+            unfiled.join(" ")
+        );
+    }
     let into = match &target {
         Target::OwnBase => format!("the device's own base ({})", picture_dir.display()),
         Target::Docs(_) => format!("docs ({})", picture_dir.display()),
@@ -216,20 +206,14 @@ pub fn gather(
     if let Some(lab) = lab {
         let codename = &device.device.codename;
         let stamp = filed.last().cloned().unwrap_or_else(|| "reports".into());
-        let (branch, summary) = match &target {
-            Target::OwnBase => (
-                format!("gathered/{stamp}"),
-                format!(
-                    "{codename}'s own health reports gathered, {} runs filed into its base",
-                    filed.len()
-                ),
+        // with docs the lab itself has nothing to take: its reports stay on this machine
+        if lab.land(
+            &format!("gathered/{stamp}"),
+            &format!(
+                "{} runs of {codename}'s own health reports filed into its base",
+                filed.len()
             ),
-            Target::Docs(_) => (
-                format!("gathered/{stamp}"),
-                format!("{codename}'s own health reports, gathered"),
-            ),
-        };
-        if lab.land(&branch, &summary)? {
+        )? {
             said += "; landed in the lab";
         }
         if let Some(picture) = picture {
@@ -367,14 +351,6 @@ mod tests {
             why.contains("remote get-url") && why.contains("not text"),
             "{why}"
         );
-    }
-
-    #[test]
-    fn only_the_phones_run_reports_are_brought() {
-        assert!(is_report("20261116-232731.jsonl"));
-        assert!(!is_report("latest.jsonl"));
-        assert!(!is_report("20261116-232731.evidence"));
-        assert!(!is_report(".20261116-232731.jsonl.part"));
     }
 
     #[test]
