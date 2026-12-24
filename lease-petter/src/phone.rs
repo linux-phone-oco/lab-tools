@@ -1,12 +1,10 @@
-//! The petter's hands on the phone. Everything it needs at the end - the kernel log, the sysrq trigger - is
-//! opened once at the start and held: after the init hands over with switch_root, a process the ramdisk started
-//! is left in the emptied ramdisk (no /proc, no reboot applet; research
-//! walleye-petter-is-stranded-after-switch-root), and a held handle still reaches what its path no longer does.
-//! Nothing here may block or end the process before the restart is tried: no write to a terminal once the
-//! kernel log is open, no read without a bound.
+//! The petter's hands on the phone: its watchdog, the lease's places and the root it enters. What a restart needs
+//! is the way back (way_back.rs), held from the start. Nothing here may block or end the process before the restart
+//! is tried: no read without a bound.
 
-use crate::klog::{record, Guarding, Stated};
-use crate::{watchdog, FallBack, Guard};
+use crate::klog::{Guarding, Stated};
+use crate::way_back::{write_only, WayBack};
+use crate::{watchdog, Guard};
 use std::ffi::CString;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -14,8 +12,6 @@ use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-
-const SYSRQ_TRIGGER: &str = "/proc/sysrq-trigger";
 
 pub struct Phone {
     watchdog_at: PathBuf,
@@ -28,15 +24,13 @@ pub struct Phone {
     /// What guards the boot, and when its line was last written.
     state: Option<Guarding>,
     stated: Stated,
-    kernel_log: Option<File>,
-    sysrq_trigger: Option<File>,
+    way_back: WayBack,
 }
 
 impl Phone {
-    /// Open the kernel log at `kernel_log`, the sysrq trigger and the watchdog (only one of the asked driver).
-    /// One that is not opened is said and done without: the deadline still runs, and a restart is still tried by
-    /// reboot(2).
-    pub fn open(watchdog_at: PathBuf, driver: String, sys: PathBuf, kernel_log: &Path) -> Phone {
+    /// Open the watchdog (only one of the asked driver). One that is not opened is said and done without: the
+    /// deadline still runs, and the restart is still tried by the way back.
+    pub fn open(watchdog_at: PathBuf, driver: String, sys: PathBuf, way_back: WayBack) -> Phone {
         let mut phone = Phone {
             watchdog_at,
             driver,
@@ -45,15 +39,8 @@ impl Phone {
             found: None,
             state: None,
             stated: Stated::default(),
-            kernel_log: write_only(kernel_log).ok(),
-            sysrq_trigger: None,
+            way_back,
         };
-        match write_only(Path::new(SYSRQ_TRIGGER)) {
-            Ok(file) => phone.sysrq_trigger = Some(file),
-            Err(e) => phone.say(&format!(
-                "no sysrq trigger at {SYSRQ_TRIGGER}: {e} - the fall back is reboot(2) alone"
-            )),
-        }
         phone.take_watchdog();
         phone
     }
@@ -61,14 +48,14 @@ impl Phone {
     /// Open the watchdog, only when sysfs names the asked driver for it (watchdog::open_asked). Which it is, is
     /// said before the open; then the state's line: GUARDED, or UNGUARDED with why nothing is held.
     fn take_watchdog(&mut self) {
-        let (found, kernel_log) = (&mut self.found, &mut self.kernel_log);
+        let (found, way_back) = (&mut self.found, &self.way_back);
         let taken = watchdog::open_asked(
             &self.sys,
             &self.watchdog_at,
             &self.driver,
             |line| {
                 if found.as_deref() != Some(line) {
-                    log(kernel_log, line);
+                    way_back.say(format_args!("{line}"));
                     *found = Some(line.to_string());
                 }
             },
@@ -92,7 +79,7 @@ impl Phone {
 
     /// One line on the kernel log.
     pub fn say(&mut self, line: &str) {
-        log(&mut self.kernel_log, line);
+        self.way_back.say(format_args!("{line}"));
     }
 
     /// Whether a watchdog guards the boot now. One not held yet (not there, of another driver so far, or another
@@ -145,99 +132,11 @@ impl Phone {
         }
     }
 
-    /// Restart the phone through the held sysrq trigger: s (the kernel's own sync, which does not wait on a
-    /// stuck filesystem), a second for it, then b - a restart with no device shutdown. The reason is walleye's:
-    /// there a 'reboot -f' never ended, its device shutdown hanging in the IPA driver (google-walleye-lab's
-    /// research walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa). Then reboot(2). Returning means
-    /// neither restarted it: the caller ends, the watchdog is no longer petted and bites.
-    ///
-    /// For the bootloader the order is the other way round, since only reboot(2) carries the word: sysrq s, then
-    /// RESTART2 with `bootloader`, which shuts the devices down and may hang there; a thread restarts plainly by
-    /// sysrq b if it has not come in [`SHUTDOWN_S`], and the unpetted watchdog bites as well. Either may lose the word.
-    pub fn fall_back(&mut self, way: FallBack) {
-        if way == FallBack::Bootloader {
-            self.restart_by_the_word();
-        }
-        if let Some(trigger) = &mut self.sysrq_trigger {
-            let _ = trigger.write_all(b"s");
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            let _ = trigger.write_all(b"b");
-            std::thread::sleep(std::time::Duration::from_secs(5));
-        }
-        self.say("sysrq b did not restart the phone: reboot(2)");
-        // SAFETY: reboot(RB_AUTOBOOT) takes no pointers.
-        unsafe { libc::reboot(libc::RB_AUTOBOOT) };
+    /// Restart the phone by the way back. Returning means it was not restarted: the caller ends, the watchdog is
+    /// no longer petted and bites.
+    pub fn fall_back(&self) {
+        self.way_back.restart();
     }
-
-    /// Returns only when the word could not be tried, or RESTART2 came back.
-    fn restart_by_the_word(&mut self) {
-        if let Some(trigger) = &mut self.sysrq_trigger {
-            let _ = trigger.write_all(b"s");
-            std::thread::sleep(std::time::Duration::from_secs(1));
-        }
-        // the shutdown is not started without the sysrq b behind it: unguarded, nothing else would end a hung one.
-        // With no trigger at all there is no plain restart without a shutdown either, so the word is tried
-        if let Some(trigger) = &self.sysrq_trigger {
-            let mut kernel_log = self
-                .kernel_log
-                .as_ref()
-                .and_then(|log| log.try_clone().ok());
-            let armed = trigger.try_clone().and_then(|mut trigger| {
-                std::thread::Builder::new().spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(SHUTDOWN_S));
-                    log(
-                        &mut kernel_log,
-                        "the device shutdown has not ended: sysrq b, without the word",
-                    );
-                    let _ = trigger.write_all(b"b");
-                })
-            });
-            if let Err(e) = armed {
-                self.say(&format!(
-                    "no sysrq b behind a restart by the word: {e}; restarting plainly"
-                ));
-                return;
-            }
-        }
-        self.say("restarting by the word bootloader");
-        // SAFETY: reboot(2) with RESTART2 reads the NUL-terminated string, which is static.
-        unsafe {
-            libc::syscall(
-                libc::SYS_reboot,
-                libc::LINUX_REBOOT_MAGIC1,
-                libc::LINUX_REBOOT_MAGIC2,
-                libc::LINUX_REBOOT_CMD_RESTART2,
-                WORD.as_ptr(),
-            );
-        }
-        let why = std::io::Error::last_os_error();
-        self.say(&format!(
-            "the restart by the word came back: {why}; restarting plainly"
-        ));
-    }
-}
-
-/// Seconds the device shutdown of a restart by the word may take: short of the watchdog's own bite (qcom_wdt's 30 s),
-/// which comes without a line in the log.
-const SHUTDOWN_S: u64 = 20;
-/// The word a phone's bootloader is asked to stop in fastboot for; that walleye's or surya's stops for it from this
-/// program is not shown.
-const WORD: &std::ffi::CStr = c"bootloader";
-
-/// One record on the kernel log; on stderr, without the priority, only when there is no kernel log, and never
-/// minding whether stderr took it.
-fn log(kernel_log: &mut Option<File>, line: &str) {
-    match kernel_log {
-        Some(log) => drop(log.write_all(record(line).as_bytes())),
-        None => drop(writeln!(std::io::stderr(), "lpoco-lease-petter: {line}")),
-    }
-}
-
-fn write_only(path: &Path) -> std::io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
 }
 
 /// Whether the petter still stands in the ramdisk or has entered the pushed root.

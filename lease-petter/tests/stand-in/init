@@ -21,7 +21,7 @@ echo stand-in > $w/watchdog0/identity
 ln -s ../.devices/stand-in.watchdog $w/watchdog0/device
 ln -s ../../.drivers/stand_in_wdt $w/.devices/stand-in.watchdog/driver
 @SYSFS@
-( /bin/lpoco-lease-petter @PETTER_ARGS@; echo "stand-in: the petter ended ($?): self-reboot now" > /dev/kmsg 2>/dev/null; reboot -f; sleep 5; echo b > /proc/sysrq-trigger ) &
+( @UNDER@ /bin/lpoco-lease-petter @PETTER_ARGS@; echo "stand-in: the petter ended ($?): self-reboot now" > /dev/kmsg 2>/dev/null; reboot -f; sleep 5; echo b > /proc/sysrq-trigger ) &
 ( sleep 1; mkdir -p /mm; mount -t tmpfs tmpfs /mm; cp -a /root-pushed/. /mm/; @INSTALL@; echo > /tmp/handover.req ) &
 while :; do
   if [ -e /tmp/handover.req ]; then
