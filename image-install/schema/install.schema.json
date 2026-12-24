@@ -451,11 +451,11 @@
       ]
     },
     "InstallPartitionRoot": {
-      "description": "`[install.partition_root]`: the root on a partition a step wrote, entered after the start from that slot.",
+      "description": "`[install.partition_root]`: the root on a partition, mounted so that nothing is written to it and entered under\na tmpfs overlay: after the start from the slot a step wrote it to, or, on a phone without slots, by the image\nstarted from memory (install-partition-root.toml).",
       "type": "object",
       "properties": {
         "partition": {
-          "description": "The partition that holds the root: `NAME_{other}`, a place a step of the plan writes.",
+          "description": "The partition that holds the root: `NAME_{other}`, a place a step of the plan writes; or, on a phone without\nslots, the partlabel `[install.partition_write]` writes `rootfs` to.",
           "type": "string"
         },
         "path": {

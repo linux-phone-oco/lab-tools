@@ -21,8 +21,9 @@
 //! tests/install_slot_start.rs names the research).
 
 use crate::install::{self, Device, Install, Started};
+use crate::install_tables::InstallTables;
 use crate::lease::HandedOver;
-use crate::partlabel;
+use crate::partlabel::{self, Partlabel};
 use crate::slot::{self, Place, Slot};
 use serde::{Deserialize, Serialize};
 
@@ -33,14 +34,75 @@ const SEND_S: u32 = 60;
 /// Seconds the line that sends the device to its bootloader may take to be sent (its answer is lost with the link).
 const TELL_S: u32 = 10;
 
-/// `[install.partition_root]`: the root on a partition a step wrote, entered after the start from that slot.
+/// Where a root lies: on the partition a step wrote to the slot the device was not on, `NAME_{other}`, or - on a
+/// phone without slots - on a partition named by its partlabel alone (`userdata`), never by a device node.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(try_from = "String", into = "String")]
+pub enum RootPartition {
+    Slot(Place),
+    Labelled(Partlabel),
+}
+
+impl TryFrom<String> for RootPartition {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<RootPartition, String> {
+        if text.contains("{other}") {
+            return Place::parse(&text).map(RootPartition::Slot);
+        }
+        if text.ends_with("_a") || text.ends_with("_b") {
+            return Err(format!(
+                "partition = {text:?}: a slot's partition is named NAME_{{other}}, the slot the device is not on, never a slot by its letter"
+            ));
+        }
+        Partlabel::parse(&text).map(RootPartition::Labelled)
+    }
+}
+
+impl From<RootPartition> for String {
+    fn from(partition: RootPartition) -> String {
+        partition.said()
+    }
+}
+
+impl RootPartition {
+    /// As the plan and the dry run say it: `system_{other}`, or the partlabel.
+    pub fn said(&self) -> String {
+        match self {
+            RootPartition::Slot(place) => place.said(),
+            RootPartition::Labelled(label) => label.as_str().to_string(),
+        }
+    }
+
+    /// The partlabel, where the root is named by one.
+    pub fn label(&self) -> Option<&Partlabel> {
+        match self {
+            RootPartition::Slot(_) => None,
+            RootPartition::Labelled(label) => Some(label),
+        }
+    }
+
+    /// The name of the partition once the slot written is known: `system_a`, or the partlabel.
+    fn on(&self, written: Option<Slot>) -> Result<String, String> {
+        match (self, written) {
+            (RootPartition::Slot(place), Some(slot)) => Ok(place.on(slot)),
+            (RootPartition::Slot(_), None) => Err("the slot written was not read".into()),
+            (RootPartition::Labelled(label), _) => Ok(label.as_str().to_string()),
+        }
+    }
+}
+
+/// `[install.partition_root]`: the root on a partition, mounted so that nothing is written to it and entered under
+/// a tmpfs overlay: after the start from the slot a step wrote it to, or, on a phone without slots, by the image
+/// started from memory (install-partition-root.toml).
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "InstallPartitionRoot")]
 pub struct PartitionRoot {
-    /// The partition that holds the root: `NAME_{other}`, a place a step of the plan writes.
+    /// The partition that holds the root: `NAME_{other}`, a place a step of the plan writes; or, on a phone without
+    /// slots, the partlabel `[install.partition_write]` writes `rootfs` to.
     #[schemars(with = "String")]
-    pub partition: Place,
+    pub partition: RootPartition,
     /// The folder the root is put together at in the booted image; the partition is mounted read-only at
     /// `PATH.lower` and the overlay's tmpfs at `PATH.overlay`.
     pub path: String,
@@ -105,6 +167,44 @@ impl PartitionRoot {
     fn check_wait(&self) -> u32 {
         self.check_wait.unwrap_or(install::DEFAULT_CHECK_WAIT)
     }
+}
+
+/// What holds of a declaration whose root is named by a partlabel: the device has no slot steps, and the label is
+/// one `[install.partition_write]` writes `rootfs` to - the root entered is the one the device's write puts there,
+/// and no other partition can be named.
+pub(crate) fn check_declared(i: &InstallTables) -> Result<(), String> {
+    let Some(root) = &i.partition_root else {
+        return Ok(());
+    };
+    let at = format!(
+        "[install.partition_root] partition = {:?}",
+        root.partition.said()
+    );
+    let Some(label) = root.partition.label() else {
+        // NAME_{other} is what a step writes: with no step it would be declared, and no plan would enter it
+        return match i.step.is_empty() {
+            true => Err(format!(
+                "{at}: a slot's partition is entered by a device with [[install.step]], and this one declares none"
+            )),
+            false => Ok(()),
+        };
+    };
+    if !i.step.is_empty() {
+        return Err(format!(
+            "{at}: a device with [[install.step]] has slots: its root is NAME_{{other}}"
+        ));
+    }
+    let written = i.partition_write.as_ref().is_some_and(|w| {
+        w.partition
+            .iter()
+            .any(|p| p.write() == "rootfs" && p.partlabel() == label)
+    });
+    if !written {
+        return Err(format!(
+            "{at}: [install.partition_write] writes no rootfs to it (the root entered is the one the device's write puts there)"
+        ));
+    }
+    Ok(())
 }
 
 /// Whether what a plan says beyond its slot steps can be carried out: a start needs the connection its image
@@ -178,19 +278,71 @@ pub fn check(i: &Install) -> Result<(), String> {
 
 fn check_root(i: &Install, root: &PartitionRoot) -> Result<(), String> {
     let at = "[install.partition_root]";
-    if i.root_connection.is_none() {
+    let RootPartition::Slot(place) = &root.partition else {
         return Err(format!(
-            "{at} needs [install.root_connection] (the root's ssh: its check answers there once its init runs)"
+            "{at} partition = {:?}: a phone with slots enters its root on NAME_{{other}}, the partition a step of the plan writes",
+            root.partition.said()
         ));
-    }
+    };
     let written = i
         .slot_step
         .iter()
-        .any(|s| matches!(s, slot::SlotStep::Write { to, .. } if *to == root.partition));
+        .any(|s| matches!(s, slot::SlotStep::Write { to, .. } if to == place));
     if !written {
         return Err(format!(
             "{at} partition = {:?}: no step of the plan writes it (the root entered is the one this plan wrote and read back)",
             root.partition.said()
+        ));
+    }
+    check_entry(i, root)
+}
+
+/// What a plan that enters a root on a partlabel is: a boot from memory and nothing else, then the root. It writes
+/// nothing; what the root lies on is written by the plan of writes.
+pub(crate) fn check_labelled(i: &Install, root: &PartitionRoot) -> Result<(), String> {
+    let at = "[install.partition_root]";
+    let one_boot = matches!(
+        i.step.as_slice(),
+        [s] if s.action == install::StepAction::BootFromRam
+    );
+    if !one_boot || i.partition_write.is_some() {
+        return Err(format!(
+            "{at} partition = {:?}: its plan boots an image from memory and does nothing else before the root is entered: one step, boot-from-ram, and no write",
+            root.partition.said()
+        ));
+    }
+    for (key, declared) in [
+        ("[install.connection]", i.connection.is_some()),
+        (
+            "a way_back root_command (sent over ssh once the root has taken over)",
+            i.way_back.root_command.is_some(),
+        ),
+        ("a way_back back_on", i.way_back.back_on.is_some()),
+    ] {
+        if !declared {
+            return Err(format!("{at} needs {key}"));
+        }
+    }
+    if i.way_back.via != install::Transport::Shell {
+        return Err(format!(
+            "{at}: the way back of an image from memory is sent in its shell (via = \"shell\")"
+        ));
+    }
+    if started_slot(i).is_some() || i.way_back.to_bootloader.is_some() {
+        return Err(format!(
+            "{at} partition = {:?}: [install.connection] started_slot and [install.way_back.to_bootloader] belong to a start from a slot",
+            root.partition.said()
+        ));
+    }
+    check_entry(i, root)
+}
+
+/// What a root's entry is made of, whatever it lies on.
+fn check_entry(i: &Install, root: &PartitionRoot) -> Result<(), String> {
+    let at = "[install.partition_root]";
+    if i.root_connection.is_none() {
+        return Err(format!(
+            "{at} needs [install.root_connection] (the root's ssh: its check answers there once its init runs)"
         ));
     }
     slot::plain_path(&root.path).map_err(|why| format!("{at} path = {:?}: {why}", root.path))?;
@@ -338,8 +490,21 @@ fn nodes_line(sys_block: &str, partition: &str) -> String {
 /// --setro`; where that fails, nothing is mounted), then mounted as ext4 alone: a plan carries `rootfs` as ext4 only
 /// and the root entered is one the plan wrote, and a type not known to be left unwritten is not mounted.
 pub fn mount_partition_line(sys_block: &str, partition: &str, lower: &str) -> String {
+    mount_line(sys_block, partition, lower, "")
+}
+
+/// `mount_partition_line` for a root named by its partlabel: a partition the running image has mounted already is
+/// left as it is, not set read-only under a live filesystem. `/proc/self/mountinfo` names a mount's device by number.
+pub fn mount_labelled_line(sys_block: &str, label: &str, lower: &str) -> String {
+    let unmounted = format!(
+        "dev=$(cat {sys_block}/${{node##*/}}/dev) && ! grep -q -e \" $dev \" -e \" $node \" /proc/self/mountinfo || {{ echo \"PARTNAME={label}: $node is mounted in the image already, or that cannot be asked: nothing is done to it\"; exit 1; }}; "
+    );
+    mount_line(sys_block, label, lower, &unmounted)
+}
+
+fn mount_line(sys_block: &str, partition: &str, lower: &str, unless: &str) -> String {
     format!(
-        "( node=$({}); [ -b \"$node\" ] || {{ echo \"PARTNAME={partition} names no one block device: $node\"; exit 1; }}; blockdev --setro \"$node\" || {{ echo \"PARTNAME={partition}: $node could not be set read-only: nothing is mounted\"; exit 1; }}; mount -t ext4 -o ro,noload \"$node\" {lower} )",
+        "( node=$({}); [ -b \"$node\" ] || {{ echo \"PARTNAME={partition} names no one block device: $node\"; exit 1; }}; {unless}blockdev --setro \"$node\" || {{ echo \"PARTNAME={partition}: $node could not be set read-only: nothing is mounted\"; exit 1; }}; mount -t ext4 -o ro,noload \"$node\" {lower} )",
         nodes_line(sys_block, partition)
     )
 }
@@ -365,7 +530,10 @@ impl RootLines {
         Ok(RootLines {
             mkdir: format!("mkdir -p {lower} {over} {path}"),
             is_mounted: format!("mountpoint -q {path}"),
-            mount_partition: mount_partition_line("/sys/class/block", partition, &lower),
+            mount_partition: match root.partition.label() {
+                Some(_) => mount_labelled_line("/sys/class/block", partition, &lower),
+                None => mount_partition_line("/sys/class/block", partition, &lower),
+            },
             mount_tmpfs: format!(
                 "mount -t tmpfs -o size={}m tmpfs {over}",
                 root.overlay_size_mib
@@ -415,16 +583,17 @@ pub(crate) fn root_said(i: &Install) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The root on the partition written to slot `other` is put together - the partition read-only, a tmpfs over it -
-/// and handed over to; its check is run over ssh until it holds or its wait is over.
+/// The root on its partition - the one written to slot `written`, or the one of its partlabel - is put together -
+/// the partition read-only, a tmpfs over it - and handed over to; its check is run over ssh until it holds or its
+/// wait is over.
 pub(crate) fn enter(
     i: &Install,
     root: &PartitionRoot,
-    other: Slot,
+    written: Option<Slot>,
     d: &mut dyn Device,
     handed_over: &HandedOver,
 ) -> Result<(), String> {
-    let lines = RootLines::of(i, root, &root.partition.on(other))?;
+    let lines = RootLines::of(i, root, &root.partition.on(written)?)?;
     install::held(d, &lines.mkdir, false)?;
     if d.shell(&lines.is_mounted, 10)?.status == 0 {
         return Err(format!(

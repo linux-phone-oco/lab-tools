@@ -343,13 +343,24 @@ impl SlotStep {
 /// and a start, where there is one, follows the activation and ends the steps.
 pub fn check(i: &Install) -> Result<(), String> {
     if i.slot_step.is_empty() {
+        // a root on a partlabel is entered by the image from memory: a plan of its own, without a slot
+        let labelled = i
+            .partition_root
+            .as_ref()
+            .filter(|r| r.partition.label().is_some());
+        if let Some(root) = labelled {
+            crate::slot_start::check_labelled(i, root)?;
+        }
         let declared = [
             (
                 "[install.connection] started_slot",
                 crate::slot_start::started_slot(i).is_some(),
             ),
             ("[install.android]", i.android.is_some()),
-            ("[install.partition_root]", i.partition_root.is_some()),
+            (
+                "[install.partition_root]",
+                i.partition_root.is_some() && labelled.is_none(),
+            ),
             (
                 "[install.way_back.to_bootloader]",
                 i.way_back.to_bootloader.is_some(),

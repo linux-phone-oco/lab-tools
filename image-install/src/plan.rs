@@ -76,6 +76,7 @@ pub fn rehearse(file: &str, declaration: &str, image: Option<&str>) -> Result<()
     // the plans are made once, only to refuse a declaration one cannot be planned from
     plan_text_for_image(declaration, &Images::unmeasured(), image)
         .and_then(|_| write_plan_text_for_image(declaration, &Images::unmeasured()))
+        .and_then(|_| root_plan_text_for_image(declaration, &Images::unmeasured(), image))
         .map_err(|e| format!("{file}: {e}"))?;
     for form in decl.previous_forms() {
         say(&format!("warning: {file}: {}", form.warning()));
@@ -182,7 +183,30 @@ pub fn write_plan(
     fs::write(&plan_file, text).map_err(|e| format!("{}: {e}", plan_file.display()))?;
     say(&format!("install: {command}"));
     write_steps_plans(out, device_file, declaration, images, image)?;
-    write_partitions_plan(out, device_file, declaration, images)
+    write_partitions_plan(out, device_file, declaration, images)?;
+    write_root_plan(out, device_file, declaration, images, image)
+}
+
+/// install-partition-root.toml, where `[install.partition_root]` names a partlabel.
+fn write_root_plan(
+    out: &Path,
+    device_file: &Path,
+    declaration: &str,
+    images: &Images,
+    image_name: Option<&str>,
+) -> Result<(), String> {
+    let Some(text) = root_plan_text_for_image(declaration, images, image_name)? else {
+        return Ok(());
+    };
+    let text = naming(&text, &Declaration::of(device_file, declaration)?)?;
+    let file = out.join(PARTITION_ROOT_PLAN);
+    fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+    say(&format!("root on a partition plan: {}", file.display()));
+    say(&format!(
+        "enter the root from memory: image-install run now --plan {}",
+        file.display()
+    ));
+    Ok(())
 }
 
 /// install-write.toml: the plan that writes the declared images to partitions by name, where the declaration says
@@ -348,6 +372,76 @@ pub const STEPS_PLAN: &str = "install-steps.toml";
 pub const LEFT_TO_ITSELF_PLAN: &str = "install-steps-left-to-itself.toml";
 /// The file of the plan of the writes to named partitions, beside the set.
 pub const WRITE_PLAN: &str = "install-write.toml";
+
+/// The plan of a phone without slots that enters its root on a partlabel, from an image started from memory.
+pub const PARTITION_ROOT_PLAN: &str = "install-partition-root.toml";
+
+/// The text of install-partition-root.toml for one declaration and the images of a set: the set's boot image booted
+/// from RAM, its lease, and the root entered on the partition of the declared partlabel. Nothing is written. None
+/// where the declaration declares no `[install.partition_root]` by a partlabel.
+pub fn root_plan_text_for_image(
+    declaration: &str,
+    images: &Images,
+    image_name: Option<&str>,
+) -> Result<Option<String>, String> {
+    let decl = install_tables::check(declaration)?;
+    let Some(i) = &decl.install else {
+        return Ok(None);
+    };
+    let Some(root) = i
+        .partition_root
+        .as_ref()
+        .filter(|r| r.partition.label().is_some())
+    else {
+        return Ok(None);
+    };
+    refuse_a_check_of_the_path(root)?;
+    let back_wait = decl.back_wait()?;
+    let connection = i.connection.clone().ok_or("[install.partition_root] is declared and [install.connection] is not (the image from memory is told over it to enter the root)")?;
+    let way_back = i.way_back.as_ref().ok_or("[install.partition_root] is declared and [install.way_back] is not (its command, root_command and back_on)")?;
+    let install = Install {
+        device: decl.device.codename.clone(),
+        serial_env: serial_env_of(&decl.device),
+        declaration: None,
+        connection: Some(connection.without_started_slot()),
+        root_connection: i.root_connection.clone(),
+        from_android: i.from_android.clone(),
+        lease: i.lease.of(image_name)?.cloned(),
+        android: None,
+        image: vec![planned_image("boot", &images.boot, None)],
+        slot_step: Vec::new(),
+        partition_root: Some(root.clone()),
+        partition_write: None,
+        step: vec![Step::boot_from_ram("boot")],
+        after: i.after.unwrap_or_default(),
+        way_back: WayBack {
+            via: Transport::Shell,
+            action: WayBackAction::Reboot,
+            wait: back_wait,
+            command: Some(way_back.command.clone().ok_or(
+                "[install.way_back] declares no command (the restart the booted image is told)",
+            )?),
+            root_command: way_back.root_command.clone(),
+            back_on: way_back.back_on.clone(),
+            to_bootloader: None,
+        },
+    };
+    let text =
+        toml::to_string(&Plan { install }).map_err(|e| format!("{PARTITION_ROOT_PLAN}: {e}"))?;
+    install::read(&text)?; // what is written is what install now reads
+    Ok(Some(text))
+}
+
+/// A check that looks at the root's folder in the booted image would look at nothing once the root is `/`.
+fn refuse_a_check_of_the_path(root: &PartitionRoot) -> Result<(), String> {
+    if names_path(&root.check, &root.path) {
+        return Err(format!(
+            "[install.partition_root] check = {:?} looks at {}: after the switch-root the root is / (e.g. /sbin/init)",
+            root.check, root.path
+        ));
+    }
+    Ok(())
+}
 
 /// The text of install.toml for one declaration and the images of a set that names no image: refused where an image
 /// of the device declares a lease.
@@ -663,12 +757,7 @@ fn started_tables(
         };
     }
     if let Some(root) = &i.partition_root {
-        if names_path(&root.check, &root.path) {
-            return Err(format!(
-                "[install.partition_root] check = {:?} looks at {}: after the switch-root the root is / (e.g. /sbin/init)",
-                root.check, root.path
-            ));
-        }
+        refuse_a_check_of_the_path(root)?;
     }
     Ok(StartedTables {
         connection: i.connection.clone(),

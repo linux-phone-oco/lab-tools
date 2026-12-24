@@ -906,10 +906,21 @@ fn a_written_root_is_mounted_without_a_byte_of_it_changing() {
     told(&mut live, "mkdir -p /mm.lower");
     let line = slot_start::mount_partition_line("/sys/class/block", "system_a", "/mm.lower");
     told(&mut live, &line);
+    // the line of a root named by its partlabel leaves a partition the image has mounted as it is
+    let labelled = slot_start::mount_labelled_line("/sys/class/block", "system_a", "/mm.lower");
+    let said = live.shell(&labelled, 60).expect("answers");
+    assert!(
+        said.status != 0 && said.shown().contains("is mounted in the image already"),
+        "{}",
+        said.shown()
+    );
     told(
         &mut live,
         "test -d /mm.lower/lost+found && umount /mm.lower && sync",
     );
+    // and mounts one that is not, as the other line does
+    told(&mut live, &labelled);
+    told(&mut live, "umount /mm.lower && sync");
     // a command given up ends its session (`device::Live`): a receiver it left in the background goes on
     told(
         &mut live,

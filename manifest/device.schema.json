@@ -318,7 +318,7 @@
           ]
         },
         "partition_root": {
-          "description": "The root on a partition a declared step wrote, entered once the device is started from that slot (a `start`\nstep): the partition read-only under a tmpfs overlay, handed over to by switch-root.",
+          "description": "The root on a partition, read-only under a tmpfs overlay, handed over to by switch-root: the one a declared step\nwrote, entered once the device is started from that slot (a `start` step); or, on a device without slots, the\npartition of the partlabel `[install.partition_write]` writes `rootfs` to, entered by the image booted from\nRAM (install-partition-root.toml).",
           "anyOf": [
             {
               "$ref": "#/definitions/InstallPartitionRoot"
@@ -669,11 +669,11 @@
       ]
     },
     "InstallPartitionRoot": {
-      "description": "`[install.partition_root]`: the root on a partition a step wrote, entered after the start from that slot.",
+      "description": "`[install.partition_root]`: the root on a partition, mounted so that nothing is written to it and entered under\na tmpfs overlay: after the start from the slot a step wrote it to, or, on a phone without slots, by the image\nstarted from memory (install-partition-root.toml).",
       "type": "object",
       "properties": {
         "partition": {
-          "description": "The partition that holds the root: `NAME_{other}`, a place a step of the plan writes.",
+          "description": "The partition that holds the root: `NAME_{other}`, a place a step of the plan writes; or, on a phone without\nslots, the partlabel `[install.partition_write]` writes `rootfs` to.",
           "type": "string"
         },
         "path": {

@@ -510,12 +510,15 @@ pub fn read(text: &str) -> Result<Plan, String> {
         .step
         .iter()
         .any(|s| s.action == StepAction::Enter && s.how == Some(Enter::SwitchRoot));
-    if !switches && i.slot_step.is_empty() && i.root_connection.is_some() {
+    // a root on a partlabel is handed over to by switch-root with no step of its own that says so
+    // (`slot_start::check_labelled`)
+    let hands_over = switches || (i.slot_step.is_empty() && i.partition_root.is_some());
+    if !hands_over && i.slot_step.is_empty() && i.root_connection.is_some() {
         return refuse(
             "[install.root_connection] belongs to a plan with a switch-root enter".into(),
         );
     }
-    if !switches && i.way_back.root_command.is_some() {
+    if !hands_over && i.way_back.root_command.is_some() {
         return refuse(
             "the way back's root_command belongs to a plan with a switch-root enter".into(),
         );
@@ -802,6 +805,9 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
                 out.extend(enter_lines(i, s)?.said());
             }
         }
+    }
+    if i.slot_step.is_empty() {
+        out.extend(slot_start::root_said(i)?);
     }
     out.extend(partition_run::said(i, label)?);
     out.push(match i.after {
@@ -1101,11 +1107,15 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
             _ => Ok(()),
         });
         if let Err(why) = done {
-            let lapsed = lease
-                .end()
-                .map_or(String::new(), |said| format!("; {said}"));
-            let (Ok(back) | Err(back)) = go_back(&i.way_back, device, phase());
-            return Err(format!("{at} failed: {why}{lapsed}; {back}"));
+            return Err(failed_back(i, device, &mut lease, phase(), &at, &why));
+        }
+    }
+    // a root on a partlabel: the image from memory enters it (a plan that writes nothing, `check_labelled`)
+    if let Some(root) = &i.partition_root {
+        let at = format!("the entry of the root on {}", root.partition.said());
+        say(&at);
+        if let Err(why) = slot_start::enter(i, root, None, device, &handed_over) {
+            return Err(failed_back(i, device, &mut lease, phase(), &at, &why));
         }
     }
     if let Some(said) = lease.end() {
@@ -1126,6 +1136,22 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
             Ok(())
         }
     }
+}
+
+/// A step of a boot from memory failed: the lease let go, the way back taken, and both said.
+fn failed_back(
+    i: &Install,
+    device: &mut dyn Device,
+    lease: &mut Keeper,
+    phase: Phase,
+    at: &str,
+    why: &str,
+) -> String {
+    let lapsed = lease
+        .end()
+        .map_or(String::new(), |said| format!("; {said}"));
+    let (Ok(back) | Err(back)) = go_back(&i.way_back, device, phase);
+    format!("{at} failed: {why}{lapsed}; {back}")
 }
 
 /// One partition of a plan of writes (`[install.partition_write]`), asked for by its name. In order: the lab machine
@@ -1387,7 +1413,7 @@ fn enter_partition_root(
     let written = stand
         .written()
         .ok_or_else(|| format!("{at} failed: the slot the device ran from was not read"))?;
-    slot_start::enter(i, root, written, device, handed_over)
+    slot_start::enter(i, root, Some(written), device, handed_over)
         .map_err(|why| format!("{at} failed: {why}"))
 }
 

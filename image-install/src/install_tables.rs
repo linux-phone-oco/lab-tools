@@ -41,8 +41,10 @@ pub struct InstallTables {
     #[schemars(with = "BTreeMap<String, Lease>")]
     pub lease: Leases,
     pub root: Option<Root>,
-    /// The root on a partition a declared step wrote, entered once the device is started from that slot (a `start`
-    /// step): the partition read-only under a tmpfs overlay, handed over to by switch-root.
+    /// The root on a partition, read-only under a tmpfs overlay, handed over to by switch-root: the one a declared step
+    /// wrote, entered once the device is started from that slot (a `start` step); or, on a device without slots, the
+    /// partition of the partlabel `[install.partition_write]` writes `rootfs` to, entered by the image booted from
+    /// RAM (install-partition-root.toml).
     pub partition_root: Option<PartitionRoot>,
     /// A device without slots: the images written to partitions of declared partlabels by the image booted from RAM,
     /// each read back, refused without the files of the way back. A boot from RAM alone writes nothing; this table
@@ -354,6 +356,7 @@ pub fn check(text: &str) -> Result<DeclaredInstall, String> {
             .check()
             .map_err(|e| format!("the declaration: {e}"))?;
         crate::partition_write::check_declared(i).map_err(|e| format!("the declaration: {e}"))?;
+        crate::slot_start::check_declared(i).map_err(|e| format!("the declaration: {e}"))?;
     }
     Ok(d)
 }

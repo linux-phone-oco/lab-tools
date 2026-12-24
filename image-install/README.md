@@ -288,6 +288,32 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    takes over its cable, that its busybox takes each line as the machine's did, and that its storage keeps what
    `fsync` was told (a virtual disk cannot show a lost cache).
 
+5. **the root on a partlabel** (a phone without slots): `[install.partition_root]` names the partition by its
+   partlabel - `partition = "userdata"`, never a device node and never a slot by its letter - and `plan` makes
+   `install-partition-root.toml` of it:
+
+       [install.partition_root]
+       partition = "userdata"   # the partlabel [install.partition_write] writes rootfs to
+       path = "/mm"
+       overlay_size_mib = 256
+       command = "/sbin/init"
+       check = "test -e /sbin/init"
+
+   **A plan without slots, as a whole**: the writes first, once, by name (`install-write.toml`, above); then, each
+   time the default is wanted, `run now --plan install-partition-root.toml` - the set's `boot` image booted from RAM,
+   its lease kept, the partition found by its partlabel (exactly one; refused where the image has it mounted already),
+   its node set read-only, mounted `-t ext4 -o ro,noload` under a tmpfs overlay, handed over to by switch-root, and
+   the root's check over ssh. Nothing is written. **Where `[install.lease]` is declared the root entered does not
+   last**: once the run ends nothing writes the lease, and the phone then restarts by itself. It needs
+   `[install.connection]`, `[install.root_connection]` and `[install.way_back]`
+   (`command`, `root_command`, `back_on`); `after = "way-back"` restarts the phone, which then starts what its own
+   storage holds - after `boot` was written, the written default, so a `back_on` that asks for the system from
+   before the write no longer holds.
+
+   Refused: a partlabel `[install.partition_write]` writes no `rootfs` to (so no partition but the declared one can
+   be named); a path, a name nobody writes, a slot's (`_a`, `_b`); `[[install.step]]` beside it (a phone with slots
+   enters `NAME_{other}`, as before); a check that looks at `path`, which is `/` once the root has taken over.
+
 ## Install a release
 
 Each release `image-install-vX.Y.Z` carries the x86_64 binary and its hash (`.github/workflows/assets.yml`):
