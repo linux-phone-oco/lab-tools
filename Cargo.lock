@@ -1525,6 +1525,7 @@ version = "0.1.0"
 dependencies = [
  "argenv-resolve",
  "regex",
+ "toml",
 ]
 
 [[package]]

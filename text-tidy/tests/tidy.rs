@@ -134,7 +134,79 @@ fn a_value_prints_its_kind_only() {
 }
 
 fn masked(map: &mut StandIns, text: &str) -> String {
-    String::from_utf8(map.mask(text.as_bytes(), &HashSet::new()).unwrap()).unwrap()
+    let bytes = map.mask(text.as_bytes(), &HashSet::new(), &allow::Public::default());
+    String::from_utf8(bytes.unwrap()).unwrap()
+}
+
+#[test]
+fn a_declared_public_value_passes_everywhere_and_is_never_masked() {
+    let dir = scratch("public");
+    let repo = repository(&dir);
+    let other = format!("YY{}", "4WK2TEST77");
+    let device = format!("[fastboot]\nserial = \"{}\"\nslots = 2\n", serial());
+    let tool = format!("phone=serialno:{}\n", serial());
+    let capture = format!(
+        "androidboot.serialno={} androidboot.serialno={other}\n",
+        serial().to_lowercase()
+    );
+    let declare = |line: &str| std::fs::write(repo.join(allow::FILE), line).unwrap();
+    std::fs::write(repo.join("device.toml"), &device).unwrap();
+    std::fs::write(repo.join("tool.sh"), &tool).unwrap();
+    std::fs::write(repo.join("capture.txt"), &capture).unwrap();
+    declare("public serial device.toml fastboot.serial  # the tools name the phone by it\n");
+    git(&repo, &["add", "."]);
+    let (code, said) = tidy(&repo, &["check"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("capture.txt:1: serial"), "{said}");
+    assert!(
+        said.contains(" 1 values") && !said.contains("tool.sh") && !said.contains("device.toml:"),
+        "{said}"
+    );
+    holds_no_value(&said);
+
+    let map = dir.join("map");
+    let at = map.to_str().unwrap();
+    let (code, said) = tidy(&repo, &["mask", "--map", at, "--new-map"]);
+    assert_eq!(code, 0, "{said}");
+    let read = |name: &str| std::fs::read_to_string(repo.join(name)).unwrap();
+    assert_eq!(read("device.toml"), device);
+    assert_eq!(read("tool.sh"), tool);
+    assert_eq!(read("capture.txt"), capture.replace(&other, "STANDIN0001"));
+    assert_eq!(tidy(&repo, &["check"]).0, 0);
+
+    for (line, why) in [
+        (
+            "public serial gone.toml fastboot.serial  # x\n",
+            "the declaring file",
+        ),
+        (
+            "public serial device.toml fastboot.name  # x\n",
+            "no text at that key",
+        ),
+        (
+            "public serial device.toml fastboot.slots  # x\n",
+            "no text at that key",
+        ),
+        (
+            "public serial ../device.toml fastboot.serial  # x\n",
+            "inside the repository",
+        ),
+        (
+            "public hardware-address device.toml fastboot.serial  # x\n",
+            "not of that kind",
+        ),
+        (
+            "public serial device.toml  # x\n",
+            "not public KIND FILE KEY",
+        ),
+    ] {
+        declare(line);
+        for args in [&["check"][..], &["mask", "--map", at]] {
+            let (code, said) = tidy(&repo, args);
+            assert!(code == 2 && said.contains(why), "{line} {why}: {said}");
+            holds_no_value(&said);
+        }
+    }
 }
 
 #[test]
@@ -216,7 +288,7 @@ fn an_exception_is_a_path_a_kind_and_a_count_with_a_reason() {
     ] {
         assert!(allow::parse(bad).is_err(), "{bad}");
     }
-    let good = allow::parse("# about\nserial 2 a b.txt  # why\n").unwrap();
+    let (good, _) = allow::parse("# about\nserial 2 a b.txt  # why\n").unwrap();
     assert_eq!(good[&("a b.txt".into(), Kind::Serial)], 2);
 }
 

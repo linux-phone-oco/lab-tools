@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use regex::Regex;
-use text_tidy::allow::{self, Exceptions};
+use text_tidy::allow::{self, Allow, Public};
 use text_tidy::map::{self, Start};
 use text_tidy::standins::StandIns;
 use text_tidy::{find, Kind};
@@ -43,15 +43,15 @@ struct At {
     kind: Kind,
 }
 
-/// Every value in one text that is not harmless, and every name of the map.
-fn refused(text: &str, names: Option<&StandIns>, first_line: usize) -> Vec<At> {
+/// Every value in one text that is neither harmless nor declared public, and every name of the map.
+fn refused(text: &str, names: Option<&StandIns>, first_line: usize, public: &Public) -> Vec<At> {
     let mut found = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let line_number = number + first_line;
         found.extend(
             find(line)
                 .into_iter()
-                .filter(|f| !f.value.is_harmless())
+                .filter(|f| !f.value.is_harmless() && !public.holds(&f.value))
                 .map(|f| At {
                     line: line_number,
                     kind: f.value.kind(),
@@ -99,11 +99,11 @@ fn files(repo: &Path) -> Result<Vec<Tracked>, String> {
 }
 
 /// What one file holds: in its name, then in its text.
-fn held(file: &Tracked, names: Option<&StandIns>) -> Vec<At> {
-    let mut found = refused(&file.path, names, 0);
+fn held(file: &Tracked, names: Option<&StandIns>, public: &Public) -> Vec<At> {
+    let mut found = refused(&file.path, names, 0, public);
     found.iter_mut().for_each(|at| at.line = 0);
     if let Some(bytes) = &file.bytes {
-        found.extend(refused(&decoded(bytes), names, 1));
+        found.extend(refused(&decoded(bytes), names, 1, public));
     }
     found
 }
@@ -126,7 +126,7 @@ fn say(shown: &str, at: &At) {
 }
 
 fn check(repo: &Path, map_file: Option<&Path>) -> Result<bool, String> {
-    let excused = exceptions(repo)?;
+    let Allow { excused, public } = allow::load(repo)?;
     let names = match map_file {
         Some(path) => {
             let names = map::read(path)?;
@@ -142,7 +142,7 @@ fn check(repo: &Path, map_file: Option<&Path>) -> Result<bool, String> {
     let mut used = HashSet::new();
     let mut stale = 0;
     for file in &files {
-        let found = held(file, names.as_ref());
+        let found = held(file, names.as_ref(), &public);
         let counts = counted(&found);
         for (&kind, &count) in &counts {
             let key = (file.path.clone(), kind);
@@ -194,7 +194,7 @@ fn check(repo: &Path, map_file: Option<&Path>) -> Result<bool, String> {
 /// rewritten is named and fails the run: a file holding NUL bytes or in UTF-16, a link, a value in a file's name,
 /// and a file whose exceptions no longer count what is there.
 fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
-    let excused = exceptions(repo)?;
+    let Allow { excused, public } = allow::load(repo)?;
     let files = files(repo)?;
     // which kinds of each file stay as they are
     let skips = |file: &Tracked, found: &BTreeMap<Kind, usize>| -> (HashSet<Kind>, Vec<Kind>) {
@@ -215,7 +215,7 @@ fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
         for file in &files {
             if let Some(bytes) = &file.bytes {
                 let (skip, _) = skips(file, &BTreeMap::new());
-                map.mask(bytes, &skip)?;
+                map.mask(bytes, &skip, &public)?;
             }
         }
         Ok(())
@@ -223,7 +223,7 @@ fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
     let (changed, left) = map::locked(map_file, Start::Existing, |map| {
         let (mut changed, mut left) = (0, 0);
         for file in &files {
-            let found = held(file, Some(map));
+            let found = held(file, Some(map), &public);
             let (skip, off) = skips(file, &counted(&found));
             for kind in &off {
                 println!(
@@ -259,7 +259,7 @@ fn mask(repo: &Path, map_file: &Path, start: Start) -> Result<bool, String> {
                 left += 1;
                 continue;
             }
-            let masked = map.mask(before, &skip)?;
+            let masked = map.mask(before, &skip, &public)?;
             if &masked != before {
                 std::fs::write(repo.join(&file.name), masked)
                     .map_err(|e| format!("{}: {e}", file.shown))?;
@@ -300,14 +300,6 @@ fn shown(name: &OsStr) -> String {
         }
     }
     covered
-}
-
-fn exceptions(repo: &Path) -> Result<Exceptions, String> {
-    match std::fs::read_to_string(repo.join(allow::FILE)) {
-        Ok(text) => allow::parse(&text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Exceptions::new()),
-        Err(e) => Err(format!("{}: {e}", allow::FILE)),
-    }
 }
 
 /// A tracked file's bytes; none for what is no file here (a submodule, a file deleted and not yet staged).
