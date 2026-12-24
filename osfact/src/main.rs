@@ -435,6 +435,7 @@ fn rootfs_of_a_distribution(r: &Resolution) -> Result<(), String> {
         kept: None,
         kept_tools: false,
     };
+    osfact::pack_folder::never_rewritten(&request.out)?;
     if !request.dry_run {
         osfact::pack::withdraw_set(&request.out)?;
     }

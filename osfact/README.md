@@ -39,7 +39,8 @@ at the archive's dated addresses too). Its index is read as `dists/SUITE/COMPONE
 
 Before anything is installed, apt lists the whole root (the essential set, apt, the required set and the composition's
 packages) from the signed indexes: every name no source gives and every dependency none can meet are named at once.
-Each file is fetched once for the pack's two builds, held to the sha256 the signed index says, and kept (`OUT/kept`,
+Each file is fetched once for the pack's two builds, held to the sha256 the signed index says, and kept (`OUT/kept`
+here and below is the `kept` of the folder the run wrote into: for a pack, its own folder, named by its content,
 `docs/README.md`), so the root can be made again with no network. Proof: `tests/deb_dated_root.rs`,
 `tests/rootfs_deb.rs` (its ignored builds are the real ones).
 

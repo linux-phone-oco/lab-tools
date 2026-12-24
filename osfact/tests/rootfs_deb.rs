@@ -534,10 +534,11 @@ fn a_real_pack_from_a_kept_folder_is_the_same_bytes_with_no_network() {
             "{}",
             String::from_utf8_lossy(&run.stderr)
         );
+        common::packing::pack_folder(&run)
     };
-    pack("one", &[], None);
-    let (packages, folder) = (dir.join("one/packages"), dir.join("one/kept"));
-    pack(
+    let first = pack("one", &[], None);
+    let (packages, folder) = (first.join("packages"), first.join("kept"));
+    let second = pack(
         "two",
         &[
             "--pins".as_ref(),
@@ -548,10 +549,12 @@ fn a_real_pack_from_a_kept_folder_is_the_same_bytes_with_no_network() {
         // a proxy that answers nothing: whatever asked for a file would fail
         Some("http://127.0.0.1:9"),
     );
+    // the folders are named by the content: the same images, the same name
+    assert_eq!(second.file_name(), first.file_name());
     for image in ["rootfs.img", "root.tar.gz", "packages"] {
         assert_eq!(
-            common::packing::sha256(&dir.join("one").join(image)),
-            common::packing::sha256(&dir.join("two").join(image)),
+            common::packing::sha256(&first.join(image)),
+            common::packing::sha256(&second.join(image)),
             "{image}"
         );
     }

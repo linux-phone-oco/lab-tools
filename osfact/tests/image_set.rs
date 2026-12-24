@@ -172,7 +172,8 @@ fn the_root_alone_is_composed_and_built_as_a_pack_does_it_and_asks_for_no_boot()
     assert!(alone.status.success(), "{}", said(&alone));
     let packed = of("pack", &device(), &["--built", word(&built)]);
     assert!(packed.status.success(), "{}", said(&packed));
-    let (root, whole) = (said(&alone), said(&packed));
+    // a pack builds in a folder of its own in OUT (tests/pack_folder.rs): the same lines, said from there
+    let (root, whole) = (said(&alone), common::packing::as_in_out(&said(&packed)));
     assert!(root.contains("the two builds are the same bytes"), "{root}");
     for line in root.lines() {
         assert!(whole.lines().any(|l| l == line), "a pack says no `{line}`");

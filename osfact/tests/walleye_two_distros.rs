@@ -78,6 +78,7 @@ fn packs_walleye_for(distro: &str, package_db: &str, layer_entry: &str) {
         "osfact pack now for {distro} failed: {}",
         String::from_utf8_lossy(&run.stderr)
     );
+    let out = common::packing::pack_folder(&run);
 
     // the root file system: an ext4 image of this distro, with walleye's device layer installed by its own format
     let rootfs = out.join("rootfs.img");
