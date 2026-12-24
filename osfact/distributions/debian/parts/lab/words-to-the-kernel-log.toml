@@ -1,0 +1,27 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# A lab's part: the run that starts a root from memory reads its kernel log over the cable, from the image's first answer
+# until systemd's shutdown (surya-lab research surya-kmsg-outlives-the-switch), and journald's words are on that log
+# only when it forwards them. Set here and not on the command line, which a boot image shares with other roots. It lives
+# with the distribution and not in lab-tools' parts/ because journald's file is read only by systemd, and a lab's
+# `osfact check` composes every part of those commons into its own distribution, where an OpenRC one refuses it.
+# Source: surya-lab's parts/lab/words-to-the-kernel-log.toml at 66f2aa9, the same but for the phone's name in the two
+# files' names.
+for = "what the services say is on the kernel log, which the lab machine reads over the cable"
+
+[[file]]
+path = "etc/systemd/journald.conf.d/words-to-the-kernel-log.conf"
+mode = 0o644
+content = '''
+[Journal]
+ForwardToKMsg=yes
+# the services' own output is logged at info; the default forwards notice and above only
+MaxLevelKMsg=info
+'''
+
+[[file]]
+path = "etc/sysctl.d/words-to-the-kernel-log.conf"
+mode = 0o644
+content = '''
+# what a program writes to the kernel log is not held back after ten lines in five seconds
+kernel.printk_devkmsg = on
+'''
