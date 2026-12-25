@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.65.14...lpoco-layer-v0.66.0) - 2026-12-25
+
+### Added
+
+- *(bringup)* a start image finds its root, enters it by itself, or gives the word
+- *(osfact)* a pack refuses two unproven changes and says its image's kernel
+
 ## [0.65.14](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.65.13...lpoco-layer-v0.65.14) - 2026-12-25
 
 ### Added

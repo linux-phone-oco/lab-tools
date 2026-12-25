@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-root-finder-v0.1.0...lpoco-root-finder-v0.1.1) - 2026-12-25
+
+### Added
+
+- *(bringup)* a start image finds its root, enters it by itself, or gives the word
+
 ## [0.1.0]
 
 ### Added
