@@ -220,7 +220,7 @@ impl Image {
 }
 
 /// The SHA-256 of some bytes, as `sha256sum` says it.
-fn sha256(bytes: &[u8]) -> Option<String> {
+pub(crate) fn sha256(bytes: &[u8]) -> Option<String> {
     let mut c = Command::new("sha256sum")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

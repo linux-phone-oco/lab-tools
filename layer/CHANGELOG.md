@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.65.12...lpoco-layer-v0.65.13) - 2026-12-25
+
+### Added
+
+- *(devlab)* lpoco lab judge answers what it accepted, compares two reports, judges a boot word
+- *(image-install)* a phone without slots enters its root by partlabel
+- *(image-install)* a phone without slots gets its images, by partlabel, read back
+
+### Other
+
+- *(devlab)* the hold test waits for the lock to be free, to a bound
+
 ## [0.65.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.65.11...lpoco-layer-v0.65.12) - 2026-12-24
 
 ### Added

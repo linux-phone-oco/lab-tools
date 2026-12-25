@@ -2,8 +2,8 @@
 //! (a telnetd with no login: one command at a time, its end marked), and a file pushed as a stream to a port.
 //! Nothing here is written to the device beyond what the plan's own commands do in its RAM.
 
-use crate::install::{Connection, Device, RootConnection, Shell, WayBack};
-use std::io::{Read, Write};
+use crate::install::{Connection, Device, Gone, Part, RootConnection, SendLimits, Shell, WayBack};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 /// of that line never holds the whole word and only the command's own output does.
 const MARK: &str = "__OSFACT";
 
+/// Seconds another session may take to open after one was ended.
+const AGAIN_S: u32 = 5;
 /// Seconds a fastboot call may take before it is killed: it waits for a device for ever otherwise.
 const FASTBOOT_S: u64 = 60;
 
@@ -21,6 +23,13 @@ pub struct Live {
     root: Option<RootConnection>,
     session: Option<TcpStream>,
     pending: Vec<u8>,
+    /// The commands this session was told: each command's end mark carries its number, so a late answer to a
+    /// command given up is never read as the next one's.
+    asked: u64,
+    /// The session's connection ended: nothing more is heard over it.
+    lost: bool,
+    /// A session was ended: the next command opens another.
+    again: bool,
     booted: bool,
 }
 
@@ -32,6 +41,9 @@ impl Live {
             root: None,
             session: None,
             pending: Vec::new(),
+            asked: 0,
+            lost: false,
+            again: false,
             booted: false,
         }
     }
@@ -78,6 +90,14 @@ impl Live {
                 String::from_utf8_lossy(&out.stderr).trim()
             ))
         }
+    }
+
+    /// The session ended: the next command opens another. `lost`: it ended by itself, not by us.
+    fn end_session(&mut self, lost: bool) {
+        self.session = None;
+        self.again = true;
+        self.lost = lost;
+        self.pending.clear();
     }
 
     fn stream(&mut self) -> Result<&mut TcpStream, String> {
@@ -151,33 +171,69 @@ fn open(address: &str, port: u16, wait: Duration) -> Result<TcpStream, String> {
     }
 }
 
-/// The text of a telnet stream without its option negotiation (IAC and its command and option bytes).
+/// The bytes of a telnet stream without its commands (RFC 854): IAC IAC is one 0xff; IAC WILL/WONT/DO/DONT with its
+/// option, IAC SB ... IAC SE and IAC with any other command are dropped. A 0xff that no command follows is the
+/// device's own byte and stays, with the byte after it. The rule is devlab's for a phone's output
+/// (devlab/src/phone.rs, `without_negotiation`).
 pub fn clean(raw: &[u8]) -> Vec<u8> {
+    const IAC: u8 = 0xff;
+    const SB: u8 = 250;
+    const SE: u8 = 240;
     let mut out = Vec::with_capacity(raw.len());
     let mut k = 0;
     while k < raw.len() {
-        if raw[k] != 0xff {
+        if raw[k] != IAC {
             out.push(raw[k]);
             k += 1;
-        } else if raw.get(k + 1) == Some(&0xff) {
-            out.push(0xff);
-            k += 2;
-        } else if matches!(raw.get(k + 1), Some(251..=254)) {
-            k += 3;
-        } else {
-            k += 2;
+            continue;
+        }
+        match raw.get(k + 1) {
+            Some(&IAC) => {
+                out.push(IAC);
+                k += 2;
+            }
+            Some(251..=254) => k += 3,
+            Some(&SB) => {
+                k += 2;
+                while k < raw.len() && !(raw[k] == IAC && raw.get(k + 1) == Some(&SE)) {
+                    k += 1;
+                }
+                k += 2;
+            }
+            Some(240..=249) => k += 2,
+            _ => {
+                out.push(IAC);
+                k += 1;
+            }
         }
     }
     out
 }
 
-/// The status after the mark - anywhere in the text, a prompt or unended output before it - once its line is ended, and what came before the mark.
-fn marked(text: &str) -> Option<(i32, String)> {
-    let at = text.find(&format!("{MARK} "))?;
-    let rest = &text[at + MARK.len() + 1..];
-    let end = rest.find('\n')?;
-    let status = rest[..end].trim().parse().ok()?;
-    Some((status, text[..at].to_string()))
+/// The status after the mark of the command numbered `asked` - anywhere in the output, a prompt or an unended line
+/// before it - once its line is ended, and what came before that mark since the mark of any other command: an answer
+/// that came late, to a command given up, is dropped with its mark. Read as bytes: the output is kept as it came.
+fn marked(said: &[u8], asked: u64) -> Option<(i32, Vec<u8>)> {
+    let mark = format!("{MARK} {asked} ");
+    let at = said
+        .windows(mark.len())
+        .position(|w| w == mark.as_bytes())?;
+    let rest = &said[at + mark.len()..];
+    let end = rest.iter().position(|&b| b == b'\n')?;
+    let status = std::str::from_utf8(&rest[..end])
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let from = said[..at]
+        .windows(MARK.len())
+        .rposition(|w| w == MARK.as_bytes())
+        .and_then(|other| {
+            let end = said[other..at].iter().position(|&b| b == b'\n')?;
+            Some(other + end + 1)
+        })
+        .unwrap_or(0);
+    Some((status, said[from..at].to_vec()))
 }
 
 impl Device for Live {
@@ -241,7 +297,7 @@ impl Device for Live {
             0 => Ok(()),
             status => Err(format!(
                 "sending {file} over ssh ended with status {status}: {}",
-                sent.text.trim()
+                sent.shown().trim()
             )),
         }
     }
@@ -261,41 +317,68 @@ impl Device for Live {
         s.set_read_timeout(Some(Duration::from_secs(1)))
             .map_err(|e| format!("the shell: {e}"))?;
         self.session = Some(s);
+        self.lost = false;
+        self.again = false;
         self.pending.clear();
+
         Ok(())
     }
 
     fn shell(&mut self, command: &str, wait_s: u32) -> Result<Shell, String> {
+        self.shell_unless(command, wait_s, &mut || None)
+    }
+
+    fn lost(&self) -> bool {
+        self.lost
+    }
+
+    fn shell_unless(&mut self, command: &str, wait_s: u32, gone: Gone) -> Result<Shell, String> {
+        // a session a command was given up in is ended: this one opens another, so nothing is typed into a shell
+        // that may still be stuck in the last line
+        if self.session.is_none() && self.again {
+            self.connect(wait_s.min(AGAIN_S))?;
+        }
         let (first, second) = MARK.split_at(MARK.len() / 2);
-        self.pending.clear();
-        let line = format!("{command}\nprintf '\\n{first}''{second} %s\\n' \"$?\"\n");
-        self.stream()?
-            .write_all(line.as_bytes())
-            .map_err(|e| format!("the shell: {e}"))?;
+        // each command's mark carries its number: nothing else is ever read as its answer
+        self.asked += 1;
+        let asked = self.asked;
+        let line = format!("{command}\nprintf '\\n{first}''{second} %s %s\\n' {asked} \"$?\"\n");
+        if let Err(e) = self.stream()?.write_all(line.as_bytes()) {
+            self.end_session(true);
+            return Err(format!("the shell: {e}"));
+        }
         let until = Instant::now() + Duration::from_secs(wait_s.into());
         loop {
-            let text = String::from_utf8_lossy(&clean(&self.pending)).into_owned();
-            if let Some((status, before)) = marked(&text) {
+            let said = clean(&self.pending);
+            if let Some((status, text)) = marked(&said, asked) {
                 self.pending.clear();
-                return Ok(Shell {
-                    status,
-                    text: before,
-                });
+                return Ok(Shell { status, text });
+            }
+            if let Some(why) = gone() {
+                self.end_session(false);
+                return Err(format!("`{command}` was given up: {why}"));
             }
             if Instant::now() >= until {
+                self.end_session(false);
                 return Err(format!(
                     "`{command}` did not end within {wait_s} s; its text so far: {}",
-                    text.trim()
+                    String::from_utf8_lossy(&said).trim()
                 ));
             }
             let mut buf = [0u8; 4096];
             match self.stream()?.read(&mut buf) {
-                Ok(0) => return Err("the shell closed the connection".into()),
+                Ok(0) => {
+                    self.end_session(true);
+                    return Err("the shell closed the connection".into());
+                }
                 Ok(n) => self.pending.extend_from_slice(&buf[..n]),
                 Err(e)
                     if e.kind() == std::io::ErrorKind::WouldBlock
                         || e.kind() == std::io::ErrorKind::TimedOut => {}
-                Err(e) => return Err(format!("the shell: {e}")),
+                Err(e) => {
+                    self.end_session(true);
+                    return Err(format!("the shell: {e}"));
+                }
             }
         }
     }
@@ -319,6 +402,79 @@ impl Device for Live {
             .shutdown(Shutdown::Write)
             .map_err(|e| format!("closing the push: {e}"))?;
         Ok(n)
+    }
+
+    fn send_part(
+        &mut self,
+        port: u16,
+        file: &str,
+        part: Part,
+        limits: SendLimits,
+        gone: Gone,
+    ) -> Result<u64, String> {
+        let address = self
+            .connection
+            .as_ref()
+            .ok_or("the plan declares no connection")?
+            .address
+            .clone();
+        let at = |e: std::io::Error| format!("sending {file}: {e}");
+        let mut f = std::fs::File::open(file).map_err(at)?;
+        f.seek(SeekFrom::Start(part.offset)).map_err(at)?;
+        let mut stream = open(&address, port, Duration::from_secs(limits.connect_s.into()))?;
+        // a second at a time: between them the device is asked after, and the limits counted
+        stream
+            .set_write_timeout(Some(Duration::from_secs(1)))
+            .map_err(at)?;
+        let until = Instant::now() + Duration::from_secs(limits.total_s.into());
+        let stall = Duration::from_secs(limits.stall_s.max(1).into());
+        let mut moved = Instant::now();
+        let mut buffer = vec![0; 64 * 1024];
+        let mut sent = 0;
+        while sent < part.length {
+            let want = usize::try_from(part.length - sent)
+                .map_or(buffer.len(), |left| left.min(buffer.len()));
+            f.read_exact(&mut buffer[..want]).map_err(at)?;
+            let mut from = 0;
+            while from < want {
+                if let Some(why) = gone() {
+                    return Err(format!(
+                        "sending {file} was given up: {why}; {sent} of {} bytes were handed over",
+                        part.length
+                    ));
+                }
+                if Instant::now() >= until {
+                    return Err(format!(
+                        "sending {file} did not end within {} s: {sent} of {} bytes were handed over",
+                        limits.total_s, part.length
+                    ));
+                }
+                match stream.write(&buffer[from..want]) {
+                    Ok(0) => return Err(format!("sending {file}: the connection closed")),
+                    Ok(n) => {
+                        from += n;
+                        moved = Instant::now();
+                    }
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::WouldBlock
+                            || e.kind() == std::io::ErrorKind::TimedOut =>
+                    {
+                        if moved.elapsed() >= stall {
+                            return Err(format!(
+                                "sending {file} stood still for {} s: {sent} of {} bytes were handed over",
+                                limits.stall_s, part.length
+                            ));
+                        }
+                    }
+                    Err(e) => return Err(at(e)),
+                }
+            }
+            sent += want as u64;
+        }
+        stream.flush().map_err(at)?;
+        // the write side closed: the receiver's `nc -l` ends on it
+        stream.shutdown(Shutdown::Write).map_err(at)?;
+        Ok(sent)
     }
 
     fn way_back(&mut self, back: &WayBack) -> Result<(), String> {
@@ -455,11 +611,9 @@ fn run_captured(
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let text = |h: std::thread::JoinHandle<Vec<u8>>| {
-        String::from_utf8_lossy(&h.join().unwrap_or_default()).into_owned()
-    };
+    let bytes = |h: std::thread::JoinHandle<Vec<u8>>| h.join().unwrap_or_default();
     Ok(Shell {
         status: status.code().unwrap_or(-1),
-        text: format!("{}{}", text(out), text(err)),
+        text: [bytes(out), bytes(err)].concat(),
     })
 }

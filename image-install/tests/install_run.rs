@@ -145,7 +145,10 @@ impl Device for Stand {
             String::new()
         };
         let status = i32::from(command.starts_with("mountpoint "));
-        Ok(Shell { status, text })
+        Ok(Shell {
+            status,
+            text: text.into(),
+        })
     }
     fn send(&mut self, port: u16, file: &str, _wait_s: u32) -> Result<u64, String> {
         self.ops
@@ -189,7 +192,7 @@ impl Device for Stand {
         if command.contains("reboot") && self.faults.ssh_reboot_cuts_the_link {
             return Ok(Shell {
                 status: 255,
-                text: String::new(),
+                text: Vec::new(),
             });
         }
         if let Some(done) = run_as_sh_c(command, !self.faults.root_check_fails) {
@@ -197,7 +200,7 @@ impl Device for Stand {
         }
         Ok(Shell {
             status: 0,
-            text: String::new(),
+            text: Vec::new(),
         })
     }
 }
@@ -219,7 +222,7 @@ fn run_as_sh_c(command: &str, files: bool) -> Option<Shell> {
         .expect("the host has sh");
     Some(Shell {
         status: out.status.code().unwrap_or(255),
-        text: String::from_utf8_lossy(&out.stdout).into_owned(),
+        text: out.stdout,
     })
 }
 
@@ -981,7 +984,7 @@ fn an_ssh_way_back_that_ends_with_a_status_is_sent_from_the_ramdisk_shell_too() 
             self.0.root_shell(c, w)?;
             Ok(Shell {
                 status: 255,
-                text: String::new(),
+                text: Vec::new(),
             })
         }
     }
