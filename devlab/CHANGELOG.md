@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.66.0...lpoco-lab-v0.66.1) - 2026-12-25
+
+### Fixed
+
+- *(health)* the modem's condition and check wait for one settled answer
+
+### Other
+
+- *(lpoco-lab)* the two-unproven refusal reads the same with either count
+
 ## [0.66.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.65.14...lpoco-lab-v0.66.0) - 2026-12-25
 
 ### Added
