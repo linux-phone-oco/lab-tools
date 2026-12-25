@@ -251,6 +251,25 @@ fn slots_that_disagree_stop_the_run_before_anything_is_written() {
     assert_eq!(phone.at, At::Android, "the phone was not left on Android");
 }
 
+/// A host command's answer that is kept - the slot Android runs from - is its bytes' own text or the run stops: a
+/// byte that is no text is never made one, and nothing is written.
+#[test]
+fn a_kept_answer_that_is_no_text_stops_the_run_before_anything_is_written() {
+    let work = Work::new("no-text");
+    let faults = Faults {
+        android_says_no_text: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).expect_err("the run went on");
+    assert!(
+        why.contains("getprop ro.boot.slot_suffix") && why.contains("no text (byte 2)"),
+        "{why}"
+    );
+    assert_eq!(phone.partitions["system_a"], b"stock system_a");
+    assert!(!phone.said().contains("push") && !phone.said().contains("flash"));
+}
+
 #[test]
 fn a_slot_that_cannot_be_set_back_is_never_restarted_into() {
     let work = Work::new("no-set-back");

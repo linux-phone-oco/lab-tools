@@ -50,6 +50,25 @@ pub fn pack_now(out: &Path, dir: &Path, distro: &Path, extra: &[&str]) -> Output
         .expect("osfact runs")
 }
 
+/// The folder a pack that passed says its files are in: its last line, `pack folder: DIR` (src/pack.rs).
+pub fn pack_folder(run: &Output) -> PathBuf {
+    let said = String::from_utf8_lossy(&run.stdout);
+    let last = said.lines().last().expect("a pack says something");
+    PathBuf::from(
+        last.strip_prefix("pack folder: ")
+            .unwrap_or_else(|| panic!("no pack folder said: {last}")),
+    )
+}
+
+/// A dry run's LISTING with the folder a pack is built in said as the OUT it is in: its name carries the run's process.
+pub fn as_in_out(listing: &str) -> String {
+    let mut parts = listing.split("/.packing-");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |said, part| {
+        said + part.trim_start_matches(|c: char| c.is_ascii_digit())
+    })
+}
+
 pub fn sha256(file: &Path) -> String {
     let out = Command::new("sha256sum")
         .arg(file)

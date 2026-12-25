@@ -14,7 +14,7 @@ case $dev in '' | *[!0-9]*) dev=0 ;; esac
 if [ "$dev" -gt 0 ] && [ -n "$kb" ]; then
 	fs=$((kb * 1024))
 	check root-fills-its-partition kernel "$([ $((fs * 100 / dev)) -ge 90 ] && echo true)" "the system is $((fs >> 30)) GB on a partition of $((dev >> 30)) GB"
-else say root-fills-its-partition kernel skip "the partition under / ($src) could not be measured"; fi
+else say root-fills-its-partition kernel skip "the partition under / could not be measured"; fi # its source can be a server's address
 if [ -n "$use" ]; then
 	check root-has-room kernel "$([ "$use" -lt 90 ] && echo true)" "/ is ${use}% full"
 else say root-has-room kernel skip "not known: df -Pk / gave no number"; fi

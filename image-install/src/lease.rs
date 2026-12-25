@@ -147,6 +147,9 @@ impl HandedOver {
 struct Tally {
     written: u32,
     failed: u32,
+    last_written: Option<Instant>,
+    /// when the writes began
+    began: Option<Instant>,
     /// why the last write failed, when it did
     last_failure: Option<String>,
 }
@@ -195,7 +198,10 @@ impl Keeper {
         };
         let line = lease.line()?;
         let period = Duration::from_secs(lease.period.into());
-        let tally: Arc<Mutex<Tally>> = Arc::default();
+        let tally: Arc<Mutex<Tally>> = Arc::new(Mutex::new(Tally {
+            began: Some(Instant::now()),
+            ..Tally::default()
+        }));
         let (stop, stopped) = channel::<()>();
         let (handed_over, counted) = (handed_over.clone(), tally.clone());
         let mut writer = Writer {
@@ -228,6 +234,47 @@ impl Keeper {
             tally,
         };
         Ok(())
+    }
+
+    /// Whether the lease is being written: where the plan has one, its writes began and the last one was taken. What
+    /// cannot be undone is begun only when it holds. A plan with no lease holds.
+    pub fn holds(&self) -> Result<(), String> {
+        let (lease, tally) = match &self.0 {
+            State::None => return Ok(()),
+            State::Writing { lease, tally, .. } => (lease, tally),
+            State::Ready { lease, .. } => {
+                return Err(format!("the lease {} is not being written yet", lease.path))
+            }
+            State::Ended => return Err("the lease is no longer written".into()),
+        };
+        let t = tally.lock().unwrap_or_else(PoisonError::into_inner);
+        match &t.last_failure {
+            None if t.written > 0 => Ok(()),
+            why => Err(format!(
+                "the lease {} was not written ({}): the image from memory would restart by itself",
+                lease.path,
+                why.as_deref().unwrap_or("no write of it has been taken")
+            )),
+        }
+    }
+
+    /// The longest a lease written every `period` s goes without a write taken while the device is there: two of its
+    /// periods and the time one write may take, so one slow or lost write is not taken for a device that left.
+    pub fn longest_quiet(period: u32) -> Duration {
+        Duration::from_secs(u64::from(period.saturating_mul(2).saturating_add(WRITE_S)))
+    }
+
+    /// How long ago a write of the lease was last taken, or, where none was yet, how long ago the writes began: for
+    /// ever where none is being written.
+    pub fn silent_for(&self) -> Duration {
+        let State::Writing { tally, .. } = &self.0 else {
+            return Duration::MAX;
+        };
+        let t = tally.lock().unwrap_or_else(PoisonError::into_inner);
+        // none taken yet: quiet since the writes began, not for ever - one lost first write is not a device gone
+        t.last_written
+            .or(t.began)
+            .map_or(Duration::MAX, |at| at.elapsed())
     }
 
     /// The writes stop, the write in hand ended first: what the run says of the lease, or nothing where the plan
@@ -264,6 +311,7 @@ impl Tally {
     fn note(&mut self, wrote: Result<(), String>) {
         match wrote {
             Ok(()) => {
+                self.last_written = Some(Instant::now());
                 self.written += 1;
                 self.last_failure = None;
             }
@@ -296,7 +344,7 @@ impl Writer {
             Ok(s) => format!(
                 "over ssh it ended with status {}: {}",
                 s.status,
-                s.text.trim()
+                s.shown().trim()
             ),
             Err(why) => format!("over ssh: {why}"),
         };
@@ -317,7 +365,7 @@ impl Writer {
             Ok(s) => Err(format!(
                 "it ended with status {}: {}",
                 s.status,
-                s.text.trim()
+                s.shown().trim()
             )),
             Err(why) => {
                 // a shell that closed is opened again at the next write

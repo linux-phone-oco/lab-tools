@@ -246,10 +246,20 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
         } else {
             fixtures().join(format!("plans/{name}.toml"))
         };
-        let before = read(&file).replace(
-            "osfact: osfact refuses",
-            "image-install: image-install refuses",
-        );
+        // the captures are osfact's; what differs on purpose since is said here: the program's name, and a written
+        // root mounted so that nothing is written to it (the node read-only first, ext4 with no journal replay)
+        let partition = "system_{other}";
+        let before = read(&file)
+            .replace(
+                "osfact: osfact refuses",
+                "image-install: image-install refuses",
+            )
+            .replace(
+                "mount -o ro \"$node\"",
+                &format!(
+                    "blockdev --setro \"$node\" || {{ echo \"PARTNAME={partition}: $node could not be set read-only: nothing is mounted\"; exit 1; }}; mount -t ext4 -o ro,noload \"$node\""
+                ),
+            );
         let said = dry_run(&plan);
         let not_checked = format!(
             "warning: {}: it names no declaration (made by hand, or before a plan named one): it is not checked against a device.toml\n",

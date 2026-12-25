@@ -47,13 +47,16 @@ fn the_openrc_service_links_the_declared_files_from_a_fake_partition_and_no_othe
         .arg("--out")
         .arg(dir.join("out"))
         .env("SOURCE_DATE_EPOCH", "1700000000"));
+    // the container's /dev is the host's as it was at its start: a loop device the kernel makes later has no node in it
     let script = "apk add -q e2fsprogs openrc >/dev/null\n\
+         for i in $(seq 0 31); do [ -b /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done\n\
          truncate -s 8M /p.img && mkfs.ext4 -q /p.img\n\
          mkdir /m && mount -o loop /p.img /m\n\
          mkdir /m/firmware && echo zap > /m/firmware/a615_zap.mdt && echo wlan > /m/firmware/wlanmdsp.mbn && echo no > /m/firmware/secret.bin\n\
          umount /m\n\
          dev=$(losetup -f) && losetup $dev /p.img\n\
-         trap 'umount /run/xiaomi-surya-firmware/vendor 2>/dev/null; losetup -d $dev' EXIT\n\
+         trap 'umount /run/xiaomi-surya-firmware/vendor 2>/dev/null || true; blockdev --setrw $dev; losetup -d $dev' EXIT\n\
+         before=$(sha256sum < /p.img)\n\
          mkdir -p /dev/disk/by-partlabel && ln -s $dev /dev/disk/by-partlabel/vendor\n\
          apk add -q --allow-untrusted /w/out/*.apk\n\
          rc-update show sysinit | grep -q xiaomi-surya-firmware\n\
@@ -66,7 +69,11 @@ fn the_openrc_service_links_the_declared_files_from_a_fake_partition_and_no_othe
          test ! -e $fw/wlanmdsp.mbn\n\
          if touch /run/xiaomi-surya-firmware/vendor/new 2>/dev/null; then echo 'the partition is writable' >&2; exit 1; fi\n\
          rc-service -D xiaomi-surya-firmware restart\n\
-         test \"$(cat $fw/a615_zap.mdt)\" = zap";
+         test \"$(cat $fw/a615_zap.mdt)\" = zap\n\
+         test \"$(blockdev --getro $dev)\" = 1\n\
+         grep -q ' /run/xiaomi-surya-firmware/vendor ext4 ro,.*norecovery' /proc/mounts\n\
+         umount /run/xiaomi-surya-firmware/vendor\n\
+         test \"$(sha256sum < /p.img)\" = \"$before\"";
     run(Command::new("docker")
         .args(["run", "--rm", "--privileged", "-v"])
         .arg(format!("{}:/w", dir.display()))

@@ -154,14 +154,14 @@ fn the_walleye_declaration_packs_an_installable_alpine_image() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("dir");
     let parts = parts(&dir);
-    let out = dir.join("out");
-    let run = pack(&device(), &parts, &out, &[]);
+    let run = pack(&device(), &parts, &dir.join("out"), &[]);
     let said = String::from_utf8_lossy(&run.stdout);
     assert!(
         run.status.success(),
         "osfact pack now failed: {}\n{said}",
         String::from_utf8_lossy(&run.stderr)
     );
+    let out = common::packing::pack_folder(&run);
 
     // the root tree is the device's arch, though this host is not: busybox reads as an AArch64 ELF (e_machine 0xb7)
     let rootfs = out.join("rootfs.img");

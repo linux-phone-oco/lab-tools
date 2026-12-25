@@ -37,6 +37,7 @@ mod group;
 pub mod install;
 mod log;
 mod notify;
+mod outside;
 mod phone;
 mod procedure;
 pub(crate) mod prompt;
@@ -68,6 +69,17 @@ pub(crate) use config::{ask_person, config, declared, stop, sysfs_usb};
 pub(crate) use log::note;
 pub(crate) use phone::{devlab, ensure_image};
 pub(crate) use way_back::leave_with;
+
+/// The reader of device.toml this library is built with, and its types: a lab's steps crate reads the file through
+/// it and pins lpoco-attended alone, so it never holds a second release that reads the same file by other rules.
+pub use lpoco_manifest as manifest;
+
+/// Of osfact, what a lab's procedure reads with and the reader above offers: a phone's boot image and `[boot]`
+/// as a type. They are taken through lpoco-manifest, never named beside it, so there is one osfact in a lab's
+/// build and one pin here to move.
+pub mod osfact {
+    pub use lpoco_manifest::{android_bootimg, boot};
+}
 
 /// Everything an entry file needs, in one line: `use lpoco_attended::prelude::*;`.
 pub mod prelude {

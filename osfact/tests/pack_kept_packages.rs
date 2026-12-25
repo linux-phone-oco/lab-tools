@@ -22,7 +22,7 @@
 
 mod common;
 
-use common::packing::{device, fixtures, pack_now, scratch, sha256};
+use common::packing::{device, fixtures, pack_folder, pack_now, scratch, sha256};
 use osfact::apk::Apk;
 use osfact::kept::{self, NotPassedOn};
 use osfact::pinned;
@@ -72,12 +72,8 @@ fn kept_folder(dir: &Path, names: &[String]) -> PathBuf {
 
 /// `pack now --dry-run --pins PINS --kept FOLDER` of walleye's declaration and the shared Alpine.
 fn dry_run(dir: &Path, pins: &Path, folder: &Path) -> Output {
-    dry_run_into(&dir.join("out"), dir, pins, folder)
-}
-
-fn dry_run_into(out: &Path, dir: &Path, pins: &Path, folder: &Path) -> Output {
     pack_now(
-        out,
+        &dir.join("out"),
         dir,
         &common::alpine_file(),
         &[
@@ -368,8 +364,9 @@ fn snapshot(folder: &Path) -> BTreeMap<String, Vec<u8>> {
 
 /// A pack that would keep other files than OUT/kept holds is refused before anything is built: nothing is downloaded,
 /// written or changed (these run without the network because of it).
+/// The root alone is made into the one folder OUT (a pack gets a folder of its own, tests/pack_folder.rs).
 #[test]
-fn a_pack_into_an_out_whose_kept_folder_it_would_not_write_is_refused_before_anything_is_built() {
+fn a_root_into_an_out_whose_kept_folder_it_would_not_write_is_refused_before_anything_is_built() {
     let dir = scratch("kept-reused");
     let (pins, names) = pins_of_the_captured_root(&dir);
     let out = dir.join("out");
@@ -377,8 +374,20 @@ fn a_pack_into_an_out_whose_kept_folder_it_would_not_write_is_refused_before_any
     let older = out.join("kept");
     fs::rename(kept_folder(&dir, &names), &older).expect("an older pack's");
     let was = snapshot(&older);
+    let root_now = |extra: &[&str]| -> Output {
+        Command::new(env!("CARGO_BIN_EXE_osfact"))
+            .args(["rootfs", "now", "--device"])
+            .arg(device())
+            .arg("--distro")
+            .arg(common::alpine_file())
+            .arg("--out")
+            .arg(&out)
+            .args(extra)
+            .output()
+            .expect("osfact runs")
+    };
     let refused = |extra: &[&str]| -> String {
-        let run = pack_now(&out, &dir, &common::alpine_file(), extra);
+        let run = root_now(extra);
         let said = refusal(&run);
         assert!(said.contains(&older.display().to_string()), "{said}");
         assert!(
@@ -410,7 +419,13 @@ fn a_pack_into_an_out_whose_kept_folder_it_would_not_write_is_refused_before_any
     assert!(said.contains(kept::SUMS), "{said}");
 
     // its own files: taken
-    let run = dry_run_into(&out, &dir, &pins, &older);
+    let run = root_now(&[
+        "--dry-run",
+        "--pins",
+        pins.to_str().expect("utf-8"),
+        "--kept",
+        older.to_str().expect("utf-8"),
+    ]);
     assert!(
         run.status.success(),
         "{}",
@@ -484,7 +499,7 @@ fn a_dry_run_with_a_kept_folder_lists_what_the_real_run_does() {
         );
         String::from_utf8_lossy(&run.stdout).into_owned()
     };
-    let said = listed(&folder);
+    let said = common::packing::as_in_out(&listed(&folder));
     let source = dir.join("out/work/source");
     for want in [
         format!("apk.static --keys-dir {}", dir.join("out/work/").display()),
@@ -733,8 +748,16 @@ fn a_pack_from_a_kept_folder_is_the_same_bytes_while_no_repository_answers() {
             String::from_utf8_lossy(&run.stdout)
         )
     };
-    let first = dir.join("one");
-    ok(&pack_now(&first, &dir, &common::alpine_file(), &[]));
+    let packed = |run: &Output| {
+        ok(run);
+        pack_folder(run)
+    };
+    let first = packed(&pack_now(
+        &dir.join("one"),
+        &dir,
+        &common::alpine_file(),
+        &[],
+    ));
     let packages = first.join("packages");
     let held = fs::read_to_string(&packages)
         .expect("OUT/packages")
@@ -784,8 +807,12 @@ fn a_pack_from_a_kept_folder_is_the_same_bytes_while_no_repository_answers() {
             ],
         )
     };
-    let second = dir.join("two");
-    ok(&again(&second, &folder));
+    let second = packed(&again(&dir.join("two"), &folder));
+    assert_eq!(
+        second.file_name(),
+        first.file_name(),
+        "the same images, the same name"
+    );
     for file in ["rootfs.img", "root.tar.gz", "packages", "kept/SHA256SUMS"] {
         assert_eq!(
             sha256(&first.join(file)),
@@ -886,10 +913,21 @@ fn a_pack_from_a_kept_folder_is_the_same_bytes_while_no_repository_answers() {
         let out = dir.join(case);
         let err = refusal(&again(&out, &changed));
         assert!(err.contains(reason), "{case}: {err}");
-        // refused before anything of it is unpacked into a root, and the one-pack key does not stay
-        assert!(!out.join("work/tree-1").exists(), "{case}: a root was made");
+        // refused before anything of it is unpacked into a root, and the one-pack key does not stay; what was made is
+        // left in the folder the pack was building in, which the refusal names
+        let left = fs::read_dir(&out)
+            .expect("the root of packs")
+            .next()
+            .expect("the folder of the refused pack")
+            .expect("entry")
+            .path();
+        assert!(err.contains(&left.display().to_string()), "{case}: {err}");
         assert!(
-            !out.join("work/source").exists(),
+            !left.join("work/tree-1").exists(),
+            "{case}: a root was made"
+        );
+        assert!(
+            !left.join("work/source").exists(),
             "{case}: the source stays"
         );
     }

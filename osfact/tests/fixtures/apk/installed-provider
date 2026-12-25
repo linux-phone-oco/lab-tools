@@ -1,0 +1,65 @@
+C:Q1JHtq86Up5Ff38QgDM3VZ9O23ZEU=
+P:diag-router
+V:0_git20250324-r0
+A:x86_64
+S:24628
+I:61576
+T:Routing of diagnostics related messages between host and various subsystems (linux-phone-oco)
+U:https://github.com/linux-msm/diag
+L:BSD-3-Clause
+o:diag-router
+t:1798096614
+D:so:libc.musl-x86_64.so.1 so:libqrtr.so.1 so:libudev.so.1
+p:qcom-diag=0 cmd:diag-router=0_git20250324-r0 cmd:send_data=0_git20250324-r0
+F:usr
+F:usr/bin
+R:diag-router
+a:0:0:755
+Z:Q1sdYu5Nyv2Yroc0X/WflIo4fg698=
+R:send_data
+a:0:0:755
+Z:Q1D6+Wust/Cb6b3t4AdB/0cRHJp2o=
+
+C:Q1AryEEm4MKzGo1Pw9f5eGYVLn/G4=
+P:rmtfs-fsg-oem
+V:1.3_p1-r0
+A:x86_64
+S:13334
+I:36656
+T:Qualcomm remote file system service, answering modem_fsg_oem from fsg (linux-phone-oco)
+U:https://github.com/linux-msm/rmtfs
+L:BSD-3-Clause
+o:rmtfs-fsg-oem
+t:1798096601
+D:so:libc.musl-x86_64.so.1 so:libqrtr.so.1 so:libudev.so.1
+p:rmtfs=0 cmd:rmtfs=1.3_p1-r0
+F:usr
+F:usr/bin
+R:rmtfs
+a:0:0:755
+Z:Q1Xwd18FtliKvE1r253eSs3FsbSTo=
+
+C:Q1VdP93sTsju0PPq5mo6kvY0IHEXc=
+P:tqftpserv-git
+V:1.3_git20261027-r0
+A:x86_64
+S:12485
+I:31124
+T:Trivial File Transfer Protocol server over AF_QIPCRTR, a newer commit (linux-phone-oco)
+U:https://github.com/linux-msm/tqftpserv
+L:BSD-3-Clause
+o:tqftpserv-git
+t:1798096607
+D:so:libc.musl-x86_64.so.1 so:libqrtr.so.1 so:libzstd.so.1
+p:tqftpserv=0 cmd:tqftpserv=1.3_git20261027-r0
+F:usr
+F:usr/bin
+R:tqftpserv
+a:0:0:755
+Z:Q1COvbtgyGxM++n2BKlB5Ss0wdxo0=
+F:usr/libexec
+F:usr/libexec/tqftpserv
+R:populate-readwrite.sh
+a:0:0:755
+Z:Q1qwHHJnoZ6PdG+K5Vsy+jiWGScaI=
+

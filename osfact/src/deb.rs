@@ -763,6 +763,8 @@ impl Build<'_> {
             index: self.root.join(LAB).join(PACKAGES),
             held: self.held().0,
             arch: self.arch.to_string(),
+            installer: self.tools.installer.clone(),
+            scratch: self.root.join(LAB),
         }))
     }
 

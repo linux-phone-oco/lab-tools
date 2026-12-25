@@ -11,6 +11,7 @@
 //!   devlab hear                    a tone on each speaker, heard through the lab's microphone
 //!   devlab health                  against everything that worked before; exit 1 on a regression
 //!   devlab judge read|first|discard NAME | candidate NAME --against N   whether a composition is proven, no worse than N
+//!   devlab judge accepted NAME | compare BEFORE AFTER [--expected IDS] | word NAME --within S   what was accepted; two reports held; a boot image that ends in fastboot
 //!   devlab suite put now [--runner FILE | --built-runner] | run | latest   the health suite on the phone itself
 //!   devlab gather now [--land] [--docs DIR]  the phone's reports into the lab machine's state, their runs into this lab's base (docs with --docs)
 //!   devlab mcp                    the phone for any agent: an MCP server (stdio)
@@ -46,12 +47,12 @@ mod suite;
 mod usb_timeline;
 mod watch;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use command::{
     Cmd, FastbootCmd, GuardCmd, JobCmd, JudgeCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
 };
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct Cli {
     device: Option<PathBuf>,
@@ -153,6 +154,21 @@ fn pass_on(output: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Two reports compared and said as one JSON object; exit 1 where the later lost a check nobody expected to.
+fn compared(before: &Path, after: &Path, expected: Option<&str>, same: Option<&str>) -> Result<()> {
+    let text = |file: &Path| {
+        std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))
+    };
+    let expected: Vec<&str> = expected.unwrap_or_default().split_whitespace().collect();
+    let same: Vec<&str> = same.unwrap_or_default().split_whitespace().collect();
+    let out = judge::compare(&text(before)?, &text(after)?, &expected, &same)?;
+    println!("{}", serde_json::to_string(&out)?);
+    if !out.holds() {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 /// The judgement said, and exit 1 when the composition is refused.
 fn judged(
     device: &device::Device,
@@ -205,16 +221,23 @@ fn main() -> Result<()> {
     let (dev, file) = device::Device::load(cli.device.as_deref(), &std::env::current_dir()?)?;
     dev.remember_addresses();
     let dev = dev.on(cli.connection.as_deref())?;
-    // one change to the phone at a time, whoever asks: held until this command ends
+    // one change to the phone at a time, whoever asks: held until this command ends; a boot also needs the
+    // lab machine's USB, which another phone's keeper may have
     let _held = match &cli.cmd {
-        Cmd::Flash { .. } | Cmd::Provision { .. } => Some(hold::hold(&dev)?),
+        Cmd::Flash { .. }
+        | Cmd::Phone {
+            action: PhoneCmd::Reboot,
+        }
+        | Cmd::Kernel {
+            action: KernelCmd::Try { .. },
+        } => Some(hold::boot_step(&dev)?),
+        Cmd::Provision { .. } => Some(hold::hold(&dev)?),
         Cmd::Phone {
-            action: PhoneCmd::Reboot | PhoneCmd::Root | PhoneCmd::Put { .. },
+            action: PhoneCmd::Root | PhoneCmd::Put { .. },
         } => Some(hold::hold(&dev)?),
         Cmd::Kernel {
             action:
                 KernelCmd::Install { .. }
-                | KernelCmd::Try { .. }
                 | KernelCmd::Remove { .. }
                 | KernelCmd::Keep { .. }
                 | KernelCmd::Unkeep { .. },
@@ -329,6 +352,30 @@ fn main() -> Result<()> {
             JudgeCmd::Discard { composition } => {
                 println!("{}", judge::discard(&dev, &composition)?)
             }
+            JudgeCmd::Accepted { composition } => println!(
+                "{}",
+                serde_json::to_string(&judge::accepted(&dev, &composition)?)?
+            ),
+            JudgeCmd::Compare {
+                before,
+                after,
+                expected,
+                same,
+            } => compared(&before, &after, expected.as_deref(), same.as_deref())?,
+            JudgeCmd::Word {
+                composition,
+                within,
+            } => println!(
+                "{}",
+                judge::word(
+                    &dev,
+                    &here,
+                    &composition,
+                    within
+                        .parse()
+                        .with_context(|| format!("--within wants whole seconds, got {within:?}"))?
+                )?
+            ),
         },
         Cmd::Gather { now, docs, land } => {
             if now != "now" {

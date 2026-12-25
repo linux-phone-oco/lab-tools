@@ -79,6 +79,22 @@ pub enum InstallStep {
     },
     /// The packages that are files of the lab, made a source the install reads.
     GivenSource(GivenSource),
+    /// Refused when `command` with `name` after it lists a package: a source of the root carries the name, or a
+    /// package that provides it, so it could stand in the lab's place. It ends with 1 and says nothing where none does.
+    NotCarried {
+        command: Vec<String>,
+        name: PackageName,
+    },
+    /// After the install: each of `names` holds in the root's `database` the version and the checksum the lab's index
+    /// (`index` prints it) gives it, and `add` with `NAME=VERSION` of each holds it there; none of `not_named`, given a
+    /// file that no part names, is installed.
+    HoldGiven {
+        add: Vec<String>,
+        index: Vec<String>,
+        database: PathBuf,
+        names: Vec<PackageName>,
+        not_named: Vec<PackageName>,
+    },
 }
 
 /// What `[package_files]` says of the packages an install lists.
@@ -92,8 +108,9 @@ pub struct OfFiles {
 
 /// The source of the lab's files: each file is the lab's (`GivenPackage::file`) or, in a build from a kept folder, the
 /// folder's of the same sum. It is held to that sum, asked what it is (`print` with its path as the tool folder names it,
-/// below `inside`), put into `dir` under the name `PackageFormat::file_stanza` gives it, with the index of them all
-/// written to `index`, and into `held`, where the files of the root's sources are.
+/// below `inside`), put into `dir` under the name `PackageFormat::file_stanza` gives it, and into `held`, where the files
+/// of the root's sources are; then the index of them all is made at `index` by the format's steps
+/// (`PackageFormat::given_index`), which keep what they make for that alone in `scratch`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GivenSource {
     pub files: Vec<GivenPackage>,
@@ -105,6 +122,10 @@ pub struct GivenSource {
     pub held: PathBuf,
     /// The format's word for the root's machine kind.
     pub arch: String,
+    /// The format's tool, for the steps that make the index.
+    pub installer: PathBuf,
+    /// A folder that is removed when a step that makes the index fails.
+    pub scratch: PathBuf,
 }
 
 /// The package indexes of one source.
@@ -185,6 +206,12 @@ pub trait KeptPackages {
     ) -> Vec<InstallStep>;
     /// Where a root's files come from once it is made, WORK being the build's folder.
     fn after_build(&self, work: &Path) -> AfterBuild<'_>;
+    /// Where the lab's files lie once a build made their source, where the format's kept source and its fetch after a
+    /// build take only what a repository vouches for: the lab's files are then their own source's, and are kept from
+    /// here. None where the builds' own folder holds them with the rest.
+    fn lab_files_held(&self, _work: &Path) -> Option<PathBuf> {
+        None
+    }
     /// The list that names the files of the format's tool folder, kept beside them; none where the tools need none.
     fn tool_list(&self, _profile: &Profile) -> Option<Result<String, String>> {
         None
@@ -286,7 +313,8 @@ pub trait PackageFormat {
     /// Each package that record's TEXT says is installed, with its version.
     /// A record that names a package without its version, or one name twice, is refused: nothing is left out.
     fn installed_versions(&self, text: &str) -> Result<BTreeMap<String, String>, String>;
-    /// The names of the packages that record's TEXT says are installed.
+    /// The names that record's TEXT says the root has: the packages installed, and where the format's own tool counts
+    /// them as had, the names they provide.
     fn installed(&self, text: &str) -> Result<BTreeSet<String>, String> {
         Ok(self.installed_versions(text)?.into_keys().collect())
     }
@@ -296,8 +324,31 @@ pub trait PackageFormat {
     /// Whether the format installs a package from a file of the lab (`[package_files]`): else NAME is refused.
     fn takes_package_files(&self, name: &str) -> Result<(), String> {
         Err(format!(
-            "package {name}: [package_files] gives it as a file, and osfact installs a file into a deb root only yet"
+            "package {name}: [package_files] gives it as a file, and this package format installs none yet"
         ))
+    }
+    /// Each of `names` as the format's tool takes it to hold that package at the version the lab's `index` gives it,
+    /// refused where the root's `database` holds another package of the name than the lab's.
+    fn held_names(
+        &self,
+        _index: &str,
+        _database: &str,
+        _names: &[PackageName],
+    ) -> Result<Vec<String>, String> {
+        Err("this package format holds no name at a version after an install".into())
+    }
+    /// The steps that make the index of a source of the lab's files once each is served: `files`, each with the entry
+    /// `file_stanza` made of it, in that order.
+    fn given_index(
+        &self,
+        source: &GivenSource,
+        _files: &[PathBuf],
+        entries: &[String],
+    ) -> Vec<InstallStep> {
+        vec![InstallStep::Write {
+            path: source.index.clone(),
+            text: entries.join("\n"),
+        }]
     }
     /// The name a source serves the file of package NAME under and its entry in that source's index, of what the file
     /// says of itself (CONTROL), its SIZE and SHA256, in a root of ARCH (the format's own word): refused when the file is

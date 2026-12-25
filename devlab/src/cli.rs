@@ -202,6 +202,51 @@ contract! {
         ..Input::EMPTY
     };
 
+    BEFORE: String, Command = Input {
+        key: "before",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "BEFORE", ..Arg::positional(1) }),
+        summary: "The earlier report (its JSON lines), a file on this machine.",
+        ..Input::EMPTY
+    };
+
+    AFTER: String, Command = Input {
+        key: "after",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "AFTER", ..Arg::positional(2) }),
+        summary: "The later report, held to BEFORE.",
+        ..Input::EMPTY
+    };
+
+    EXPECTED: String, Command = Input {
+        key: "expected",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "IDS", ..Arg::long("expected") }),
+        summary: "The checks expected to differ, their ids words apart (component/test, or the test alone).",
+        ..Input::EMPTY
+    };
+
+    SAME: String, Command = Input {
+        key: "same",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "IDS", ..Arg::long("same") }),
+        summary: "The checks whose words must not change (a count they print cannot be told otherwise), their ids words apart.",
+        ..Input::EMPTY
+    };
+
+    WITHIN: String, Command = Input {
+        key: "within",
+        ty: Type::String,
+        subcommands: &[Command::Judge],
+        arg: Some(Arg { value_name: "SECONDS", ..Arg::long("within") }),
+        summary: "The seconds after the boot within which the phone must be in fastboot again (1 to 180).",
+        ..Input::EMPTY
+    };
+
     LOCAL: String, Command = Input {
         key: "local",
         ty: Type::String,
@@ -784,6 +829,51 @@ pub const TREE: &[Node] = &[
         },
     ),
     leaf(
+        &["judge", "accepted"],
+        "What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since",
+        &[C::COMPOSITION.key],
+        &[],
+        |g| {
+            Ok(Cmd::Judge {
+                action: JudgeCmd::Accepted {
+                    composition: g.arg(&C::COMPOSITION)?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["judge", "compare"],
+        "Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected",
+        &[C::BEFORE.key, C::AFTER.key],
+        &[C::EXPECTED.key, C::SAME.key],
+        |g| {
+            Ok(Cmd::Judge {
+                action: JudgeCmd::Compare {
+                    before: PathBuf::from(g.arg(&C::BEFORE)?),
+                    after: PathBuf::from(g.arg(&C::AFTER)?),
+                    expected: g.opt(&C::EXPECTED),
+                    same: g.opt(&C::SAME),
+                },
+            })
+        },
+    ),
+    leaf(
+        &["judge", "word"],
+        "Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept",
+        &[C::COMPOSITION.key],
+        &[C::WITHIN.key],
+        |g| {
+            Ok(Cmd::Judge {
+                action: JudgeCmd::Word {
+                    composition: g.arg(&C::COMPOSITION)?,
+                    within: g
+                        .opt(&C::WITHIN)
+                        .ok_or("--within SECONDS is needed: how soon the phone must be in fastboot again")?,
+                },
+            })
+        },
+    ),
+    leaf(
         &["judge", "discard"],
         "Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count",
         &[C::COMPOSITION.key],
@@ -1036,7 +1126,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["keeper", "status"],
-        "Who keeps the phone now; or free",
+        "Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does",
         &[],
         &[],
         |_| {

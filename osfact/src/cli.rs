@@ -4,7 +4,7 @@
 //!   osfact rootfs now --distro FILE --arch ARCH --out DIR [--size-mib N] [--dry-run]   a rootless root tree and its ext4 image of a distribution file as it is, for no device: no image set, and none of what composing adds (what makes a device's own files at its first boot, too), built twice and compared
 //!   osfact boot now --device FILE --built DIR [--image NAME] --out DIR [--dry-run]   the boot image alone, as pack makes it, and OUT/image-set.json
 //!   osfact tree now --distro FILE --arch ARCH --work DIR --tree DIR --tarball FILE [--source DIR]   (run inside the build's user namespace by rootfs, not by hand) the root tree with its packages' scripts run, tidied, and its tar
-//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR [--kept-tools]] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image and the boot image of one distribution built for one device from its parts, OUT/image-set.json (each image file with its format, size and sha256, for one device: all that a program which installs them - image-install - needs of osfact), OUT/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those) and OUT/kept (those packages' files and their SHA256SUMS; given back as --kept, the later pack installs from them and from no repository)
+//!   osfact pack now --device FILE --distro FILE --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR [--kept-tools]] [--image NAME] --out DIR [--size-mib N] [--dry-run]   the root image and the boot image of one distribution built for one device from its parts, in DIR = OUT/SHA12, a folder of the pack's own named by the first 12 hex digits of its image set's sha256 (the same images, the same folder, never written again; the last line is `pack folder: DIR`; an OUT that holds an image set is refused): DIR/image-set.json (each image file with its format, size and sha256, for one device: all that a program which installs them - image-install - needs of osfact), DIR/packages (the version of every package the root holds; given back as --pins, a later pack installs exactly those) and DIR/kept (those packages' files and their SHA256SUMS; given back as --kept, the later pack installs from them and from no repository)
 //!   osfact init now (--device NAME | --distribution NAME) --out DIR   write the tree of a new device or distribution: its file, parts/core.toml, each with its #:schema line; refuses a file that exists
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, part, composition, image-set), projected from the types that read or write it
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
@@ -151,7 +151,7 @@ contract! {
         required: true,
         subcommands: &[Command::Rootfs, Command::Boot, Command::Pack, Command::Init, Command::Ramdisk],
         arg: Some(Arg { value_name: "DIR", ..Arg::long("out") }),
-        summary: "rootfs, boot, pack, ramdisk: the folder that gets the images (and the work of the build); init: the folder the new tree is written in.",
+        summary: "rootfs, boot, ramdisk: the folder that gets the images (and the work of the build); pack: the folder the packs go into, each in one of its own named by its content; init: the folder the new tree is written in.",
         ..Input::EMPTY
     };
 

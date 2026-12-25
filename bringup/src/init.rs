@@ -168,24 +168,26 @@ fn fill(template: &str, marks: [(&str, &str); 4]) -> Result<String, String> {
 }
 
 /// The files the init reads beside itself: the DHCP server's one lease, the client script and the self-test,
-/// each at 172.16.`net`.x. Written into `dir` (made when missing); the scripts are executable.
+/// each at 172.16.`net`.x. The self-test checks the console of `gadget` and the lease lasts as it says; with no
+/// gadget declared, the ACM console and the default length. Written into `dir` (made when missing); the scripts
+/// are executable.
 pub fn write_files(
     dir: &std::path::Path,
     net: u8,
-    console: Console,
+    gadget: Option<&BootGadget>,
 ) -> Result<Vec<&'static str>, String> {
     use std::os::unix::fs::PermissionsExt;
+    let console_check = match gadget.map(|g| g.console).unwrap_or_default() {
+        Console::Ffs => CONSOLE_CHECK_FFS,
+        Console::Acm => CONSOLE_CHECK_ACM,
+    };
+    let lease = u32::from(gadget.map(|g| g.dhcp_lease).unwrap_or_default()).to_string();
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let mut names = Vec::new();
     for (name, text, mode) in FILES {
-        let text = text.replace(
-            "@CONSOLECHECK@\n",
-            if console == Console::Ffs {
-                CONSOLE_CHECK_FFS
-            } else {
-                CONSOLE_CHECK_ACM
-            },
-        );
+        let text = text
+            .replace("@CONSOLECHECK@\n", console_check)
+            .replace("@LEASE@", &lease);
         let bytes = if net == DEFAULT_NET {
             text.as_bytes().to_vec()
         } else {

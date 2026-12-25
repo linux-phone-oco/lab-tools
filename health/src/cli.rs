@@ -4,6 +4,7 @@
 //!
 //!   lpoco-health [run]                       run every test now; exit 1 when unhealthy
 //!   lpoco-health latest                      print the latest report
+//!   lpoco-health verdict                     exit by this start's latest report: 0 healthy, 3 unhealthy, 4 no report yet, 2 cannot tell
 //!   lpoco-health list                        the tests, switches and conditions as they stand
 //!   lpoco-health conditions                  what this phone finds out about itself right now
 //!   lpoco-health off TEST --reason WORDS     switch a test off, with a reason (--by WHO, or LPOCO_HEALTH_BY)
@@ -19,6 +20,7 @@ use argenv_resolve::*;
 pub enum Command {
     Run,
     Latest,
+    Verdict,
     List,
     Conditions,
     Off,
@@ -33,6 +35,7 @@ impl Command {
     pub const TOKENS: &'static [&'static str] = &[
         "run",
         "latest",
+        "verdict",
         "list",
         "conditions",
         "off",
@@ -48,6 +51,7 @@ impl FromRaw for Command {
         Some(match s.trim() {
             "run" => Command::Run,
             "latest" => Command::Latest,
+            "verdict" => Command::Verdict,
             "list" => Command::List,
             "conditions" => Command::Conditions,
             "off" => Command::Off,
@@ -66,7 +70,7 @@ contract! {
         ty: Type::Enum,
         allowed: Command::TOKENS,
         arg: Some(Arg::positional(0)),
-        summary: "What to do (run when none is said).",
+        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read.",
         ..Input::EMPTY
     };
 

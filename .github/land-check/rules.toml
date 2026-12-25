@@ -1,0 +1,193 @@
+# What cargo's dependency graph does not know about this workspace. The local land-check reads it to say which
+# crates' tests a change can break (.github/land-check). A change to any file outside every member's folder runs
+# the whole workspace already (parts/, packaging/, .github/, Makefile, release-plz.toml, Cargo.lock, README.md,
+# this file, a new folder); nothing here is needed for such a path.
+
+# a change to a file of this name, in any folder, runs the whole workspace: it can change how everything is built
+whole-names = ["Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml"]
+
+# who reads another crate's files (a crate that depends on the owner needs no entry). A reader is written `crate`
+# (its code reads it or compiles it in: what depends on the reader is run too), `crate:tests` (only its tests
+# read it) or `crate:TARGET` (one test target).
+
+[[reads]]
+path = "health/suite/"
+readers = ["lpoco-lab", "osfact:tests", "lpoco:marks_names"]
+by = "devlab/src/suite.rs include_str!s it; osfact/tests (composition, packaged_*_openrc and what composes parts/health) read it; lpoco/tests/marks_names.rs reads its service"
+
+[[reads]]
+path = "health/build.sh"
+readers = ["lpoco-host:build_script", "lpoco-lab"]
+by = "host/tests/build_script.rs reads it; devlab/src/suite.rs runs it"
+
+[[reads]]
+path = "health/"
+readers = ["osfact:packaged_deb", "osfact:systemd_timer_unit"]
+by = "osfact/tests/packaged_deb.rs reads health/README.md and asks that every health file a package config names is there; systemd_timer_unit.rs reads each unit a config names"
+
+[[reads]]
+name = "CHANGELOG.md"
+readers = ["lpoco:release_family", "lpoco:release_osfact"]
+by = "lpoco/tests/release_family.rs reads every member's; release_osfact.rs reads osfact's"
+
+[[reads]]
+path = "host/src/family.rs"
+readers = ["lpoco:release_family"]
+by = "lpoco/tests/release_family.rs"
+
+[[reads]]
+path = "image-install/README.md"
+readers = ["lpoco:release_image_install"]
+by = "lpoco/tests/release_image_install.rs"
+
+[[reads]]
+path = "osfact/docs/"
+readers = ["lpoco:release_osfact"]
+by = "lpoco/tests/release_osfact.rs"
+
+[[reads]]
+path = "bringup/tests/fixtures/"
+readers = ["lpoco:mcp", "lpoco:install_from_tag"]
+by = "lpoco/tests/mcp.rs and install_from_tag.rs"
+
+# whose tests build and run programs of crates they do not depend on
+
+[[runs]]
+programs = ["lpoco*"]
+readers = ["lpoco:mcp", "lpoco-lab:one_program"]
+by = "lpoco/tests/mcp.rs and devlab/tests/one_program.rs build the workspace's programs and run lpoco's list of them"
+
+[[runs]]
+programs = ["lpoco-lease-petter"]
+readers = ["lpoco-bringup:handover_qemu"]
+by = "bringup/tests/handover_qemu.rs builds it and boots it"
+
+# run whatever changed
+
+[[always]]
+package = "lpoco-bringup"
+targets = ["handover_qemu", "start_qemu"]
+why = "boot a virtual machine"
+
+[[always]]
+package = "lpoco-lease-petter"
+targets = ["handover"]
+why = "boots a virtual machine"
+
+# started first among those side by side: the longest, measured 2026-12-24 (they order, nothing is left out)
+
+[[first]]
+package = "lpoco-bringup"
+targets = ["ensure", "ensure_static"]
+why = "nix builds"
+
+[[first]]
+package = "lpoco"
+targets = ["install_from_tag"]
+why = "compiles the released family from GitHub"
+
+[[first]]
+package = "lpoco-attended"
+targets = ["attended"]
+why = "rust-script builds from an empty cache"
+
+# one folder, used by many: run one after another, beside the others
+
+[[shared]]
+folder = "target/tmp/cache/rust-script"
+package = "lpoco-attended"
+targets = ["attended", "export", "install", "notify", "rust_script_cache", "scaffold", "sources"]
+
+[[shared]]
+folder = "target/tmp/cache/rust-script"
+package = "lpoco-bringup"
+targets = ["rust_script_step"]
+
+# run one at a time, after all the others, with nothing of the check beside them: each leans on time, or writes
+# what others run
+
+[[alone]]
+package = "lpoco-bringup"
+targets = ["handover_qemu", "start_qemu"]
+why = "virtual machines with time limits; handover_qemu builds into this target folder"
+
+[[alone]]
+package = "lpoco-lease-petter"
+targets = ["handover"]
+why = "a virtual machine whose hand-over leans on time"
+
+[[alone]]
+package = "lpoco-attended"
+targets = ["ask_in_window"]
+why = "waits for a window to ask in"
+
+[[alone]]
+package = "lpoco-attended"
+targets = ["groups", "prompt_file"]
+why = "assert a run ends within 18 to 50 seconds"
+
+[[alone]]
+package = "lpoco-attended"
+targets = ["golden"]
+why = "pins a run's words through a 5 second reboot window; builds its examples with rust-script"
+
+[[alone]]
+package = "lpoco-root-finder"
+targets = ["program"]
+why = "serves a port and asserts a restart within 12 seconds"
+
+[[alone]]
+package = "text-tidy"
+targets = ["tidy"]
+why = "asserts a long line is read within 20 seconds"
+
+[[alone]]
+package = "lpoco-attended"
+targets = ["(unit)"]
+why = "unit tests assert a call ends within 10 seconds"
+
+[[alone]]
+package = "lpoco-host"
+targets = ["follow"]
+why = "asserts a follow ends within 18 seconds"
+
+[[alone]]
+package = "lpoco-health"
+targets = ["after_boot"]
+why = "asserts how long it waited against a 1.5 second event"
+
+[[alone]]
+package = "image-install"
+targets = ["install_slot_start"]
+why = "leans on time"
+
+[[alone]]
+package = "image-install"
+targets = ["install_live", "install_lease"]
+why = "assert a step ends within 6 seconds; renew a lease while a stand-in phone answers slowly"
+
+[[alone]]
+package = "lpoco"
+targets = ["mcp"]
+why = "runs cargo build into this target folder, under the programs other tests run"
+
+[[alone]]
+package = "lpoco-lab"
+targets = ["one_program"]
+why = "runs cargo build into this target folder, under the programs other tests run"
+
+# not the check of the change in hand: they run elsewhere, and here when their own paths change
+
+[[elsewhere]]
+package = "lpoco"
+targets = ["install_from_tag"]
+runs = "after each release, in .github/workflows/assets.yml job install-from-tag; in CI on every pull request; here when the install path changes"
+paths = [
+  "lpoco/tests/install_from_tag.rs",
+  "bringup/tests/fixtures/",
+  "lpoco/Cargo.toml",
+  "bringup/Cargo.toml",
+  "release-plz.toml",
+  ".github/workflows/assets.yml",
+  ".github/workflows/release-plz.yml",
+]

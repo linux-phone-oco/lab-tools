@@ -1,11 +1,13 @@
 //! image-install: the command. See cli.rs for the invocation surface.
 
 mod cli;
+mod outside;
 
 use argenv_resolve::{InputResolveExt, OnProblems, Resolution};
 use cli::{Command, Contract};
-use image_install::{declaration, install, install_tables, plan};
+use image_install::{declaration, install, install_tables, partition_write, plan};
 use image_set::ImageSet;
+use std::io::Write;
 use std::path::Path;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -17,7 +19,8 @@ fn main() {
             "{}",
             cli::usage(
                 "image-install",
-                "Puts a device's image files on the device. Commands: plan now --device FILE --set FILE; run now --plan FILE --dry-run; check --device FILE [--image NAME]; schema --kind install."
+                "Puts a device's image files on the device. Commands: plan now --device FILE --set FILE; run now --plan FILE [--partition NAME] --dry-run; check --device FILE [--image NAME]; schema --kind install."
+
             )
         );
         return;
@@ -79,16 +82,25 @@ fn plan_images(r: &Resolution) -> Result<(), String> {
 }
 
 fn run_plan(r: &Resolution) -> Result<(), String> {
+    if !Contract::DRY_RUN.get_from(r).unwrap_or(false) {
+        outside::step_outside();
+    }
     let plan_file = Contract::PLAN.get_from(r).ok_or("run needs --plan FILE")?;
     let plan = install::read(&read(&plan_file)?)?;
-    for line in install::commands(&plan)? {
+    let partition = Contract::PARTITION.get_from(r);
+    for line in install::commands_for(&plan, partition.as_deref())? {
         println!("{line}");
     }
-    // the plan holds the declaration's values as they were when it was made: asked before the device is touched
-    let declared = declaration::still_reads(&plan_file, plan.install.declaration.as_ref())?;
-    println!("{declared}");
+    // the plan holds the declaration's values as they were when it was made: asked before the device is touched, and
+    // a plan of writes is run only where they can be asked
+    let writes = plan.install.partition_write.as_ref();
+    println!("{}", declaration::still_reads(&plan_file, &plan.install)?);
+
     if Contract::DRY_RUN.get_from(r).unwrap_or(false) {
         return Ok(());
+    }
+    if let (Some(w), None) = (writes, &partition) {
+        return Err(partition_write::name_one(w));
     }
     plan::check_images(&plan_file, &plan)?;
     let i = &plan.install;
@@ -99,7 +111,15 @@ fn run_plan(r: &Resolution) -> Result<(), String> {
     // the run's log lies beside its plan: what the device said is read there when a step fails
     let log = Path::new(&plan_file).with_file_name("install.log");
     println!("the run's log: {}", log.display());
-    install::run_logged(&plan, &mut device, &log, &mut |line| println!("{line}"))
+    // a word nobody reads any more (a closed pipe) must not end a run: `println!` would, and a run that writes a
+    // partition holds its device's lease
+    let mut say = |line: &str| {
+        let _ = writeln!(std::io::stdout(), "{line}");
+    };
+    match partition {
+        Some(label) => install::run_partition_logged(&plan, &label, &mut device, &log, &mut say),
+        None => install::run_logged(&plan, &mut device, &log, &mut say),
+    }
 }
 
 /// Checks each file given, both of them, and fails once with every refusal.

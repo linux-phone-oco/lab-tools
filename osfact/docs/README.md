@@ -14,9 +14,21 @@ Decided in linux-phone-oco/docs, decision `2026-11-27-osfact-own-rust-in-lab-too
 ## What it does
 
     osfact pack now --device DEVICE.toml --distro DISTRIBUTION.toml --built DIR [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR] [--image NAME] --out OUT
-    -> OUT/rootfs.img, OUT/root.tar.gz (the root tree gzipped, what a RAM install pushes), OUT/boot.img (the device's boot format), OUT/image-set.json, OUT/packages, OUT/kept
+    -> DIR/rootfs.img, DIR/root.tar.gz (the root tree gzipped, what a RAM install pushes), DIR/boot.img (the device's boot format), DIR/image-set.json, DIR/packages, DIR/kept; DIR is OUT/SHA12, and the last line is `pack folder: DIR`
 
-The root and the boot image can each be made alone, byte for byte as a pack makes them:
+**A pack has a folder of its own, named by its content** (`pack_folder`): `--out` is where a device's packs go, and a
+pack lands in `OUT/SHA12`, the first 12 hex digits of its `image-set.json`'s sha256. The same images give the same
+folder and other images another; a finished folder is never written again, so what a plan names stays what the plan was
+made of. A pack builds in `OUT/.packing-PID` and gets its name once it is whole; one that stops leaves that folder, and
+says where. Packed again, a folder that is there and is its set is left as it is (`the same images were packed
+before`); one that is not (a file changed by hand) stops the pack and neither is touched. An `--out` that holds an
+image set is a pack's folder, or one a plan was made from, and is refused by name before anything is built. osfact
+knows no plan and depends on no program that makes one: every plan is made from a set (the crate `image-set`), so the
+set is what marks a folder. A dry run names the folder's form, not its name, which only the built images give. Proof:
+`tests/pack_folder.rs`, and the real builds of `tests/pack_pins_versions.rs`.
+
+The root and the boot image can each be made alone, byte for byte as a pack makes them. They write into `OUT` itself,
+and are refused where `OUT` is the finished folder of a pack:
 
     osfact rootfs now --device DEVICE.toml --distro DISTRIBUTION.toml [--commons DIR] [--with PARTS] [--pins FILE] [--kept DIR] [--image NAME] --out OUT
     -> OUT/rootfs.img, OUT/image-set.json, OUT/packages, OUT/kept; no [boot] is asked for
@@ -82,11 +94,11 @@ added to it, the keys package, the emulator - with `tools.toml`, the list that n
 held to the distribution's `[tools]` pins: where the list names other files it is refused, naming them, unless
 `--kept-tools` asks for the kept ones, which the pack then says.
 
-The kept folder may be the only copy of a dropped version, so one already in OUT is never changed. A pack into an OUT
-that has one is refused before anything is built unless its `--pins` name exactly those files (and, with `--kept`, its
-`SHA256SUMS` lists the same ones): a pack without `--pins` needs another OUT. A new one is written through
-`OUT/kept.partial`, renamed when whole, once every image is made and the root held to its declared sum: a refused pack
-keeps nothing. Proof: `tests/pack_kept_packages.rs`.
+The kept folder may be the only copy of a dropped version, so one already in OUT is never changed. A pack has a folder
+of its own, so it finds none; `rootfs now` into an OUT that has one is refused before anything is built unless its
+`--pins` name exactly those files (and, with `--kept`, its `SHA256SUMS` lists the same ones): without `--pins` it needs
+another OUT. A new one is written through `OUT/kept.partial`, renamed when whole, once every image is made and the root
+held to its declared sum: a refused run keeps nothing. Proof: `tests/pack_kept_packages.rs`.
 
 Three inputs, one output:
 

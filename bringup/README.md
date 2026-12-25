@@ -131,6 +131,14 @@ processes stay: the programs of `[[boot.start]]`, and `ffs-acm`, which holds the
 DHCP server is left: the host keeps its lease until the root serves its own.
 Apart from those named, a process is ended by its standard input alone: a process whose standard input is not a terminal stays (`setsid nc -l -p 9002 < /dev/kmsg &` from the image's shell carries the kernel log through the hand-over).
 
+The root's server is then asked to renew a lease it never gave. A dnsmasq with `dhcp-authoritative` acknowledges it.
+Without that line it answers the renewal with a broadcast NAK, which NetworkManager's renewal socket does not receive
+(read from its source, not measured): the lab machine drops the address when the lease runs out and asks anew, about
+3 s later. So a root that serves the cable takes the line, and the device gives the ramdisk's lease the root's length:
+`[boot.gadget] dhcp_lease = 43200` for a `dhcp-range` of `12h` (3600 when not declared). `initramfs files` writes it
+into udhcpd.conf, from `--device` or the device.toml of the folder it runs in. A lab declares the key only once every
+program that reads its device.toml is of a release that knows it: an older one refuses the file.
+
 A `[[boot.start]]` program that lives on stands in the emptied ramdisk unless it entered the root itself. For
 lpoco-lease-petter give `--root ROOT` (lease-petter/README.md): it then reads its lease in the new root, and its
 watchdog handle and its hard limit, counted from the boot, are untouched by the hand-over. It enters on a beat of its

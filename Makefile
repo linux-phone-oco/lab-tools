@@ -25,6 +25,19 @@ ON_RUNNER :=$(filter true,$(GITHUB_ACTIONS))
 
 .NOTPARALLEL:
 
+# The workspace's tests. CI runs the whole, as cargo runs it. Elsewhere (land, a session) land-check runs the
+# tests the change can break - the changed crates, every crate that depends on them (cargo's graph and
+# .github/land-check/rules.toml, which declares what the graph does not know), the virtual-machine tests
+# always, and the whole whenever it cannot tell - with the test binaries side by side; its last line names what
+# ran and why. main's CI is the whole, whatever ran here. LAND_CHECK_WHOLE=1 runs the whole here too. It takes
+# what the phones' runs leave: the lowest priority, two test binaries side by side.
+LAND_CHECK_CRATE := --manifest-path .github/land-check/Cargo.toml --target-dir $(TARGET)
+ifeq ($(ON_RUNNER),true)
+WORKSPACE_TESTS := cargo test --workspace --locked
+else
+WORKSPACE_TESTS := cargo build --locked $(LAND_CHECK_CRATE) && nice -n 19 ionice -c 3 $(TARGET)/debug/land-check test
+endif
+
 .PHONY: land-check land-check-build land-check-changelog land-check-osfact-scripts land-check-osfact-deb \
 	land-check-osfact-deb-arm64 land-check-health-openrc runner-userns cross-aarch64 build-ffs-acm-aarch64
 
@@ -35,7 +48,13 @@ land-check: $(addprefix land-check-,$(or $(LAND_CHECK_PART),build changelog))
 # CI job "build, test, lint".
 land-check-build: $(TOOLS)/bin/rust-script $(TOOLS)/bin/release-plz cross-aarch64
 	cargo fmt --all -- --check
+	cargo fmt --manifest-path .github/land-check/Cargo.toml -- --check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
+	cargo clippy $(LAND_CHECK_CRATE) --all-targets --locked -- -D warnings
+	@# the programs as they ship, as `cargo install` builds them: without the dev-dependencies' features, which
+	@# every other build here has on, so a program that leans on one compiles here and not on a lab host
+	@# (proof: lpoco/tests/ci_cross.rs)
+	cargo check --workspace --locked
 	@# every lab apk names its licence, url, origin and a public source (AGPL-3.0 6(d))
 	.github/check-apk-origin.sh
 	.github/test-check-apk-origin.sh
@@ -47,7 +66,9 @@ land-check-build: $(TOOLS)/bin/rust-script $(TOOLS)/bin/release-plz cross-aarch6
 	@# (never ~/.cache/rust-script, shared and not pruned): each run starts it empty, so it holds one run's
 	@# builds and ends with the target folder (backlog rust-script-cache-owned; attended/tests/rust_script_cache.rs)
 	rm -rf $(TARGET)/tmp/cache/rust-script
-	cargo test --workspace --locked
+	@# what decides what is not run is proven before it decides (.github/land-check/tests)
+	cargo test $(LAND_CHECK_CRATE) --locked
+	$(WORKSPACE_TESTS)
 
 # A changelog never changes without a version (.github/check-changelog.sh; proof: lpoco/tests/changelog_check.rs):
 # the change is the last commit, whether it is a branch squashed onto main (land's tree) or a pull request's merge.

@@ -60,6 +60,63 @@ fn the_generated_schema_still_names_osfacts_keys() {
     }
 }
 
+/// A phone without slots names its boot and its root by their partlabels, in the same tables a slot phone uses: the
+/// manifest reader keeps them, and image-install, which owns them, reads them (item
+/// partition-root-on-a-one-slot-phone). surya's own declaration, as image-install's tests hold it, with the tables
+/// surya would add.
+#[test]
+fn a_phone_without_slots_is_read_with_its_boot_and_root_named_by_label() {
+    const SURYA: &str =
+        include_str!("../../image-install/tests/fixtures/surya-present/device.toml");
+    let text = format!(
+        r#"{SURYA}
+[install.partition_write]
+allow = ["boot", "userdata"]
+port = 9001
+send_wait = 300
+stall_wait = 60
+wait = 300
+way_back_files = [
+    {{ file = "/lab/way-back/boot.img", sha256 = "{sum}", partlabel = "boot" }},
+    {{ file = "/lab/way-back/old.img", sha256 = "{sum}", partlabel = "userdata" }},
+]
+writer = {{ file = "/lab/writer.img", sha256 = "{sum}", lease = "surya-root" }}
+
+[[install.partition_write.partition]]
+write = "boot"
+partlabel = "boot"
+size = 134217728
+
+[[install.partition_write.partition]]
+write = "rootfs"
+partlabel = "userdata"
+size = 112556126208
+ext4_label = "debian"
+
+[install.partition_root]
+partition = "userdata"
+path = "/mm"
+overlay_size_mib = 256
+command = "/sbin/init"
+check = "test -e /sbin/init"
+"#,
+        sum = "0".repeat(64)
+    );
+    Manifest::parse(&text).expect("the manifest reader keeps the tables");
+    let read = image_install::install_tables::check(&text).expect("image-install reads them");
+    let install = read.install.expect("[install]");
+    let root = install.partition_root.expect("the root");
+    assert_eq!(root.partition.said(), "userdata");
+    let labels: Vec<String> = install
+        .partition_write
+        .expect("the writes")
+        .partition
+        .iter()
+        .map(|p| p.partlabel().to_string())
+        .collect();
+    assert_eq!(labels, ["boot", "userdata"]);
+}
+
 /// An editor marks a misspelled key of [install] from this schema: no other committed schema describes the table.
 #[test]
 fn the_generated_schema_refuses_an_unknown_key_of_the_install_tables() {

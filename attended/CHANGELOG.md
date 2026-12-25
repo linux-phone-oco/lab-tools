@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.60](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.59...lpoco-attended-v0.47.60) - 2026-12-25
+
+### Added
+
+- *(attended)* lpoco_attended::osfact offers android_bootimg, so walleye pins lpoco-attended alone
+
+## [0.47.59](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.58...lpoco-attended-v0.47.59) - 2026-12-25
+
+### Other
+
+- *(deps)* lpoco-manifest 0.71.6 -> 0.71.7 ([#936](https://github.com/linux-phone-oco/lab-tools/pull/936))
+
+## [0.47.58](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.57...lpoco-attended-v0.47.58) - 2026-12-24
+
+### Added
+
+- *(attended)* lpoco-attended re-exports the lpoco-manifest it is built with, so labs pin it alone
+
+## [0.47.57](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.56...lpoco-attended-v0.47.57) - 2026-12-24
+
+### Other
+
+- *(deps)* lpoco-manifest 0.71.5 -> 0.71.6 ([#932](https://github.com/linux-phone-oco/lab-tools/pull/932))
+
+## [0.47.56](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.55...lpoco-attended-v0.47.56) - 2026-12-24
+
+### Fixed
+
+- a real phone run held to the agents' CPUs goes on in a scope of its own in app.slice
+
+### Other
+
+- *(attended)* the golden runs say the same whether the test is held to the agents' CPUs or not
+
 ## [0.47.55](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.54...lpoco-attended-v0.47.55) - 2026-12-24
 
 ### Other

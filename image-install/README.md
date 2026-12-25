@@ -7,9 +7,9 @@ depends on no osfact and no lpoco crate (`tests/sides`, `tests/boundary.rs`); it
 
     image-install check --device DEVICE.toml [--image NAME] [--plan FILE]
     -> nothing written: [install] reads, its way back has a wait, a plan can be made (of the image named, or of each image that declares a lease), a plan's declaration reads as when it was made and its images are the files whose sha256 it names
-    image-install plan now --device DEVICE.toml --set OUT/image-set.json [--dry-run]
-    -> OUT/install.toml, and where the device declares [[install.step]], OUT/install-steps.toml and OUT/install-steps-left-to-itself.toml, each with the command that runs it
-    image-install run now --plan OUT/install.toml [--dry-run]
+    image-install plan now --device DEVICE.toml --set DIR/image-set.json [--dry-run]
+    -> DIR/install.toml; where the device declares [[install.step]], DIR/install-steps.toml and DIR/install-steps-left-to-itself.toml; where it declares [install.partition_write], DIR/install-write.toml; each with the command that runs it
+    image-install run now --plan DIR/install.toml [--dry-run]
     image-install schema --kind install
 
 Of the declaration it reads `[device]` (`codename`, `arch`, `serial_env`), `[boot] back_wait` and `[install]`; every
@@ -36,11 +36,23 @@ dry run and `check --plan` read the file again and say which of these holds:
 |---|---|
 | reads as when the plan was made | said; the plan runs |
 | reads differently, or no longer reads | refused: make the plan again |
-| is not there (another host, a removed worktree) | said, **not checked**; the plan runs |
-| is not named (a plan made by hand, or by an image-install before this) | said, **not checked**; the plan runs |
+| is not there (another host, a removed worktree) | said, **not checked**; the plan runs - but a plan of writes is refused |
+| is not named (a plan made by hand, or by an image-install before this) | said, **not checked**; the plan runs - but a plan of writes is refused |
 
 An image-install from before this key refuses a plan that names its declaration (a key it does not know), so plan
 and run by one release.
+
+## Where `run now` runs
+
+A run holds a phone, so it does not wait behind builds. A host may keep the agents' processes to some of its CPUs
+(lab-machine's `systemd/agents.slice`, or an affinity set on the app running). A `run now` so held first takes its own
+place in a scope of its own, `systemd-run --user --scope --slice=app.slice`, with `taskset` on every CPU online, and
+says so in one line. Its process id and group, input, output, exit status, signals and environment are as before
+(but systemd's `INVOCATION_ID`, the new scope's, and `IMAGE_INSTALL_STEPPED_OUT`, its own mark against doing it
+twice). A stop of whatever started it by its cgroup no longer reaches it; a signal to its process id or group does.
+Where it cannot (no user systemd, as in a container) it says
+`cannot step outside (why)` and runs where it is. A run that is not held stays, a `devlab job`'s unit included, and so
+do `--dry-run`, `check`, `plan`, `schema` and `--help`. Proof: `tests/outside.rs`.
 
 ## Coming from osfact's install (lab-tools, landing 4 of the cut)
 
@@ -48,7 +60,7 @@ What changes in a lab's procedures and scripts:
 
 | before | now |
 |---|---|
-| `osfact pack now ... --out OUT` packed the images and wrote the plans | `osfact pack now ... --out OUT`, then `image-install plan now --device DEVICE.toml --set OUT/image-set.json` |
+| `osfact pack now ... --out OUT` packed the images and wrote the plans | `osfact pack now ... --out OUT`, which ends with `pack folder: DIR` (a folder in OUT named by its content), then `image-install plan now --device DEVICE.toml --set DIR/image-set.json` |
 | `osfact install now --plan FILE [--dry-run]` | `image-install run now --plan FILE [--dry-run]` |
 | `osfact pack` refused a bad `[install]` before it built | ask `image-install check --device DEVICE.toml [--image NAME]` before the pack; the pack reads no `[install]` |
 | every `osfact pack` wrote the plans again, so a plan never fell behind device.toml | make the plan again after every pack and after every change to what image-install reads of device.toml: `run now` refuses the plan until then ([the declaration a plan was made from](#the-declaration-a-plan-was-made-from)) |
@@ -115,9 +127,14 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    hands nothing over (`hand_over = false`), a boot from RAM and a plan without a `start` refuse the key.
    `[install.partition_root]` (`partition`, a place a step wrote;
    `path`; `overlay_size_mib`; `command`; `check`; `check_wait`) then enters the root on that partition: found by
-   the name the kernel says (`PARTNAME=` in `/sys/class/block/*/uevent`: a ramdisk has no udev), mounted read-only
-   at `PATH.lower` under an overlay whose upper layer is a tmpfs at `PATH.overlay` - nothing is written to the
-   device beyond the declared writes - and handed over to by switch-root; the check answers over
+   the name the kernel says (`PARTNAME=` in `/sys/class/block/*/uevent`: a ramdisk has no udev), its node set
+   read-only (`blockdev --setro`; where that fails nothing is mounted and the run stops there, naming it) and only
+   then mounted `-t ext4 -o ro,noload` at `PATH.lower` under an overlay whose upper layer is a tmpfs at
+   `PATH.overlay` - nothing is written to the device beyond the declared writes. "Read-only" alone writes: `ro`
+   still replays an ext4 journal that needs it (`noload` leaves it), and with `noload` too ext4 cleans up orphan
+   inodes on a read-only mount unless the block device itself is read-only (the image needs a `blockdev`, as
+   busybox has). The root there is ext4 (a plan carries `rootfs` as ext4 only and enters only a root it wrote), and
+   another type is not mounted. It is then handed over to by switch-root; the check answers over
    `[install.root_connection]`. The handover is the line `switch_root PATH COMMAND` in the image's shell, in the
    foreground with its words kept; a pushed root's switch-root is the same line. One that fails at once - no
    `COMMAND` in the root - ends the run there with its status and what it said: the root's sshd is not waited
@@ -157,6 +174,145 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    into the partition, a root written to the partition's overlay, and a proof from the image itself of which slot
    it started from (its connection answering is the sign today).
 
+4. **a phone without slots** (`src/partition_write.rs`, `src/partition_run.rs`): `[install.partition_write]` makes its
+   own plan, `install-write.toml`, run when the storage is to be written - a boot from RAM (`install.toml`) writes
+   nothing. One run writes one partition, asked for by name, in the declared order:
+
+       image-install run now --plan install-write.toml --partition boot
+       # ... the lab starts the written boot image from memory and judges it ...
+       image-install run now --plan install-write.toml --partition userdata
+
+   A partition is written only where every one declared before it already holds the plan's image (read back past
+   the cache), so the order is held by what is on the phone. One plan, not one per partition: the order and the
+   allow-list stand in one file, and the dry run shows them together.
+
+       [install.partition_write]
+       allow = ["boot", "userdata"]   # the only partlabels a write may name here
+       port = 9001          # the port images are streamed to; not the shell's, nor the root's ssh
+       send_wait = 300      # seconds one image's send may take
+       stall_wait = 60      # seconds a send may stand still
+       wait = 300           # seconds the clearing, again what follows the send, and again a clearing anew, may take
+       ready_log = "lpoco-lease-petter: GUARDED: "   # optional: in the kernel log before anything is written
+       way_back_files = [   # each puts back one partition written
+         { file = "/lab/way-back/boot.img", sha256 = "...", partlabel = "boot" },
+         { file = "/lab/way-back/old.img", sha256 = "...", partlabel = "userdata" },
+       ]
+
+       [install.partition_write.writer]   # started from memory, takes the images, written nowhere
+       file = "/lab/small-image/boot-writer.img"
+       sha256 = "..."
+       lease = "writer"     # [install.lease.writer]: a write is never made without one
+
+       [[install.partition_write.partition]]   # in the order written
+       write = "boot"       # an image of the set
+       partlabel = "boot"   # the GPT name; never a path
+       size = 134217728     # bytes, as read off the device
+
+       [[install.partition_write.partition]]
+       write = "rootfs"
+       partlabel = "userdata"
+       size = 112556126208
+       discard = true       # discarded first, and its last MiB cleared beside its first
+       ext4_label = "debian"   # required of a root: held on the lab machine first, said by blkid after the read-back
+       # nothing_puts_it_back = true   # instead of a way back file of this partition
+
+   `wait = 300` is surya's measure: about 30 MB/s over its cable, so a 512 MiB root is some 20 s of send (how long
+   its storage takes to be read back is not measured).
+
+   **At every moment a partition holds a whole image or none.** The image's first MiB is staged in the writer's RAM
+   and checked there; the partition's first block is cleared by itself, then the rest of its first MiB (a write cut
+   short never leaves the old header over blocks already cleared), then it is discarded where declared and its
+   first and last MiB cleared again; what follows the first MiB is streamed onto it, flushed and read back; the
+   first MiB behind its first block is written, flushed and read back; only then the first 4 KiB, last of all. A
+   write ended anywhere leaves nothing that reads as an image. Where the writer's busybox has no `blkdiscard`, or
+   it fails, the run says so and clears both ends all the same: the old bytes between them stay where the new image
+   does not reach, unreferenced by its filesystem (a root's backup superblocks among them); a `blkdiscard` that
+   does not answer within `wait` fails the write, for it may still be running. The order (`boot` before
+   `userdata`) is known only to the phone: asked out of order, the writer is booted, finds the earlier partition
+   not holding its image before anything is cleared, and restarts.
+
+   **A write runs no shell line of the lab's.** It takes no receiver, and its restart is image-install's own
+   (`sync; echo b > /proc/sysrq-trigger`, whatever `[install.way_back] command` says of a boot from RAM); the lease
+   is a file under `/run` or `/tmp`. What a write can name is held by the types: the only input of a line that
+   touches a partition is a node, made only by looking a declared partlabel up on the device; a declared partition
+   comes only from a declaration or a plan, and a plan is held to its declaration where it is run. Beside the
+   allow-list no partlabel value names what nobody writes: calibration, identity and radio (`persist`,
+   `modemst1`, `modemst2`, `fsg`, `fsc`, `modem`, `bluetooth`, `dsp`, `devinfo`, `cdt`, `ddr`, `limits`,
+   `keystore`, `secdata`, `ssd`, `spunvm`, `uefivarstore`) and the boot chain, by how a name begins (`xbl*`,
+   `abl*`, `tz*`, `hyp*`, `rpm*`, `aop*`, `keymaster*`, `cmnlib*`, `devcfg*`, `apdp*`, `pmic*`, `storsec*`,
+   `msadp*`, `lockbooter*`, `mdtp*`, `multiimg*`, `qupfw*`, `imagefv*`, `toolsfv*`, `uefisecapp*`). That list is a
+   second guard, not a full one: a phone may name another of these otherwise, and `allow` is what bounds a write.
+   The lab's own host commands (`from_android`, `back_on`) are its own.
+
+   Refused, in this order:
+
+   | when | what |
+   |---|---|
+   | the plan is made or read | a partlabel not on `allow`, one nobody writes, a path, a slot's (`_a`, `_b`), written twice, or of a size under 1 MiB; no way back file, a written partition no file puts back and that does not say `nothing_puts_it_back`, or a root with no `ext4_label`; an archive (`root.tar.gz`); the writer's own image written anywhere; no lease, or one outside `/run` and `/tmp`; `port` one a shell listens on; `[[install.step]]` beside it |
+   | before anything is booted | a plan whose declaration is not named, not there or reads differently, or that is not the plan its declaration makes now, compared whole (a plan of writes is never run unchecked, nor changed by hand - but for its image entries, which the declaration does not name: each is held to its sum, its size and what it must be); a way back file or the writer not the declared one; an image not the planned one, larger than its partition, 4 KiB or less, a `boot` that is no Android boot image, or a root not the labelled ext4; no `--partition` |
+   | before the first byte to storage | the writer not ready; a partlabel on no partition, on two, on one of another size, no block device, mounted, held, a swap or behind a loop; an earlier partition not holding its image; the lease not being written; less left before its `hard_limit` than every line of the write may take (seven looks of 15 s, the receiver's and the send's `wait` of the connection, `send_wait`, `stall_wait`, three times `wait`: 1485 s with surya's values); a tool the write needs not there (each asked by name, and `dd` for its flags) or the node not flushed; the port taken, or the receiver not listening |
+   | each write | the bytes that arrived counted (a short write is named; a look that is slow to answer is asked again); `fsync` (the storage writes its own cache to the medium) and the kernel's copy dropped before every read-back; the sha256 of what follows the first MiB, then of the first MiB behind its first block, and only then is that block written; then the whole, and `blkid` where a label is declared |
+
+   A failure of the stream's receiver or of a read-back says what the device's own tools wrote to standard error (an
+   I/O error of `dd`), as one line of at most 300 characters. A refusal of this plan names `install-write.toml`.
+   While nothing on the storage changed, a failure takes the way back, as any step's. **From the clearing on a
+   failure takes nothing back and sends no restart**: the report says which partition is not proven, what was
+   written before and, partition by partition, what puts each changed one back, and the run **holds** the device in
+   the writer with its lease
+   still written, to be repaired from a shell of one's own. The run's own shell may be busy with the line that
+   failed, or gone, so it is not what ends the hold: the lease's `hard_limit` does, or a lease that has not been
+   taken for its `reach` (the device has then restarted by itself). Stopping image-install ends the lease, and the
+   writer then restarts within that `reach`. A run whose output nobody reads any more goes on.
+
+   **A phone that left is said at once, by name** - "the phone stopped answering N s into the send of userdata":
+   every wait of the write, and the send itself, gives up once the lease has not been taken for `stall_wait` (never
+   less than two of the lease's `period` and the 10 s one write may take) or the shell's connection has ended,
+   rather than sitting out `send_wait` or `wait`. A command given up ends its telnet session: the next is told on
+   a new one, never typed into a shell that may still be stuck in the last (a receiver left in the background goes
+   on; the machine test asks busybox so).
+
+   **The report says of the partition only what is known.** Before its first block was sent: it holds no image or
+   part of one. After that line was sent and not heard back: nothing that reads as an image, or the whole image.
+   After the write of it ended and the read-back was not heard: **written whole and not proven**, with the line that
+   reads it back on the device (`fsync N && blockdev --flushbufs N && head -c LENGTH N | sha256sum`, and the sum it
+   must say). Where the device **said** the write, the flush or the read-back failed, the first block is zeroed and
+   flushed again and it is said ("boot's header is cleared again: it holds no image"), so no restart boots a header
+   over bytes that are not the image; what a bootloader does with a partition so cleared is not known. Where that
+   clearing fails too, that is said. It is success only after the whole read-back and `blkid`.
+
+   Proven on a virtual machine with disks laid out as surya's (`tests/partition_write_vm.rs`), with the write
+   killed at each stage, and the mount of a written root over an ext4 with an orphan, byte for byte. It needs QEMU,
+   `sfdisk`, `cpio`, `mke2fs`, `dumpe2fs`, `zstd`, the host's kernel and modules under `/usr/lib/modules` and a
+   static busybox, and says `not known yet` without them;
+   `IMAGE_INSTALL_QEMU=required` makes that a failure. Not known yet, a phone's run says them: how long each write
+   takes over its cable, that its busybox takes each line as the machine's did, and that its storage keeps what
+   `fsync` was told (a virtual disk cannot show a lost cache).
+
+5. **the root on a partlabel** (a phone without slots): `[install.partition_root]` names the partition by its
+   partlabel - `partition = "userdata"`, never a device node and never a slot by its letter - and `plan` makes
+   `install-partition-root.toml` of it:
+
+       [install.partition_root]
+       partition = "userdata"   # the partlabel [install.partition_write] writes rootfs to
+       path = "/mm"
+       overlay_size_mib = 256
+       command = "/sbin/init"
+       check = "test -e /sbin/init"
+
+   **A plan without slots, as a whole**: the writes first, once, by name (`install-write.toml`, above); then, each
+   time the default is wanted, `run now --plan install-partition-root.toml` - the set's `boot` image booted from RAM,
+   its lease kept, the partition found by its partlabel (exactly one; refused where the image has it mounted already),
+   its node set read-only, mounted `-t ext4 -o ro,noload` under a tmpfs overlay, handed over to by switch-root, and
+   the root's check over ssh. Nothing is written. **Where `[install.lease]` is declared the root entered does not
+   last**: once the run ends nothing writes the lease, and the phone then restarts by itself. It needs
+   `[install.connection]`, `[install.root_connection]` and `[install.way_back]`
+   (`command`, `root_command`, `back_on`); `after = "way-back"` restarts the phone, which then starts what its own
+   storage holds - after `boot` was written, the written default, so a `back_on` that asks for the system from
+   before the write no longer holds.
+
+   Refused: a partlabel `[install.partition_write]` writes no `rootfs` to (so no partition but the declared one can
+   be named); a path, a name nobody writes, a slot's (`_a`, `_b`); `[[install.step]]` beside it (a phone with slots
+   enters `NAME_{other}`, as before); a check that looks at `path`, which is `/` once the root has taken over.
 
 ## Install a release
 

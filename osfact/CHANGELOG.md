@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.63.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.62.0...osfact-v0.63.0) - 2026-12-24
+
+### Added
+
+- *(osfact)* [**breaking**] pack each image set into a folder named by its content
+- *(osfact)* [**breaking**] an apk root takes a lab's own package from its file, as a deb root does
+- *(packaging)* rmtfs-fsg-oem, tqftpserv-git and diag-router in our apk repository
+- *(osfact)* debian's own parts no-storage and lab/words-to-the-kernel-log
+- *(osfact)* the commons part stays-as-built keeps a Debian root's timers off
+- *(osfact)* a root carries its declared date as the clock's floor
+
+## [0.62.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.61.2...osfact-v0.62.0) - 2026-12-24
+
+### Added
+
+- *(bringup)* the cable's DHCP lease lasts as [boot.gadget] dhcp_lease says
+
+### Fixed
+
+- *(osfact)* a phone partition is mounted so that not one sector of it changes
+
 ## [0.61.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.61.1...osfact-v0.61.2) - 2026-12-24
 
 ### Fixed

@@ -318,14 +318,20 @@ fn a_pack_from_the_packages_of_an_earlier_pack_is_the_same_bytes_and_a_moved_pin
             String::from_utf8_lossy(&run.stdout)
         )
     };
-    let (first, second, third) = (dir.join("one"), dir.join("two"), dir.join("three"));
-    ok(&pack_now(&first, &dir, &[]));
+    let packed = |out: &str, extra: &[&str]| {
+        let run = pack_now(&dir.join(out), &dir, extra);
+        ok(&run);
+        (common::packing::pack_folder(&run), run)
+    };
+    let (first, _) = packed("one", &[]);
     let packages = first.join("packages");
-    let text = fs::read_to_string(&packages).expect("OUT/packages of the first pack");
+    let text = fs::read_to_string(&packages).expect("DIR/packages of the first pack");
     assert!(text.lines().count() > 20, "{text}");
 
+    // another root of packs: the same images there too, so the folder there has the same name
     let pins = packages.to_str().expect("utf-8");
-    ok(&pack_now(&second, &dir, &["--pins", pins]));
+    let (second, _) = packed("two", &["--pins", pins]);
+    assert_eq!(second.file_name(), first.file_name());
     for image in ["rootfs.img", "root.tar.gz", "packages"] {
         assert_eq!(
             sha256(&first.join(image)),
@@ -333,6 +339,30 @@ fn a_pack_from_the_packages_of_an_earlier_pack_is_the_same_bytes_and_a_moved_pin
             "{image} of the pinned pack is not the first pack's"
         );
     }
+
+    // packed twice into one root: one folder, left as it was; other content (a larger root image): another folder
+    let was = fs::metadata(first.join("rootfs.img"))
+        .and_then(|m| m.modified())
+        .expect("the first pack's root");
+    let (again, run) = packed("one", &["--pins", pins]);
+    assert_eq!(again, first);
+    assert!(String::from_utf8_lossy(&run.stdout).contains("packed before"));
+    let (larger, _) = packed("one", &["--pins", pins, "--size-mib", "600"]);
+    assert_ne!(larger, first);
+    assert_eq!(larger.parent(), first.parent());
+    assert_eq!(
+        fs::metadata(first.join("rootfs.img"))
+            .and_then(|m| m.modified())
+            .expect("still there"),
+        was,
+        "the first pack's root was written again"
+    );
+    assert_eq!(
+        fs::read_dir(dir.join("one")).expect("the root").count(),
+        2,
+        "a pack left a folder beside its own"
+    );
+    let third = dir.join("three");
 
     // the pins are what is installed, not a note beside it: a version the index does not hold stops the pack
     let line = text

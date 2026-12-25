@@ -8,11 +8,13 @@
 //! that is strings and structure - the report, its JSON, the evidence, the verdict - is here.
 //!
 //! One report per run: /var/lib/lpoco-health/RUN.jsonl, a line per test carrying the run's facts
-//! (device, boot, time, kernel, shell) - the shape of linux-phone-oco/docs' test_results. A run with a
-//! failure keeps its evidence beside it (RUN.evidence/) and says plainly what is unhealthy.
+//! (device, boot, time, kernel, shell, and what the clock rests on - src/clock.rs) - the shape of
+//! linux-phone-oco/docs' test_results. A run with a failure keeps its evidence beside it (RUN.evidence/)
+//! and says plainly what is unhealthy.
 //!
 //!   lpoco-health           run every check now; exit 1 when unhealthy
 //!   lpoco-health latest    print the latest report
+//!   lpoco-health verdict   exit by the verdict of this start's latest report (src/latest.rs)
 //!   lpoco-health tone make|find ...   a test tone made, and found in a recording (src/tone.rs) -
 //!                           what a check computes, it asks of this one binary, not of awk
 //!   lpoco-health data plan|spent ...   the month's mobile data: what a check may spend, what it spent (src/data.rs)
@@ -20,22 +22,23 @@
 mod after_boot;
 mod awake;
 mod cli;
+mod clock;
 mod data;
+mod latest;
+mod places;
 mod suspend;
 mod switches;
 mod tone;
 mod trace;
 
 use argenv_resolve::{InputResolveExt, OnProblems};
+use places::Places;
 use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const LIB: &str = "/usr/lib/lpoco-health";
-const OUT: &str = "/var/lib/lpoco-health";
-const ENV: &str = "/etc/lpoco-health/health.env";
 /// base: the hardware and the system; shell: through the running shell; telephony: what costs something
 /// to run (a call, an SMS, mobile data) - each such check runs at most once a day (lib.sh once_a_day)
 const LAYERS: [&str; 3] = ["base", "shell", "telephony"];
@@ -43,7 +46,7 @@ const CHECK_SECS: u64 = 120;
 const KEEP_RUNS: usize = 60;
 
 /// One test's finding, as a check said it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 struct Finding {
     layer: String,
     component: String,
@@ -114,6 +117,14 @@ fn read_env(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The known gaps the declaration names (GAPS in health.env): components this phone never had working.
+fn gaps(env: &[(String, String)]) -> Vec<String> {
+    env.iter()
+        .find(|(k, _)| k == "GAPS")
+        .map(|(_, v)| v.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
 /// Days since 1970-01-01 to (year, month, day) - Howard Hinnant's civil_from_days.
 fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
@@ -147,7 +158,7 @@ fn sh(cmd: &str) -> String {
         .unwrap_or_default()
 }
 
-fn read(path: &str) -> String {
+fn read(path: impl AsRef<Path>) -> String {
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .trim()
@@ -314,6 +325,21 @@ fn verdict(findings: &[Finding], gaps: &[String], evidence: &str) -> (String, bo
     }
 }
 
+/// What every line of one run's report carries beside its finding.
+#[derive(serde::Serialize)]
+struct Facts {
+    run: String,
+    device: String,
+    boot: String,
+    at: String,
+    kernel: String,
+    shell: String,
+    booted: &'static str,
+    /// What `at` rests on.
+    #[serde(flatten)]
+    clock: clock::Clock,
+}
+
 fn row(f: &Finding, facts: &Value) -> Value {
     let mut r = facts.clone();
     let o = r.as_object_mut().expect("facts are an object");
@@ -356,9 +382,9 @@ fn prune(out: &Path) {
 
 /// The conditions this phone finds out about itself right now: every conditions/*.sh prints
 /// `NAME detail` lines for what holds (no-sim, no-modem, no-network). Never kept: each run finds out again.
-fn conditions() -> String {
+fn conditions(places: &Places) -> String {
     let mut found = String::new();
-    for script in checks_in(&Path::new(LIB).join("conditions")) {
+    for script in checks_in(&places.lib.join("conditions")) {
         let (text, _, _) = run_check(&script, "conditions", "", Booted::Unknown);
         for line in text.lines() {
             let mut w = line.splitn(2, ' ');
@@ -385,8 +411,8 @@ fn check_name(path: &Path) -> String {
 }
 
 /// Every test the phone knows: the ones its latest report names, and the check files themselves.
-fn known_tests(out: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_to_string(out.join("latest.jsonl"))
+fn known_tests(places: &Places) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_to_string(places.out.join("latest.jsonl"))
         .unwrap_or_default()
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -395,7 +421,7 @@ fn known_tests(out: &Path) -> Vec<String> {
     for layer in LAYERS {
         for dir in ["checks", "device"] {
             v.extend(
-                checks_in(&Path::new(LIB).join(dir).join(layer))
+                checks_in(&places.lib.join(dir).join(layer))
                     .iter()
                     .map(|p| check_name(p)),
             );
@@ -435,16 +461,16 @@ fn now_utc() -> String {
 }
 
 /// `lpoco-health list`: the tests with their state, the switches, the conditions.
-fn list(out: &Path) {
-    let sw = switches::load(Path::new(switches::FILE));
+fn list(places: &Places) {
+    let sw = switches::load(&places.switches);
     println!("tests:");
-    for t in known_tests(out) {
+    for t in known_tests(places) {
         match switches::find(&sw, &t) {
             Some(w) => println!("  {t}  OFF - {}", switches::said(w)),
             None => println!("  {t}  on"),
         }
     }
-    for w in sw.iter().filter(|w| !known_tests(out).contains(&w.test)) {
+    for w in sw.iter().filter(|w| !known_tests(places).contains(&w.test)) {
         println!(
             "  {}  OFF - {} (no run has named this test)",
             w.test,
@@ -452,7 +478,7 @@ fn list(out: &Path) {
         );
     }
     println!("conditions found now:");
-    let c = conditions();
+    let c = conditions(places);
     if c.is_empty() {
         println!("  none");
     }
@@ -462,7 +488,6 @@ fn list(out: &Path) {
 }
 
 fn main() {
-    let out = Path::new(OUT);
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("tone") {
         std::process::exit(tone::main(&args[1..]));
@@ -472,13 +497,15 @@ fn main() {
     }
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, tone make|find, data plan|spent, suspend plan|cycle, awake."));
+        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake."));
         return;
     }
     if cli::Contract::VERSION.get_from(&r).unwrap_or(false) {
         println!("lpoco-health {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    let places = Places::under(&cli::Contract::ROOT.get_from(&r).unwrap_or_default());
+    let out = places.out.as_path();
     match cli::Contract::COMMAND.get_from(&r) {
         Some(cli::Command::Latest) => {
             print!(
@@ -487,18 +514,28 @@ fn main() {
             );
             return;
         }
-        Some(cli::Command::List) => return list(out),
-        Some(cli::Command::Conditions) => return print!("{}", conditions()),
+        Some(cli::Command::Verdict) => match latest::answer(&places) {
+            Ok(a) => {
+                println!("{}", a.words());
+                std::process::exit(a.code());
+            }
+            Err(e) => {
+                eprintln!("lpoco-health: {e}");
+                std::process::exit(2);
+            }
+        },
+        Some(cli::Command::List) => return list(&places),
+        Some(cli::Command::Conditions) => return print!("{}", conditions(&places)),
         Some(cmd @ (cli::Command::Off | cli::Command::On)) => {
             let Some(test) = cli::Contract::TEST.get_from(&r) else {
                 eprintln!("lpoco-health: which test? (lpoco-health list says them)");
                 std::process::exit(2);
             };
-            let path = Path::new(switches::FILE);
+            let path = places.switches.as_path();
             let mut sw = switches::load(path);
             let done = if cmd == cli::Command::Off {
                 if !cli::Contract::FORCE.get_from(&r).unwrap_or(false)
-                    && !known_tests(out).contains(&test)
+                    && !known_tests(&places).contains(&test)
                 {
                     eprintln!("lpoco-health: no test is named {test} (lpoco-health list says them; --force switches it off anyway)");
                     std::process::exit(2);
@@ -519,7 +556,7 @@ fn main() {
             match done.and_then(|m| {
                 switches::save(path, &sw)
                     .map(|_| m)
-                    .map_err(|e| format!("cannot keep the switches in {}: {e}", switches::FILE))
+                    .map_err(|e| format!("cannot keep the switches in {}: {e}", path.display()))
             }) {
                 Ok(m) => println!("{m}"),
                 Err(e) => {
@@ -570,11 +607,20 @@ fn main() {
         }
         Some(cli::Command::Run) | None => {}
     }
-    let env = read_env(&std::fs::read_to_string(ENV).unwrap_or_default());
+    run(&places)
+}
+
+/// `lpoco-health run`: every check, one report, the verdict said; the exit is 1 when unhealthy.
+fn run(places: &Places) {
+    let out = places.out.as_path();
+    let env = read_env(&std::fs::read_to_string(&places.env).unwrap_or_default());
     let device = env
         .iter()
         .find(|(k, _)| k == "DEVICE")
         .map_or("unknown".to_string(), |(_, v)| v.clone());
+    // what the clock rests on is read before the time is: a clock set in between is said as the floor, never
+    // the floor's time as measured
+    let clock = clock::read(&places.root);
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -582,21 +628,22 @@ fn main() {
     let (run, at) = stamps(secs);
     let shell = shell_running();
     let booted = booted_layer(&read("/proc/cmdline"), &shell);
-    let facts = json!({
-        "run": run,
-        "device": device,
-        "boot": read("/proc/sys/kernel/random/boot_id"),
-        "at": at,
-        "kernel": read("/proc/sys/kernel/osrelease"),
-        "shell": shell,
-        "booted": booted.as_str(),
+    let facts = json!(Facts {
+        run: run.clone(),
+        device,
+        boot: read(&places.boot_id),
+        at,
+        kernel: read("/proc/sys/kernel/osrelease"),
+        shell,
+        booted: booted.as_str(),
+        clock,
     });
 
-    let found = conditions();
+    let found = conditions(places);
     let mut findings = Vec::new();
     for layer in LAYERS {
         for dir in ["checks", "device"] {
-            for check in checks_in(&Path::new(LIB).join(dir).join(layer)) {
+            for check in checks_in(&places.lib.join(dir).join(layer)) {
                 let name = check
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
@@ -608,10 +655,13 @@ fn main() {
     }
 
     if let Err(e) = std::fs::create_dir_all(out) {
-        eprintln!("lpoco-health: cannot keep reports in {OUT}: {e}");
+        eprintln!(
+            "lpoco-health: cannot keep reports in {}: {e}",
+            out.display()
+        );
         std::process::exit(2);
     }
-    let findings = apply_switches(findings, &switches::load(Path::new(switches::FILE)));
+    let findings = apply_switches(findings, &switches::load(&places.switches));
     let report: String = findings
         .iter()
         .map(|f| format!("{}\n", row(f, &facts)))
@@ -621,20 +671,15 @@ fn main() {
         eprintln!("lpoco-health: cannot write {}: {e}", file.display());
         std::process::exit(2);
     }
-    let latest = out.join("latest.jsonl");
-    let _ = std::fs::remove_file(&latest);
-    let _ = std::os::unix::fs::symlink(format!("{run}.jsonl"), &latest);
-
     let evidence = out.join(format!("{run}.evidence"));
-    let gaps: Vec<String> = env
-        .iter()
-        .find(|(k, _)| k == "GAPS")
-        .map(|(_, v)| v.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default();
-    let (said, well) = verdict(&findings, &gaps, &evidence.display().to_string());
+    let (said, well) = verdict(&findings, &gaps(&env), &evidence.display().to_string());
     if !well {
         keep_evidence(&evidence);
     }
+    // only now the latest: an unhealthy `verdict` may end a try and restart the phone at once
+    let latest = out.join("latest.jsonl");
+    let _ = std::fs::remove_file(&latest);
+    let _ = std::os::unix::fs::symlink(format!("{run}.jsonl"), &latest);
     let said = if found.is_empty() {
         said
     } else {
