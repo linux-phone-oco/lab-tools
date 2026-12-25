@@ -3,3 +3,13 @@
 for = "Qualcomm's modem userland: the IPC router, the remote file system, TFTP for the DSPs"
 packages = ["qrtr", "rmtfs", "tqftpserv"]
 services = ["rmtfs", "tqftpserv"]
+
+# Debian's tqftpserv brings tqftpserv-populate-readwrite, which mounts the calibration partition (persist) with
+# `-o ro,noatime`: ext4 would replay a dirty journal onto it. On a read-only device that mount writes nothing, and of a
+# dirty journal it fails. The unit requires the partition's device unit, which is there only once this rule has run.
+# The layer writes the same rule for the partitions its firmware is extracted from (osfact nfpm::firmware_read_only).
+[[file]]
+path = "etc/udev/rules.d/60-persist-read-only.rules"
+content = '''
+ACTION!="remove", SUBSYSTEM=="block", ENV{PARTNAME}=="persist", RUN+="/bin/sh -c 'exec blockdev --setro /dev/%k'"
+'''

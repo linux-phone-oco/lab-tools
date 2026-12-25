@@ -20,6 +20,15 @@ fn root() -> &'static Path {
 /// thread in a panic's report is `<ID>`, the log lines have no seconds.
 fn said_of(dir: &Path, code: Option<i32>, out: &str, err: &str, log: &str) -> String {
     let here = |t: &str| {
+        // whether the test's own process is held to the agents' CPUs is the host's doing: a held real run says one
+        // more line before it goes on, stepped outside or not (the two lines of src/outside.rs)
+        let t: String = t
+            .split_inclusive('\n')
+            .filter(|l| {
+                !l.contains(": held to the agents' CPUs: stepping out ")
+                    && !l.contains(" and cannot step outside (")
+            })
+            .collect();
         let t = t.replace(&dir.display().to_string(), "<DIR>");
         let mut said = String::new();
         let mut rest = t.as_str();

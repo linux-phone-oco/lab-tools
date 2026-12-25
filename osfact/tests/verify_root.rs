@@ -405,10 +405,19 @@ fn each_format_reads_the_names_its_own_database_holds() {
             .installed(&fs::read_to_string(root.join(format.database())).expect("the database"))
             .expect("a database the format reads")
     };
-    let apk = names("apk", &unpacked(ALPINE_ROOT, "apk-names"));
+    let apk_root = unpacked(ALPINE_ROOT, "apk-names");
+    let database = fs::read_to_string(apk_root.join("lib/apk/db/installed")).expect("the database");
     // `grep -c '^P:'` of the captured database: 72
-    assert_eq!(apk.len(), 72);
+    let packages = pkgformat::for_format("apk")
+        .expect("apk")
+        .installed_versions(&database)
+        .expect("a database apk reads");
+    assert_eq!(packages.len(), 72);
+    // and the names they provide, as apk counts them: `lpoco-health` of that root provides `devlab-health`
+    // (packaging/alpine/APKBUILD, provides=)
+    let apk = names("apk", &apk_root);
     assert!(apk.contains("openrc") && apk.contains("lpoco-health"));
+    assert!(apk.contains("devlab-health") && !packages.contains_key("devlab-health"));
     // a `Status:` that is not a field's start (a description's continuation line begins with a space) names no state
     // (an installed package has its `Version:`, a mandatory field of deb-control(5): the adapter reads both)
     let format = pkgformat::for_format("deb").expect("the format");

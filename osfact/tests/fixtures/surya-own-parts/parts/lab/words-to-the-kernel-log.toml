@@ -1,0 +1,24 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/osfact-v0.61.0/osfact/schema/part.schema.json
+# The lab's own: the run that starts the root from memory reads its kernel log over the cable, from the image's first
+# answer until systemd's shutdown (research surya-kmsg-outlives-the-switch); no words are kept over a restart on surya.
+# journald's words are on that log only when it forwards them. Set here and not on the command line, which the small
+# image's boot image shares.
+for = "what the services say is on the kernel log, which the lab machine reads over the cable"
+
+[[file]]
+path = "etc/systemd/journald.conf.d/surya-words-to-the-kernel-log.conf"
+mode = 0o644
+content = '''
+[Journal]
+ForwardToKMsg=yes
+# the services' own output is logged at info; the default forwards notice and above only
+MaxLevelKMsg=info
+'''
+
+[[file]]
+path = "etc/sysctl.d/surya-words-to-the-kernel-log.conf"
+mode = 0o644
+content = '''
+# what a program writes to the kernel log is not held back after ten lines in five seconds
+kernel.printk_devkmsg = on
+'''

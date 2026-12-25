@@ -248,14 +248,14 @@ fn run(r: &argenv_resolve::Resolution) -> Result<i32, String> {
         Verb::Files => {
             let out = need(Contract::OUT.get_from(r), "--out DIR")?;
             let net = net_of(r)?;
-            // the self-test checks the device's console; without a manifest or a [boot.gadget] it is the ACM one
-            let console = lpoco_bringup::boot::read(Path::new(&device))
-                .ok()
-                .and_then(|b| b.gadget)
-                .map(|g| g.console)
-                .unwrap_or_default();
-            let names = lpoco_bringup::init::write_files(Path::new(&out), net, console)?;
-            println!("{out}: {} (net {net})", names.join(", "));
+            let named = Contract::DEVICE.get_from(r).is_some();
+            let gadget = lpoco_bringup::boot::gadget_for_files(Path::new(&device), named)?;
+            let names = lpoco_bringup::init::write_files(Path::new(&out), net, gadget.as_ref())?;
+            let lease = u32::from(gadget.map(|g| g.dhcp_lease).unwrap_or_default());
+            println!(
+                "{out}: {} (net {net}, DHCP lease {lease} s)",
+                names.join(", ")
+            );
             Ok(0)
         }
         Verb::Capture

@@ -221,11 +221,20 @@ fn a_real_pack_whose_root_differs_from_the_declared_sum_is_refused_and_leaves_no
         why.contains(IMAGE) && why.contains(&declared_sum),
         "the refusal names the image and the declared sum: {why}"
     );
-    assert!(
-        !out.join("rootfs.img").exists() && !out.join("install-steps.toml").exists(),
-        "a refused pack left a root image or a plan in {}",
-        out.display()
-    );
+    for left in fs::read_dir(&out).expect("the root of packs") {
+        let left = left.expect("entry").path();
+        assert!(
+            left.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with(".packing-")),
+            "a refused pack got a folder: {}",
+            left.display()
+        );
+        assert!(
+            !left.join("rootfs.img").exists() && !left.join("image-set.json").exists(),
+            "a refused pack left a root image or a set in {}",
+            left.display()
+        );
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -236,18 +245,19 @@ fn a_real_pack_of_the_root_the_declaration_names_passes() {
     let (dir, file, built) = real_pack_inputs("root-sum-real-equal", &declared(""));
     let first = pack(&file, &built, &dir.join("first"), &["--image", IMAGE]);
     assert!(first.status.success(), "the pack without a sum failed");
-    let measured = sum_of(&fs::read(dir.join("first/rootfs.img")).expect("first rootfs.img"));
+    let first = common::packing::pack_folder(&first);
+    let measured = sum_of(&fs::read(first.join("rootfs.img")).expect("first rootfs.img"));
     fs::write(&file, declared(&format!("root_sha256 = \"{measured}\""))).expect("device.toml");
-    let out = dir.join("out");
-    let run = pack(&file, &built, &out, &["--image", IMAGE]);
+    let run = pack(&file, &built, &dir.join("out"), &["--image", IMAGE]);
     let said = String::from_utf8_lossy(&run.stdout);
     assert!(
         run.status.success(),
         "the root of the declared sum was refused: {}",
         String::from_utf8_lossy(&run.stderr)
     );
+    let folder = common::packing::pack_folder(&run);
     assert!(
-        said.contains("is the declared root_sha256") && out.join("rootfs.img").exists(),
+        said.contains("is the declared root_sha256") && folder.join("rootfs.img").exists(),
         "the pack does not say it held the root, or left none:\n{said}"
     );
     let _ = fs::remove_dir_all(&dir);

@@ -206,6 +206,7 @@ switch_root it waits 25 s before its plain restart, so the petting process's wor
 "bootloader"`, send it to the bootloader at every boot.
 
 
+
 On surya the watchdog's bite is the last way back and the petter's own restart the main one: one half-alive hang there
 saw the watchdog warn and not reset (surya-lab research `2026-11-18-probe-drop-1358-read`).
 

@@ -132,8 +132,10 @@ fn renew_until(uptime: u64) -> String {
     )
 }
 
-/// In the guest: `$C` is the petter's process that pets, `$P` the one that waits for it (the parent of `$C`).
-const PIDS: &str = "for p in $(pidof lpoco-lease-petter); do read -r x x x pp x < /proc/$p/stat; if [ \"$(cat /proc/$pp/comm)\" = lpoco-lease-pet ]; then C=$p; P=$pp; fi; done";
+/// In the guest: `$C` is the petter's process that pets, `$P` the one that waits for it (the parent of `$C`). Waited
+/// for, not timed: until there are both and `$C` holds the watchdog (or 60 s have gone, and the scenario then fails on
+/// what it asserts).
+const PIDS: &str = "n=0; while :; do C=; P=; for p in $(pidof lpoco-lease-petter); do read -r x x x pp x < /proc/$p/stat; if [ \"$(cat /proc/$pp/comm)\" = lpoco-lease-pet ]; then C=$p; P=$pp; fi; done; [ -n \"$C\" ] && for f in /proc/$C/fd/*; do readlink $f; done | grep -qx /dev/watchdog0 && break; [ $n -lt 60 ] || break; n=$((n+1)); sleep 1; done";
 
 /// What the waiting process holds and how it is kept, said on the console.
 const SAY_THE_WAITER: &str = "echo \"waiter-oom: $(cat /proc/$P/oom_score_adj)\" > /dev/console; grep VmLck /proc/$P/status > /dev/console; for f in /proc/$P/fd/*; do echo \"waiter-holds: $(readlink $f)\" > /dev/console; done";

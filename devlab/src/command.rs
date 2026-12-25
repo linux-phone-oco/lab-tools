@@ -63,6 +63,9 @@ cmd_enums! {
         First { composition: String },
         Candidate { composition: String, against: String },
         Discard { composition: String },
+        Accepted { composition: String },
+        Compare { before: PathBuf, after: PathBuf, expected: Option<String>, same: Option<String> },
+        Word { composition: String, within: String },
     }
 
     pub enum JobCmd {

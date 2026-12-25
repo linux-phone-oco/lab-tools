@@ -39,9 +39,12 @@ fn start(program: &str, args: &str, on_exit: &str) -> String {
 
 const PETTER: &str = "/bin/lpoco-lease-petter";
 
+/// What a petter's line says beside `[boot.root]`: its root, and a window past the finder's waits.
+const ITS_LINE: &str = ", \"--window\", \"300\", \"--root\", \"/mm\"";
+
 /// The petter a `[boot.root]` cannot be declared without, then the table.
 fn root(changed: &[(&str, Option<&str>)]) -> String {
-    start(PETTER, ", \"--root\", \"/mm\"", "restart") + &table(changed)
+    start(PETTER, ITS_LINE, "restart") + &table(changed)
 }
 
 /// The fixture's device without its `[[boot.start]]`, with these lines in `[boot]`, no shell on its gadget, and
@@ -158,7 +161,8 @@ fn a_root_the_init_could_not_use_is_refused_naming_the_key() {
         ("listen_wait", Some("3601"), "listen_wait"),
         // no time to say the word in before a whole root is entered
         ("listen_wait", Some("0"), "listen_wait"),
-        ("listen_wait", Some("4"), "listen_wait"),
+        ("listen_wait", Some("29"), "listen_wait"),
+        ("partlabel", Some("\"by-partlabel/userdata\""), "partlabel"),
         ("port", Some("0"), "port"),
         ("port", Some("65536"), "port"),
         // telnetd's: the finder could not take it
@@ -179,7 +183,7 @@ fn a_root_the_init_could_not_use_is_refused_naming_the_key() {
     // the shortest wait that is taken
     init(
         "shortest-wait",
-        &device(BY_THE_WORD, &root(&[("listen_wait", Some("5"))])),
+        &device(BY_THE_WORD, &root(&[("listen_wait", Some("30"))])),
     );
     refused(
         "a-word-key",
@@ -214,6 +218,62 @@ fn the_petters_root_is_the_roots_path_or_the_device_is_refused() {
     }
 }
 
+/// The window is the petter's only end before the root renews a lease: it outlasts the finder's wait for the
+/// partition, the time the word can be said in and the way up.
+#[test]
+fn a_petter_whose_window_does_not_outlast_the_finder_is_refused() {
+    let with = |window: &str| {
+        let line = format!("{window}, \"--root\", \"/mm\"");
+        device(
+            BY_THE_WORD,
+            &(start(PETTER, &line, "restart") + &table(&[])),
+        )
+    };
+    // listen_wait 45, 20 for the partition, 60 for the way up
+    for (name, window) in [
+        ("none", ""),
+        ("no-number", ", \"--window\", \"long\""),
+        ("short", ", \"--window\", \"60\""),
+        ("just", ", \"--window\", \"125\""),
+        (
+            "the-last-counts",
+            ", \"--window=300\", \"--window\", \"60\"",
+        ),
+    ] {
+        refused(
+            &format!("window-{name}"),
+            &with(window),
+            "--window with more than 125 s",
+        );
+    }
+    init("window-past", &with(", \"--window=126\""));
+}
+
+/// No lease holds a boot past a hard limit, so a phone that enters its root has none: the init says it, and a line
+/// that says another is refused.
+#[test]
+fn the_petter_of_a_root_has_no_hard_limit() {
+    let with = |said: &str| {
+        let line = format!("{ITS_LINE}{said}");
+        device(
+            BY_THE_WORD,
+            &(start(PETTER, &line, "restart") + &table(&[])),
+        )
+    };
+    let added = init("hard-limit-added", &with(""));
+    assert!(
+        added.contains("--hard-limit none --fall-back bootloader"),
+        "{added}"
+    );
+    let said = init("hard-limit-said", &with(", \"--hard-limit\", \"none\""));
+    assert_eq!(said.matches("--hard-limit none").count(), 1, "{said}");
+    refused(
+        "hard-limit-an-hour",
+        &with(", \"--hard-limit\", \"3600\""),
+        "--hard-limit",
+    );
+}
+
 #[test]
 fn the_root_is_entered_once_the_gadget_and_the_network_are_up_and_that_is_the_inits_end() {
     let s = init("order", &device(BY_THE_WORD, &root(&[])));
@@ -227,6 +287,13 @@ fn the_root_is_entered_once_the_gadget_and_the_network_are_up_and_that_is_the_in
     // the steps are functions defined after the network too: nothing of the root is run before it
     assert!(at("udhcpd -S") < at("/bin/lpoco-root-finder --partition"));
     assert!(s.ends_with("\nroot_enter\n"), "{s}");
+    // no shell answers on a start by itself: nothing starts a telnet daemon or a getty
+    assert!(
+        !s.lines()
+            .map(str::trim_start)
+            .any(|l| l.starts_with("telnetd") || l.contains("getty ")),
+        "{s}"
+    );
     // the hand-over's check of the root is there, the shell's ask is not
     assert!(
         s.contains("<<'HANDOVER_PROBE'") && !s.contains("<<'HANDOVER_ASK'"),
@@ -257,14 +324,23 @@ fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
         .replace("/bin/lpoco-root-finder", &finder)
         .replace("/bin/restart2", &restart2)
         .replace("/proc/sysrq-trigger", d.join("sysrq").to_str().unwrap());
+    // the gadget's folder as init.sh made it: its UDC names the controller once bound
+    fs::write(
+        d.join("UDC"),
+        if fails == "gadget" { "" } else { "udc.0\n" },
+    )
+    .unwrap();
     let stand_ins = format!(
         "say() {{ :; }}\n\
+         G='{gadget}'\n\
+         ifconfig() {{ echo \"ifconfig $*\" >> '{log}'; [ '{fails}' = usb0 ] || echo '  inet addr:172.16.42.1'; }}\n\
          blockdev() {{ echo \"blockdev $*\" >> '{log}'; case $1 in --setro) [ '{fails}' != setro ] ;; --getro) if [ '{fails}' = getro ]; then echo 0; else echo 1; fi ;; esac; }}\n\
          mount() {{ echo \"mount $*\" >> '{log}'; [ \"$2\" != '{fails}' ]; }}\n\
          mkdir() {{ :; }}\n\
          handover() {{ echo \"handover $*\" >> '{log}'; [ '{fails}' = handover ] || exit 0; }}\n\
          sleep() {{ wait; echo \"sleep $1\" >> '{log}'; [ \"$1\" != 3600 ] || exit 0; }}\n\
-         reboot() {{ echo \"reboot $*\" >> '{log}'; }}\n"
+         reboot() {{ echo \"reboot $*\" >> '{log}'; }}\n",
+        gadget = d.display()
     );
     let o = Command::new("sh")
         .args(["-c", &format!("{stand_ins}{script}")])
@@ -280,10 +356,13 @@ fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
 
 const FOUND: &str = r#"{"partition":"userdata","verdict":"root","device":"vda1","sectors":null}"#;
 
+/// The finder is told the caller enters on its 0: a finder that would let the word pass as 0 refuses the line, ends 64,
+/// and 64 gives up below.
 const ASKED: &str =
-    "finder --partition userdata --label lpoco-root --port 9003 --listen-for 45 --word bootloader";
+    "finder --partition userdata --label lpoco-root --for-entry --port 9003 --listen-for 45 --word bootloader";
 
-const ENTERED: [&str; 7] = [
+const ENTERED: [&str; 8] = [
+    "ifconfig usb0",
     ASKED,
     "blockdev --setro /dev/vda1",
     "blockdev --getro /dev/vda1",
@@ -304,12 +383,13 @@ fn the_node_is_read_only_and_asked_back_before_it_is_mounted_and_then_the_overla
 fn any_step_that_fails_leaves_the_rest_undone_and_gives_the_word() {
     // the step that fails is the last done of ENTERED, then the word
     for (fails, done) in [
-        ("setro", 2),
-        ("getro", 3),
-        ("ext4", 4),
-        ("tmpfs", 5),
-        ("overlay", 6),
-        ("handover", 7),
+        ("usb0", 1),
+        ("setro", 3),
+        ("getro", 4),
+        ("ext4", 5),
+        ("tmpfs", 6),
+        ("overlay", 7),
+        ("handover", 8),
     ] {
         let did = steps(&format!("fails-{fails}"), 0, FOUND, fails);
         let mut want: Vec<&str> = ENTERED[..done].to_vec();
@@ -319,12 +399,23 @@ fn any_step_that_fails_leaves_the_rest_undone_and_gives_the_word() {
     }
 }
 
+/// The word cannot be said to a phone whose gadget is not bound: no finder is asked, and none of the root is touched.
+/// The controller is given 10 s past what init.sh waited, not for ever.
+#[test]
+fn a_gadget_that_did_not_come_gives_the_word_without_a_look_at_the_root() {
+    let did = steps("no-gadget", 0, FOUND, "gadget");
+    let mut want = vec!["sleep 1"; 10];
+    want.extend(GIVEN_UP);
+    assert_eq!(did[..want.len()], want, "{did:?}");
+}
+
 #[test]
 fn a_finder_that_does_not_say_root_has_nothing_mounted_and_the_word_given() {
-    // no root, unread, unclean, the restart that did not happen, the word over the port, a wrong line
-    for status in [1, 2, 3, 4, 5, 64] {
+    // no root, unread, unclean, the restart that did not happen, the word over the port, the port not to be had, a
+    // wrong line (an old finder, which does not know --for-entry)
+    for status in [1, 2, 3, 4, 5, 6, 64] {
         let did = steps(&format!("status-{status}"), status, FOUND, "nothing");
-        let mut want = vec![ASKED];
+        let mut want = vec!["ifconfig usb0", ASKED];
         want.extend(GIVEN_UP);
         assert_eq!(did[..want.len()], want, "{status}: {did:?}");
     }
@@ -340,7 +431,7 @@ fn a_finder_that_does_not_say_root_has_nothing_mounted_and_the_word_given() {
         ),
     ] {
         let did = steps(name, 0, line, "nothing");
-        let mut want = vec![ASKED];
+        let mut want = vec!["ifconfig usb0", ASKED];
         want.extend(GIVEN_UP);
         assert_eq!(did[..want.len()], want, "{name}: {did:?}");
     }

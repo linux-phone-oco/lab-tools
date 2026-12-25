@@ -196,9 +196,10 @@ fn say(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A root with a fake partition per name (a folder under dev/disk/by-partlabel, holding `files`), and `mount` and
-/// `mountpoint` stand-ins: `mount -o ro SRC DST` fails when SRC is no folder, else makes DST a link to SRC; DST is a
-/// mount point when it is a link.
+/// A root with a fake partition per name (a folder under dev/disk/by-partlabel, holding `files`), and `blockdev`,
+/// `blkid` (each partition ext4), `mount` and `mountpoint` stand-ins: `blockdev --setro SRC` fails when SRC is not
+/// there; `mount -t ext4 -o ro,noload SRC DST` fails when SRC is no folder, else makes DST a link to SRC; DST is a
+/// mount point when it is a link. The mount of each filesystem is pinned in osfact/tests/firmware_mount_readonly.rs.
 fn run(root: &Path, partitions: &[(&str, &[&str], &str)]) -> Output {
     let by = root.join("dev/disk/by-partlabel");
     for (part, files, folder) in partitions {
@@ -211,8 +212,13 @@ fn run(root: &Path, partitions: &[(&str, &[&str], &str)]) -> Output {
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();
     say(
+        &bin.join("blockdev"),
+        "[ \"$1\" = --setro ] && [ -e \"$2\" ]",
+    );
+    say(&bin.join("blkid"), "echo \"$1: TYPE=\\\"ext4\\\"\"");
+    say(
         &bin.join("mount"),
-        "[ \"$1\" = -o ] && [ \"$2\" = ro ] || exit 64\n[ -d \"$3\" ] || exit 32\nrmdir \"$4\"\nln -s \"$3\" \"$4\"",
+        "[ \"$1 $2 $3 $4\" = '-t ext4 -o ro,noload' ] || exit 64\n[ -d \"$5\" ] || exit 32\nrmdir \"$6\"\nln -s \"$5\" \"$6\"",
     );
     say(&bin.join("mountpoint"), "[ \"$1\" = -q ] && [ -L \"$2\" ]");
     let script = root.join("script");

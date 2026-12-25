@@ -78,6 +78,10 @@ pub trait InitSystem {
     /// said to this init. A file under none of them is not the init's to judge.
     fn reads(&self) -> &'static [&'static str];
 
+    /// The file of a root, relative to it, whose mtime this init takes as the earliest the clock can be; none where the
+    /// init reads no file of the image for that on its own.
+    fn clock_floor(&self) -> Option<&'static str>;
+
     /// Whether a built ROOT has the service switched on as WIRED says, in this init's own shape: what was found, or
     /// what is missing. A wiring of another init's shape is refused.
     fn switched_on(&self, root: &RootTree, wired: &Wired) -> Result<String, String>;
@@ -147,6 +151,12 @@ impl InitSystem for Openrc {
 
     fn reads(&self) -> &'static [&'static str] {
         OPENRC_READS
+    }
+
+    /// Its `swclock` service sets the clock from a file it saved at shutdown (openrc 0.55, init.d/swclock.in): kept
+    /// state, not the image's, and no root switches that service on by itself.
+    fn clock_floor(&self) -> Option<&'static str> {
+        None
     }
 
     fn enable(&self, service: &str, package: &str, level: &str) -> Result<Wiring, String> {
@@ -243,6 +253,13 @@ impl InitSystem for Systemd {
 
     fn reads(&self) -> &'static [&'static str] {
         SYSTEMD_READS
+    }
+
+    /// The clock is started no earlier than the newest of the built-in epoch, this file's mtime and timesyncd's kept
+    /// file (systemd v257, src/core/clock-warp.c `clock_apply_epoch`; the path is EPOCH_CLOCK_FILE,
+    /// src/basic/constants.h).
+    fn clock_floor(&self) -> Option<&'static str> {
+        Some("usr/lib/clock-epoch")
     }
 
     fn enable(&self, service: &str, _package: &str, level: &str) -> Result<Wiring, String> {

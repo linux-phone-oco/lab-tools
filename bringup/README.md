@@ -96,16 +96,18 @@ itself. Every key is required:
     on_exit = "restart"
 
     [boot.root]
-    partlabel = "userdata"         # the partition's name in its table (GPT)
+    partlabel = "userdata"         # the partition's name in its table (GPT), without a slash
     ext4_label = "lpoco-root"      # the volume label a whole root of ours has
     path = "/mm"                   # where it is mounted and entered; a petter's --root says the same
     command = "/sbin/init"         # the root's PID 1
-    listen_wait = 45               # seconds the finder serves its line and takes the word, at least 5
+    listen_wait = 45               # seconds the finder serves its line and takes the word, at least 30
     port = 9003                    # the TCP port it does so on, not telnetd's 23
 
-After the gadget and the network are up, and never anything optional before them:
+After the gadget and the network are up, and never anything optional before them. First the two are looked at: the
+gadget bound to its controller (10 s more than the init has already waited for it) and `usb0` holding its address.
+Without them nobody could say the word, so no root is looked at and the word is given. Then:
 
-1. `/bin/lpoco-root-finder --partition PARTLABEL --label EXT4_LABEL --port PORT --listen-for LISTEN_WAIT --word
+1. `/bin/lpoco-root-finder --partition PARTLABEL --label EXT4_LABEL --for-entry --port PORT --listen-for LISTEN_WAIT --word
    bootloader` (`root-finder/README.md`). Only its status 0 goes on: a whole root of ours.
 2. On the node it names: `blockdev --setro`, then `blockdev --getro` must answer 1.
 3. Only then `mount -t ext4 -o ro,noload`, and a tmpfs overlay over it at `path`.
@@ -113,6 +115,19 @@ After the gadget and the network are up, and never anything optional before them
 
 Any other status, any step that fails: nothing further is mounted, and the word (`/bin/restart2`, and 25 s later the
 sysrq restart, without the word, where that has not restarted the phone).
+
+**The plain restarts that remain.** The word is not the end of every failure. These restart the phone without it, into
+the same default again:
+
+- `switch_root` or its `exec` fails once it has begun. The checks before it are there so that it does not, but from that
+  point PID 1 is what is running: it ends, the kernel panics, and a panic restarts as the kernel's `panic=` says, or
+  stands until the unpetted watchdog's bite.
+- PID 1 dies for any other reason (the kernel kills it, the shell crashes): the same panic.
+- `restart2` fails, hangs in the device shutdown or the kernel has no reboot-mode driver: the sysrq `b` 25 s later
+  carries no word.
+- the watchdog's bite and a kernel panic anywhere in the boot.
+
+A phone in such a circle is stopped in its bootloader by hand. Nothing on the phone counts its starts.
 
 **The order is the point.** `ro,noload` alone can still write: ext4 cleans up orphan inodes on a read-only mount unless
 the block device itself is read-only (measured by lab-tools). Setting it after the mount is too late: the writes go
@@ -123,12 +138,13 @@ that.
 half of RAM (its default; there is no key to say more): a full one fails the writes in the root, and harms no storage.
 
 **What the device brings:** `/bin/lpoco-root-finder` (that package's release has it static) and `/bin/restart2` in the
-ramdisk, which `initramfs build` checks; a busybox with `blockdev`, `mount`, `switch_root`, `chroot`, `mountpoint`,
+ramdisk, which `initramfs build` checks; a busybox with `blockdev`, `mount`, `switch_root`, `chroot`, `mountpoint`, `ifconfig`, `grep`,
 `stat` and `readlink`; and, in its `/modules.list`, `overlay` and `ext4` where its kernel has them as modules - the
 build does not check modules. A read of the storage, a mount or the root itself may hang, and then only the watchdog
 ends the boot: a `[boot.root]` without an `lpoco-lease-petter` entry with `on_exit = "restart"` is refused. The petter
-pets while the finder waits (up to 20 s for the partition, then `listen_wait`): its `--window` is longer than that and
-the hand-over, after which the root renews the lease.
+pets while the finder waits (up to 20 s for the partition, then `listen_wait`), and its `--window` is the boot's only
+end until the root renews a lease: a line whose window is not more than `listen_wait` + 80 s (the 20 s above and 60 s for the way up) is refused. A boot that enters its root has no end
+of its own, so the init adds `--hard-limit none` to the petter's line, and a line with another is refused.
 
 `[boot] hand_over` is not said beside it: the init answers no shell's `switch_root`.
 
@@ -160,6 +176,14 @@ terminal or on `/dev/ttyGS0` with what it runs; moves /proc, /sys and /dev into 
 processes stay: the programs of `[[boot.start]]`, and `ffs-acm`, which holds the gadget (its shell is ended). No
 DHCP server is left: the host keeps its lease until the root serves its own.
 Apart from those named, a process is ended by its standard input alone: a process whose standard input is not a terminal stays (`setsid nc -l -p 9002 < /dev/kmsg &` from the image's shell carries the kernel log through the hand-over).
+
+The root's server is then asked to renew a lease it never gave. A dnsmasq with `dhcp-authoritative` acknowledges it.
+Without that line it answers the renewal with a broadcast NAK, which NetworkManager's renewal socket does not receive
+(read from its source, not measured): the lab machine drops the address when the lease runs out and asks anew, about
+3 s later. So a root that serves the cable takes the line, and the device gives the ramdisk's lease the root's length:
+`[boot.gadget] dhcp_lease = 43200` for a `dhcp-range` of `12h` (3600 when not declared). `initramfs files` writes it
+into udhcpd.conf, from `--device` or the device.toml of the folder it runs in. A lab declares the key only once every
+program that reads its device.toml is of a release that knows it: an older one refuses the file.
 
 A `[[boot.start]]` program that lives on stands in the emptied ramdisk unless it entered the root itself. For
 lpoco-lease-petter give `--root ROOT` (lease-petter/README.md): it then reads its lease in the new root, and its

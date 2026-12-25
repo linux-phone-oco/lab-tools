@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.7...lpoco-manifest-v0.71.8) - 2026-12-25
+
+### Added
+
+- *(image-install)* a phone without slots enters its root by partlabel
+- *(image-install)* a phone without slots gets its images, by partlabel, read back
+
+## [0.71.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.6...lpoco-manifest-v0.71.7) - 2026-12-24
+
+### Added
+
+- *(manifest)* lpoco-manifest hands on osfact's boot image format, android_bootimg
+
+## [0.71.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.5...lpoco-manifest-v0.71.6) - 2026-12-24
+
+### Added
+
+- *(bringup)* the cable's DHCP lease lasts as [boot.gadget] dhcp_lease says
+
 ## [0.71.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.4...lpoco-manifest-v0.71.5) - 2026-12-24
 
 ### Added

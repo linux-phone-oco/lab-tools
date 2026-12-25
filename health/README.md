@@ -2,6 +2,46 @@
 
 A Rust crate of the lpoco family; how to use it is in the repository README, its changes in CHANGELOG.md.
 
+## Asking for the verdict: `lpoco-health verdict`
+
+For a check that must not read words written for people (a plan's install check): it reads the latest report of
+this start and answers by the exit code. The line it prints is for people.
+
+| exit | says |
+|---|---|
+| 0 | healthy (known gaps as health.env's `GAPS` names them when asked) |
+| 3 | unhealthy, its evidence already kept: only a new run can answer otherwise |
+| 4 | no report of this start yet: ask again (a report kept from an earlier start does not count) |
+| 2 | cannot tell: the report or health.env cannot be read, or the kernel names no start |
+
+Any other code is not an answer: a refused argument is 1 (so an lpoco-health without `verdict`), a missing
+program 127.
+
+```sh
+ssh root@PHONE lpoco-health verdict
+```
+
+## What a report's clock rests on
+
+Every line of a report says what its `at` (and the run's name, a date too) rests on:
+
+| field | value |
+|---|---|
+| `clock` | `measured`: somebody set the clock or it was synchronised. `floor`: neither is said, so no stamp of this report is a measured time |
+| `clock_source` | only when measured: the mark's first line, or `systemd-timesyncd` |
+| `clock_set_at` | only when measured: when, `YYYY-MM-DDTHH:MM:SSZ` |
+
+**The mark**, for whoever sets a root's clock: `/run/clock-measured`, written after the clock is set. Its first
+line names the source; its modification time is the when. In `/run`, so gone at the restart; an empty first
+line is no mark.
+
+```sh
+date -u -s @SECONDS && echo 'the lab machine' > /run/clock-measured
+```
+
+Without a mark, `/run/systemd/timesync/synchronized` counts (the mark is said before it). A time from a source
+that leaves neither - the kernel's own RTC, another time daemon - reads `floor`.
+
 ## The arm64 .debs on a release
 
 For a phone's Debian (trixie) root, an `lpoco-health-vX.Y.Z` release carries these (releases made before the assets
@@ -42,3 +82,9 @@ file = "lpoco-console-scale_X.Y.Z_arm64.deb"
 sha256 = "..."
 may_be_passed_on = true
 ```
+
+## Reports carry no addresses
+
+A check says that an address is there, or a count, never the value - an address of any kind, a network's name, a
+serial number, a subscriber's or a telephone number. A check of your own keeps to this; `lib.sh`'s `iface_said`
+says an interface that is named after its address. `tests/addresses.rs` holds the suite to it.

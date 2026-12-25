@@ -5,8 +5,15 @@
 //! (`baseline-NAME.txt`): the checks that passed in every one of them, which the next candidate is held to.
 //! Every kept read of an image counts, so one flaky start refuses it; `judge discard` sets the reads aside.
 //! [`verdict`] is the judgement, on values; the rest reads the phone and the files.
+//!
+//! What another tool asks of a judgement, it asks here and never reads from the files: `judge accepted NAME` says
+//! what was accepted ([`Accepted`]), `judge compare BEFORE AFTER` holds one start's report to another's
+//! ([`Compared`]), and `judge word NAME` judges a boot image that enters no root of its own: it must end in
+//! fastboot by itself each time it is started from memory.
 
 use crate::device::Device;
+use crate::fastboot;
+use crate::flash;
 use crate::health::{self, Check};
 use crate::phone::Phone;
 use crate::suite;
@@ -43,6 +50,10 @@ const COMMONS: &[(&str, &str)] = &[
     (
         "qcom/modem-userland",
         include_str!("../../parts/qcom/modem-userland.toml"),
+    ),
+    (
+        "stays-as-built",
+        include_str!("../../parts/stays-as-built.toml"),
     ),
 ];
 
@@ -413,6 +424,53 @@ fn baseline_path(device: &Device, composition: &str) -> PathBuf {
         .join(format!("baseline-{composition}.txt"))
 }
 
+/// The report of an accepted composition's longest start, as the phone showed it.
+fn report_path(device: &Device, composition: &str) -> PathBuf {
+    device
+        .state_dir()
+        .join(format!("report-{composition}.jsonl"))
+}
+
+/// The acceptance of a boot image judged by ending in fastboot. Its name is no baseline's, so it is never a proven N.
+fn word_path(device: &Device, composition: &str) -> PathBuf {
+    device.state_dir().join(format!("word-{composition}.txt"))
+}
+
+/// The baseline's line that says which N the composition was held to.
+const AGAINST_LINE: &str = "# against ";
+/// A word's line that says within how many seconds each start was back.
+const WITHIN_LINE: &str = "# within ";
+
+/// Writes an acceptance's file whole or not at all: never a part of one where an acceptance is read.
+fn keep(file: &Path, text: &str) -> Result<()> {
+    let mut part = file.as_os_str().to_owned();
+    part.push(".part");
+    std::fs::write(&part, text)
+        .and_then(|()| std::fs::rename(&part, file))
+        .with_context(|| format!("writing {}", file.display()))
+}
+
+/// Sets aside each file or folder that is there, under a name no composition has (it holds a dot); none is deleted.
+/// The new names.
+fn set_aside(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut aside = Vec::new();
+    for from in paths.iter().filter(|p| p.exists()) {
+        let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+        let mut to = format!("{stem}.discarded-{now}");
+        if let Some(extension) = from.extension() {
+            to = format!("{to}.{}", extension.to_string_lossy());
+        }
+        let to = from.with_file_name(to);
+        std::fs::rename(from, &to).with_context(|| format!("setting {} aside", from.display()))?;
+        aside.push(to);
+    }
+    Ok(aside)
+}
+
 /// Reads the start the phone is in - the suite run now, then the uptime, the mounts and the root's composition - and
 /// keeps it for the composition.
 pub fn read(
@@ -464,32 +522,20 @@ pub fn read(
 /// Sets the kept reads of a composition and its baseline aside, deleting neither, so that it is read and judged anew.
 pub fn discard(device: &Device, composition: &str) -> Result<String> {
     let composition = named(composition)?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let starts = starts_dir(device, composition);
-    let baseline = baseline_path(device, composition);
-    // a name with a dot is no composition's: what is set aside is never read again
-    let aside = [
-        (
-            starts.clone(),
-            starts.with_file_name(format!("{composition}.discarded-{now}")),
-        ),
-        (
-            baseline.clone(),
-            baseline.with_file_name(format!("baseline-{composition}.discarded-{now}.txt")),
-        ),
-    ];
-    let mut said = Vec::new();
-    for (from, to) in aside.iter().filter(|(from, _)| from.exists()) {
-        std::fs::rename(from, to).with_context(|| format!("setting {} aside", from.display()))?;
-        said.push(format!("set aside: {}", to.display()));
-    }
-    if said.is_empty() {
+    let aside = set_aside(&[
+        starts_dir(device, composition),
+        baseline_path(device, composition),
+        report_path(device, composition),
+        word_path(device, composition),
+    ])?;
+    if aside.is_empty() {
         bail!("nothing is kept of {composition}");
     }
-    Ok(said.join("\n"))
+    Ok(aside
+        .iter()
+        .map(|to| format!("set aside: {}", to.display()))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// The kept reads of a composition: those of its images as the manifest declares them now, and how many are not.
@@ -606,13 +652,307 @@ pub fn judge(
     }
     if judged.refused.is_empty() {
         let mut text = Sums::of(device, composition)?.heading() + "\n";
+        if let Some(n) = against {
+            text.push_str(&format!("{AGAINST_LINE}{n}\n"));
+        }
         for key in baseline_of(&reads) {
             text.push_str(&key);
             text.push('\n');
         }
-        std::fs::write(baseline_path(device, composition), text)?;
+        let longest = reads
+            .iter()
+            .max_by_key(|r| r.uptime_secs)
+            .context("an accepted composition has its reads")?;
+        keep(&report_path(device, composition), &longest.report)?;
+        keep(&baseline_path(device, composition), &text)?;
+    } else if !set_aside(&[
+        baseline_path(device, composition),
+        report_path(device, composition),
+    ])?
+    .is_empty()
+    {
+        judged.news.push(format!(
+            "the earlier acceptance of {composition} is set aside: it does not stand against these reads"
+        ));
     }
     Ok(judged)
+}
+
+/// What a composition was accepted as: judged with its root by its starts (`root`), or a boot image that enters no
+/// root of its own and ends in fastboot (`word`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    Root,
+    Word,
+}
+
+/// The answer of `judge accepted NAME`, one JSON object: what was accepted, of which images, held to which N.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Accepted {
+    pub composition: String,
+    pub kind: Kind,
+    /// the sum of the image's boot image, as it is still declared
+    pub sha256: String,
+    pub root_sha256: Option<String>,
+    /// the N it was held to; none: it was judged as the first N, or it is a word's
+    pub against: Option<String>,
+    /// for a word: the seconds within which each start was back in fastboot
+    pub within: Option<u64>,
+    /// the report of its longest start; none for a word's
+    pub report: Option<PathBuf>,
+}
+
+/// The first line of an acceptance file, held to the image as the manifest declares it now.
+fn still_of(device: &Device, composition: &str, text: &str) -> Result<Sums> {
+    let sums = Sums::of(device, composition)?;
+    if text.lines().next() != Some(sums.heading().as_str()) {
+        bail!(
+            "{composition} was built anew since it was judged: read its starts and judge it again"
+        );
+    }
+    Ok(sums)
+}
+
+/// What was accepted under this name, of the images the manifest declares now.
+pub fn accepted(device: &Device, composition: &str) -> Result<Accepted> {
+    let composition = named(composition)?;
+    let read = |file: PathBuf| match std::fs::read_to_string(&file) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", file.display())),
+    };
+    let (kind, text) = match read(baseline_path(device, composition))? {
+        Some(text) => (Kind::Root, text),
+        None => (
+            Kind::Word,
+            read(word_path(device, composition))?.with_context(|| {
+                format!(
+                    "{composition} is not accepted: it has no judgement (judge first, judge candidate or judge word)"
+                )
+            })?,
+        ),
+    };
+    let sums = still_of(device, composition, &text)?;
+    let report = match kind {
+        Kind::Root => {
+            let report = report_path(device, composition);
+            if !report.is_file() {
+                bail!("{composition}: no report was kept of its judgement: judge it again");
+            }
+            Some(report)
+        }
+        Kind::Word => None,
+    };
+    let line = |start: &str| text.lines().find_map(|l| l.strip_prefix(start));
+    Ok(Accepted {
+        composition: composition.to_string(),
+        kind,
+        sha256: sums.sha256,
+        root_sha256: sums.root_sha256.filter(|_| kind == Kind::Root),
+        against: line(AGAINST_LINE).map(str::to_string),
+        within: line(WITHIN_LINE).and_then(|w| w.parse().ok()),
+        report,
+    })
+}
+
+/// How one report stands to an earlier one: every check that passed there and does not pass here, by name, and
+/// every one asked to say the same that says otherwise. What a caller expects to differ is said under `expected`
+/// and nowhere else.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Compared {
+    /// passed before, not reported now
+    pub gone: Vec<String>,
+    /// passed before, not measured now
+    pub skipped: Vec<String>,
+    /// passed before, failing now
+    pub worse: Vec<String>,
+    /// passed both times and asked to say the same, and does not: what it said, and what it says
+    pub differs: Vec<String>,
+    /// of the above, those the caller expected
+    pub expected: Vec<String>,
+}
+
+impl Compared {
+    /// Nothing that passed before is lost or says otherwise, but for what was expected.
+    pub fn holds(&self) -> bool {
+        self.gone.is_empty()
+            && self.skipped.is_empty()
+            && self.worse.is_empty()
+            && self.differs.is_empty()
+    }
+}
+
+/// A report's checks, every line of it: a line that is a check cut short would ask less of the report held to it.
+fn whole_report(which: &str, text: &str) -> Result<Vec<Check>> {
+    for (n, line) in text.lines().enumerate() {
+        if line.trim_start().starts_with('{') && health::parse(line).is_empty() {
+            bail!(
+                "the {which} report's line {} is no whole check: {line}",
+                n + 1
+            );
+        }
+    }
+    Ok(health::parse(text))
+}
+
+/// `after` held to `before`, two reports' JSON lines; `expected` and `same` name checks as a part names them. A
+/// check can pass while what it counted fell (two of three sensors gone), and a report carries no count of its
+/// own, only the check's words: a check named in `same` must say them unchanged.
+pub fn compare(before: &str, after: &str, expected: &[&str], same: &[&str]) -> Result<Compared> {
+    let (before, after) = (
+        whole_report("earlier", before)?,
+        whole_report("later", after)?,
+    );
+    if !before.iter().any(|c| c.outcome == "pass") {
+        bail!("the earlier report holds no check that passed: it says nothing to hold another to");
+    }
+    if let Some(id) = same.iter().find(|id| {
+        !before
+            .iter()
+            .any(|c| c.outcome == "pass" && is_named(&c.key, id))
+    }) {
+        bail!("no check named {id} passed in the earlier report: it could hold the later one to nothing");
+    }
+    let mut out = Compared::default();
+    let mut seen = BTreeSet::new();
+    for was in before.iter().filter(|c| c.outcome == "pass") {
+        if !seen.insert(was.key.as_str()) {
+            continue;
+        }
+        // a check reported twice holds only where every one of its lines passes
+        let now: Vec<&Check> = after.iter().filter(|c| c.key == was.key).collect();
+        let lost = match now.iter().find(|c| c.outcome != "pass") {
+            None if now.is_empty() => (&mut out.gone, was.key.clone()),
+            None => match now.iter().find(|c| c.detail != was.detail) {
+                Some(c) if same.iter().any(|id| is_named(&was.key, id)) => (
+                    &mut out.differs,
+                    format!("{} (was: {}; now: {})", c.key, was.detail, c.detail),
+                ),
+                _ => continue,
+            },
+            Some(c) if c.outcome == "skip" => (&mut out.skipped, was.key.clone()),
+            Some(c) => (
+                &mut out.worse,
+                format!("{} ({}: {})", c.key, c.outcome, c.detail),
+            ),
+        };
+        if expected.iter().any(|id| is_named(&was.key, id)) {
+            out.expected.push(lost.1);
+        } else {
+            lost.0.push(lost.1);
+        }
+    }
+    for list in [
+        &mut out.gone,
+        &mut out.skipped,
+        &mut out.worse,
+        &mut out.differs,
+        &mut out.expected,
+    ] {
+        list.sort();
+    }
+    Ok(out)
+}
+
+/// The starts a boot image is judged by when it enters no root.
+const WORD_STARTS: usize = STARTS;
+
+/// An image is not started from memory on a phone with slots while the current slot is not marked successful: a
+/// refused image marks the current slot unbootable (walleye's research fastboot-boot-slot-state). A phone whose
+/// bootloader names no current slot has none. The rule for every start from memory is image-install's to hold (docs
+/// item ram-boot-slot-rules); this one is asked here because this verb starts a phone.
+fn no_unmarked_slot(device: &Device) -> Result<()> {
+    let Some(slot) = fastboot::current_slot(device)? else {
+        return Ok(());
+    };
+    let marked = fastboot::getvar(device, &format!("slot-successful:{slot}"));
+    match marked.as_deref() {
+        Ok("yes") => Ok(()),
+        said => bail!(
+            "slot {slot} is the current one and is not marked successful ({}): nothing is started from memory, for a \
+             refused image would mark it unbootable",
+            said.map_or_else(|e| e.to_string(), |v| format!("slot-successful:{slot} is {v}"))
+        ),
+    }
+}
+
+/// Judges a boot image that enters no root: started from memory [`WORD_STARTS`] times, each start must leave
+/// fastboot and be back in it within `within` seconds, the bootloader refusing nothing and no slot flag moved.
+/// Nothing is written to the phone; the phone is in fastboot before and after. An earlier acceptance of the name is
+/// set aside before the first start: a run that does not end in an acceptance leaves none.
+pub fn word(device: &Device, manifest_dir: &Path, name: &str, within: u64) -> Result<String> {
+    let name = named(name)?;
+    if within == 0 || within > fastboot::WATCHED_SECS {
+        bail!("--within wants 1 to {} seconds", fastboot::WATCHED_SECS);
+    }
+    let image = image_of(device, name)?;
+    if image.root_sha256.is_some() {
+        bail!("[images.{name}] declares a root_sha256: an image with a root is judged by its starts (judge read, then first or candidate), not by ending in fastboot");
+    }
+    let sums = Sums::of(device, name)?;
+    let dir = device
+        .images
+        .as_ref()
+        .and_then(|i| i.dir.clone())
+        .unwrap_or_default();
+    let file = manifest_dir.join(dir).join(&image.path);
+    let bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+    let here = flash::sha256(&bytes).context("sha256sum of the image failed")?;
+    if here != sums.sha256 {
+        bail!(
+            "{} is not [images.{name}]: its sha256 is {here}, the manifest says {}",
+            file.display(),
+            sums.sha256
+        );
+    }
+    no_unmarked_slot(device)?;
+    set_aside(&[word_path(device, name)])?;
+    std::fs::create_dir_all(device.state_dir())
+        .with_context(|| format!("making {}", device.state_dir().display()))?;
+    // what is booted is what was summed, whatever becomes of the lab's file between the starts
+    let summed = device.state_dir().join(format!("word-{name}.img"));
+    std::fs::write(&summed, &bytes)?;
+    let judged = word_starts(device, name, &summed, within);
+    let _ = std::fs::remove_file(&summed);
+    let mut said = judged?;
+    let mut text = sums.heading() + "\n" + &format!("{WITHIN_LINE}{within}\n");
+    for line in &said {
+        text.push_str(&format!("# {line}\n"));
+    }
+    keep(&word_path(device, name), &text)?;
+    said.push(format!(
+        "accepted: {name} ends in fastboot by itself, {WORD_STARTS} starts from memory; word-{name}.txt written"
+    ));
+    Ok(said.join("\n"))
+}
+
+/// The starts of a word, each said; the first that does not hold ends them.
+fn word_starts(device: &Device, name: &str, image: &Path, within: u64) -> Result<Vec<String>> {
+    let mut said = Vec::new();
+    for start in 1..=WORD_STARTS {
+        no_unmarked_slot(device)?;
+        let watched = fastboot::watch(device, image)?;
+        let not = |why: &str| {
+            anyhow::anyhow!(
+                "not accepted: start {start} of {name} {why}:\n{}",
+                watched.said
+            )
+        };
+        if watched.refused {
+            return Err(not("was refused by the bootloader"));
+        }
+        if watched.flags_changed {
+            return Err(not("changed the slots' flags"));
+        }
+        match (watched.left_after, watched.back_after) {
+            (Some(left), Some(back)) if back <= within => said.push(format!(
+                "start {start}: left fastboot after {left} s, back in it after {back} s"
+            )),
+            _ => return Err(not(&format!("did not end in fastboot within {within} s"))),
+        }
+    }
+    Ok(said)
 }
 
 /// The judgement in words, one finding a line: `refused: ...` for each refusal, then what was decided.

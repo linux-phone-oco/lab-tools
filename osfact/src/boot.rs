@@ -203,6 +203,48 @@ pub struct BootGadget {
     /// the serial console: `acm` (the kernel's ACM function, default) or `ffs` (the `ffs-acm` helper over FunctionFS: one interface without CDC descriptors, for kernels whose ACM function is missing; the helper must be in the ramdisk as /bin/ffs-acm and it binds the UDC itself)
     #[serde(default)]
     pub console: Console,
+    /// seconds of the one DHCP lease the init's udhcpd gives the lab machine on the cable (udhcpd.conf, written by
+    /// `lpoco-bringup initramfs files`); 3600 when not declared, at least 120. After a hand-over the root's own DHCP
+    /// server renews it only if it answers for a lease it did not give (dnsmasq: `dhcp-authoritative`): give the
+    /// length that server gives
+    #[serde(default)]
+    pub dhcp_lease: DhcpLease,
+}
+
+/// The seconds of a `[boot.gadget] dhcp_lease`: at least dnsmasq's two minutes, so that a root's dnsmasq can give the
+/// same length. An hour when not declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(try_from = "u32", into = "u32")]
+#[schemars(with = "u32", inline, extend("minimum" = 120))]
+pub struct DhcpLease(u32);
+
+impl DhcpLease {
+    const LEAST: u32 = 120;
+}
+
+impl Default for DhcpLease {
+    fn default() -> Self {
+        DhcpLease(3600)
+    }
+}
+
+impl TryFrom<u32> for DhcpLease {
+    type Error = String;
+    fn try_from(seconds: u32) -> Result<Self, String> {
+        if seconds < Self::LEAST {
+            return Err(format!(
+                "a DHCP lease of {seconds} s: at least {} s (dnsmasq gives none shorter)",
+                Self::LEAST
+            ));
+        }
+        Ok(DhcpLease(seconds))
+    }
+}
+
+impl From<DhcpLease> for u32 {
+    fn from(lease: DhcpLease) -> u32 {
+        lease.0
+    }
 }
 
 /// Which serial console the bring-up init raises.

@@ -689,3 +689,329 @@ fn a_wrong_read_is_set_aside_and_kept_so_the_starts_are_read_again() {
     assert_eq!(code, 0, "{said}");
     assert!(lab.baseline("proven-4").is_none());
 }
+
+#[test]
+fn what_was_accepted_is_asked_by_name_with_its_sums_and_the_n_it_was_held_to() {
+    let lab = Lab::with_n("asked");
+    let (code, said) = lab.run(&["judge", "accepted", "proven-5"]);
+    assert_eq!(code, 1, "never judged: {said}");
+    assert!(said.contains("proven-5 is not accepted"), "{said}");
+    lab.starts("proven-5", &enough());
+    assert_eq!(lab.candidate().0, 0);
+    let answer = |name: &str| {
+        let (code, said) = lab.run(&["judge", "accepted", name]);
+        assert_eq!(code, 0, "{said}");
+        serde_json::from_str::<serde_json::Value>(said.trim()).expect("one JSON object")
+    };
+    let state = lab.0.join("home/.local/state/devlab/google-walleye");
+    assert_eq!(
+        answer("proven-5"),
+        serde_json::json!({
+            "composition": "proven-5",
+            "kind": "root",
+            "sha256": "a5".repeat(32),
+            "root_sha256": "c5".repeat(32),
+            "against": "proven-4",
+            "within": null,
+            "report": state.join("report-proven-5.jsonl"),
+        })
+    );
+    // the report kept is the longest start's, line for line as the phone showed it
+    let kept = std::fs::read_to_string(state.join("report-proven-5.jsonl")).unwrap();
+    let checks = |text: &str| text.lines().filter(|l| l.starts_with('{')).count();
+    assert_eq!(checks(&kept), checks(REPORT), "{kept}");
+    assert!(kept.contains("\"boot\":\"boot-3\""), "{kept}");
+    // the first N was held to none
+    assert_eq!(answer("proven-4")["against"], serde_json::Value::Null);
+    // built anew since: what was judged is not what the manifest names now
+    lab.with_image("proven-5", |i| i.sum = "d5");
+    let (code, said) = lab.run(&["judge", "accepted", "proven-5"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("built anew since"), "{said}");
+}
+
+/// Two reports compared: every check that passed before and does not now is named, but for those expected.
+#[test]
+fn a_check_that_passed_and_is_gone_skipped_or_failing_is_named_and_the_expected_is_said_apart() {
+    let lab = Lab::new("compare");
+    let before = lab.0.join("before.jsonl");
+    std::fs::write(&before, REPORT).unwrap();
+    let after = lab.0.join("after.jsonl");
+    let compare = |text: &str, expected: &str| {
+        std::fs::write(&after, text).unwrap();
+        let (code, said) = lab.run(&[
+            "judge",
+            "compare",
+            before.to_str().unwrap(),
+            after.to_str().unwrap(),
+            "--expected",
+            expected,
+        ]);
+        let answer: serde_json::Value = serde_json::from_str(said.trim()).expect(&said);
+        (code, answer)
+    };
+    let (code, same) = compare(REPORT, "");
+    assert_eq!(code, 0, "{same}");
+    assert_eq!(
+        same,
+        serde_json::json!({"gone": [], "skipped": [], "worse": [], "differs": [], "expected": []})
+    );
+    // a check that still passes while what it says changed: caught only where its words are asked to stay
+    let fewer = with(REPORT, "battery/charger-online", "pass", "made up: fewer");
+    assert_eq!(compare(&fewer, "").0, 0);
+    let same_words = |ids: &str| {
+        std::fs::write(&after, &fewer).unwrap();
+        let (code, said) = lab.run(&[
+            "judge",
+            "compare",
+            before.to_str().unwrap(),
+            after.to_str().unwrap(),
+            "--same",
+            ids,
+        ]);
+        (code, said)
+    };
+    let (code, said) = same_words("charger-online");
+    assert_eq!(code, 1, "{said}");
+    let answer: serde_json::Value = serde_json::from_str(said.trim()).expect(&said);
+    let differs = answer["differs"][0].as_str().unwrap();
+    assert!(
+        differs.starts_with("battery/charger-online (was: ")
+            && differs.ends_with("; now: made up: fewer)"),
+        "{differs}"
+    );
+    let (code, said) = same_words("no-such-check");
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("no check named no-such-check passed"),
+        "{said}"
+    );
+    let without: String = REPORT
+        .lines()
+        .filter(|l| !l.contains("\"charger-online\""))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let skipped = with(
+        &without,
+        "display-panel/console-readable",
+        "skip",
+        "made up",
+    );
+    let worse = with(&skipped, "kernel/boot-warnings", "fail", "made up");
+    let (code, lost) = compare(&worse, "");
+    assert_eq!(code, 1, "{lost}");
+    assert_eq!(lost["gone"], serde_json::json!(["battery/charger-online"]));
+    assert_eq!(
+        lost["skipped"],
+        serde_json::json!(["display-panel/console-readable"])
+    );
+    assert_eq!(
+        lost["worse"],
+        serde_json::json!(["kernel/boot-warnings (fail: made up)"])
+    );
+    // expected, by the check's id or its component/test: said apart, and nothing else excused
+    let (code, meant) = compare(&worse, "charger-online display-panel/console-readable");
+    assert_eq!(code, 1, "{meant}");
+    assert_eq!(meant["gone"], serde_json::json!([]));
+    assert_eq!(
+        meant["expected"],
+        serde_json::json!(["battery/charger-online", "display-panel/console-readable"])
+    );
+    let (code, meant) = compare(
+        &worse,
+        "charger-online display-panel/console-readable boot-warnings",
+    );
+    assert_eq!(code, 0, "{meant}");
+}
+
+/// A phone in its bootloader, as `judge word` meets it: a stand-in `fastboot` whose boot leaves it gone for one
+/// look, and whose current slot and its mark are what the test says.
+struct Booting(Lab);
+
+const IMAGE: &str = "ANDROID! a boot image that enters no root, made up\n";
+
+impl Booting {
+    fn new(name: &str, slot: &str, successful: &str) -> Booting {
+        let lab = Lab::new(name);
+        let d = lab.0.clone();
+        std::fs::create_dir_all(d.join("lab/images")).unwrap();
+        std::fs::write(d.join("lab/images/d.img"), IMAGE).unwrap();
+        let sum = Command::new("sha256sum")
+            .arg(d.join("lab/images/d.img"))
+            .output()
+            .unwrap();
+        let sum = String::from_utf8(sum.stdout).unwrap();
+        let sum = sum.split_whitespace().next().unwrap();
+        std::fs::write(
+            d.join("lab/device.toml"),
+            format!(
+                "[device]\ncodename = \"google-walleye\"\n[fastboot]\nserial = \"STANDIN0001\"\n\
+                 [connection]\nuser = \"root\"\naddresses = [\"10.9.9.8\"]\n\
+                 [images]\ndir = \"images\"\n[images.d]\npath = \"d.img\"\nsha256 = \"{sum}\"\n"
+            ),
+        )
+        .unwrap();
+        let d = d.display();
+        script(
+            &lab.0.join("bin/fastboot"),
+            &format!(
+                "echo \"$*\" >> '{d}/fastboot-calls'\n\
+                 case \"$*\" in\n\
+                 devices) if [ -f '{d}/away' ]; then rm '{d}/away'; else printf 'STANDIN0001\\tfastboot\\n'; fi ;;\n\
+                 *'getvar current-slot') echo 'current-slot: {slot}' >&2 ;;\n\
+                 *'getvar slot-successful:'*) echo \"slot-successful:{slot}: {successful}\" >&2 ;;\n\
+                 *getvar*) echo \"$4: no\" >&2 ;;\n\
+                 *' boot '*) touch '{d}/away' ;;\n\
+                 esac"
+            ),
+        );
+        Booting(lab)
+    }
+
+    /// The stand-in's answer to one question changed.
+    fn answering(&self, from: &str, to: &str) {
+        let program = self.0 .0.join("bin/fastboot");
+        let text = std::fs::read_to_string(&program).unwrap();
+        assert!(text.contains(from), "{text}");
+        std::fs::write(program, text.replace(from, to)).unwrap();
+    }
+
+    fn word(&self, within: &str) -> (i32, String) {
+        self.0.run(&["judge", "word", "d", "--within", within])
+    }
+
+    fn boots(&self) -> usize {
+        std::fs::read_to_string(self.0 .0.join("fastboot-calls"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains(" boot "))
+            .count()
+    }
+}
+
+#[test]
+fn an_image_that_ends_in_fastboot_three_times_is_accepted_as_a_word_of_its_own_kind() {
+    let phone = Booting::new("word", "a", "yes");
+    let (code, said) = phone.word("120");
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(phone.boots(), 3, "{said}");
+    assert!(said.contains("accepted: d ends in fastboot"), "{said}");
+    let (code, said) = phone.0.run(&["judge", "accepted", "d"]);
+    assert_eq!(code, 0, "{said}");
+    let answer: serde_json::Value = serde_json::from_str(said.trim()).expect(&said);
+    assert_eq!(answer["kind"], "word", "{said}");
+    assert_eq!(answer["root_sha256"], serde_json::Value::Null);
+    assert_eq!(answer["report"], serde_json::Value::Null);
+    // it is no proven composition: nothing is held to it
+    assert!(phone.0.baseline("d").is_none());
+}
+
+#[test]
+fn a_start_that_is_not_back_in_time_accepts_nothing() {
+    let phone = Booting::new("word-late", "a", "yes");
+    let (code, said) = phone.word("1");
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("start 1 of d did not end in fastboot within 1 s"),
+        "{said}"
+    );
+    assert_eq!(phone.boots(), 1);
+    assert_eq!(phone.0.run(&["judge", "accepted", "d"]).0, 1);
+}
+
+#[test]
+fn nothing_is_started_while_the_current_slot_is_not_marked_successful() {
+    let phone = Booting::new("word-unmarked", "a", "no");
+    let (code, said) = phone.word("120");
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("slot a is the current one and is not marked successful"),
+        "{said}"
+    );
+    assert_eq!(phone.boots(), 0, "{said}");
+    // a phone without slots names none, and has no such mark to read
+    let without = Booting::new("word-no-slots", "", "no");
+    let (code, said) = without.word("120");
+    assert_eq!(code, 0, "{said}");
+    // a question that failed is no answer
+    let unheard = Booting::new("word-unheard", "a", "no");
+    unheard.answering(
+        "echo 'current-slot: a' >&2",
+        "echo 'getvar:current-slot FAILED (Status read failed)' >&2; exit 1",
+    );
+    let (code, said) = unheard.word("120");
+    assert_eq!(code, 1, "{said}");
+    assert_eq!(unheard.boots(), 0, "{said}");
+}
+
+#[test]
+fn an_image_the_bootloader_refuses_or_that_moves_a_slot_flag_is_not_accepted() {
+    let refusing = Booting::new("word-refused", "a", "yes");
+    let away = refusing.0 .0.join("away");
+    refusing.answering(
+        "*' boot '*) touch",
+        "*' boot '*) echo \"FAILED (remote: 'bad image')\" >&2; touch",
+    );
+    let (code, said) = refusing.word("120");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("was refused by the bootloader"), "{said}");
+    assert!(!away.exists());
+    // accepted once, then a run that does not hold leaves no acceptance
+    let moving = Booting::new("word-moved", "a", "yes");
+    assert_eq!(moving.word("120").0, 0);
+    assert_eq!(moving.0.run(&["judge", "accepted", "d"]).0, 0);
+    let flag = moving.0 .0.join("moved");
+    moving.answering(
+        "*getvar*) echo \"$4: no\" >&2 ;;",
+        &format!(
+            "*getvar*) if [ -f '{0}' ]; then echo \"$4: yes\" >&2; else echo \"$4: no\" >&2; fi ;;",
+            flag.display()
+        ),
+    );
+    moving.answering(
+        "*' boot '*) touch",
+        &format!("*' boot '*) touch '{}'; touch", flag.display()),
+    );
+    let (code, said) = moving.word("120");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("changed the slots' flags"), "{said}");
+    assert_eq!(moving.0.run(&["judge", "accepted", "d"]).0, 1);
+}
+
+#[test]
+fn a_judgement_refused_later_leaves_no_acceptance_and_an_image_with_a_root_is_no_word() {
+    let lab = Lab::with_n("refused-later");
+    lab.starts("proven-5", &enough());
+    assert_eq!(lab.candidate().0, 0);
+    let mut wrong = start("boot-9", 200);
+    wrong.mounts = STORAGE;
+    lab.read(&["proven-5"], &wrong);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said.contains("the earlier acceptance of proven-5 is set aside"),
+        "{said}"
+    );
+    assert_eq!(lab.run(&["judge", "accepted", "proven-5"]).0, 1);
+    assert_eq!(lab.run(&["judge", "accepted", "proven-4"]).0, 0);
+    let (code, said) = lab.run(&["judge", "word", "proven-5", "--within", "120"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("declares a root_sha256"), "{said}");
+}
+
+#[test]
+fn a_report_with_a_line_cut_short_asks_nothing_less_of_the_other() {
+    let lab = Lab::new("compare-cut");
+    let (before, after) = (lab.0.join("before.jsonl"), lab.0.join("after.jsonl"));
+    let cut = &REPORT.trim_end()[..REPORT.trim_end().len() - 20];
+    std::fs::write(&before, cut).unwrap();
+    std::fs::write(&after, REPORT).unwrap();
+    let (code, said) = lab.run(&[
+        "judge",
+        "compare",
+        before.to_str().unwrap(),
+        after.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("is no whole check"), "{said}");
+}

@@ -19,8 +19,16 @@ const FOUND_BY: &str = "# [boot.root]: the root is found by ";
 const LABEL_BYTES: usize = 16;
 const LONGEST_WAIT_S: u32 = 3600;
 
-/// The least time the lab machine has to say the word in, before a whole root is entered.
-const SHORTEST_WAIT_S: u32 = 5;
+/// The least time the lab machine has to say the word in, before a whole root is entered: its host has to see the
+/// phone's gadget, take an address and connect.
+const SHORTEST_WAIT_S: u32 = 30;
+
+/// What the finder waits for the partition to be listed (root-finder's `--wait`, its default; root.sh passes none).
+const FINDER_WAIT_S: u32 = 20;
+
+/// What the petter's window has over the finder's two waits: the gadget and usb0 coming up, the mounts, the hand-over
+/// and the root's way to its first lease.
+const WINDOW_MARGIN_S: u32 = 60;
 
 /// Telnet's port, where init.sh's telnetd listens unless `shell = false`: never the finder's, so that a phone that
 /// enters a root answers nothing there.
@@ -79,7 +87,11 @@ impl<'a> Root<'a> {
             && parts.clone().all(|p| p != "..")
             && parts.next().is_some_and(|first| !taken.contains(&first));
         for (ok, key, wants) in [
-            (word(partlabel), "partlabel", "the name of a partition"),
+            (
+                word(partlabel) && !partlabel.contains('/'),
+                "partlabel",
+                "the name of a partition, without a slash",
+            ),
             (
                 word(ext4_label) && ext4_label.len() <= LABEL_BYTES,
                 "ext4_label",
@@ -94,7 +106,7 @@ impl<'a> Root<'a> {
             (
                 (SHORTEST_WAIT_S..=LONGEST_WAIT_S).contains(listen_wait),
                 "listen_wait",
-                "5 to 3600 seconds, the time the word can be said in",
+                "30 to 3600 seconds, the time the word can be said in",
             ),
             (
                 ![0, TELNETD_PORT].contains(port),
@@ -104,6 +116,17 @@ impl<'a> Root<'a> {
         ] {
             if !ok {
                 return Err(format!("boot.root.{key}: {wants}"));
+            }
+        }
+        let past = listen_wait + FINDER_WAIT_S + WINDOW_MARGIN_S;
+        for (n, window) in petter::windows(start) {
+            if window
+                .and_then(|w| w.parse().ok())
+                .is_none_or(|w: u32| w <= past)
+            {
+                return Err(format!(
+                    "[[boot.start]] entry {n}: the petter's line has to say --window with more than {past} s ([boot.root] listen_wait {listen_wait}, {FINDER_WAIT_S} for the partition, {WINDOW_MARGIN_S} for the way up): the window ends a boot with no lease yet"
+                ));
             }
         }
         Ok(Root(declared))

@@ -32,12 +32,16 @@ fn lpoco_list_shows_the_family_under_one_version() {
         .to_path_buf();
     // a clean `cargo test` builds only what each test needs: build every program of the family first
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    // every target: with --bins alone the dependencies were built a second time (lpoco/tests/mcp.rs says why)
     let built = Command::new(cargo)
-        .args(["build", "--workspace", "--bins"])
+        .args(["build", "--workspace", "--all-targets"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .unwrap();
-    assert!(built.success(), "cargo build --workspace --bins failed");
+    assert!(
+        built.success(),
+        "cargo build --workspace --all-targets failed"
+    );
     let lpoco = dir.join("lpoco");
     assert!(
         lpoco.exists(),

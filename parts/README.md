@@ -5,8 +5,12 @@ One file is one **part** - what one piece of an image needs, listed once - and i
 the device's folder, then the distribution's, then this one (`--commons`), and refuses a name found in two.
 The words and the rules: [`osfact/docs/design.md`](../osfact/docs/design.md); check a tree with `osfact check`.
 
+A lab may give osfact this whole tree as its commons, and `osfact check` then composes every part here into that lab's
+distribution: a part with a file only one init reads (`etc/systemd/` under OpenRC) is refused, so it does not belong here.
+
 | folder | what it holds |
 |---|---|
+| (here) | `stays-as-built` (a Debian root stays as it was built: five timers its packages switch on, which upgrade packages, back up dpkg's database or discard blocks, are masked) |
 | `qcom/` | parts shared by Qualcomm phones: `modem-userland` (the IPC router, the remote file system, TFTP for the DSPs) |
 | `console/` | parts every device with a panel can take: `readable` (the console font chosen at boot from the panel's own size: kbd, Terminus, modetest and the `lpoco-console-scale` service) |
 | `health/` | the health suite any device carries: `suite` (the `lpoco-health` runner and its generic checks, run once after boot by its service); `awake` (the keep-awake service: the kernel wake lock `lpoco-awake` held always - a systemd unit, or under OpenRC the script `lpoco-awake` of the `-openrc` subpackage) |

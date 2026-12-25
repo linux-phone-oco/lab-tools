@@ -40,6 +40,8 @@ said the word, whatever was found; 64 a wrong line, and `--help`. `--wait` and `
 - Without `--restart`, the word over the port (the lab machine's "stay") is exit 5, not the verdict, and a port that
   cannot be taken for it (held by another program) is exit 6: an init enters a root on 0 alone, and goes to the
   bootloader on every other status.
+- Such an init passes `--for-entry`, with `--port` and `--word` and without `--restart`. Release 0.1.0 does not know
+  the flag and ends 64; without the flag it ends by its verdict after the word, 0 for a good root.
 - Before it mounts the node an init sets it read-only itself and reads that back (`blockdev --setro`, `--getro`), and
   only then mounts `ro,noload`: `ro,noload` alone can still write, since ext4 cleans up orphan inodes on a read-only
   mount unless the block device itself is read-only (measured by lab-tools), and a `--setro` after the mount is too

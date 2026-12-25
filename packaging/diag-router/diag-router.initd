@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+# postmarketOS's script of qcom-diag (pmaports modem/qcom-diag/diag-router.initd), with its place in the order: the DIAG
+# server stands before rmtfs starts the modem, which waits for it (google-walleye-lab, decision
+# 2026-12-20-walleye-modem-diag-router-first).
+supervisor=supervise-daemon
+
+name="DIAG"
+description="Qualcomm DIAG router"
+command="/usr/bin/diag-router"
+
+depend() {
+	before rmtfs
+}

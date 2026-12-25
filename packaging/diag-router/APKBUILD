@@ -1,0 +1,47 @@
+# diag-router, which routes Qualcomm DIAG messages between the host and the subsystems; the Pixel 2's modem waits for it.
+# Alpine v3.24 has no package of it; postmarketOS has, as qcom-diag (pmaports modem/qcom-diag, 0_git20250324, the same
+# commit), and this is its recipe for a root of plain Alpine, the OpenRC half only. A name of its own that provides
+# qcom-diag, so that no later pkgver of ours takes the place of postmarketOS's on a phone that did not name this one.
+# Published by the package conveyor (packaging/diag-router/conveyor.toml) from a tag diag-router-vPKGVER; a change to the
+# recipe or to a file beside it needs a new pkgver.
+# Origin: upstream diag, https://github.com/linux-msm/diag (commit 29277ef); recipe from postmarketOS pmaports
+pkgname=diag-router
+pkgver=0_git20250324
+pkgrel=0
+_commit=29277ef0bcbe22468a3836b796dc525ba6df87f3
+pkgdesc="Routing of diagnostics related messages between host and various subsystems (linux-phone-oco)"
+url="https://github.com/linux-msm/diag"
+arch="aarch64 x86_64"
+license="BSD-3-Clause"
+makedepends="linux-headers eudev-dev qrtr-dev"
+# version 0, below any of postmarketOS's: apk never takes this package in place of its qcom-diag unasked, and the two,
+# which own the same files, are never installed together
+provides="qcom-diag=0"
+subpackages="$pkgname-doc $pkgname-openrc"
+source="$pkgname-$pkgver.tar.gz::https://github.com/linux-msm/diag/archive/$_commit.tar.gz
+	diag-router.initd
+	"
+builddir="$srcdir/diag-$_commit"
+options="!check" # no test suite
+
+build() {
+	make prefix=/usr all
+}
+
+# our -openrc stands for postmarketOS's qcom-diag-openrc too, at version 0 as above, so that apk installs one of the
+# two: both own /etc/init.d/diag-router
+openrc() {
+	default_openrc
+	provides="qcom-diag-openrc=0"
+}
+
+package() {
+	make prefix=/usr DESTDIR="$pkgdir" install
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/$pkgname/COPYING
+	install -Dm755 "$srcdir"/diag-router.initd "$pkgdir"/etc/init.d/diag-router
+}
+
+sha512sums="
+19987ed217edc783fcf215b61d969d4d77c3b018db63b70543f925134100345000b434a340cec1b2494da54b66c3b39874924b174d0b4ed8fffe716b6046f6fb  diag-router-0_git20250324.tar.gz
+312606585eff2060fd73ee9f81ee3e583f06fa61951b4374b491c0aec13cb0113dadfb8de635609b8e647d07d6653eb8450ef73ad86cf97344739607669212b1  diag-router.initd
+"

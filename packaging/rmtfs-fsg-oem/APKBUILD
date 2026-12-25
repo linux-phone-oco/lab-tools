@@ -1,0 +1,56 @@
+# rmtfs, Qualcomm's remote file system service, with one patch: the two names the Pixel 2's modem asks for beyond the
+# upstream table (fsg-oem.patch). The recipe, rmtfs.confd, rmtfs.initd and udev.rules are Alpine v3.24's (aports
+# community/rmtfs 1.3-r0, branch 3.24-stable). A name of its own that provides rmtfs: a root takes it only where it is
+# named, and a phone that does not name it keeps Alpine's. Published by the package conveyor
+# (packaging/rmtfs-fsg-oem/conveyor.toml) from a tag rmtfs-fsg-oem-vPKGVER; a change to the recipe needs a new pkgver.
+# Origin: upstream rmtfs 1.3, https://github.com/linux-msm/rmtfs (tag v1.3); recipe from Alpine aports, patch from google-walleye-lab
+pkgname=rmtfs-fsg-oem
+pkgver=1.3_p1
+pkgrel=0
+_upstream=1.3
+pkgdesc="Qualcomm remote file system service, answering modem_fsg_oem from fsg (linux-phone-oco)"
+url="https://github.com/linux-msm/rmtfs"
+arch="aarch64 x86_64"
+license="BSD-3-Clause"
+makedepends="eudev-dev qrtr-dev"
+# version 0, below any of Alpine's: at a version of its own, `apk upgrade` on a phone with this repository would take
+# this package in place of Alpine's rmtfs (seen: osfact/tests/packaged_modem.rs)
+provides="rmtfs=0"
+subpackages="$pkgname-doc $pkgname-openrc $pkgname-systemd $pkgname-udev"
+source="$pkgname-$pkgver.tar.gz::https://github.com/linux-msm/rmtfs/archive/refs/tags/v$_upstream.tar.gz
+	fsg-oem.patch
+	rmtfs.confd
+	rmtfs.initd
+	udev.rules
+	"
+builddir="$srcdir/rmtfs-$_upstream"
+options="!check" # no tests
+
+build() {
+	make rmtfs
+}
+
+# our -openrc stands for Alpine's rmtfs-openrc too, at version 0 as above, so that apk installs one of the two: they
+# own the same files, byte for byte. A root that asks for the script by that name (osfact does, for a service) gets
+# Alpine's; ours comes where nobody asked for one
+openrc() {
+	default_openrc
+	provides="rmtfs-openrc=0"
+}
+
+package() {
+	DESTDIR="$pkgdir" make prefix=/usr install
+
+	install -Dm755 "$srcdir"/rmtfs.initd "$pkgdir"/etc/init.d/rmtfs
+	install -Dm644 "$srcdir"/rmtfs.confd "$pkgdir"/etc/conf.d/rmtfs
+	install -Dm644 "$srcdir"/udev.rules "$pkgdir"/usr/lib/udev/rules.d/65-rmtfs.rules
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/$pkgname/COPYING
+}
+
+sha512sums="
+0cd4dfe00e9a679563a631d8f28f7336c79b016e0c15f1bf20529243944b86b31a01a82a0ddb244d13aafbf04fc31ea9d82d8055d49d843cfba0739f7a802e95  rmtfs-fsg-oem-1.3_p1.tar.gz
+371526336c3275f09385720c190fe1ab211dee5f76e60168976dcd07856fcebadca4c05ed774b1dda90e9041e02f6d9a6657304be370f2d66e7f258074b1d155  fsg-oem.patch
+48d6fed02ecc6ae967f4040f1aec1b57df7851306e30bc03fe570233690b0eaf14aa2fc478aeac3f96189b7c5d8f5e846690967faf7de32ba8cefba03acd50c3  rmtfs.confd
+712672f289b8b44072732a1ad6eceb567f0c5bc0e21c936381bc9e7175ae2fb7cf75cee86cec9989d50ff5b6b32354f1886eb7e2a4b48689b9eba4d2c5a8a670  rmtfs.initd
+cb2435c159d81d3a40d30e1355c82a3d560dc2df7d05fee95085bc80e492ac93a728258f2f1b463c04a964979760990c8c9176b22cb585cbec19ab285cd45440  udev.rules
+"

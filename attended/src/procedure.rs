@@ -3,7 +3,7 @@
 use crate::config::{config, Config, CONFIG};
 use crate::log::note;
 use crate::state::STATE;
-use crate::{call, cli, device, notify, prompt, stop};
+use crate::{call, cli, device, notify, outside, prompt, stop};
 use argenv_resolve::{InputResolveExt, OnProblems};
 use std::fs::OpenOptions;
 
@@ -20,6 +20,9 @@ pub fn procedure(name: &str, device: &str) -> Run {
     let export = cli::Contract::EXPORT.get_from(&r).unwrap_or(false);
     // an export reaches nothing either: every guard of a dry run holds for it
     let dry = export || cli::Contract::DRY_RUN.get_from(&r).unwrap_or(false);
+    if !dry {
+        outside::step_outside(name);
+    }
     let (device_file, manifest, raw) =
         device::load(cli::Contract::DEVICE.get_from(&r).as_deref(), device).unwrap_or_else(|e| {
             eprintln!("{name}: {e}");

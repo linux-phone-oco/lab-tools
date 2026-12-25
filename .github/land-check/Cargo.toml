@@ -1,0 +1,18 @@
+# The local land-check's choice of tests (backlog of this change: see the Makefile). A workspace of its own: it is
+# a tool of the checks, never released, so it stays out of the family's members and release-plz's list. It is
+# outside every member's folder, so a change to it runs the whole workspace.
+[workspace]
+
+[package]
+name = "land-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "0BSD"
+description = "Which crates' tests a change can break, and running them side by side"
+
+[dependencies]
+argenv-resolve = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"

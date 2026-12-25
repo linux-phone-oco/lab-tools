@@ -1,7 +1,7 @@
 [package]
 name = "image-install"
 # released on its own, tag prefix image-install-v (release-plz.toml); first release 0.1.0
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "image-install: puts a device's image files on the device, from its image set and the [install] of its declaration, and takes it back"
 license = "0BSD"

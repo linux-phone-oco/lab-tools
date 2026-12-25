@@ -37,6 +37,23 @@ them live in its lab (linux-phone-oco/surya-lab).
 
 One crate per folder, each with its README and CHANGELOG, and `parts/`: osfact parts shared by many phones. Never at the top: run outputs, recordings, worktrees.
 
+## The checks: `make land-check`
+
+CI runs the whole workspace's tests on every pull request and on main. On the lab machine, where a landing waits
+for it, the check runs what the change can break (`.github/land-check`, a tool of the checks, never released):
+the crates whose files changed against origin's default branch, every crate that depends on them, the
+virtual-machine tests always, and the whole workspace as soon as `Cargo.lock`, a crate's manifest, the toolchain,
+a file in no crate's folder or anything else it cannot tell apart changed. What cargo's graph does not show -
+who reads or runs another crate's files, which tests share a folder or lean on time - is declared in
+`.github/land-check/rules.toml`. Test binaries run two side by side, at the lowest priority. Every test is still
+built. Its last line says what ran and why; `target/debug/land-check plan` says it without running anything, and
+`LAND_CHECK_WHOLE=1` runs the whole.
+
+The install from the release tags (`lpoco/tests/install_from_tag.rs`) is MOVED, not dropped: it asks about a
+release, not about the change in hand. It runs after each release (`.github/workflows/assets.yml`, job
+`install-from-tag`: red there turns the Assets run of main red), in CI on every pull request, and in this check
+when the install path changes (`[[elsewhere]]` in rules.toml names it).
+
 ## devlab (lpoco lab)
 
 One program under two names: `lpoco lab` (the program `lpoco-lab`) and `devlab` run the same code; likewise `lpoco tone` (`lpoco-tone`) and `tone`. The family has one version (`lpoco list`). The old names stay.
@@ -99,6 +116,23 @@ gap that names its item, no new kernel warning, the composition file as `[images
 then NAME's baseline is written. Each refusal is a `refused:` line, exit 1. `--from-image IMAGE` reads a start
 of another image of the same `root_sha256` (the one that holds a boot lease for the hour); `judge discard
 NAME` sets NAME's reads aside. Not measured: that a restart was cold.
+
+Another tool asks the judge and never reads its files. `judge accepted NAME` prints one JSON object - `composition`,
+`kind` (`root` or `word`), `sha256`, `root_sha256`, `against` (the N it was held to; `null` for the first), `within`
+(a word's seconds) and `report` (the file of its longest start's report) - and exits 1 where nothing was accepted or
+the image was built anew since, as the manifest says it: whoever writes the image holds its bytes to `sha256`. A
+refused judgement sets an earlier acceptance of the name aside.
+
+`judge compare BEFORE AFTER [--expected "IDS"] [--same "IDS"]` holds one report to another and prints `gone`,
+`skipped`, `worse` (checks that passed before), `differs` (of those `--same` names, the ones that pass both times and
+say otherwise) and `expected` (of all of these, the named ones); exit 1 where one is not expected. A report line
+carries no count of its own: a check that passes while what it counted fell is caught only where `--same` names it,
+until the checks say their counts in a field.
+
+`judge word NAME --within SECONDS` judges a boot image that enters no root of its own: started from memory three
+times, it must leave fastboot and be back in it within SECONDS each time, the bootloader refusing nothing and no slot
+flag moving; nothing is written, and on a phone with slots nothing is started while the current slot is not marked
+successful. An image with a root of its own is not judged so.
 
 ### Keeping a lab phone awake: `lpoco-health awake`
 
@@ -265,6 +299,14 @@ NAME` takes the lease (refused while another keeper is live), `renew NAME` as th
 NAME` as it ends, `status` says who keeps the phone. A lease left unrenewed for 90 minutes has lapsed: its
 keeper ended or was cut off, and the next one may take it.
 
+The lab machine's USB is one resource, shared by every phone it keeps. A boot or fastboot step that changes a
+phone (`fastboot boot|reboot|set-active`, `flash`, `phone reboot`, `kernel try`, and the MCP door's) waits while
+another phone's such step runs, and is refused while another phone's lease has the USB: the live lease taken
+first has it, so two keepers that each hold one never block each other. The refusal names that phone and its
+keeper, and the other phone's `keeper status` says so first, on a `USB:` line. Not held: reading the bootloader
+(`fastboot state|getvar`), a `reboot` sent through `phone root`, and a procedure that calls `fastboot` or `adb`
+itself - those ask `keeper status` first.
+
 ## A long job: `lpoco-lab job`
 
 A build or a test that must outlive the session that starts it (a kernel build, an image, a sleep test) is a user
@@ -316,7 +358,7 @@ reads that table). Proof: `manifest/tests/image_unproven_part.rs`.
 
 An image names the sum of its root beside its boot image's: `[images.NAME] sha256` is the boot image's, `root_sha256`
 (64 lowercase hex digits; anything else is refused when the manifest is read) is the sha256 of the root image
-`osfact pack now --image NAME` packs for it - `OUT/rootfs.img`, the raw ext4 image file as it is (uncompressed, not in
+`osfact pack now --image NAME` packs for it - `OUT/SHA12/rootfs.img`, the raw ext4 image file as it is (uncompressed, not in
 Android's sparse-image format), the file a `[[install.step]] write = "rootfs"` puts on its partition. Not the sum of
 `root.tar.gz` (the root a boot from RAM pushes). The pack refuses a root of another sum, naming the image and both
 sums, and its dry run names the declared sum; where none is declared it says the sum is not declared. A lab's check

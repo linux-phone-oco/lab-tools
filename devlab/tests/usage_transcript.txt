@@ -435,6 +435,9 @@ Actions:
   read       Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
   first      Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
   candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+  accepted   What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since
+  compare    Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
+  word       Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
   discard    Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count
 
 Options:
@@ -453,9 +456,110 @@ Actions:
   read       Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
   first      Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
   candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+  accepted   What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since
+  compare    Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
+  word       Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
   discard    Set COMPOSITION's kept starts aside (none is deleted), so that they are read anew: after a read that should not count
 
 Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge accepted --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge accepted [OPTIONS] COMPOSITION
+
+What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge accepted -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge accepted [OPTIONS] COMPOSITION
+
+What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge compare --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge compare [OPTIONS] BEFORE AFTER
+
+Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
+
+Arguments:
+  BEFORE                     The earlier report (its JSON lines), a file on this machine.
+  AFTER                      The later report, held to BEFORE.
+
+Options:
+  --expected <IDS>           The checks expected to differ, their ids words apart (component/test, or the test alone).
+  --same <IDS>               The checks whose words must not change (a count they print cannot be told otherwise), their ids words apart.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge compare -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge compare [OPTIONS] BEFORE AFTER
+
+Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
+
+Arguments:
+  BEFORE                     The earlier report (its JSON lines), a file on this machine.
+  AFTER                      The later report, held to BEFORE.
+
+Options:
+  --expected <IDS>           The checks expected to differ, their ids words apart (component/test, or the test alone).
+  --same <IDS>               The checks whose words must not change (a count they print cannot be told otherwise), their ids words apart.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge word --help
+exit 0
+--- stdout
+Usage: lpoco-lab judge word [OPTIONS] COMPOSITION
+
+Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab judge word -h
+exit 0
+--- stdout
+Usage: lpoco-lab judge word [OPTIONS] COMPOSITION
+
+Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 --- stderr
@@ -1093,7 +1197,7 @@ Actions:
   take       Take the lease (exit 1, saying who holds it, while another keeper is live)
   renew      Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
   release    Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
-  status     Who keeps the phone now; or free
+  status     Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1111,7 +1215,7 @@ Actions:
   take       Take the lease (exit 1, saying who holds it, while another keeper is live)
   renew      Renew it as the keeper works: a lease unrenewed for 90 minutes has lapsed
   release    Give it back, as the keeper ends (found by name in every folder of leases: ignores --device; nobody holding one is done, not an error)
-  status     Who keeps the phone now; or free
+  status     Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1213,7 +1317,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab keeper status [OPTIONS] 
 
-Who keeps the phone now; or free
+Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1225,7 +1329,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab keeper status [OPTIONS] 
 
-Who keeps the phone now; or free
+Who keeps the phone now, or free; and which other phone's keeper has the lab machine's USB, if one does
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -2137,6 +2241,104 @@ Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
 
 Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge accepted
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument COMPOSITION is needed
+
+Usage: lpoco-lab judge accepted [OPTIONS] COMPOSITION
+
+What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge compare
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument BEFORE is needed
+
+Usage: lpoco-lab judge compare [OPTIONS] BEFORE AFTER
+
+Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
+
+Arguments:
+  BEFORE                     The earlier report (its JSON lines), a file on this machine.
+  AFTER                      The later report, held to BEFORE.
+
+Options:
+  --expected <IDS>           The checks expected to differ, their ids words apart (component/test, or the test alone).
+  --same <IDS>               The checks whose words must not change (a count they print cannot be told otherwise), their ids words apart.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge compare a
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument AFTER is needed
+
+Usage: lpoco-lab judge compare [OPTIONS] BEFORE AFTER
+
+Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
+
+Arguments:
+  BEFORE                     The earlier report (its JSON lines), a file on this machine.
+  AFTER                      The later report, held to BEFORE.
+
+Options:
+  --expected <IDS>           The checks expected to differ, their ids words apart (component/test, or the test alone).
+  --same <IDS>               The checks whose words must not change (a count they print cannot be told otherwise), their ids words apart.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge word
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: the argument COMPOSITION is needed
+
+Usage: lpoco-lab judge word [OPTIONS] COMPOSITION
+
+Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+
+
+$ lpoco-lab judge word n
+exit 2
+--- stdout
+--- stderr
+lpoco-lab: --within SECONDS is needed: how soon the phone must be in fastboot again
+
+Usage: lpoco-lab judge word [OPTIONS] COMPOSITION
+
+Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
+
+Arguments:
+  COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
+
+Options:
+  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 

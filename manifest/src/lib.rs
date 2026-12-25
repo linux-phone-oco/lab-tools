@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 // re-exported here so device.toml stays one file with one schema
 pub use images::{Image, Images, ProcValue};
 pub use kernel_build::KernelBuild;
+// the boot image format `[boot]` describes, so that who packs or reads an image of it needs no pin of osfact
+pub use osfact::android_bootimg;
 pub use osfact::boot::{self, Boot, BootGadget, Console, ShellWord, ToBootloader};
 pub use osfact::layer::{
     self, BootMethod, FileKind, FirmwareFile, FirmwareMethod, FirmwareSource, Layer, LayerBoot,

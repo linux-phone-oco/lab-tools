@@ -29,8 +29,9 @@
 //!                                                "bootloader", a start that gives up gives that word (/bin/restart2);
 //!                                                with [boot.root] the init enters the root of ours on a partition
 //!                                                by itself (/bin/lpoco-root-finder)
-//!   lpoco-bringup initramfs files --out DIR [--net N]
-//!                                                the files the init reads beside itself: udhcpd.conf, udhcpc.script, selftest.sh
+//!   lpoco-bringup initramfs files --out DIR [--device device.toml] [--net N]
+//!                                                the files the init reads beside itself: udhcpd.conf, udhcpc.script, selftest.sh;
+//!                                                udhcpd's one lease lasts as [boot.gadget] dhcp_lease says (3600 s when not declared)
 //!   lpoco-bringup reference capture --via COMMAND --out DIR
 //!                                                a snapshot of what the stock OS does (device tree, gpio, pinctrl, regulators, clocks, interrupts, drivers) taken over adb or ssh
 //!   lpoco-bringup reference diff PART --live DIR --ours DIR [--match WORDS]
@@ -164,7 +165,7 @@ contract! {
         subcommands: &[Command::Image, Command::Initramfs, Command::Kernel],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
         env: Some(Env::new("LPOCO_DEVICE")),
-        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget], [[boot.start]], hand_over, fall_back and [boot.root]) (device.toml in the current folder when none is given).",
+        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget], [[boot.start]], hand_over, fall_back and [boot.root]; initramfs files: its [boot.gadget]) (device.toml in the current folder when none is given).",
         ..Input::EMPTY
     };
 

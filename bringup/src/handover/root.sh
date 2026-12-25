@@ -19,7 +19,13 @@ root_give_up() {
 }
 
 root_enter() {
-    found=$(@FINDER@ --partition @PARTLABEL@ --label @LABEL@ --port @PORT@ --listen-for @LISTEN@ --word bootloader)
+    # no root where the lab machine could not say no to it: the gadget bound and usb0 holding its address. init.sh
+    # has waited for both as long as it does; where they are still not there the word is given, not waited for
+    n=0
+    while [ -z "$(cat "$G/UDC" 2>/dev/null)" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+    [ -n "$(cat "$G/UDC" 2>/dev/null)" ] || root_give_up "the gadget is not bound"
+    ifconfig usb0 2>/dev/null | grep -q 'inet ' || root_give_up "usb0 is not up with its address"
+    found=$(@FINDER@ --partition @PARTLABEL@ --label @LABEL@ --for-entry --port @PORT@ --listen-for @LISTEN@ --word bootloader)
     status=$?
     [ $status = 0 ] || root_give_up "the finder ended $status"
     node=${found#*'"verdict":"root","device":"'}

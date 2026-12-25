@@ -2,6 +2,9 @@
 
 A Rust crate of the lpoco family; how to use it is in the repository README, its changes in CHANGELOG.md.
 
+Of osfact it hands on what device.toml's readers use: `boot` and `layer`, whose types are tables of the file, and
+`android_bootimg`, the boot image `[boot]` describes (`pack`, `read`). Who takes them here names no osfact of its own.
+
 ## Changing device.toml's form
 
 A lab reads its device.toml with two releases at once: the one its first line pins, and the newest. A change that

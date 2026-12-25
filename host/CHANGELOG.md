@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.12...lpoco-host-v0.65.13) - 2026-12-25
+
+### Added
+
+- *(devlab)* lpoco lab judge answers what it accepted, compares two reports, judges a boot word
+- *(image-install)* a phone without slots enters its root by partlabel
+- *(image-install)* a phone without slots gets its images, by partlabel, read back
+
+### Other
+
+- *(devlab)* the hold test waits for the lock to be free, to a bound
+
+## [0.65.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.11...lpoco-host-v0.65.12) - 2026-12-24
+
+### Added
+
+- *(manifest)* lpoco-manifest hands on osfact's boot image format, android_bootimg
+- *(osfact)* [**breaking**] pack each image set into a folder named by its content
+- *(osfact)* [**breaking**] an apk root takes a lab's own package from its file, as a deb root does
+- *(packaging)* rmtfs-fsg-oem, tqftpserv-git and diag-router in our apk repository
+- *(osfact)* debian's own parts no-storage and lab/words-to-the-kernel-log
+- *(osfact)* the commons part stays-as-built keeps a Debian root's timers off
+- *(osfact)* a root carries its declared date as the clock's floor
+
+### Fixed
+
+- *(devlab)* the judge carries the commons part stays-as-built
+
+### Other
+
+- a pack's files are in OUT/SHA12, in the two READMEs outside osfact that said OUT
+
+## [0.65.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.10...lpoco-host-v0.65.11) - 2026-12-24
+
+### Added
+
+- *(health)* lpoco-health verdict exits by this start's latest report, so a check reads no words
+- *(health)* each report line says what its clock rests on: measured, by whom and when, or floor
+- *(lease-petter)* the petter restarts by its line however its petting process ends
+- *(bringup)* the cable's DHCP lease lasts as [boot.gadget] dhcp_lease says
+
+### Fixed
+
+- *(health)* reports carry no addresses
+- *(osfact)* a phone partition is mounted so that not one sector of it changes
+- *(devlab)* a boot of one phone waits on the lab machine's USB while another phone's keeper has it
+- a real phone run held to the agents' CPUs goes on in a scope of its own in app.slice
+
+## [0.65.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.9...lpoco-host-v0.65.10) - 2026-12-24
+
+### Other
+
+- land-check runs the tests a change can break, side by side, the whole when in doubt ([#928](https://github.com/linux-phone-oco/lab-tools/pull/928))
+
 ## [0.65.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-host-v0.65.8...lpoco-host-v0.65.9) - 2026-12-24
 
 ### Added

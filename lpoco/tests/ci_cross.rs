@@ -13,6 +13,22 @@ fn read(rel: &str) -> String {
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
+/// `cargo install` builds a program without its dev-dependencies' features; every test build and clippy run of the
+/// workspace has them on. The check holds the programs to the build a lab host makes.
+#[test]
+fn land_check_checks_the_programs_without_the_dev_dependencies_features() {
+    let make = read("Makefile");
+    let build = make
+        .split("\nland-check-build:")
+        .nth(1)
+        .and_then(|t| t.split("\n\n").next())
+        .expect("a land-check-build target");
+    assert!(
+        build.contains("\tcargo check --workspace --locked\n"),
+        "{build}"
+    );
+}
+
 #[test]
 fn land_check_builds_lpoco_ffs_acm_for_aarch64_musl() {
     // the checks are declared once, in the Makefile (decision 2026-12-09-checks-declared-once)

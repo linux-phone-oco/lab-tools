@@ -116,6 +116,19 @@ pub fn getvar(device: &Device, name: &str) -> Result<String> {
     }
 }
 
+/// The slot the bootloader starts, where the phone has slots. None only where the bootloader says it has no such
+/// variable, or answers it empty; a question that failed any other way is no answer.
+pub fn current_slot(device: &Device) -> Result<Option<String>> {
+    let s = serial(device)?;
+    need(s)?;
+    let (ok, said) = fastboot(s, &["getvar", "current-slot"])?;
+    match answer(&said, "current-slot") {
+        Some(slot) if ok => Ok(Some(slot).filter(|v| !v.is_empty())),
+        _ if said.to_ascii_lowercase().contains("not found") => Ok(None),
+        _ => bail!("fastboot getvar current-slot said: {}", said.trim()),
+    }
+}
+
 /// The slots' flags as the bootloader says them now, in SLOTS' order ("not said" where it says none).
 fn slots(serial: &str) -> Result<Vec<(&'static str, String)>> {
     SLOTS
@@ -244,11 +257,30 @@ pub fn is_boot_image(head: &[u8]) -> bool {
     head.starts_with(b"ANDROID!")
 }
 
+/// The seconds a boot from memory is watched for.
+pub const WATCHED_SECS: u64 = 180;
+
+/// Where an image booted from memory was seen to go: what is said of it, the seconds after the boot was asked at
+/// which the phone left fastboot and was in it again, where it did, whether the bootloader refused the image, and
+/// whether a slot flag moved.
+pub struct Watched {
+    pub said: String,
+    pub left_after: Option<u64>,
+    pub back_after: Option<u64>,
+    pub refused: bool,
+    pub flags_changed: bool,
+}
+
+/// [`watch`]'s words.
+pub fn boot(device: &Device, image: &Path) -> Result<String> {
+    Ok(watch(device, image)?.said)
+}
+
 /// Boots an image from memory: devlab writes nothing. Reads the slots' flags first, then watches where
 /// the phone goes for up to three minutes - back to fastboot, Android, or Linux on its USB network - and,
 /// once it is in fastboot again, says what the flags became. fastboot's own exit is not the verdict: a
 /// phone that leaves USB at "Booting" can make it fail (walleye's try b was called refused, and ran).
-pub fn boot(device: &Device, image: &Path) -> Result<String> {
+pub fn watch(device: &Device, image: &Path) -> Result<Watched> {
     let s = serial(device)?;
     let mut head = [0u8; 8];
     {
@@ -264,17 +296,19 @@ pub fn boot(device: &Device, image: &Path) -> Result<String> {
             image.display()
         );
     }
-    let _held = crate::hold::hold(device)?;
+    let _held = crate::hold::boot_step(device)?;
     need(s)?;
     remember_port(device, s);
     let before = slots(s)?;
     let mut out = format!("before: {}\n", said_slots(&before));
     let path = image.to_str().context("the image's path")?;
-    let (ok, said) = fastboot(s, &["boot", path])?;
     let start = Instant::now();
+    let (ok, said) = fastboot(s, &["boot", path])?;
     let mut left = None;
+    let mut back = None;
     let mut came = false;
-    while start.elapsed() < Duration::from_secs(180) {
+    let mut flags_changed = false;
+    while start.elapsed() < Duration::from_secs(WATCHED_SECS) {
         let here = present(s)?;
         match left {
             None if !here => {
@@ -292,6 +326,7 @@ pub fn boot(device: &Device, image: &Path) -> Result<String> {
                 break;
             }
             Some(_) if here => {
+                back = Some(start.elapsed().as_secs());
                 out.push_str(&format!(
                     "back in fastboot after {} s\n",
                     start.elapsed().as_secs()
@@ -326,6 +361,7 @@ pub fn boot(device: &Device, image: &Path) -> Result<String> {
     }
     if present(s)? {
         let after = slots(s)?;
+        flags_changed = before != after;
         out.push_str(&format!(
             "after: {}\n{}",
             said_slots(&after),
@@ -337,13 +373,19 @@ pub fn boot(device: &Device, image: &Path) -> Result<String> {
              (lpoco-lab fastboot state once it is back)",
         );
     }
-    Ok(out)
+    Ok(Watched {
+        said: out,
+        left_after: left,
+        back_after: back,
+        refused: said.contains("FAILED (remote"),
+        flags_changed,
+    })
 }
 
 /// Leaves fastboot to the active slot, or reboots back into fastboot.
 pub fn reboot(device: &Device, bootloader: bool) -> Result<String> {
     let s = serial(device)?;
-    let _held = crate::hold::hold(device)?;
+    let _held = crate::hold::boot_step(device)?;
     need(s)?;
     let args: &[&str] = if bootloader {
         &["reboot", "bootloader"]
@@ -374,7 +416,7 @@ pub fn set_active(device: &Device, slot: &str) -> Result<String> {
         bail!("{slot:?}: a slot is a or b");
     }
     let s = serial(device)?;
-    let _held = crate::hold::hold(device)?;
+    let _held = crate::hold::boot_step(device)?;
     need(s)?;
     let before = slots(s)?;
     let (ok, said) = fastboot(s, &["set_active", slot])?;

@@ -64,7 +64,7 @@ pub(crate) fn lines(
     let mut after_modules = String::new();
     for (n, entry) in (1..).zip(start) {
         let added = petter::added_words(n, entry, fall_back, root)?;
-        let run = run_lines(n, entry, added, label, hand_over, fall_back)?;
+        let run = run_lines(n, entry, &added, label, hand_over, fall_back)?;
         match &entry.after {
             None => after_modules.push_str(&format!("{}\n", run.join("\n"))),
             Some(module) => {

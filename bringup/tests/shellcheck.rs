@@ -124,8 +124,8 @@ fn the_init_that_enters_a_root_passes() {
         &d,
         "acm",
         "fall_back = \"bootloader\"\n[boot.gadget]\nserial = \"s\"\nproduct = \"P\"\nshell = false\n\
-         [[boot.start]]\nrun = [\"/bin/lpoco-lease-petter\", \"--root\", \"/m m\"]\non_exit = \"restart\"\n\
-         [boot.root]\npartlabel = \"it's $HOME\"\next4_label = \"a b\"\npath = \"/m m\"\ncommand = \"/sbin/init\"\nlisten_wait = 5\nport = 9\n",
+         [[boot.start]]\nrun = [\"/bin/lpoco-lease-petter\", \"--window\", \"300\", \"--root\", \"/m m\"]\non_exit = \"restart\"\n\
+         [boot.root]\npartlabel = \"it's $HOME\"\next4_label = \"a b\"\npath = \"/m m\"\ncommand = \"/sbin/init\"\nlisten_wait = 30\nport = 9\n",
     );
     if let Err(e) = shellcheck(&text) {
         panic!("init with [boot.root]:\n{e}\n{text}");

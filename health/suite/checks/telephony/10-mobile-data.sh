@@ -66,4 +66,4 @@ set -- $dl
 # the week's run is marked made only when its download came whole: one cut short is tried again next boot
 ledger=$(lpoco-health data spent "$used" --budget-mb "$budget" $([ "$weekly" = true ] && [ "${1:-0}" -ge "${size:-0}" ] && echo --weekly))
 check mobile-data modem-data "$([ "${got:-0}" -ge 3 ] && [ "${1:-0}" -ge "${size:-100000}" ] && echo true)" \
-	"over $iface ($state, ${tech:-?}): ${got:-0} of 5 pings answered${rtt:+ in $rtt ms}, ${1:-0} bytes downloaded at ${2:-0} B/s (DNS ${3:-?} s)$([ "$weekly" = true ] && echo ', the week'"'"'s throughput run'); the run moved $used bytes, the month $(mb "$(json_field used_bytes "$ledger")") of $budget MB"
+	"over $(iface_said "$iface") ($state, ${tech:-?}): ${got:-0} of 5 pings answered${rtt:+ in $rtt ms}, ${1:-0} bytes downloaded at ${2:-0} B/s (DNS ${3:-?} s)$([ "$weekly" = true ] && echo ', the week'"'"'s throughput run'); the run moved $used bytes, the month $(mb "$(json_field used_bytes "$ledger")") of $budget MB"

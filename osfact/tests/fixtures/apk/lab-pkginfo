@@ -1,0 +1,8 @@
+pkgname = lab-probe
+pkgver = 1.0.0-r0
+arch = x86_64
+size = 4
+pkgdesc = probe
+maintainer = probe
+license = 0BSD
+datahash = e8b755fae1b40aa4b9d82a24798526c5adc09219f670a42426355108338426d3

@@ -7,6 +7,7 @@
 
 use crate::boot::{self, Boot};
 use crate::declaration::{self, Arch, Sha256Word};
+use crate::pack_folder::{self, PackFolder};
 use crate::package_file::{self, GivenPackage};
 use crate::pinned::{FromFile, PackageVersion};
 use crate::{compose, distro, kept, pkgformat, relations, rootfs, tree};
@@ -34,6 +35,7 @@ pub struct BootRequest {
 }
 
 /// The root image of one distribution for one device, composed as every pack composes it.
+#[derive(Clone)]
 pub struct RootRequest {
     pub device_file: PathBuf,
     pub distro_file: PathBuf,
@@ -173,11 +175,22 @@ pub const SET_SCHEMA: &str = concat!(
 );
 
 /// The images, in order; each step is one named call below. `declared` is what `read_declaration` read. The
-/// declaration's `[install]` is not read: installing is another program's (`image-install check` reads it).
+/// declaration's `[install]` is not read: installing is another program's (`image-install check` reads it). `--out` is
+/// where the packs go: this one is built in a folder of its own there and named by its content (`pack_folder`).
 pub fn make(req: &Request, declared: &Declared) -> Result<(), String> {
-    let root = &req.root;
+    let folder = PackFolder::new(&req.root.out)?;
+    let root = RootRequest {
+        out: folder.building().to_path_buf(),
+        ..req.root.clone()
+    };
+    make_images(&root, &req.built, declared).map_err(|why| left_in(why, &root.out))?;
+    say_the_folder(folder, root.dry_run)
+}
+
+/// The images and their set, into the folder the pack is built in.
+fn make_images(root: &RootRequest, built_files: &Path, declared: &Declared) -> Result<(), String> {
     let built = build_root(root, &declared.device)?;
-    let boot = pack_boot(&req.built, root.run(), declared)?;
+    let boot = pack_boot(built_files, root.run(), declared)?;
     let ram_root = pack_root(root)?;
     // a pack that was refused keeps nothing, and leaves no set
     rootfs::keep(&built.request)?;
@@ -194,8 +207,32 @@ pub fn make(req: &Request, declared: &Declared) -> Result<(), String> {
     )
 }
 
+/// A pack that stopped leaves what it made where it was building it.
+fn left_in(why: String, building: &Path) -> String {
+    if building.exists() {
+        format!("{why}; what was made is left in {}", building.display())
+    } else {
+        why
+    }
+}
+
+/// The last line of a pack: `pack folder: DIR`, what a program that goes on to plan from the pack reads.
+fn say_the_folder(folder: PackFolder, dry_run: bool) -> Result<(), String> {
+    if dry_run {
+        say(&folder.said_before());
+        return Ok(());
+    }
+    let named = folder.name()?;
+    if named.was_there {
+        say("the same images were packed before: that folder is left as it was");
+    }
+    say(&format!("pack folder: {}", named.folder.display()));
+    Ok(())
+}
+
 /// The root image alone, byte for byte a pack's: no `[boot]` is asked for and no built file read.
 pub fn make_root(req: &RootRequest, device: &DeclaredDevice) -> Result<(), String> {
+    pack_folder::never_rewritten(&req.out)?;
     let built = build_root(req, device)?;
     rootfs::keep(&built.request)?;
     let files = [("rootfs", ROOTFS_FORMAT, &built.rootfs)];
@@ -204,6 +241,7 @@ pub fn make_root(req: &RootRequest, device: &DeclaredDevice) -> Result<(), Strin
 
 /// The boot image alone, byte for byte a pack's. It holds no package of the root.
 pub fn make_boot(req: &BootRequest, declared: &Declared) -> Result<(), String> {
+    pack_folder::never_rewritten(&req.out)?;
     if !req.dry_run {
         fs::create_dir_all(&req.out).map_err(|e| format!("{}: {e}", req.out.display()))?;
     }
@@ -710,7 +748,7 @@ fn compose_distribution(
             file.display()
         ));
         if req.dry_run && req.kept.is_none() {
-            say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one: the real run installs the pins and checks the root holds exactly them)");
+            say("(a dry run lists the root from the distribution file as it is, so the install it lists below is the unpinned one, and the clock floor it says is that file's date: the real run installs the pins, checks the root holds exactly them and dates the floor as they say)");
         }
     }
     if let Some(snapshot) = &image.profile.snapshot {

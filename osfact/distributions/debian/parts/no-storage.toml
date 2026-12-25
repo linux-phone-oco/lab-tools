@@ -1,0 +1,22 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# For a root that lives in memory: a composition whose root is on the storage does not take it. It lives with the
+# distribution and not in lab-tools' parts/ because it places a file only systemd reads (the generator's mask), and a
+# lab's `osfact check` composes every part of those commons into its own distribution, where an OpenRC one refuses it.
+# Sources: surya-lab's parts/no-storage.toml at 66f2aa9, the same but for `surya-` taken out of one file's name;
+# surya-lab research surya-way-into-root; systemd.generator(7): an empty file of a generator's name under /etc masks it.
+for = "the root starts from memory and mounts nothing of the storage: no partition is looked for and mounted by its type"
+
+[[file]]
+path = "etc/systemd/system-generators/systemd-gpt-auto-generator"
+mode = 0o644
+content = ""
+
+[[file]]
+path = "etc/udev/rules.d/60-storage-read-only.rules"
+mode = 0o644
+content = '''
+# This root lives in memory and writes nothing to the phone: every block device, each disk and each partition, is set
+# read-only as it appears. A second lock, no barrier: the kernel only warns of a write through it, and root can lift it.
+# Goes with the part when the root is on userdata; modemst1, modemst2, fsg, fsc and persist keep it then.
+ACTION!="remove", SUBSYSTEM=="block", KERNEL!="ram*|loop*|zram*", RUN+="/usr/sbin/blockdev --setro $devnode"
+'''
