@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.14](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.65.13...lpoco-tone-v0.65.14) - 2026-12-25
+
+### Added
+
+- *(lpoco-promote)* the one procedure that makes a judged candidate a phone's default
+- *(osfact)* a part and what only it needs are one unproven change
+
+### Fixed
+
+- *(osfact)* debian names qmi-utils libqmi-utils
+
 ## [0.65.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.65.12...lpoco-tone-v0.65.13) - 2026-12-25
 
 ### Added

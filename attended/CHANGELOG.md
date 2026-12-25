@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.62](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.61...lpoco-attended-v0.47.62) - 2026-12-25
+
+### Added
+
+- *(lpoco-promote)* the one procedure that makes a judged candidate a phone's default
+
+### Fixed
+
+- *(promote)* a signal between two states of the phone is finished or put back, hangs end
+- *(promote)* a write that began is finished or put back, whatever terminal or signals do
+
+### Other
+
+- *(lpoco-attended)* the changelog is the release's to write
+
 ## [0.47.61](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.60...lpoco-attended-v0.47.61) - 2026-12-25
 
 ### Other
