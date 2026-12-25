@@ -172,7 +172,7 @@ impl Stand {
         };
         Ok(Shell {
             status: i32::from(command.starts_with("mountpoint ")),
-            text,
+            text: text.into(),
         })
     }
 }
@@ -216,7 +216,7 @@ impl Device for Stand {
             if self.faults.check_fails {
                 return Ok(Shell {
                     status: 1,
-                    text: String::new(),
+                    text: Vec::new(),
                 });
             }
         }

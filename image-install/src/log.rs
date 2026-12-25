@@ -3,7 +3,7 @@
 //! since the run began. A run that stops says which file to read (osfact's second phone run could not tell why its
 //! check was not true: the device's side of it was kept nowhere).
 
-use crate::install::{Device, Shell, WayBack};
+use crate::install::{Device, Gone, Part, SendLimits, Shell, WayBack};
 use std::io::Write;
 use std::ops::DerefMut;
 use std::sync::{Arc, Mutex};
@@ -35,14 +35,29 @@ where
     D::Target: Device,
 {
     fn note(&mut self, text: &str) -> Result<(), String> {
+        self.line(&[text.as_bytes()])
+    }
+
+    /// Each line of what the device said, byte for byte as it came (its end and the blank lines left out).
+    fn note_said(&mut self, said: &[u8]) -> Result<(), String> {
+        said.split(|&b| b == b'\n')
+            .map(<[u8]>::trim_ascii_end)
+            .filter(|line| !line.is_empty())
+            .try_for_each(|line| self.line(&[b"< ", line]))
+    }
+
+    fn line(&mut self, parts: &[&[u8]]) -> Result<(), String> {
         let at = self.began.elapsed().as_secs_f32();
         let who = self.who;
+        let mut line = format!("[{at:7.1} s] {who}").into_bytes();
+        line.extend(parts.concat());
+        line.push(b'\n');
         // one line, one lock: the lines of the two connections never mix inside a line
         let mut out = self
             .out
             .lock()
             .map_err(|_| "the run's log: its writer failed")?;
-        writeln!(out, "[{at:7.1} s] {who}{text}")
+        out.write_all(&line)
             .and_then(|()| out.flush())
             .map_err(|e| format!("the run's log: {e}"))
     }
@@ -92,15 +107,21 @@ where
     }
 
     fn shell(&mut self, command: &str, wait_s: u32) -> Result<Shell, String> {
+        self.shell_unless(command, wait_s, &mut || None)
+    }
+
+    fn lost(&self) -> bool {
+        self.inner.lost()
+    }
+
+    fn shell_unless(&mut self, command: &str, wait_s: u32, gone: Gone) -> Result<Shell, String> {
         self.note(&format!("> {command}"))?;
-        let r = self.inner.shell(command, wait_s);
+        let r = self.inner.shell_unless(command, wait_s, gone);
         let r = self.after(&format!("< (up to {wait_s} s) shell"), r, |s| {
             format!("status {}", s.status)
         });
         if let Ok(s) = &r {
-            for line in s.text.lines().filter(|l| !l.trim().is_empty()) {
-                self.note(&format!("< {}", line.trim_end()))?;
-            }
+            self.note_said(&s.text)?;
         }
         r
     }
@@ -108,6 +129,24 @@ where
     fn send(&mut self, port: u16, file: &str, wait_s: u32) -> Result<u64, String> {
         self.note(&format!("> send {file} to port {port} (up to {wait_s} s)"))?;
         let r = self.inner.send(port, file, wait_s);
+        self.after("< send", r, |n| format!("{n} bytes"))
+    }
+
+    fn send_part(
+        &mut self,
+        port: u16,
+        file: &str,
+        part: Part,
+        limits: SendLimits,
+        gone: Gone,
+    ) -> Result<u64, String> {
+        self.note(&format!(
+            "> send bytes {}..{} of {file} to port {port} (up to {} s)",
+            part.offset,
+            part.offset + part.length,
+            limits.total_s
+        ))?;
+        let r = self.inner.send_part(port, file, part, limits, gone);
         self.after("< send", r, |n| format!("{n} bytes"))
     }
 
@@ -143,9 +182,7 @@ where
         let r = self.inner.said(argv, limit_s);
         let r = self.after("< host", r, |s| format!("status {}", s.status));
         if let Ok(s) = &r {
-            for line in s.text.lines().filter(|l| !l.trim().is_empty()) {
-                self.note(&format!("< {}", line.trim_end()))?;
-            }
+            self.note_said(&s.text)?;
         }
         r
     }
@@ -171,9 +208,7 @@ where
             format!("status {}", s.status)
         });
         if let Ok(s) = &r {
-            for line in s.text.lines().filter(|l| !l.trim().is_empty()) {
-                self.note(&format!("< {}", line.trim_end()))?;
-            }
+            self.note_said(&s.text)?;
         }
         r
     }

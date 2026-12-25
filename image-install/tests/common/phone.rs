@@ -77,6 +77,8 @@ pub struct Faults {
     pub flash_writes_other_bytes: bool,
     /// Android says another slot than the bootloader
     pub android_names_the_other_slot: bool,
+    /// Android's answer for its slot holds a byte that is no text
+    pub android_says_no_text: bool,
     /// `set_active` to the new slot ends well and the slot stays
     pub activation_does_not_take: bool,
     /// the first `set_active` loses its answer after the slot changed
@@ -137,12 +139,15 @@ pub struct Stand {
 fn ok(text: &str) -> Result<Shell, String> {
     Ok(Shell {
         status: 0,
-        text: text.to_string(),
+        text: text.into(),
     })
 }
 
 fn failed(text: String) -> Result<Shell, String> {
-    Ok(Shell { status: 1, text })
+    Ok(Shell {
+        status: 1,
+        text: text.into(),
+    })
 }
 
 /// What busybox's mount said, and the status it ended with, when the overlay line carried an option the kernel
@@ -309,9 +314,20 @@ impl Stand {
 
     /// The few lines osfact runs in Android's root shell, answered as the phone's toybox does for these.
     fn android_shell(&mut self, line: &str) -> Result<Shell, String> {
-        let say = |text: String| Ok(Shell { status: 0, text });
+        let say = |text: String| {
+            Ok(Shell {
+                status: 0,
+                text: text.into(),
+            })
+        };
         if line == "getprop ro.boot.slot_suffix" {
             self.slot_asked += 1;
+            if self.faults.android_says_no_text {
+                return Ok(Shell {
+                    status: 0,
+                    text: b"_b\x80\n".to_vec(),
+                });
+            }
             let other = self.faults.android_names_the_other_slot
                 || (self.faults.slot_changes_after_reading && self.slot_asked > 1);
             let slot = match (other, self.active) {
@@ -352,7 +368,7 @@ impl Stand {
         }
         Ok(Shell {
             status: 127,
-            text: format!("not a line of this stand-in: {line}"),
+            text: format!("not a line of this stand-in: {line}").into(),
         })
     }
 
@@ -377,7 +393,7 @@ impl Stand {
             let (status, text) = OVERLAY_REFUSED;
             return Ok(Shell {
                 status,
-                text: text.to_string(),
+                text: text.into(),
             });
         }
         if line.contains("switch_root") && self.faults.switch_root_answer_is_lost {
@@ -393,7 +409,10 @@ impl Stand {
                 true => switch_root_answer(NO_INIT_IN_THE_BACKGROUND),
                 false => switch_root_answer(NO_INIT_IN_THE_FOREGROUND),
             };
-            return Ok(Shell { status, text });
+            return Ok(Shell {
+                status,
+                text: text.into(),
+            });
         }
         if line.contains("switch_root") {
             self.at = match self.faults.root_does_not_come_up {
@@ -403,7 +422,10 @@ impl Stand {
             // a line in the foreground that hands over ends 0 and says so
             if !line.trim_end().ends_with('&') {
                 let (status, text) = switch_root_answer(HANDED_OVER_IN_THE_FOREGROUND);
-                return Ok(Shell { status, text });
+                return Ok(Shell {
+                    status,
+                    text: text.into(),
+                });
             }
         }
         ok("")
@@ -439,11 +461,7 @@ impl Stand {
         let out = out?;
         Ok(Shell {
             status: out.status.code().unwrap_or(-1),
-            text: format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            ),
+            text: [out.stdout, out.stderr].concat(),
         })
     }
 
@@ -638,7 +656,7 @@ impl Device for Stand {
         self.ops.push(argv.join(" "));
         match self.answer(argv)? {
             s if s.status == 0 => Ok(()),
-            s => Err(s.text),
+            s => Err(s.shown().into_owned()),
         }
     }
 }

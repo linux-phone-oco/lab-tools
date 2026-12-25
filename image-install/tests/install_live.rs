@@ -43,31 +43,50 @@ fn shell_server(held: Held) -> u16 {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        let (mut c, _) = l.accept().unwrap();
-        c.write_all(&[0xff, 0xfb, 0x01, 0xff, 0xfb, 0x03]).unwrap();
-        let mut lines = BufReader::new(c.try_clone().unwrap());
-        let mut line = String::new();
-        let mut status = 0;
-        while {
-            line.clear();
-            lines.read_line(&mut line).unwrap_or(0) > 0
-        } {
-            let cmd = line.trim_end().to_string();
-            let mut say = format!("{cmd}\r\n"); // the pty's echo
-            if cmd.starts_with("printf '\\n__OS''FACT") {
-                say.push_str(&format!("\r\n/ # __OSFACT {status}\r\n")); // after a prompt
-            } else if let Some(path) = cmd.strip_prefix("sha256sum ") {
-                say.push_str(&format!("{}  {path}\r\n", hex(&held.lock().unwrap())));
-            } else if cmd.starts_with("cat ") && cmd.ends_with(".status") {
-                say.push_str("0\r\n");
-            }
-            if !cmd.starts_with("printf '\\n__OS") {
-                status = status_of(&cmd);
-            }
-            c.write_all(say.as_bytes()).unwrap();
+        // one session after another, as telnetd serves them: the device opens a new one after a command it gave up
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            let held = held.clone();
+            std::thread::spawn(move || {
+                c.write_all(&[0xff, 0xfb, 0x01, 0xff, 0xfb, 0x03]).unwrap();
+                let mut lines = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                let mut status = 0;
+                while {
+                    line.clear();
+                    lines.read_line(&mut line).unwrap_or(0) > 0
+                } {
+                    let cmd = line.trim_end().to_string();
+                    let mut say = format!("{cmd}\r\n"); // the pty's echo
+                    if cmd.starts_with("printf '\\n__OS''FACT") {
+                        // after a prompt, with the command's number
+                        say.push_str(&format!("\r\n/ # __OSFACT {} {status}\r\n", numbered(&cmd)));
+                    } else if let Some(path) = cmd.strip_prefix("sha256sum ") {
+                        say.push_str(&format!("{}  {path}\r\n", hex(&held.lock().unwrap())));
+                    } else if cmd.starts_with("cat ") && cmd.ends_with(".status") {
+                        say.push_str("0\r\n");
+                    }
+                    if !cmd.starts_with("printf '\\n__OS") {
+                        status = status_of(&cmd);
+                    }
+                    if c.write_all(say.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            });
         }
     });
     port
+}
+
+/// The number of the command a mark line ends: the first word after its format.
+fn numbered(mark_line: &str) -> u64 {
+    mark_line
+        .split("\\n' ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no number in {mark_line}"))
 }
 
 /// The status the stand-in ends a command with: 1 for a mountpoint that is none, 3 for `false`, N for
@@ -110,7 +129,7 @@ fn the_shell_ends_each_command_at_its_marker_and_reports_its_status() {
     d.connect(5).unwrap();
     let ok = d.shell("echo hello", 5).unwrap();
     assert_eq!(ok.status, 0);
-    assert!(ok.text.contains("hello"), "{}", ok.text);
+    assert!(ok.shown().contains("hello"), "{}", ok.shown());
     let Shell { status, .. } = d.shell("false", 5).unwrap();
     assert_eq!(status, 3, "the command's status is not carried");
     // 255 is what busybox's mount ends with on an option the kernel refuses (tests/common/phone.rs, OVERLAY_REFUSED)
@@ -124,6 +143,50 @@ fn telnet_negotiation_bytes_are_dropped_and_a_doubled_ff_is_one() {
         clean(&[b'a', 0xff, 0xfb, 0x01, b'b', 0xff, 0xff, b'c']),
         vec![b'a', b'b', 0xff, b'c']
     );
+    // a 0xff no command follows is the device's own, and so is the byte after it (RFC 854's commands are IAC and
+    // 240..=254)
+    assert_eq!(
+        clean(&[b'a', 0xff, b'b', 0xff]),
+        vec![b'a', 0xff, b'b', 0xff]
+    );
+    // a subnegotiation is dropped whole, another command with its two bytes
+    assert_eq!(
+        clean(&[0xff, 0xfa, 0x18, 0x01, 0xff, 0xf0, b'c', 0xff, 0xf1, b'd']),
+        vec![b'c', b'd']
+    );
+}
+
+#[test]
+fn output_that_is_no_text_is_carried_and_logged_byte_for_byte() {
+    // a lone 0xff, a lone continuation byte and a latin-1 letter
+    const SAID: &[u8] = b"a\xffb \x80 caf\xe9\n";
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut lines = BufReader::new(s.try_clone().unwrap()).lines();
+        lines.next().unwrap().unwrap();
+        let mark = lines.next().unwrap().unwrap();
+        s.write_all(SAID).unwrap();
+        s.write_all(format!("__OSFACT {} 0\n", numbered(&mark)).as_bytes())
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    });
+    let mut device = live(port);
+    let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bytes.log");
+    let file = std::fs::File::create(&log).unwrap();
+    let mut logged = image_install::log::Logged::new(&mut device, Box::new(file));
+    logged.connect(5).unwrap();
+    let said = logged.shell("cat /proc/device-tree/model", 5).unwrap();
+    assert_eq!(said.text, SAID);
+    let held = std::fs::read(&log).unwrap();
+    assert!(
+        held.windows(SAID.len()).any(|w| w == SAID),
+        "{}",
+        String::from_utf8_lossy(&held)
+    );
+    let why = said.kept().expect_err("no text");
+    assert!(why.contains("no text (byte 1)"), "{why}");
 }
 
 #[test]
@@ -374,9 +437,9 @@ fn push_through(line: &dyn Fn(&str, &str, &str) -> String, tag: &str) -> Result<
     d.send(p.port, file.to_str().unwrap(), 5)?;
     for _ in 0..8 {
         let got = d.shell(&format!("cat {}", status.display()), 5)?;
-        if got.text.lines().any(|l| l.trim() == "0") {
+        if got.shown().lines().any(|l| l.trim() == "0") {
             let sum = d.shell(&format!("sha256sum {}", to.display()), 10)?;
-            return Ok(sum.text);
+            return sum.kept();
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
@@ -547,7 +610,7 @@ impl Device for SlowRoot {
             self.tries_left -= 1;
             return Ok(Shell {
                 status: 1,
-                text: String::new(),
+                text: Vec::new(),
             });
         }
         self.inner.shell(c, w)
@@ -610,7 +673,7 @@ fn shells() -> (u16, Told) {
                     let cmd = line.trim_end().to_string();
                     let mut say = format!("{cmd}\r\n");
                     if cmd.starts_with("printf '\\n__OS''FACT") {
-                        say.push_str("\r\n/ # __OSFACT 0\r\n");
+                        say.push_str(&format!("\r\n/ # __OSFACT {} 0\r\n", numbered(&cmd)));
                     } else {
                         keep.lock().unwrap().push((n, cmd));
                     }
@@ -658,7 +721,7 @@ fn the_live_device_runs_a_host_command_with_its_serial_and_keeps_what_it_said() 
         .collect();
     let said = d.said(&argv, 5).expect("the command ran");
     assert_eq!(said.status, 3);
-    assert_eq!(said.text, "out SERIAL-1\nerr\n");
+    assert_eq!(said.text, b"out SERIAL-1\nerr\n");
     let slow: Vec<String> = ["sleep", "5"].iter().map(|w| w.to_string()).collect();
     let why = d
         .said(&slow, 1)

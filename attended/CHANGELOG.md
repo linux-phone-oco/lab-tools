@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.60](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.59...lpoco-attended-v0.47.60) - 2026-12-25
+
+### Added
+
+- *(attended)* lpoco_attended::osfact offers android_bootimg, so walleye pins lpoco-attended alone
+
 ## [0.47.59](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.58...lpoco-attended-v0.47.59) - 2026-12-25
 
 ### Other

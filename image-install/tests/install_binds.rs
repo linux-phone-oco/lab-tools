@@ -76,7 +76,7 @@ impl Device for Stand {
         };
         Ok(Shell {
             status: i32::from(command.starts_with("mountpoint ")),
-            text,
+            text: text.into(),
         })
     }
     fn send(&mut self, _port: u16, file: &str, _wait_s: u32) -> Result<u64, String> {

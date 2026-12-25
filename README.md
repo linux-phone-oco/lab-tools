@@ -117,6 +117,23 @@ then NAME's baseline is written. Each refusal is a `refused:` line, exit 1. `--f
 of another image of the same `root_sha256` (the one that holds a boot lease for the hour); `judge discard
 NAME` sets NAME's reads aside. Not measured: that a restart was cold.
 
+Another tool asks the judge and never reads its files. `judge accepted NAME` prints one JSON object - `composition`,
+`kind` (`root` or `word`), `sha256`, `root_sha256`, `against` (the N it was held to; `null` for the first), `within`
+(a word's seconds) and `report` (the file of its longest start's report) - and exits 1 where nothing was accepted or
+the image was built anew since, as the manifest says it: whoever writes the image holds its bytes to `sha256`. A
+refused judgement sets an earlier acceptance of the name aside.
+
+`judge compare BEFORE AFTER [--expected "IDS"] [--same "IDS"]` holds one report to another and prints `gone`,
+`skipped`, `worse` (checks that passed before), `differs` (of those `--same` names, the ones that pass both times and
+say otherwise) and `expected` (of all of these, the named ones); exit 1 where one is not expected. A report line
+carries no count of its own: a check that passes while what it counted fell is caught only where `--same` names it,
+until the checks say their counts in a field.
+
+`judge word NAME --within SECONDS` judges a boot image that enters no root of its own: started from memory three
+times, it must leave fastboot and be back in it within SECONDS each time, the bootloader refusing nothing and no slot
+flag moving; nothing is written, and on a phone with slots nothing is started while the current slot is not marked
+successful. An image with a root of its own is not judged so.
+
 ### Keeping a lab phone awake: `lpoco-health awake`
 
     lpoco-health awake [--once]           hold the kernel wake lock `lpoco-awake` (every 5 s; --once: one step)
