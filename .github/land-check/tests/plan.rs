@@ -117,6 +117,7 @@ fn a_change_runs_every_crate_that_depends_on_it_however_far() {
         set(&[
             "lpoco",
             "lpoco-bringup",
+            "lpoco-health",
             "lpoco-host",
             "lpoco-lab",
             "lpoco-layer",
