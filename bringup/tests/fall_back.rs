@@ -372,7 +372,11 @@ fn by_the_word_a_petter_that_is_not_restarted_on_its_end_is_refused() {
 #[test]
 fn a_fall_back_is_restart_or_bootloader_and_another_word_is_refused_naming_it() {
     for word in ["restart", "bootloader"] {
-        let o = run_init(word, &with(&format!("fall_back = \"{word}\"\n")));
+        // a folder of its own: another test, run at the same time, has one named "restart"
+        let o = run_init(
+            &format!("word-{word}"),
+            &with(&format!("fall_back = \"{word}\"\n")),
+        );
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     }
     for word in ["recovery", "Bootloader", ""] {
