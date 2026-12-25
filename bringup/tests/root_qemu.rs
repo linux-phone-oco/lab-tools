@@ -255,10 +255,11 @@ struct Programs {
     petter: PathBuf,
 }
 
-/// The petter's line as a default boot has it, with no end of its own; the window is past the longest boot here, whose
-/// root powers off and renews no lease. It is named as the petter, so the init knows it and adds its `--fall-back`.
+/// The petter's line as a default boot has it; the window is past the 240 s the machine may take at all
+/// (tests/common), so no run here ends by it, however busy the host: its root powers off and renews no lease. It is
+/// named as the petter, so the init knows it and adds its `--hard-limit none` and `--fall-back`.
 const PETTER: &str = "[[boot.start]]
-run = [\"/stand-in/lpoco-lease-petter\", \"--window\", \"200\", \"--hard-limit\", \"none\", \"--lease-ahead\", \"120\",
+run = [\"/stand-in/lpoco-lease-petter\", \"--window\", \"600\", \"--lease-ahead\", \"120\",
     \"--lease\", \"/run/lease\", \"--watchdog\", \"/dev/watchdog0\", \"--watchdog-driver\", \"stand_in_wdt\",
     \"--root\", \"/mm\", \"--beat\", \"1\"]
 on_exit = \"restart\"
@@ -278,7 +279,7 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
         .expect("the table")
         .0
         .replace("\n[boot]\n", "\n[boot]\nfall_back = \"bootloader\"\n");
-    let listen = if sc.word { 90 } else { 5 };
+    let listen = if sc.word { 90 } else { 30 };
     let mut device = format!(
         "{base}\n{PETTER}[boot.root]\npartlabel = \"userdata\"\next4_label = \"{LABEL}\"\npath = \"/mm\"\n\
          command = \"/sbin/init\"\nlisten_wait = {listen}\nport = 9003\n"
