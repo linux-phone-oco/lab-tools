@@ -4,32 +4,43 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 const FINDER: &str = env!("CARGO_BIN_EXE_lpoco-root-finder");
 
-/// The longest a busy machine is waited for: to bring the program up, to answer, to run its restart.
-const BUSY: Duration = Duration::from_secs(120);
+/// A backstop, not a measure: what is waited for is an event - the port served, the restart asked, the program's own
+/// end - and this only keeps a test that lost them all from running for ever.
+const BACKSTOP: Duration = Duration::from_secs(300);
 
-/// `--listen-for` where the word is what ends the wait: well past [`BUSY`], so the port is still served when a busy
-/// machine gets to it.
+/// `--listen-for` where the word is what ends the wait: so long that the port is still served whenever a busy
+/// machine gets to it (the program's own end is what a test would see).
 const UNTIL_THE_WORD_S: &str = "600";
 
 /// `--listen-for` where the wait ends by its time and one has to connect before that.
 const ONE_CONNECTS_WITHIN_S: &str = "30";
 
-/// A connection to the finder's port, as soon as it is served.
-fn connected(port: u16) -> TcpStream {
-    let until = Instant::now() + BUSY;
+/// Waits for `found` or for the finder's end, whichever comes; an end with nothing found is the failure.
+fn once_or_ended<T>(finder: &mut Child, what: &str, mut found: impl FnMut() -> Option<T>) -> T {
+    let until = Instant::now() + BACKSTOP;
     loop {
-        match TcpStream::connect(("127.0.0.1", port)) {
-            Ok(stream) => return stream,
-            Err(e) => assert!(Instant::now() < until, "no port: {e}"),
+        // the end is read first: what the finder did before it ended is then surely there to be found
+        let ended = finder.try_wait().unwrap();
+        if let Some(found) = found() {
+            return found;
         }
-        thread::sleep(Duration::from_millis(100));
+        assert!(ended.is_none(), "the finder ended {ended:?} and {what}");
+        assert!(Instant::now() < until, "{what}");
+        thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// A connection to the finder's port, as soon as it is served.
+fn connected(finder: &mut Child, port: u16) -> TcpStream {
+    once_or_ended(finder, "served no port", || {
+        TcpStream::connect(("127.0.0.1", port)).ok()
+    })
 }
 
 #[test]
@@ -84,8 +95,8 @@ fn the_line_goes_over_the_port_and_the_word_ends_the_wait_with_a_restart() {
         .spawn()
         .unwrap();
 
-    let read = |answer: &str| {
-        let mut stream = connected(port);
+    let mut read = |answer: &str| {
+        let mut stream = connected(&mut finder, port);
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).unwrap();
         writeln!(stream, "{answer}").unwrap();
@@ -99,11 +110,11 @@ fn the_line_goes_over_the_port_and_the_word_ends_the_wait_with_a_restart() {
     assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&said));
     assert!(!asked.exists(), "restarted without the word");
     assert_eq!(read("bootloader"), first);
-    let until = Instant::now() + BUSY;
-    while !asked.exists() {
-        assert!(Instant::now() < until, "no restart");
-        thread::sleep(Duration::from_millis(100));
-    }
+    once_or_ended(&mut finder, "asked no restart", || {
+        fs::read_to_string(&asked)
+            .ok()
+            .filter(|said| said.ends_with('\n'))
+    });
     assert_eq!(
         fs::read_to_string(&asked).unwrap(),
         "--command bootloader\n"
@@ -189,7 +200,7 @@ fn the_word_over_the_port_is_its_own_exit_status() {
             .spawn()
             .unwrap();
         if let Some(answer) = answer {
-            let mut stream = connected(port);
+            let mut stream = connected(&mut finder, port);
             let mut line = String::new();
             BufReader::new(&stream).read_line(&mut line).unwrap();
             writeln!(stream, "{answer}").unwrap();
@@ -292,11 +303,8 @@ fn a_caller_that_enters_says_so_and_has_the_word_and_no_restart() {
 /// port's time is up.
 #[test]
 fn no_peer_keeps_the_restart_past_the_ports_time() {
-    // the port's time, long enough that the peer is connected within it; then how long the restart is waited for,
-    // and past that how long the peer goes on, so that a restart it held up would not be seen
+    // the port's time, long enough that the peer is connected within it: asserted below, not taken for granted
     const LISTEN_S: &str = "10";
-    const RESTART_BY: Duration = Duration::from_secs(60);
-    const PEER_FOR: Duration = Duration::from_secs(90);
     let at = std::env::temp_dir().join(format!("lpoco-root-finder-peer-{}", std::process::id()));
     fs::create_dir_all(at.join("sys/class/block")).unwrap();
     let restart = at.join("restart2");
@@ -312,7 +320,6 @@ fn no_peer_keeps_the_restart_past_the_ports_time() {
         .local_addr()
         .unwrap()
         .port();
-    let started = Instant::now();
     let mut finder = Command::new(FINDER)
         .args(["--partition", "root", "--label", "debian", "--wait", "0"])
         .args(["--word", "bootloader", "--listen-for", LISTEN_S, "--port"])
@@ -324,24 +331,27 @@ fn no_peer_keeps_the_restart_past_the_ports_time() {
         .spawn()
         .unwrap();
     let restarted = asked.clone();
+    // whether it was connected. It goes on until the restart is asked or the finder shuts it out, and past the
+    // backstop: a restart it held up is one the wait below never sees
     let dribble = thread::spawn(move || {
-        let until = Instant::now() + PEER_FOR;
+        let until = Instant::now() + BACKSTOP * 2;
         while Instant::now() < until && !restarted.exists() {
             if let Ok(mut peer) = TcpStream::connect(("127.0.0.1", port)) {
-                while peer.write_all(b"b").is_ok() && Instant::now() < until {
+                while peer.write_all(b"b").is_ok() && !restarted.exists() && Instant::now() < until
+                {
                     thread::sleep(Duration::from_millis(500));
                 }
-                return;
+                return true;
             }
             thread::sleep(Duration::from_millis(100));
         }
+        false
     });
-    while !asked.exists() {
-        assert!(started.elapsed() < RESTART_BY, "no restart");
-        thread::sleep(Duration::from_millis(100));
-    }
+    once_or_ended(&mut finder, "asked no restart", || {
+        asked.exists().then_some(())
+    });
     finder.kill().unwrap();
     finder.wait().unwrap();
-    dribble.join().unwrap();
+    assert!(dribble.join().unwrap(), "no peer was connected");
     fs::remove_dir_all(&at).unwrap();
 }
