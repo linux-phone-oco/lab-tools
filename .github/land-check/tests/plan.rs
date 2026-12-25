@@ -121,6 +121,7 @@ fn a_change_runs_every_crate_that_depends_on_it_however_far() {
             "lpoco-lab",
             "lpoco-layer",
             "lpoco-manifest",
+            "lpoco-promote",
             "osfact",
         ])
     );
