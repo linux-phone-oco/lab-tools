@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.63.0...osfact-v0.64.0) - 2026-12-25
+
+### Added
+
+- *(osfact)* a part and what only it needs are one unproven change
+
+### Fixed
+
+- *(osfact)* debian names qmi-utils libqmi-utils
+
 ## [0.63.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.62.0...osfact-v0.63.0) - 2026-12-24
 
 ### Added
