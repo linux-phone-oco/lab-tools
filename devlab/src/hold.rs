@@ -77,7 +77,13 @@ mod tests {
             "held while the first change runs"
         );
         drop(first);
-        assert!(second.try_lock().is_ok(), "free once it ends");
+        // the lock is the open file's: a process another test of this binary has just forked, and that has not
+        // yet replaced itself, still holds a copy of it for an instant - so the lock is waited for, to a bound
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while second.try_lock().is_err() {
+            assert!(std::time::Instant::now() < until, "free once it ends");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
