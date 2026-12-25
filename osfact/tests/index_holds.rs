@@ -11,6 +11,11 @@
 //!   firmware-qcom-soc among them, firmware-ralink only as a `Provides:` of firmware-misc-nonfree, no neard. It is a
 //!   whole index of one component, small enough to keep; main's is 56 MB, so the claim about the whole of trixie is the
 //!   ignored test below, which reads the archive itself.
+//! tests/fixtures/indexes/debian-trixie-main-arm64-modem.Packages: the stanzas of libqmi-utils, modemmanager,
+//!   qrtr-tools, rmtfs and tqftpserv, cut with awk (whole stanzas) from
+//!   https://deb.debian.org/debian/dists/trixie/main/binary-arm64/Packages.xz, `xz -dc`, read 2026-12-25 (sha256 of
+//!   the unpacked index 0acef039...55ec0b). That trixie's libqmi-utils is where qmicli is:
+//!   https://packages.debian.org/trixie/arm64/libqmi-utils/filelist, read the same day (/usr/bin/qmicli);
 //! tests/fixtures/indexes/lab-tools-alpine-v3.24-aarch64.APKINDEX: the APKINDEX of
 //!   https://linux-phone-oco.github.io/lab-tools/alpine/v3.24/lab-tools/aarch64/APKINDEX.tar.gz, `tar -xzf`, read
 //!   2026-12-03 (sha256 of the .tar.gz 3b3e2621...80c26d): our own repository, neard and neard-openrc in it,
@@ -28,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const NON_FREE_FIRMWARE: &str = "debian-trixie-non-free-firmware-arm64.Packages";
+const MODEM_STANZAS: &str = "debian-trixie-main-arm64-modem.Packages";
 const OUR_APK: &str = "lab-tools-alpine-v3.24-aarch64.APKINDEX";
 
 fn fixture(name: &str) -> PathBuf {
@@ -257,6 +263,47 @@ fn trixie_index(work: &Path, component: &str) -> PathBuf {
         .expect("xz runs");
     assert!(unpacked.success(), "{component}'s index unpacks");
     work.join(format!("{component}.Packages"))
+}
+
+/// The packages a phone's modem part asks for of its own, beside the shared part it needs: walleye's parts/modem.toml
+/// (google-walleye-lab, main at b6070f5d, read 2026-12-25).
+const MODEM_PART: [&str; 2] = ["modemmanager", "qmi-utils"];
+
+/// Of those and of the shared parts/qcom/modem-userland.toml, the names `index` does not hold on the shipped Debian.
+fn modem_names_not_held(test: &str, files: impl FnOnce(&Path) -> Vec<PathBuf>) -> Vec<String> {
+    let dir = distribution_with_part(test, "debian", &MODEM_PART);
+    fs::create_dir_all(dir.join("parts/qcom")).expect("parts/qcom");
+    fs::copy(
+        common::manifest().join("../parts/qcom/modem-userland.toml"),
+        dir.join("parts/qcom/modem-userland.toml"),
+    )
+    .expect("the shared part");
+    let files = files(&dir);
+    not_held(&dir, &index_of("deb", &files))
+        .into_iter()
+        // what the distribution installs of its own is neither part's
+        .filter(|line| !line.contains("[distro] packages"))
+        .collect()
+}
+
+/// The same on the captured stanzas, without the network.
+#[test]
+fn every_package_of_the_modem_parts_has_a_debian_name() {
+    let refused = modem_names_not_held("modem", |_| vec![fixture(MODEM_STANZAS)]);
+    assert!(refused.is_empty(), "{refused:#?}");
+}
+
+/// Every package the modem parts ask for has a name Debian trixie holds: on the archive itself.
+#[test]
+#[ignore = "needs the network, curl and xz: reads trixie's indexes (main's is 56 MB unpacked)"]
+fn trixie_holds_every_package_of_the_modem_parts() {
+    let refused = modem_names_not_held("modem-trixie", |dir| {
+        ["main", "non-free-firmware"]
+            .iter()
+            .map(|component| trixie_index(dir, component))
+            .collect()
+    });
+    assert!(refused.is_empty(), "{refused:#?}");
 }
 
 /// The item's proof on the archive itself: with the index of each component the shipped Debian names, a part that wants

@@ -89,6 +89,9 @@ folder = "debian"
 # ModemManager is the unit's own spelling, systemd.unit(5)).
 [names.packages]
 qrtr = ["qrtr-tools"]
+# qmicli, by which a phone's modem part reads and sets the modem's operating mode: Alpine's qmi-utils is libqmi-utils here
+# (/usr/bin/qmicli in it, packages.debian.org's file list, trixie arm64, read 2026-12-25)
+qmi-utils = ["libqmi-utils"]
 # Alpine's font-terminus is console-setup-linux here: it ships the Terminus console fonts as /usr/share/consolefonts/Uni3-Terminus*.psf.gz
 # (Debian package contents search, trixie, read 2026-12-02), which the console-scale step finds by height.
 font-terminus = ["console-setup-linux"]

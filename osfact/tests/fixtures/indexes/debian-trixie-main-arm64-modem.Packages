@@ -1,0 +1,84 @@
+Package: libqmi-utils
+Source: libqmi
+Version: 1.36.0-1
+Installed-Size: 904
+Maintainer: DebianOnMobile Maintainers <debian-on-mobile-maintainers@alioth-lists.debian.net>
+Architecture: arm64
+Depends: libc6 (>= 2.34), libglib2.0-0t64 (>= 2.38.0), libgudev-1.0-0 (>= 146), libmbim-glib4 (>= 1.28.0), libmbim-proxy, libqmi-glib5 (>= 1.36.0), libqmi-proxy, libqrtr-glib0 (>= 1.0.0)
+Description: Utilities to use the QMI protocol from the command line
+Homepage: https://www.freedesktop.org/wiki/Software/libqmi
+Description-md5: 76e1eda70baf3a1a86ec637dca8a1dd9
+Section: net
+Priority: optional
+Filename: pool/main/libq/libqmi/libqmi-utils_1.36.0-1_arm64.deb
+Size: 184596
+MD5sum: 8a1cf876d737d5684b3ec809a94b8fde
+SHA256: f5ee234ca4b3b30087127aa87c26fa82db133802b21f058a69d3aa1b42f6949d
+
+Package: modemmanager
+Version: 1.24.0-1+deb13u1
+Installed-Size: 7047
+Maintainer: DebianOnMobile Maintainers <debian-on-mobile-maintainers@alioth-lists.debian.net>
+Architecture: arm64
+Depends: libc6 (>= 2.38), libglib2.0-0t64 (>= 2.56.0), libgudev-1.0-0 (>= 212), libmbim-glib4 (>= 1.32~), libmbim-proxy, libmm-glib0 (>= 1.24.0), libpolkit-gobject-1-0 (>= 0.99), libqmi-glib5 (>= 1.36~), libqmi-proxy, libqrtr-glib0 (>= 1.0.0), libsystemd0 (>= 209), polkitd
+Recommends: libmbim-utils, libqmi-utils, usb-modeswitch
+Description: D-Bus service for managing modems
+Homepage: https://www.freedesktop.org/wiki/Software/ModemManager/
+Description-md5: d48a5f95afd9e38267ce722df96fa4a2
+Tag: hardware::modem, implemented-in::c, interface::daemon, role::program
+Section: comm
+Priority: optional
+Filename: pool/main/m/modemmanager/modemmanager_1.24.0-1+deb13u1_arm64.deb
+Size: 972048
+MD5sum: d2efab8abd654c37cbf6ad2d1dad229c
+SHA256: d144b8fb9d5abad7a43b967d3db57f4f24dcc980c4457b9bd0eeddcfab86b12c
+
+Package: qrtr-tools
+Source: qrtr (1.1-2)
+Version: 1.1-2+b1
+Installed-Size: 224
+Maintainer: DebianOnMobile Maintainers <debian-on-mobile-maintainers@alioth-lists.debian.net>
+Architecture: arm64
+Depends: libc6 (>= 2.34), libqrtr1 (>= 0.3)
+Description: Userspace reference for QRTR -- tools and services
+Homepage: https://github.com/linux-msm/qrtr
+Description-md5: 1095e2df528586b1cb7fb044ee06d6ee
+Section: net
+Priority: optional
+Filename: pool/main/q/qrtr/qrtr-tools_1.1-2+b1_arm64.deb
+Size: 17064
+MD5sum: ba09abae337b0c9c3abbd8a4fc6d597c
+SHA256: dc3fff08ab2c88e6b4116f6c94dda0152013d23a3fe199ebeb6821f52581c8e2
+
+Package: rmtfs
+Version: 1.1-4
+Installed-Size: 87
+Maintainer: DebianOnMobile Maintainers <debian-on-mobile-maintainers@alioth-lists.debian.net>
+Architecture: arm64
+Depends: libc6 (>= 2.34), libqrtr1 (>= 0.3), libudev1 (>= 183)
+Description: Qualcomm Remote Filesystem Service implementation
+Homepage: https://github.com/linux-msm/rmtfs
+Description-md5: a2b8781e4ad29c91a22070863214679c
+Section: net
+Priority: optional
+Filename: pool/main/r/rmtfs/rmtfs_1.1-4_arm64.deb
+Size: 14496
+MD5sum: f8c69b5b0019a6a48927cb10d30ac7a6
+SHA256: 1a82935c55a7a48560ad69e1d1c9b19b14150ec1776ca1d997fb6c5a79fea655
+
+Package: tqftpserv
+Version: 1.1-4
+Installed-Size: 86
+Maintainer: DebianOnMobile Maintainers <debian-on-mobile-maintainers@alioth-lists.debian.net>
+Architecture: arm64
+Depends: libc6 (>= 2.34), libqrtr1 (>= 0.3), libzstd1 (>= 1.5.5)
+Description: TFTP server implementation for the QRTR protocol
+Homepage: https://github.com/linux-msm/tqftpserv
+Description-md5: 24893039bc928e266f80d291a350c489
+Section: net
+Priority: optional
+Filename: pool/main/t/tqftpserv/tqftpserv_1.1-4_arm64.deb
+Size: 12080
+MD5sum: 3256dc86c56a7a6bc95f1dad517b83ab
+SHA256: e594609d54ae5cf96afa597c9b26da9261f02f35c1bd20970754452c47049399
+
