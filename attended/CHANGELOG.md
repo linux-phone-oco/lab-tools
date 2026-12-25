@@ -7,15 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- A way back depends on nothing around the run: a closed or unread terminal no longer panics or holds a run (`say!`, `say_err!`, `terminal_out()`, `terminal_err()`), a way back that panics does not end the ones owed before it, a panic between steps runs them, SIGQUIT ends a run through them, hang-ups are not counted toward the third signal, and Ctrl-Z does not hold a run still (`README.md`)
-- Why a step failed is said on the terminal where a signal ends the run at its end, not in the log alone
-
-### Added
-
-- `record_synced(kind, name, lines)` puts lines on the disk before it returns, `signalled()` names the signal that ended the run, `RunInfo.stage` the stage asked for
-
 ## [0.47.61](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.60...lpoco-attended-v0.47.61) - 2026-12-25
 
 ### Other
