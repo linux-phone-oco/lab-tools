@@ -81,7 +81,15 @@ pub(crate) fn guards(start: &[Start]) -> bool {
         .any(|entry| is_petter(entry) && entry.on_exit == OnExit::Restart)
 }
 
-fn is_petter(entry: &Start) -> bool {
+/// The number of the first petter's entry that waits for a module.
+pub(crate) fn waiting(start: &[Start]) -> Option<i32> {
+    (1..)
+        .zip(start)
+        .find(|(_, entry)| is_petter(entry) && entry.after.is_some())
+        .map(|(n, _)| n)
+}
+
+pub(crate) fn is_petter(entry: &Start) -> bool {
     Path::new(entry.run.program()).file_name() == Some(PROGRAM.as_ref())
 }
 

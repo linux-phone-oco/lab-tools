@@ -87,6 +87,8 @@ enum Disk {
     OtherLabel,
     /// orphan inodes and a journal that needs recovery
     Dirty,
+    /// a root whose PID 1 ends at once
+    Exits,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -98,6 +100,10 @@ enum Init {
     ReadOnlyAfterTheMount,
     /// the two shells `[boot.gadget] shell = false` leaves out, put back
     WithShells,
+    /// the load of the last module never returns, and the petter's window is 30 s
+    LoadNeverReturns,
+    /// the program PID 1 hands over with is not there
+    ExecFails,
 }
 
 #[derive(Clone, Copy)]
@@ -108,6 +114,24 @@ struct Scenario {
     stand_in: bool,
     /// the lab machine answers with the word
     word: bool,
+    /// the watchdog turns up after the last module, not at the petter's start
+    late_watchdog: bool,
+    /// what the command line says after the console's; `None`: it says no `panic=` and nothing else
+    append: Option<&'static str>,
+}
+
+impl Scenario {
+    fn plain(name: &'static str, disk: Disk) -> Scenario {
+        Scenario {
+            name,
+            disk,
+            init: Init::AsMade,
+            stand_in: false,
+            word: false,
+            late_watchdog: false,
+            append: Some(""),
+        }
+    }
 }
 
 struct Run {
@@ -200,7 +224,13 @@ fn disk(folder: &Path, busybox: &Path, kind: Disk) -> PathBuf {
     for applet in ["sh", "cat", "pidof", "sync", "poweroff"] {
         std::os::unix::fs::symlink("busybox", tree.join("bin").join(applet)).unwrap();
     }
-    fs::write(tree.join("sbin/init"), ROOT_INIT).unwrap();
+    let pid1 = if kind == Disk::Exits {
+        "#!/bin/sh\nexit 0\n"
+    } else {
+        ROOT_INIT
+    };
+    fs::write(tree.join("sbin/init"), pid1).unwrap();
+
     fs::write(tree.join("orphan/a"), [0x11; 8192]).unwrap();
     fs::write(tree.join("orphan/b"), [0x22; 8192]).unwrap();
     let label = if kind == Disk::OtherLabel {
@@ -258,6 +288,21 @@ fn changed(init: &str, how: Init) -> String {
             ( while :; do setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &\n";
         return init.replace(after, &format!("{after}{shells}"));
     }
+    if how == Init::LoadNeverReturns {
+        // PID 1 stands at the load of the overlay module, as at a driver whose probe never comes back
+        let loop_start = "if [ -f /modules.list ]; then";
+        let window = "--window 600";
+        assert!(init.contains(loop_start) && init.contains(window), "{init}");
+        let hangs = "insmod() { case $1 in *overlay*) while :; do sleep 3600; done ;; esac; /bin/busybox insmod \"$@\"; }\n";
+        return init
+            .replace(loop_start, &format!("{hangs}{loop_start}"))
+            .replace(window, "--window 30");
+    }
+    if how == Init::ExecFails {
+        let exec = "exec /bin/busybox switch_root \"$@\"";
+        assert!(init.contains(exec), "{init}");
+        return init.replace(exec, "exec /no-such-program \"$@\"");
+    }
     let read_only = |l: &str| {
         let l = l.trim_start();
         l.starts_with("blockdev --setro ") || l.starts_with("[ \"$(blockdev --getro ")
@@ -296,6 +341,27 @@ run = [\"/stand-in/lpoco-lease-petter\", \"--window\", \"600\", \"--lease-ahead\
 on_exit = \"restart\"
 ";
 
+fn programs() -> Programs {
+    Programs {
+        finder: common::built("lpoco-root-finder", "lpoco-root-finder"),
+        restart2: common::built("lpoco-ffs-acm", "restart2"),
+        petter: common::built("lpoco-lease-petter", "lpoco-lease-petter"),
+    }
+}
+
+/// common::GUARD, its watchdog made only once the last module is loaded: a driver that loads after the petter started.
+fn late_guard() -> String {
+    let made = "w=/sys/class/watchdog\n";
+    let run = "exec /bin/lpoco-lease-petter";
+    assert!(common::GUARD.contains(made) && common::GUARD.contains(run));
+    common::GUARD
+        .replace(
+            made,
+            &format!("(\nwhile [ ! -d /sys/module/overlay ]; do sleep 1; done; sleep 3\n{made}"),
+        )
+        .replace(run, &format!(") &\n{run}"))
+}
+
 fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
     let Programs {
         finder,
@@ -329,7 +395,13 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
     fs::write(dir.join("say-word"), SAY_WORD).unwrap();
     fs::copy(restart2, dir.join("restart2")).unwrap();
     fs::copy(petter, dir.join("petter")).unwrap();
-    fs::write(dir.join("guard"), common::GUARD).unwrap();
+    let guard = if sc.late_watchdog {
+        late_guard()
+    } else {
+        common::GUARD.to_string()
+    };
+    fs::write(dir.join("guard"), guard).unwrap();
+
     if sc.stand_in {
         fs::write(dir.join("finder"), STAND_IN).unwrap();
     } else {
@@ -385,7 +457,11 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
         "-device".to_string(),
         "virtio-blk-pci,drive=d0".to_string(),
     ];
-    let seen = common::run(parts, &dir, "", &more);
+    let seen = match sc.append {
+        Some(append) => common::run(parts, &dir, append, &more),
+        None => common::run_with_cmdline(parts, &dir, "console=ttyS0 loglevel=5", &more),
+    };
+
     Run {
         name: sc.name,
         seen,
@@ -396,23 +472,15 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
 #[test]
 fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_given() {
     let Some(parts) = parts() else { return };
-    let programs = Programs {
-        finder: common::built("lpoco-root-finder", "lpoco-root-finder"),
-        restart2: common::built("lpoco-ffs-acm", "restart2"),
-        petter: common::built("lpoco-lease-petter", "lpoco-lease-petter"),
-    };
-    let plain = |name, disk| Scenario {
-        name,
-        disk,
-        init: Init::AsMade,
-        stand_in: false,
-        word: false,
-    };
+    let programs = programs();
+
+    let plain = Scenario::plain;
     let held = |name, init| Scenario {
         init,
         stand_in: true,
         ..plain(name, Disk::Dirty)
     };
+
     let scenarios = [
         plain("entered", Disk::Clean),
         plain("no-root", Disk::OtherLabel),
@@ -512,4 +580,104 @@ fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_give
             run.name, run.seen.console
         );
     }
+}
+
+/// Every boot of these ends by itself: the machine stops, and nobody had to touch it.
+fn ends(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
+    let run = boot(parts, programs, sc);
+    assert!(
+        run.seen.ended_by_itself,
+        "{}: hung:\n{}",
+        run.name, run.seen.console
+    );
+    run
+}
+
+/// The petter is running before the first module: a load that never returns ends at its window, by the word.
+#[test]
+fn a_module_load_that_never_returns_ends_at_the_petters_window() {
+    let Some(parts) = parts() else { return };
+    let run = ends(
+        &parts,
+        &programs(),
+        Scenario {
+            init: Init::LoadNeverReturns,
+            ..Scenario::plain("load-never-returns", Disk::Clean)
+        },
+    );
+    let console = &run.seen.console;
+    assert!(
+        run.has("lpoco-lease-petter: holding the watchdog")
+            && run.has(BY_THE_WORD)
+            && !run.has("ROOT ")
+            && !run.has("gadget bound"),
+        "{console}"
+    );
+}
+
+/// Started before the modules, the petter takes a watchdog that turns up with one of them.
+#[test]
+fn a_watchdog_that_turns_up_after_the_petter_started_is_taken() {
+    let Some(parts) = parts() else { return };
+    let run = ends(
+        &parts,
+        &programs(),
+        Scenario {
+            late_watchdog: true,
+            ..Scenario::plain("watchdog-late", Disk::Clean)
+        },
+    );
+    let console = &run.seen.console;
+    let at = |part: &str| {
+        console
+            .find(part)
+            .unwrap_or_else(|| panic!("no {part:?}:\n{console}"))
+    };
+    assert!(
+        at("lpoco-lease-petter: UNGUARDED: ") < at("lpoco-lease-petter: GUARDED: "),
+        "{console}"
+    );
+    run.entered();
+}
+
+/// With no `panic=` on the command line and a watchdog nobody pets to a bite, the end of PID 1 still restarts: a root
+/// whose init ends at once, and an exec that does not happen.
+#[test]
+fn a_panic_after_the_root_is_entered_restarts_with_no_panic_on_the_command_line() {
+    let Some(parts) = parts() else { return };
+    let programs = programs();
+    for (name, disk, init) in [
+        ("root-ends-at-once", Disk::Exits, Init::AsMade),
+        ("exec-fails", Disk::Clean, Init::ExecFails),
+    ] {
+        let run = ends(
+            &parts,
+            &programs,
+            Scenario {
+                init,
+                append: None,
+                ..Scenario::plain(name, disk)
+            },
+        );
+        assert!(
+            run.has("Attempted to kill init") && run.has("Rebooting in 10 seconds"),
+            "{name}:\n{}",
+            run.seen.console
+        );
+    }
+}
+
+/// The self-test ends in poweroff: asked on the command line of an init with a root, it is not taken.
+#[test]
+fn the_self_test_asked_on_the_command_line_does_not_keep_the_root_from_being_entered() {
+    let Some(parts) = parts() else { return };
+    let run = ends(
+        &parts,
+        &programs(),
+        Scenario {
+            append: Some("bringup.selftest=1"),
+            ..Scenario::plain("selftest-asked", Disk::Clean)
+        },
+    );
+    run.entered();
 }

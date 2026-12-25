@@ -51,7 +51,7 @@ pub(crate) struct Lines {
 /// The lines for these entries; `label` starts the init's log lines. With no entry the init is as without them.
 /// With `hand_over` a restart's line also works after the init has handed over. With `fall_back` = bootloader a
 /// restart is by that word, and the init says so for `initramfs build`, whatever it starts. `root` is where
-/// `[boot.root]` mounts its root, which a petter's line has to say.
+/// `[boot.root]` mounts its root, which a petter's line has to say; with it the petter is started before the modules.
 pub(crate) fn lines(
     start: &[Start],
     label: &str,
@@ -62,10 +62,15 @@ pub(crate) fn lines(
     let mut functions = String::new();
     let mut cases = String::new();
     let mut after_modules = String::new();
+    let mut early = String::new();
     for (n, entry) in (1..).zip(start) {
         let added = petter::added_words(n, entry, fall_back, root)?;
         let run = run_lines(n, entry, &added, label, hand_over, fall_back)?;
         match &entry.after {
+            // Root::of has refused an `after` on it
+            None if root.is_some() && petter::is_petter(entry) => {
+                early.push_str(&format!("{}\n", run.join("\n")))
+            }
             None => after_modules.push_str(&format!("{}\n", run.join("\n"))),
             Some(module) => {
                 let module = module.as_str();
@@ -93,14 +98,18 @@ pub(crate) fn lines(
         after_modules.insert_str(0, &format!("{BY_THE_WORD}{RESTART2}\n"));
     }
     let waits = !cases.is_empty();
-    let before_modules = if waits {
-        format!(
+    let mut before_modules = String::new();
+    if !early.is_empty() {
+        before_modules = format!(
+            "# [boot.root]: the petter first, before the first module: a load that never returns ends at its window\n{early}"
+        );
+    }
+    if waits {
+        before_modules.push_str(&format!(
             "# [[boot.start]] with `after`: each started once insmod has loaded its module\n\
              {functions}start_after() {{\n{cases}}}\n"
-        )
-    } else {
-        String::new()
-    };
+        ));
+    }
     Ok(Lines {
         before_modules,
         insmod: if waits { INSMOD_THEN_START } else { INSMOD },

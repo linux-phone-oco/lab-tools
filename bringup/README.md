@@ -50,8 +50,10 @@ that a default boot hands over to **must**, as its shutdown starts, write a leas
 no lease holds past it: a default boot's petter says `--hard-limit none`. The killing of what is left at the end of a
 shutdown ends both of the petter's processes, and no word comes of it (`tests/handover_qemu.rs`).
 
-A hand-over that is refused or fails restarts nothing, with or without the word: the init stays (below). Where its
-`mount --move` fails it stays with its services ended, and the petter's lease or window ends that boot.
+Under `[boot] hand_over`, a hand-over that is refused or fails restarts nothing, with or without the word: the init
+stays (below). Where its `mount --move` fails it stays with its services ended, and the petter's lease or window ends
+that boot. Under `[boot.root]` there is nobody to ask again: a refused or failed hand-over gives the word (below).
+
 
 ## The shells on the gadget (`[boot.gadget] shell`)
 
@@ -120,12 +122,14 @@ sysrq restart, without the word, where that has not restarted the phone).
 the same default again:
 
 - `switch_root` or its `exec` fails once it has begun. The checks before it are there so that it does not, but from that
-  point PID 1 is what is running: it ends, the kernel panics, and a panic restarts as the kernel's `panic=` says, or
-  stands until the unpetted watchdog's bite.
+  point PID 1 is what is running: it ends, the kernel panics, and the panic restarts after 10 s (a root that writes 0 to
+  `kernel.panic` itself takes that back).
 - PID 1 dies for any other reason (the kernel kills it, the shell crashes): the same panic.
 - `restart2` fails, hangs in the device shutdown or the kernel has no reboot-mode driver: the sysrq `b` 25 s later
   carries no word.
+- a kernel without sysrq, where the init gives up and `restart2` did not restart: `reboot -f`, then PID 1's end.
 - the watchdog's bite and a kernel panic anywhere in the boot.
+
 
 A phone in such a circle is stopped in its bootloader by hand. Nothing on the phone counts its starts.
 
@@ -140,11 +144,29 @@ half of RAM (its default; there is no key to say more): a full one fails the wri
 **What the device brings:** `/bin/lpoco-root-finder` (that package's release has it static) and `/bin/restart2` in the
 ramdisk, which `initramfs build` checks; a busybox with `blockdev`, `mount`, `switch_root`, `chroot`, `mountpoint`, `ifconfig`, `grep`,
 `stat` and `readlink`; and, in its `/modules.list`, `overlay` and `ext4` where its kernel has them as modules - the
-build does not check modules. A read of the storage, a mount or the root itself may hang, and then only the watchdog
-ends the boot: a `[boot.root]` without an `lpoco-lease-petter` entry with `on_exit = "restart"` is refused. The petter
-pets while the finder waits (up to 20 s for the partition, then `listen_wait`), and its `--window` is the boot's only
-end until the root renews a lease: a line whose window is not more than `listen_wait` + 80 s (the 20 s above and 60 s for the way up) is refused. A boot that enters its root has no end
-of its own, so the init adds `--hard-limit none` to the petter's line, and a line with another is refused.
+build does not check modules. A module load, a read of the storage, a mount or the root itself may hang, and then only
+the petter ends the boot: a `[boot.root]` without an `lpoco-lease-petter` entry with `on_exit = "restart"` is refused.
+
+**The petter is started before the first module**, so that a load that never returns ends at its window, by the word.
+Its entry therefore says no `after` (refused): a watchdog whose module is loaded later is taken on the petter's next
+beat. Until then, and with no watchdog at all, the petter's own restart at the window is the end.
+
+Its `--window` is the boot's only end until the root renews a lease, counted from the boot. A line whose window is not
+more than `listen_wait` + 173 s is refused, and the refusal says the number: the init's waits (60 s for the USB
+controller, 20 s for `usb0`, 10 s more for the gadget, 20 s for the partition, 3 s before the hand-over ends the
+ramdisk's services) and 60 s for the kernel's start, the modules, the mounts and the root's way to its first lease. A
+boot that enters its root has no end of its own, so the init adds `--hard-limit none` to the petter's line, and a line
+with another is refused.
+
+**A panic restarts.** Once /proc is mounted the init writes 10 to `/proc/sys/kernel/panic`: a panic restarts after
+10 s with no `panic=` on the command line and no watchdog held, also where PID 1 ends (below). It overrides the command
+line's value. Before that write the command line's `panic=` alone says what a panic does.
+
+**The self-test is not taken**: `bringup.selftest=1` ends in poweroff, and this init does not look for it.
+
+**A kernel without sysrq** (no `/proc/sysrq-trigger`) still restarts where the init gives up: `reboot -f`, and if that
+comes back, PID 1 ends and the panic restarts.
+
 
 `[boot] hand_over` is not said beside it: the init answers no shell's `switch_root`.
 
@@ -198,7 +220,11 @@ whatever `[boot] fall_back` says.
 `tests/root_qemu.rs` boots a `[boot.root]` init with the finder and a disk whose `userdata` partition holds a root:
 entered over an overlay, or the word for another label, for the word on the port and for a root written to; and with
 orphan inodes and a dirty journal on the disk, its bytes are the same after the boot - and differ with the read-only
-step taken out or moved behind the mount.
+step taken out or moved behind the mount. It also holds that these end by themselves: a module load that never returns
+(at the petter's window), a root whose PID 1 ends at once and an `exec` that fails (by the panic, with no `panic=` on
+the command line); that a watchdog made after the petter started is taken; and that `bringup.selftest=1` does not keep
+the root from being entered.
+
 
 `tests/handover_qemu.rs` boots a `hand_over` init with lpoco-lease-petter, asks it for roots that cannot be started
 and hands over to one that can, then holds the lease from the root, lets it go, runs into the hard limit and kills

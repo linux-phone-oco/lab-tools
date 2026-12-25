@@ -95,6 +95,17 @@ const SHELL_ACM: &str = "if [ -c /dev/ttyGS0 ]; then
 fi
 ";
 
+/// How long init.sh waits for the USB controller, and then for usb0.
+pub(crate) const UDC_WAIT_S: u32 = 60;
+pub(crate) const USB0_WAIT_S: u32 = 20;
+
+/// With `[boot.root]`, init.sh's first write once /proc is there: a panic restarts after 10 s also where the command
+/// line says no `panic=`, with no watchdog held by anyone.
+const PANIC_RESTARTS: &str = "echo 10 > /proc/sys/kernel/panic\n";
+
+/// The self-test is asked for on the command line.
+const SELFTEST_ASKED: &str = "grep -q 'bringup.selftest=1' /proc/cmdline && SELFTEST=1\n";
+
 /// The init text for this gadget at 172.16.`net`.1, as the device's `[boot]` says: it starts the `[[boot.start]]`
 /// programs; with `hand_over` it hands over to a root when its shell asks, and with `[boot.root]` to the root it finds
 /// by itself (handover.rs, root.rs); where it gives up itself, it sends the phone as `fall_back` says, plainly where
@@ -110,7 +121,18 @@ pub fn make(g: &BootGadget, boot: &Boot, net: u8) -> Result<String, String> {
     if ffs && !g.shell {
         return Err("[boot.gadget] shell = false with console = \"ffs\": the ffs-acm helper is itself the shell on the serial gadget, and it is what binds the gadget - say console = \"acm\"".into());
     }
-    let template = TEMPLATE.replace("@TELNET@\n", if g.shell { TELNET } else { NO_TELNET });
+    // a root is entered by a phone that has nobody beside it: a panic restarts it, and the self-test, which ends in
+    // poweroff, is not taken from the command line
+    let (panic, selftest) = match root {
+        Some(_) => (PANIC_RESTARTS, ""),
+        None => ("", SELFTEST_ASKED),
+    };
+    let template = TEMPLATE
+        .replace("@TELNET@\n", if g.shell { TELNET } else { NO_TELNET })
+        .replace("@PANIC@\n", panic)
+        .replace("@SELFTEST@\n", selftest)
+        .replace("@UDCWAIT@", &UDC_WAIT_S.to_string())
+        .replace("@USB0WAIT@", &USB0_WAIT_S.to_string());
     let template = if net == DEFAULT_NET {
         template
     } else {

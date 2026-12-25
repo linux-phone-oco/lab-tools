@@ -15,17 +15,19 @@ root_give_up() {
     echo b > /proc/sysrq-trigger
     sleep 5
     reboot -f
-    while :; do sleep 3600; done # PID 1 does not end
+    # still here: this kernel has no sysrq and reboot -f came back. PID 1's end is a panic, and the panic restarts
+    [ "$(cat /proc/sys/kernel/panic 2>/dev/null)" -gt 0 ] && exit 1
+    while :; do sleep 3600; done # with no panic to come, PID 1 does not end
 }
 
 root_enter() {
     # no root where the lab machine could not say no to it: the gadget bound and usb0 holding its address. init.sh
     # has waited for both as long as it does; where they are still not there the word is given, not waited for
     n=0
-    while [ -z "$(cat "$G/UDC" 2>/dev/null)" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+    while [ -z "$(cat "$G/UDC" 2>/dev/null)" ] && [ $n -lt @BOUND@ ]; do sleep 1; n=$((n+1)); done
     [ -n "$(cat "$G/UDC" 2>/dev/null)" ] || root_give_up "the gadget is not bound"
     ifconfig usb0 2>/dev/null | grep -q 'inet ' || root_give_up "usb0 is not up with its address"
-    found=$(@FINDER@ --partition @PARTLABEL@ --label @LABEL@ --for-entry --port @PORT@ --listen-for @LISTEN@ --word bootloader)
+    found=$(@FINDER@ --partition @PARTLABEL@ --label @LABEL@ --for-entry --wait @FINDERWAIT@ --port @PORT@ --listen-for @LISTEN@ --word bootloader)
     status=$?
     [ $status = 0 ] || root_give_up "the finder ended $status"
     node=${found#*'"verdict":"root","device":"'}

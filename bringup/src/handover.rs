@@ -16,6 +16,9 @@ const ANSWERS: &str = "\nsay \"ready\"\n";
 /// The end of an init that hands over to nothing.
 const STAY: &str = "say \"ready\"\nwhile :; do sleep 3600; done\n";
 
+/// pid1.sh's sleep between its answer and the end of the ramdisk's services (held to the script below).
+pub(crate) const SETTLE_S: u32 = 3;
+
 /// pid1.sh's functions alone. Without the line they end at, the whole script would go into the init and its ask loop
 /// would run before the root is entered.
 fn functions(pid1: &str) -> Result<&str, String> {
@@ -92,6 +95,11 @@ pub(crate) fn texts(asked: bool, root: Option<&Root>) -> Result<Texts, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settle_the_window_counts_is_the_sleep_of_the_hand_over() {
+        assert!(PID1.contains(&format!("\n    sleep {SETTLE_S}\n    handover_stop\n")));
+    }
 
     #[test]
     fn a_pid1_without_the_line_its_functions_end_at_is_refused_naming_it() {

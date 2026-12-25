@@ -218,10 +218,10 @@ fn the_petters_root_is_the_roots_path_or_the_device_is_refused() {
     }
 }
 
-/// The window is the petter's only end before the root renews a lease: it outlasts the finder's wait for the
-/// partition, the time the word can be said in and the way up.
+/// The window is the petter's only end before the root renews a lease: it outlasts every wait the init has on the
+/// way there and a margin for the rest.
 #[test]
-fn a_petter_whose_window_does_not_outlast_the_finder_is_refused() {
+fn a_petter_whose_window_does_not_outlast_the_inits_waits_is_refused() {
     let with = |window: &str| {
         let line = format!("{window}, \"--root\", \"/mm\"");
         device(
@@ -229,12 +229,13 @@ fn a_petter_whose_window_does_not_outlast_the_finder_is_refused() {
             &(start(PETTER, &line, "restart") + &table(&[])),
         )
     };
-    // listen_wait 45, 20 for the partition, 60 for the way up
+    // listen_wait 45; 60 for the controller, 20 for usb0, 10 for the gadget, 20 for the partition, 3 before the
+    // hand-over; 60 of margin
     for (name, window) in [
         ("none", ""),
         ("no-number", ", \"--window\", \"long\""),
         ("short", ", \"--window\", \"60\""),
-        ("just", ", \"--window\", \"125\""),
+        ("just", ", \"--window\", \"218\""),
         (
             "the-last-counts",
             ", \"--window=300\", \"--window\", \"60\"",
@@ -243,10 +244,72 @@ fn a_petter_whose_window_does_not_outlast_the_finder_is_refused() {
         refused(
             &format!("window-{name}"),
             &with(window),
-            "--window with more than 125 s",
+            "--window with more than 218 s",
         );
     }
-    init("window-past", &with(", \"--window=126\""));
+    init("window-past", &with(", \"--window=219\""));
+}
+
+/// A module load may never return: the petter is running before the first one, so it cannot wait for any.
+#[test]
+fn the_petter_of_a_root_is_started_before_the_modules_and_waits_for_none() {
+    let s = init("early", &device(BY_THE_WORD, &root(&[])));
+    let at = |part: &str| {
+        s.find(part)
+            .unwrap_or_else(|| panic!("missing {part}:\n{s}"))
+    };
+    assert!(
+        at("say starting /bin/lpoco-lease-petter") < at("done < /modules.list"),
+        "{s}"
+    );
+    assert_eq!(s.matches("say starting /bin/lpoco-lease-petter").count(), 1);
+    let waiting = start(PETTER, ITS_LINE, "restart")
+        .replace("[[boot.start]]\n", "[[boot.start]]\nafter = \"qcom-wdt\"\n");
+    refused(
+        "early-after",
+        &device(BY_THE_WORD, &(waiting + &table(&[]))),
+        "the petter's entry says no `after`",
+    );
+}
+
+/// Nobody may hold a watchdog when the kernel panics: the panic itself restarts, whatever the command line says.
+#[test]
+fn a_panic_of_an_init_with_a_root_restarts_from_the_first_moment_proc_is_there() {
+    let s = init("panic", &device(BY_THE_WORD, &root(&[])));
+    assert!(
+        s.contains("mount -t proc proc /proc\necho 10 > /proc/sys/kernel/panic\n"),
+        "{s}"
+    );
+    let without = init("panic-without", &device(BY_THE_WORD, ""));
+    assert!(!without.contains("/proc/sys/kernel/panic"), "{without}");
+}
+
+/// The self-test ends in poweroff, which would leave a phone that starts by itself off.
+#[test]
+fn an_init_with_a_root_takes_no_self_test_from_the_command_line() {
+    let s = init("selftest", &device(BY_THE_WORD, &root(&[])));
+    assert!(!s.contains("grep -q 'bringup.selftest=1'"), "{s}");
+    assert!(s.contains("SELFTEST=0\n"), "{s}");
+}
+
+/// A kernel without sysrq, whose reboot came back: PID 1 ends and the panic restarts. With no panic to come it does
+/// not end, and the petter's window is what is left.
+#[test]
+fn without_sysrq_a_given_up_init_ends_in_the_panic() {
+    let (done, ended) = run_steps("no-sysrq", 1, FOUND, "nothing", "10", "none/sysrq");
+    assert_eq!(
+        done.last().map(String::as_str),
+        Some("reboot -f"),
+        "{done:?}"
+    );
+    assert_eq!(ended, Some(1), "{done:?}");
+    let (done, ended) = run_steps("no-panic", 1, FOUND, "nothing", "0", "none/sysrq");
+    assert_eq!(
+        done.last().map(String::as_str),
+        Some("sleep 3600"),
+        "{done:?}"
+    );
+    assert_eq!(ended, Some(0), "{done:?}");
 }
 
 /// No lease holds a boot past a hard limit, so a phone that enters its root has none: the init says it, and a line
@@ -301,9 +364,17 @@ fn the_root_is_entered_once_the_gadget_and_the_network_are_up_and_that_is_the_in
     );
 }
 
-/// The init's root steps run here: the finder is a stand-in that says `line` and ends `status`, and of the steps the
-/// one named `fails` fails. What was done, in order.
-fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
+/// The init's root steps run here: the finder is a stand-in that says `line` and ends `status`, of the steps the
+/// one named `fails` fails, the kernel's panic setting reads `panic` and its sysrq trigger is the file `sysrq` (a
+/// folder that is not there: none). What was done, in order, and how PID 1 ended.
+fn run_steps(
+    name: &str,
+    status: i32,
+    line: &str,
+    fails: &str,
+    panic: &str,
+    sysrq: &str,
+) -> (Vec<String>, Option<i32>) {
     let s = init(&format!("{name}-init"), &device(BY_THE_WORD, &root(&[])));
     let script = &s[s.find("root_give_up() {").expect("the root's steps")..];
     let d = folder(name);
@@ -323,13 +394,15 @@ fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
     let script = script
         .replace("/bin/lpoco-root-finder", &finder)
         .replace("/bin/restart2", &restart2)
-        .replace("/proc/sysrq-trigger", d.join("sysrq").to_str().unwrap());
+        .replace("/proc/sysrq-trigger", d.join(sysrq).to_str().unwrap());
     // the gadget's folder as init.sh made it: its UDC names the controller once bound
     fs::write(
         d.join("UDC"),
         if fails == "gadget" { "" } else { "udc.0\n" },
     )
     .unwrap();
+    let script = script.replace("/proc/sys/kernel/panic", d.join("panic").to_str().unwrap());
+    fs::write(d.join("panic"), format!("{panic}\n")).unwrap();
     let stand_ins = format!(
         "say() {{ :; }}\n\
          G='{gadget}'\n\
@@ -346,12 +419,21 @@ fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
         .args(["-c", &format!("{stand_ins}{script}")])
         .output()
         .unwrap();
-    assert!(o.status.success(), "{script}\n{o:?}");
-    fs::read_to_string(calls)
+    let done = fs::read_to_string(calls)
         .unwrap()
         .lines()
         .map(str::to_string)
-        .collect()
+        .collect();
+    (done, o.status.code())
+}
+
+/// The steps with a kernel as they expect it. PID 1 sleeps on where the root is entered (the stand-in hand-over
+/// ends), and ends 1 where it gave up and nothing restarted it: a panic, which restarts.
+fn steps(name: &str, status: i32, line: &str, fails: &str) -> Vec<String> {
+    let (done, ended) = run_steps(name, status, line, fails, "10", "sysrq");
+    let given_up = done.iter().any(|c| c.starts_with("restart2 "));
+    assert_eq!(ended, Some(i32::from(given_up)), "{name}: {done:?}");
+    done
 }
 
 const FOUND: &str = r#"{"partition":"userdata","verdict":"root","device":"vda1","sectors":null}"#;
@@ -359,7 +441,7 @@ const FOUND: &str = r#"{"partition":"userdata","verdict":"root","device":"vda1",
 /// The finder is told the caller enters on its 0: a finder that would let the word pass as 0 refuses the line, ends 64,
 /// and 64 gives up below.
 const ASKED: &str =
-    "finder --partition userdata --label lpoco-root --for-entry --port 9003 --listen-for 45 --word bootloader";
+    "finder --partition userdata --label lpoco-root --for-entry --wait 20 --port 9003 --listen-for 45 --word bootloader";
 
 const ENTERED: [&str; 8] = [
     "ifconfig usb0",

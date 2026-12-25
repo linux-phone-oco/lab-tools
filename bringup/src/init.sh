@@ -13,6 +13,7 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 say() { echo "@LABEL@: $*"; echo "@LABEL@: $*" > /dev/kmsg 2>/dev/null; }
 
 mount -t proc proc /proc
+@PANIC@
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev 2>/dev/null || { mount -t tmpfs dev /dev; mdev -s; }
 mkdir -p /dev/pts /sys/kernel/config /sys/fs/pstore /tmp /run
@@ -24,7 +25,7 @@ say "up, kernel $(uname -r)"
 @HANDOVER@
 
 SELFTEST=0
-grep -q 'bringup.selftest=1' /proc/cmdline && SELFTEST=1
+@SELFTEST@
 
 # what the last boot left in pstore (a crash, a warm reset): name it, the shell can read it
 for f in /sys/fs/pstore/*; do [ -f "$f" ] && say "pstore: $f"; done
@@ -57,14 +58,14 @@ ln -s $G/functions/ecm.usb0 $G/configs/c.1/
 @WINDOWLOOP@
 # the controller may probe late (clocks, regulators, the PHY): wait for it, up to 60 s
 n=0
-while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done
+while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ $n -lt @UDCWAIT@ ]; do sleep 1; n=$((n+1)); done
 # shellcheck disable=SC2034 # only the ACM bind reads it; the FunctionFS helper finds the controller itself
 UDC=$(ls /sys/class/udc 2>/dev/null | head -n1)
 @BIND@
 
 ifconfig lo up
 n=0
-while ! ifconfig usb0 >/dev/null 2>&1 && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done
+while ! ifconfig usb0 >/dev/null 2>&1 && [ $n -lt @USB0WAIT@ ]; do sleep 1; n=$((n+1)); done
 ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up && say "usb0 is 172.16.42.1" || say "usb0 did not come up"
 udhcpd -S /etc/udhcpd.conf
 @TELNET@

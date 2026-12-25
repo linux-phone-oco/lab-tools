@@ -3,6 +3,8 @@
 //! move (handover/pid1.sh).
 
 use crate::boot::{self, FallBack, Start};
+use crate::handover::SETTLE_S;
+use crate::init::{UDC_WAIT_S, USB0_WAIT_S};
 use crate::petter;
 use crate::start::{RESTART2, WORD_WAIT_S};
 
@@ -23,11 +25,18 @@ const LONGEST_WAIT_S: u32 = 3600;
 /// phone's gadget, take an address and connect.
 const SHORTEST_WAIT_S: u32 = 30;
 
-/// What the finder waits for the partition to be listed (root-finder's `--wait`, its default; root.sh passes none).
+/// How long the root's steps still wait for the gadget to be bound, after init.sh's own waits.
+const BOUND_WAIT_S: u32 = 10;
+
+/// What the finder waits for the partition to be listed (root-finder's `--wait`).
 const FINDER_WAIT_S: u32 = 20;
 
-/// What the petter's window has over the finder's two waits: the gadget and usb0 coming up, the mounts, the hand-over
-/// and the root's way to its first lease.
+/// Every wait the init has between the petter's start and the root, `listen_wait` aside: for the controller, for
+/// usb0, for the gadget once more, for the partition and before the hand-over ends the ramdisk's services.
+const WAITS_S: u32 = UDC_WAIT_S + USB0_WAIT_S + BOUND_WAIT_S + FINDER_WAIT_S + SETTLE_S;
+
+/// What the petter's window has over those waits: the kernel's own start, the modules, the mounts, the root's check
+/// and its way to its first lease.
 const WINDOW_MARGIN_S: u32 = 60;
 
 /// Telnet's port, where init.sh's telnetd listens unless `shell = false`: never the finder's, so that a phone that
@@ -118,17 +127,23 @@ impl<'a> Root<'a> {
                 return Err(format!("boot.root.{key}: {wants}"));
             }
         }
-        let past = listen_wait + FINDER_WAIT_S + WINDOW_MARGIN_S;
+        if let Some(n) = petter::waiting(start) {
+            return Err(format!(
+                "[[boot.start]] entry {n}: with [boot.root] the petter's entry says no `after`: it is started before the first module, so that a module load that never returns ends at its window; a watchdog that turns up later is taken then"
+            ));
+        }
+        let past = listen_wait + WAITS_S + WINDOW_MARGIN_S;
         for (n, window) in petter::windows(start) {
             if window
                 .and_then(|w| w.parse().ok())
                 .is_none_or(|w: u32| w <= past)
             {
                 return Err(format!(
-                    "[[boot.start]] entry {n}: the petter's line has to say --window with more than {past} s ([boot.root] listen_wait {listen_wait}, {FINDER_WAIT_S} for the partition, {WINDOW_MARGIN_S} for the way up): the window ends a boot with no lease yet"
+                    "[[boot.start]] entry {n}: the petter's line has to say --window with more than {past} s ([boot.root] listen_wait {listen_wait}, {WAITS_S} for the init's other waits, {WINDOW_MARGIN_S} for the way up): the window ends a boot with no lease yet"
                 ));
             }
         }
+
         Ok(Root(declared))
     }
 
@@ -162,6 +177,8 @@ impl<'a> Root<'a> {
                     "PATH" => quoted(&self.0.path),
                     "COMMAND" => quoted(&self.0.command),
                     "LISTEN" => Ok(self.0.listen_wait.to_string()),
+                    "BOUND" => Ok(BOUND_WAIT_S.to_string()),
+                    "FINDERWAIT" => Ok(FINDER_WAIT_S.to_string()),
                     "PORT" => Ok(self.0.port.to_string()),
                     unknown => Err(format!("root.sh has a mark nothing fills: {unknown}")),
                 }

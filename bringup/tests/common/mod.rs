@@ -192,6 +192,12 @@ pub fn lpoco(args: &[&str], folder: &Path) {
 /// `folder`/ramdisk booted until it ends, its console kept in `folder`/console.txt; `more` are QEMU's own
 /// arguments, `append` the kernel's command line after the console's.
 pub fn run(parts: &Parts, folder: &Path, append: &str, more: &[String]) -> Seen {
+    let cmdline = format!("console=ttyS0 loglevel=5 panic=-1 {append}");
+    run_with_cmdline(parts, folder, &cmdline, more)
+}
+
+/// The same with `cmdline` the kernel's whole command line: a run that says no `panic=` of its own.
+pub fn run_with_cmdline(parts: &Parts, folder: &Path, cmdline: &str, more: &[String]) -> Seen {
     let console = folder.join("console.txt");
     let accel = if Path::new("/dev/kvm")
         .metadata()
@@ -221,7 +227,7 @@ pub fn run(parts: &Parts, folder: &Path, append: &str, more: &[String]) -> Seen 
         .arg(format!("file:{}", console.display()))
         .args(more)
         .arg("-append")
-        .arg(format!("console=ttyS0 loglevel=5 panic=-1 {append}"))
+        .arg(cmdline)
         .stdin(Stdio::null())
         .status()
         .unwrap();
