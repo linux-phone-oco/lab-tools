@@ -9,8 +9,8 @@
 //!   osfact schema --kind KIND   print the JSON Schema of a kind of file (declaration, distro, part, composition, image-set), projected from the types that read or write it
 //!   osfact ramdisk now --device FILE --distro FILE --release RELEASE --out DIR [--commons DIR] [--with PARTS]   write DIR/ramdisk.spec (gen_init_cpio lines) and DIR/early-modules.list from the composed parts' ramdisk needs
 //!   osfact check [--device FILE] [--distro FILE] [--built DIR] [--commons DIR] [--index FILES]   check each file given: it is read and what it refers to exists, and the parts beside the device and the distribution and in the commons read, resolve their needs and compose; a device's [[composition]] of a distribution that is neither one osfact carries nor the one --distro gives is refused, naming the known ones; with --index (the unpacked index of every repository the distribution takes packages from) a package no index holds is refused; changes nothing
-//!   osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] --format json   print the resolved composition of the device, the distribution and the parts as data (schema: osfact schema --kind composition); composes as pack does, builds and changes nothing
-//!   osfact verify --root DIR|TARBALL (--composition FILE | --device FILE --distro FILE [--commons DIR] [--with PARTS])   check a built root against its composition (the JSON compose prints, or composed here): each package in the format's database, each service switched on in the init's shape, each file, the os-release; prints pass|fail lines, changes nothing
+//!   osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] [--image NAME] --format json   print the resolved composition of the device, the distribution and the parts as data (schema: osfact schema --kind composition); composes as pack does, builds and changes nothing
+//!   osfact verify --root DIR|TARBALL (--composition FILE | --device FILE --distro FILE [--commons DIR] [--with PARTS] [--image NAME])   check a built root against its composition (the JSON compose prints, or composed here): each package in the format's database, each service switched on in the init's shape, each file, the os-release; prints pass|fail lines, changes nothing
 
 use argenv_resolve::*;
 
@@ -249,9 +249,9 @@ contract! {
     IMAGE: String, Command = Input {
         key: "image",
         ty: Type::String,
-        subcommands: &[Command::Pack, Command::Rootfs, Command::Boot],
+        subcommands: &[Command::Pack, Command::Rootfs, Command::Boot, Command::Compose, Command::Verify],
         arg: Some(Arg { value_name: "NAME", ..Arg::long("image") }),
-        summary: "pack, rootfs, boot: the image's name, as the device names its images: the image set says it, and a root is held to that image's declared root_sha256.",
+        summary: "pack, rootfs, boot, compose, verify: the image's name, one of the device's [images.NAME] (another is refused): the image set says it, a root is held to that image's declared root_sha256, and the composition's kernel line is that image's kernel_tag where it has one, else [layer.kernel] tag.",
         ..Input::EMPTY
     };
 

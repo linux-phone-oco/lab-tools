@@ -113,10 +113,12 @@ runlevel link or a preset line), every file placed in the root with its mode and
 kernel, and the health ids. A test or a tool asks for it and never reads the parts' TOML (docs decision
 2026-12-02-system-relations-are-osfact-s-typed-model):
 
-- by command: `osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] --format json`. It composes
-  the parts as `pack` does and builds nothing; a refusal prints no data and ends with status 2. The answer's shape is
+- by command: `osfact compose --device FILE --distro FILE [--commons DIR] [--with PARTS] [--image NAME] --format
+  json`. It composes the parts as `pack` does and builds nothing; a refusal prints no data and ends with status 2.
+  `--image` gives the composition of that image's pack: its kernel is the image's. The answer's shape is
   `schema/composition.schema.json` (`osfact schema --kind composition`);
-- from Rust: `osfact::composition::of(&osfact::pack::ImageRequest { .. })` gives the same value as a type
+- from Rust: `osfact::composition::of(&osfact::pack::ImageRequest { .. })`, or `of_image(.., Some(NAME))` for one of
+  the device's images, gives the same value as a type
   (`Composed`), and `serde_json::from_str::<Composed>` reads the command's output back. A crate outside lab-tools
   depends on osfact by its release tag (`osfact-vX.Y.Z`), as it does on any git dependency.
 
@@ -125,8 +127,9 @@ osfact-file-names-its-reader). Proof: `tests/composition_as_data.rs`.
 
 ## What a packed root says of itself, and what it brings up
 
-`pack` writes two files into the root. `usr/share/osfact/composition`: `kernel TAG`, then one `part NAME RUN` line per
-composed part, RUN the run that proved it or `unproven`. `usr/share/osfact/composition-needs`: one line per composed
+`pack` writes two files into the root. `usr/share/osfact/composition`: `kernel TAG` (the `kernel_tag` of the
+`[images.NAME]` that `--image` names, else `[layer.kernel] tag`), then one `part NAME RUN` line per composed part, RUN
+the run that proved it or `unproven`. `usr/share/osfact/composition-needs`: one line per composed
 part, its name and then the parts it needs (`modem qcom/modem-userland`; a name alone needs none).
 
 `brought_up::read(composition, needs)` says which unproven parts are one change: a part, with the unproven parts it
@@ -135,6 +138,11 @@ a part that a proven part needs is in the base and not counted; parts that need 
 the needs file does not name every composed part, what needs what is not known and each unproven part counts. On a
 phone, ask `lpoco-health brought-up`.
 
+A lab proves one change at a time, so `pack` (and `rootfs` of a device) asks this of the two files before it builds,
+says it (`brought up: modem (with qcom/modem-userland)`, or `brought up: none`), and refuses more than one change,
+naming them: nothing is built. A part is proven by its run (`[[composition]]`, or the part's own `proven`); one named
+with `--with` and given no run is unproven. A root with no kernel tag gets no composition, and nothing is asked.
+
 "In the base" is read from what proven parts need now. A proven part may have gained a need since its run, and the
 phone cannot know: whoever holds N's parts asks `BroughtUp::held_to`, by which such a part is a change of its own.
 `lpoco lab judge` does, with N's kept starts. Proof: `tests/composition.rs`, `../health/tests/composed_base.rs`,
@@ -142,7 +150,8 @@ phone cannot know: whoever holds N's parts asks `BroughtUp::held_to`, by which s
 
 ## Asking osfact whether a built root is its composition
 
-`osfact verify --root DIR|TARBALL (--composition FILE | --device FILE --distro FILE [--commons DIR] [--with PARTS])`
+`osfact verify --root DIR|TARBALL (--composition FILE | --device FILE --distro FILE [--commons DIR] [--with PARTS]
+[--image NAME])`
 checks a built root - a folder, or a tar of one such as `pack`'s `root.tar.gz` - against its composition: the JSON
 `compose` printed, or the one composed here from the same arguments `compose` takes. It only reads (a tar is unpacked
 beside the host's temporary files and removed), and a host test calls it once and reads no more than its status (docs

@@ -3,9 +3,10 @@
 //! definition: `pack` reads them, and a program that validates the rest of the device.toml (lpoco-manifest) keeps them
 //! unread and calls `check`; only its JSON Schema takes these types, so editors still complete a key. The schema of
 //! `[device]` no longer refuses an unknown key (a later key of osfact's is `check`'s to refuse). `[package_files]` says
-//! which file of the lab a package is (`package_file`). One key of the lab's
-//! `[images.NAME]` is read here too, the sum of the image's root (`root_sha256`); its type, `Sha256Word`, is the one
-//! lpoco-manifest's `[images.NAME]` takes for the same key. The tables that say how an image reaches the device
+//! which file of the lab a package is (`package_file`). Two keys of the lab's
+//! `[images.NAME]` are read here too: the sum of the image's root (`root_sha256`; its type, `Sha256Word`, is the one
+//! lpoco-manifest's `[images.NAME]` takes for the same key) and the tag of the kernel the image is of (`kernel_tag`).
+//! The tables that say how an image reaches the device
 //! (`[install]`) are `image-install`'s, with their own reader there: nothing here reads them.
 
 use crate::boot::Boot;
@@ -129,13 +130,14 @@ pub struct Declaration {
     pub composition: Vec<Composition>,
     /// The packages that are files of the lab, never in a repository, by distribution and package.
     pub package_files: Option<PackageFiles>,
-    /// The lab's `[images]`, of which osfact reads one key of each image: the sum of its root (`root_sha256`).
+    /// The lab's `[images]`, of which osfact reads two keys of each image: the sum of its root (`root_sha256`) and the
+    /// tag of its kernel (`kernel_tag`).
     pub images: Option<DeclaredImages>,
 }
 
 /// `[images]` as osfact reads it: the lab's table of its images, each `[images.NAME]` one. The rest of the table
 /// (the lab's `dir`, each image's `path`, `sha256` and the other keys) is the lab's: lpoco-manifest reads and
-/// refuses it, and osfact reads here only the key it holds a pack to, leaving every other unread.
+/// refuses it, and osfact reads here only the keys a pack takes, leaving every other unread.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
 pub struct DeclaredImages {
     /// The folder the lab's images live in (the lab's; osfact does not read it).
@@ -144,9 +146,12 @@ pub struct DeclaredImages {
     named: BTreeMap<String, DeclaredImage>,
 }
 
-/// `[images.NAME]` as osfact reads it: only what a pack is held to.
+/// `[images.NAME]` as osfact reads it: only what a pack takes.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
 pub struct DeclaredImage {
+    /// The tag of the kernel the image is of: the `kernel` line of the root packed for it (`osfact pack now --image
+    /// NAME`), in place of `[layer.kernel] tag`. None says the image's kernel is the layer's.
+    pub kernel_tag: Option<String>,
     /// The sha256 of the root image osfact packs for this image: OUT/rootfs.img, the raw ext4 image file, its bytes as
     /// they are (uncompressed, and not in Android's sparse-image format; the host file is a sparse file, whose sum
     /// is of its whole length), the file a `[[install.step]] write = "rootfs"` puts on its partition and reads back
@@ -157,6 +162,38 @@ pub struct DeclaredImage {
 }
 
 impl Declaration {
+    /// The tag of the kernel a root for `image` is of: that image's `[images.IMAGE] kernel_tag`, else
+    /// `[layer.kernel] tag`; none says the declaration names no kernel. An `image` the declaration does not declare is
+    /// refused.
+    pub fn kernel_tag(&self, image: Option<&str>) -> Result<Option<&str>, String> {
+        let own = match image {
+            Some(image) => self.declared_image(image)?.kernel_tag.as_deref(),
+            None => None,
+        };
+        let layers = self.layer.as_ref().and_then(|l| l.kernel.as_ref());
+        Ok(own.or(layers.map(|k| k.tag.as_str())))
+    }
+
+    /// `[images.IMAGE]`, or the refusal naming it and the images there are.
+    fn declared_image(&self, image: &str) -> Result<&DeclaredImage, String> {
+        let named = self.images.as_ref().map(|i| &i.named);
+        named.and_then(|named| named.get(image)).ok_or_else(|| {
+            let known: Vec<&str> = named
+                .into_iter()
+                .flat_map(BTreeMap::keys)
+                .map(String::as_str)
+                .collect();
+            format!(
+                "image {image} is not declared: the declaration has no [images.{image}] (its images: {})",
+                if known.is_empty() {
+                    "none".to_string()
+                } else {
+                    known.join(", ")
+                }
+            )
+        })
+    }
+
     /// The declared sum of the root packed for `image`, if its `[images.IMAGE]` declares one.
     pub fn root_sha256(&self, image: &str) -> Option<&Sha256Word> {
         self.images.as_ref()?.named.get(image)?.root_sha256.as_ref()

@@ -399,8 +399,10 @@ fn init_writes_a_tree_with_schema_lines_and_refuses_to_write_over_one() {
 fn pack_dry_run_lists_the_parts_it_composes_and_what_they_ask_of_the_kernel() {
     let scratch = std::env::temp_dir().join(format!("osfact-dry-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
+    // modem, with what only it needs, is the one change this pack brings up
+    let proven = std::env::temp_dir().join(format!("osfact-dry-device-{}", std::process::id()));
     let (device, distro, commons) = (
-        fixtures().join("google-walleye/device.toml"),
+        common::walleye_with_proven(&proven, &["core"]),
         alpine(),
         fixtures().join("commons"),
     );
@@ -430,6 +432,7 @@ fn pack_dry_run_lists_the_parts_it_composes_and_what_they_ask_of_the_kernel() {
     assert!(text.contains("build/walleye-modem.config"), "{text}");
     assert!(text.contains("modem-registered"), "{text}");
     assert!(!scratch.exists(), "a dry run writes nothing: {text}");
+    let _ = std::fs::remove_dir_all(&proven);
 }
 
 #[test]

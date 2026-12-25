@@ -48,7 +48,7 @@
       ]
     },
     "images": {
-      "description": "The lab's `[images]`, of which osfact reads one key of each image: the sum of its root (`root_sha256`).",
+      "description": "The lab's `[images]`, of which osfact reads two keys of each image: the sum of its root (`root_sha256`) and the\ntag of its kernel (`kernel_tag`).",
       "anyOf": [
         {
           "$ref": "#/definitions/DeclaredImages"
@@ -894,7 +894,7 @@
       "type": "string"
     },
     "DeclaredImages": {
-      "description": "`[images]` as osfact reads it: the lab's table of its images, each `[images.NAME]` one. The rest of the table\n(the lab's `dir`, each image's `path`, `sha256` and the other keys) is the lab's: lpoco-manifest reads and\nrefuses it, and osfact reads here only the key it holds a pack to, leaving every other unread.",
+      "description": "`[images]` as osfact reads it: the lab's table of its images, each `[images.NAME]` one. The rest of the table\n(the lab's `dir`, each image's `path`, `sha256` and the other keys) is the lab's: lpoco-manifest reads and\nrefuses it, and osfact reads here only the keys a pack takes, leaving every other unread.",
       "type": "object",
       "properties": {
         "dir": {
@@ -910,9 +910,16 @@
       }
     },
     "DeclaredImage": {
-      "description": "`[images.NAME]` as osfact reads it: only what a pack is held to.",
+      "description": "`[images.NAME]` as osfact reads it: only what a pack takes.",
       "type": "object",
       "properties": {
+        "kernel_tag": {
+          "description": "The tag of the kernel the image is of: the `kernel` line of the root packed for it (`osfact pack now --image\nNAME`), in place of `[layer.kernel] tag`. None says the image's kernel is the layer's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "root_sha256": {
           "description": "The sha256 of the root image osfact packs for this image: OUT/rootfs.img, the raw ext4 image file, its bytes as\nthey are (uncompressed, and not in Android's sparse-image format; the host file is a sparse file, whose sum\nis of its whole length), the file a `[[install.step]] write = \"rootfs\"` puts on its partition and reads back\nby sha256. `osfact pack now --image NAME` refuses a root whose sum differs. It is not the sum of\n`root.tar.gz` (the root a boot from RAM pushes) nor of the boot image (`sha256`). None says the sum is not\ndeclared.",
           "anyOf": [

@@ -279,3 +279,185 @@ fn the_composition_reaches_the_written_distribution_and_a_part_placing_its_path_
     let err = pack::add_composition(&mut image, Some(TAG)).unwrap_err();
     assert!(err.contains(pack::COMPOSITION_PATH), "{err}");
 }
+
+/// `osfact ARGS... --device DEVICE --distro ALPINE MORE...`: whether it passed, its stdout and its stderr.
+fn osfact(args: &[&str], device: &Path, more: &[&str]) -> (bool, String, String) {
+    let run = Command::new(env!("CARGO_BIN_EXE_osfact"))
+        .args(args)
+        .arg("--device")
+        .arg(device)
+        .arg("--distro")
+        .arg(common::alpine_file())
+        .args(more)
+        .output()
+        .expect("osfact runs");
+    (
+        run.status.success(),
+        String::from_utf8_lossy(&run.stdout).into_owned(),
+        String::from_utf8_lossy(&run.stderr).into_owned(),
+    )
+}
+
+/// `osfact pack now` of `device` into DIR/out, the parts `with` named: a dry run, or a real one.
+fn pack_of(dir: &Path, device: &Path, with: &str, more: &[&str]) -> (bool, String, String) {
+    let built = dir.join("built").display().to_string();
+    let out = dir.join("out").display().to_string();
+    let mut args = vec!["--built", &built, "--out", &out];
+    if !with.is_empty() {
+        args.extend(["--with", with]);
+    }
+    args.extend(more);
+    osfact(&["pack", "now"], device, &args)
+}
+
+/// Makes the part `name` of the device in `dir` need `need`.
+fn needs(dir: &Path, name: &str, need: &str) {
+    let part = dir.join(format!("parts/{name}.toml"));
+    let text = fs::read_to_string(&part).expect("part");
+    fs::write(&part, format!("{text}needs = [\"{need}\"]\n")).expect("part");
+}
+
+/// Docs item composed-base-counts-a-part-once, at the pack: a part with what only it needs, any depth, is one change.
+#[test]
+fn a_pack_of_a_part_that_needs_parts_two_deep_says_one_change_naming_them() {
+    let dir = scratch("pack-chain");
+    let device = device_with(
+        &dir,
+        &[
+            ("core", Some("run-3")),
+            ("leaf", None),
+            ("middle", None),
+            ("top", None),
+        ],
+    );
+    needs(&dir, "top", "middle");
+    needs(&dir, "middle", "leaf");
+    let (passed, said, why) = pack_of(&dir, &device, "top", &["--dry-run"]);
+    assert!(passed, "{said}{why}");
+    // the changes line as brought_up's Display writes it: the part on top, what it brings in composed order
+    assert!(
+        said.lines()
+            .any(|l| l == "brought up: top (with leaf, middle)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_pack_of_proven_parts_alone_says_it_brings_nothing_up() {
+    let dir = scratch("pack-none");
+    let device = device_with(&dir, &[("core", Some("run-3"))]);
+    let (passed, said, why) = pack_of(&dir, &device, "", &["--dry-run"]);
+    assert!(passed, "{said}{why}");
+    assert!(said.lines().any(|l| l == "brought up: none"), "{said}");
+}
+
+/// A lab proves one change at a time: two parts that need nothing of each other are refused before anything is built.
+#[test]
+fn a_pack_of_two_unproven_changes_is_refused_and_writes_no_image() {
+    let dir = scratch("pack-two");
+    let device = device_with(
+        &dir,
+        &[("core", Some("run-3")), ("modem", None), ("touch", None)],
+    );
+    let (passed, said, why) = pack_of(&dir, &device, "modem,touch", &["--dry-run"]);
+    assert!(!passed, "two changes were packed: {said}");
+    assert!(
+        why.contains("2 unproven changes") && why.contains("modem, touch"),
+        "{why}"
+    );
+    // a real run is refused at the same step, before the root is built (nothing is fetched)
+    let (passed, said, why) = pack_of(&dir, &device, "modem,touch", &[]);
+    assert!(!passed, "two changes were packed: {said}");
+    assert!(why.contains("2 unproven changes"), "{why}");
+    let written: Vec<PathBuf> = walk(&dir.join("out"));
+    assert_eq!(written, Vec::<PathBuf>::new(), "a refused pack left files");
+}
+
+/// Every file under `dir`; none where there is no such folder.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .map(|e| e.expect("entry").path())
+        .flat_map(|p| if p.is_dir() { walk(&p) } else { vec![p] })
+        .collect()
+}
+
+/// The kernel of the image `own`, assembled after the layer's.
+const OWN_TAG: &str = "int/walleye/proven/v7.3/7";
+
+/// A device with two declared images: `own` with a kernel of its own, `plain` with none.
+fn device_with_images(dir: &Path) -> PathBuf {
+    let device = device_with(dir, &[("core", Some("run-3"))]);
+    let text = fs::read_to_string(&device).expect("device.toml");
+    fs::write(
+        &device,
+        format!(
+            "{text}\n[images.own]\npath = \"images/own.img\"\nkernel_tag = \"{OWN_TAG}\"\n\n\
+             [images.plain]\npath = \"images/plain.img\"\n"
+        ),
+    )
+    .expect("device.toml");
+    device
+}
+
+/// The root's kernel line is of the image asked for: its `[images.NAME] kernel_tag`, else `[layer.kernel] tag`; the
+/// pack and `compose` agree.
+#[test]
+fn the_kernel_line_is_the_images_own_tag_and_else_the_layers() {
+    let dir = scratch("kernel-of-image");
+    let device = device_with_images(&dir);
+    for (image, tag) in [(Some("own"), OWN_TAG), (Some("plain"), TAG), (None, TAG)] {
+        let named: Vec<&str> = image.iter().flat_map(|i| ["--image", *i]).collect();
+
+        let mut args = vec!["--dry-run"];
+        args.extend(&named);
+        let (passed, said, why) = pack_of(&dir, &device, "", &args);
+        assert!(passed, "{image:?}: {said}{why}");
+        assert!(
+            said.contains(&format!(
+                "composition: {}, kernel {tag}, 1 parts",
+                pack::COMPOSITION_PATH
+            )),
+            "{image:?}: {said}"
+        );
+
+        let mut args = vec!["--format", "json"];
+        args.extend(&named);
+        let (passed, said, why) = osfact(&["compose"], &device, &args);
+        assert!(passed, "{image:?}: {why}");
+        let composed = osfact::composition::read(&said).expect("a composition");
+        assert_eq!(composed.kernel_tag.as_deref(), Some(tag), "{image:?}");
+        let file = composed
+            .files
+            .iter()
+            .find(|f| f.path == pack::COMPOSITION_PATH)
+            .expect("the composition file");
+        assert_eq!(
+            file.content,
+            format!("kernel {tag}\npart core run-3\n"),
+            "{image:?}"
+        );
+    }
+}
+
+#[test]
+fn an_image_the_device_does_not_declare_is_refused_by_name() {
+    let dir = scratch("image-not-declared");
+    let device = device_with_images(&dir);
+    for (passed, _, why) in [
+        pack_of(&dir, &device, "", &["--image", "ghost", "--dry-run"]),
+        osfact(
+            &["compose"],
+            &device,
+            &["--image", "ghost", "--format", "json"],
+        ),
+    ] {
+        assert!(!passed, "an undeclared image was taken");
+        assert!(
+            why.contains("[images.ghost]") && why.contains("own, plain"),
+            "{why}"
+        );
+    }
+}

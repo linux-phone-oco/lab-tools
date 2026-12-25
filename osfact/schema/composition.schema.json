@@ -12,7 +12,7 @@
       "$ref": "#/definitions/Distribution"
     },
     "kernel_tag": {
-      "description": "The kernel the image is built from (`[layer.kernel] tag`), when the declaration names one.",
+      "description": "The tag of the kernel the image is of: the asked image's `[images.NAME] kernel_tag`, else `[layer.kernel]\ntag`; none when the declaration names neither.",
       "type": [
         "string",
         "null"

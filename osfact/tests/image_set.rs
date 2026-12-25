@@ -52,8 +52,13 @@ fn device_without(dir: &Path, drop: impl Fn(&str) -> bool) -> PathBuf {
     file
 }
 
+/// `boot now` of `device` as its image `first`, declared by a copy of the declaration beside the built files.
 fn boot_now(device: &Path, built: &Path, out: &Path) -> Output {
-    let (device, built, out) = (word(device), word(built), word(out));
+    let text = fs::read_to_string(device).expect("the declaration");
+    let device = built.join("device.toml");
+    let declared = format!("{text}\n[images.first]\npath = \"images/first.img\"\n");
+    fs::write(&device, declared).expect("written");
+    let (device, built, out) = (word(&device), word(built), word(out));
     osfact(&[
         "boot", "now", "--device", device, "--built", built, "--out", out, "--image", "first",
     ])

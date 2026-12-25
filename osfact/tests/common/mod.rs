@@ -22,6 +22,37 @@ pub fn distribution_file(name: &str) -> PathBuf {
         .join("distribution.toml")
 }
 
+/// walleye's device folder (declaration and parts) copied into `dir`, its declaration saying each of `proven` ran in
+/// an alpine image: a pack refuses more than one unproven change, and the fixture itself proves no part.
+pub fn walleye_with_proven(dir: &Path, proven: &[&str]) -> PathBuf {
+    let from = manifest().join("tests/fixtures/google-walleye");
+    copy_folder(&from.join("parts"), &dir.join("parts"));
+    let mut text = std::fs::read_to_string(from.join("device.toml")).expect("the fixture");
+    text.push_str("\n[[composition]]\ndistribution = \"alpine\"\n");
+    for name in proven {
+        text.push_str(&format!(
+            "[[composition.part]]\nname = \"{name}\"\nrun = \"a-test-run\"\n"
+        ));
+    }
+    let device = dir.join("device.toml");
+    std::fs::write(&device, text).expect("device.toml");
+    device
+}
+
+/// The files of `from`, its folders among them, into `to`.
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("folder");
+    for entry in std::fs::read_dir(from).expect("a folder") {
+        let entry = entry.expect("entry");
+        let (at, into) = (entry.path(), to.join(entry.file_name()));
+        if at.is_dir() {
+            copy_folder(&at, &into);
+        } else {
+            std::fs::copy(&at, &into).expect("copied");
+        }
+    }
+}
+
 /// The one command a format installs an unpinned profile with, where that is all it takes (apk; a pinned profile takes
 /// more, or is refused): a step beside it is a failure.
 pub fn install_command(

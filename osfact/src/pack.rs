@@ -98,7 +98,8 @@ pub struct DeclaredDevice {
     pub(crate) text: String,
     codename: String,
     arch: Arch,
-    /// `[layer.kernel] tag`: the kernel the image was built from, written into the root's composition.
+    /// The tag of the kernel the image is of ([`declaration::Declaration::kernel_tag`] of `--image`), written into
+    /// the root's composition.
     kernel_tag: Option<String>,
     /// What the declaration says of the sum of the root packed for the image `--image` names.
     root_sum: RootSum,
@@ -302,7 +303,10 @@ pub fn read_device(file: &Path, image: Option<&str>) -> Result<DeclaredDevice, S
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (decl, arch) = relations::with_arch(&file.display().to_string(), &text)?;
     let root_sum = RootSum::of(&decl, image);
-    let kernel_tag = decl.layer.and_then(|l| l.kernel).map(|k| k.tag);
+    let kernel_tag = decl
+        .kernel_tag(image)
+        .map_err(|e| format!("{}: {e}", file.display()))?
+        .map(String::from);
     Ok(DeclaredDevice {
         file: file.to_path_buf(),
         text,
@@ -741,6 +745,7 @@ fn compose_distribution(
 ) -> Result<(PathBuf, distro::Profile), String> {
     let mut image = distribution_of(req)?;
     say(&add_composition(&mut image, kernel_tag)?);
+    say(&one_change(&image)?);
     if let Some(file) = &req.pins {
         say(&format!(
             "pins: {} packages from {} (the root installs each at its version, and no other)",
@@ -866,4 +871,27 @@ pub fn add_composition(
         "composition: {COMPOSITION_PATH}, kernel {tag}, {} parts",
         image.proving.len()
     ))
+}
+
+/// What the root brings up, asked of the two files the pack writes into it ([`brought_up::read`]): the line that says
+/// it, or the refusal of more than one change, since a lab proves one at a time. A root that gets no composition says
+/// nothing of its parts, and nothing is asked.
+fn one_change(image: &compose::Image) -> Result<String, String> {
+    let written = |path: &str| {
+        let file = image.profile.file.iter().find(|f| f.path == path)?;
+        Some(file.content.as_str())
+    };
+    let (Some(composition), Some(needs)) =
+        (written(COMPOSITION_PATH), written(brought_up::NEEDS_PATH))
+    else {
+        return Ok("brought up: not said (the root has no composition)".into());
+    };
+    let up = brought_up::read(composition, needs);
+    match up.changes.len() {
+        0 | 1 => Ok(format!("brought up: {up}")),
+        n => Err(format!(
+            "brought up: {up}: {n} unproven changes, and a root brings up at most one: give a proven part its run \
+             ([[composition]]) or leave one change out"
+        )),
+    }
 }

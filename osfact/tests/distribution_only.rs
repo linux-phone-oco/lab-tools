@@ -107,9 +107,14 @@ fn walleye_packs_with_the_shared_alpine() {
     let out = std::env::temp_dir().join(format!("osfact-only-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     let built = common::manifest().join("tests/fixtures/boot");
+    let proven = std::env::temp_dir().join(format!("osfact-only-device-{}", std::process::id()));
     let run = std::process::Command::new(env!("CARGO_BIN_EXE_osfact"))
         .args(["pack", "now", "--device"])
-        .arg(common::manifest().join("tests/fixtures/google-walleye/device.toml"))
+        // modem, with what only it needs, is the one change this pack brings up
+        .arg(common::walleye_with_proven(
+            &proven,
+            &["core", "lab/usb-access"],
+        ))
         .arg("--distro")
         .arg(common::alpine_file())
         .arg("--commons")
@@ -131,6 +136,7 @@ fn walleye_packs_with_the_shared_alpine() {
         "{said}"
     );
     assert!(!out.exists(), "a dry run writes nothing: {said}");
+    let _ = std::fs::remove_dir_all(&proven);
 }
 
 #[test]

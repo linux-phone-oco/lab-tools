@@ -24,7 +24,8 @@ pub struct Composed {
     /// The device's codename (`[device] codename`).
     pub device: String,
     pub distribution: Distribution,
-    /// The kernel the image is built from (`[layer.kernel] tag`), when the declaration names one.
+    /// The tag of the kernel the image is of: the asked image's `[images.NAME] kernel_tag`, else `[layer.kernel]
+    /// tag`; none when the declaration names neither.
     pub kernel_tag: Option<String>,
     /// The parts in composed order: needs first, then name.
     pub parts: Vec<Part>,
@@ -122,8 +123,17 @@ pub struct RamdiskFile {
 /// The composition of the request, or every refusal composing finds. It reads no file of the lab: which one a package
 /// is, the declaration says.
 pub fn of(req: &ImageRequest) -> Result<Composed, String> {
+    of_image(req, None)
+}
+
+/// [`of`] for one of the device's images, as `pack --image` packs it: the kernel is that image's, and an `image` the
+/// declaration does not declare is refused.
+pub fn of_image(req: &ImageRequest, image_name: Option<&str>) -> Result<Composed, String> {
     let declaration = declared(req)?;
-    let kernel_tag = declaration.layer.and_then(|l| l.kernel).map(|k| k.tag);
+    let kernel_tag = declaration
+        .kernel_tag(image_name)
+        .map_err(|e| format!("{}: {e}", req.device_file.display()))?
+        .map(String::from);
     let mut image = pack::compose_image(req)?;
     pack::add_composition(&mut image, kernel_tag.as_deref())?;
     let distro = &image.profile.distro;

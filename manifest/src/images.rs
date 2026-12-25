@@ -28,7 +28,8 @@ pub struct Image {
     /// of a packed plan ties its root to this key. Not the sum of the boot image (`sha256`) nor of `root.tar.gz`;
     /// none says the root's sum is not declared
     pub root_sha256: Option<osfact::declaration::Sha256Word>,
-    /// the int/ tag of the kernel the image was built from (made by `lpoco-bringup kernel assemble`)
+    /// the int/ tag of the kernel the image was built from (made by `lpoco-bringup kernel assemble`); the root packed
+    /// for this image says it on its composition's `kernel` line (osfact reads this key too)
     pub kernel_tag: Option<String>,
     /// how the image is made when no store or cache holds it (`lpoco-bringup image ensure`)
     pub recipe: Option<Recipe>,

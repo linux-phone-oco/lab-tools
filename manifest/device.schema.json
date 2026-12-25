@@ -2714,7 +2714,7 @@
           ]
         },
         "kernel_tag": {
-          "description": "the int/ tag of the kernel the image was built from (made by `lpoco-bringup kernel assemble`)",
+          "description": "the int/ tag of the kernel the image was built from (made by `lpoco-bringup kernel assemble`); the root packed\nfor this image says it on its composition's `kernel` line (osfact reads this key too)",
           "type": [
             "string",
             "null"

@@ -73,9 +73,15 @@ fn compose(r: &Resolution) -> Result<(), String> {
     let Format::Json = Contract::FORMAT
         .get_from(r)
         .ok_or("compose needs --format json (the one form it prints)")?;
-    let composed = osfact::composition::of(&image_request(r, "compose")?)?;
+    let composed = composed_from(r, "compose")?;
     print!("{}", osfact::composition::json(&composed));
     Ok(())
+}
+
+/// The composition COMMAND was asked for, of the image `--image` names where it names one.
+fn composed_from(r: &Resolution, command: &str) -> Result<osfact::composition::Composed, String> {
+    let image = Contract::IMAGE.get_from(r);
+    osfact::composition::of_image(&image_request(r, command)?, image.as_deref())
 }
 
 /// The device, the distribution and the parts a composition is made from, as COMMAND was given them.
@@ -114,17 +120,18 @@ fn verify(r: &Resolution) -> Result<(), String> {
 /// distribution; both given is refused, since they could differ.
 fn composition_given(r: &Resolution) -> Result<osfact::composition::Composed, String> {
     let Some(file) = Contract::COMPOSITION.get_from(r) else {
-        return osfact::composition::of(&image_request(r, "verify without --composition")?);
+        return composed_from(r, "verify without --composition");
     };
     let composes = [
         Contract::DEVICE.get_from(r),
         Contract::DISTRO.get_from(r),
         Contract::COMMONS.get_from(r),
         Contract::WITH.get_from(r),
+        Contract::IMAGE.get_from(r),
     ];
     if composes.iter().any(Option::is_some) {
         return Err(
-            "verify takes --composition FILE or what composes one (--device, --distro, --commons, --with), not both"
+            "verify takes --composition FILE or what composes one (--device, --distro, --commons, --with, --image), not both"
                 .into(),
         );
     }

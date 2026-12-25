@@ -46,8 +46,14 @@ again, so a set that is there is whole; it lists what its own run made and no ot
 How a device is installed or brought back is no fact of its images: osfact reads neither `[install]` nor `[boot]
 back_wait`, and packs a declaration whatever it says of them.
 
-An image of the device may declare the sum of its root, beside its boot image's: `[images.NAME] root_sha256` of the
-lab's `[images]` (the only key of that table osfact reads), the sha256 of `OUT/rootfs.img` - the raw ext4 image file
+`--image NAME` names one of the lab's `[images.NAME]`; a name the declaration does not declare is refused. osfact
+reads two keys of an image: `kernel_tag` and `root_sha256`. The `kernel TAG` line of the root's composition is the
+image's `kernel_tag` where it has one, else `[layer.kernel] tag`. A pack or a root of more than one unproven change is
+refused before anything is built (`../README.md`, "What a packed root says of itself, and what it brings up"). Proof:
+`tests/composition.rs`.
+
+An image of the device may declare the sum of its root, beside its boot image's: `[images.NAME] root_sha256`, the
+sha256 of `OUT/rootfs.img` - the raw ext4 image file
 as it is, the file a `[[install.step]] write = "rootfs"` puts on its partition; not `root.tar.gz`'s. `pack --image NAME`
 says the sum before it builds (a dry run too: it names the sum it will hold the root to) and, once the root is built,
 refuses a root of another sum naming the image, the declared sum and the packed one, removing that `rootfs.img` and
