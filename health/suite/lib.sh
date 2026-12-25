@@ -31,6 +31,42 @@ in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 # a part the manifest says this phone does not have: not measured, not failing
 absent() { in_list "$1" "${ABSENT:-}"; }
 
+# The modem's settled answer, the one question its condition and its check both ask, judged by one predicate below:
+# a modem that comes only during the check's own wait is still judged as the condition would have.
+# At a start ModemManager lists a modem only when its initialisation ends, and a failed state that gives no reason is
+# not an answer yet: waits, in steps of 5 s, at most MODEM_WAIT_S for a modem that is listed and, where failed, says why.
+# 30 s is the wait the modem check already had for a listed modem; the longest measured from a modem's failed state to
+# its listing with the reason is 10.01 s (walleye with no SIM, run 75 start 5: google-walleye-lab
+# research/walleye-bootimage/2026-12-25-debian-4d-go-8-row-run-75/run.txt).
+# Sets modem (its path, empty when none is listed), modem_info (mmcli's text, colours off), modem_state and modem_why.
+# Fails when the wait ended with no modem, or with a failed one and still no reason.
+MODEM_WAIT_S=30
+modem_answer() {
+	_waited=0
+	while :; do
+		modem=$(mmcli -L 2>/dev/null | grep -o '/Modem/[0-9]*' | head -n1)
+		modem_info=""; modem_state=""; modem_why=""
+		if [ -n "$modem" ]; then
+			modem_info=$(mmcli -m "${modem##*/}" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+			modem_state=$(printf '%s\n' "$modem_info" | awk -F': ' '/ state:/ && !/power/ {print $2; exit}')
+			modem_why=$(printf '%s\n' "$modem_info" | awk -F': ' '/failed reason:/ {print $2; exit}')
+			case $modem_why in none | --) modem_why="" ;; esac
+			[ "$modem_state:$modem_why" = failed: ] || return 0
+		fi
+		[ "$_waited" -lt "$MODEM_WAIT_S" ] || return 1
+		sleep 5; _waited=$((_waited + 5))
+	done
+}
+# Whether the answer says there is no SIM card: ModemManager's reason is sim-missing, or the modem has no SIM object
+# at all. A modem failed for no reason says neither. Asked after modem_answer found a modem.
+modem_has_no_sim() {
+	case $modem_state:$modem_why in
+		failed:sim-missing) return 0 ;;
+		failed:) return 1 ;;
+	esac
+	mmcli -m "${modem##*/}" -K 2>/dev/null | grep -q '^modem\.generic\.sim *: *\(--\)\{0,1\}$'
+}
+
 # A check that costs something to run - a call, an SMS, mobile data - runs at most once a day:
 #   once_a_day sms-loopback || { say sms-loopback modem-sms skip "ran today"; exit 0; }
 # succeeds the first time on a day and marks the day (before the costly part, so a check that fails

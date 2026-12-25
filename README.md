@@ -175,7 +175,14 @@ and reports "not measured: no SIM card". Nothing is written down - put the SIM b
 again. A machine with no `/etc/lpoco-health/health.env` (nothing says what hardware it has: a virtual machine, a
 phone that took the package alone) has the condition `no-declaration`: every check that can fail for a part that is
 not there, and the keep-awake lock's, says "not measured" instead of failing, and the verdict names the condition
-once. With a `health.env` the checks answer as the declaration says. What somebody *chooses* is a **switch**: `lpoco-health off TEST --reason WORDS [--by WHO]`, `lpoco-health
+once. With a `health.env` the checks answer as the declaration says.
+
+**The modem at a start.** ModemManager lists a modem only when its initialisation ends, so the modem's condition
+and its check ask one settled answer (`lib.sh` `modem_answer`): up to 30 s for a modem that is listed and, where its
+state is `failed`, gives a reason. A listed, settled modem is not waited for. A modem still `failed` with no reason
+after that fails `modem-registered`, which says how long it waited, and makes no `no-sim` claim.
+
+What somebody *chooses* is a **switch**: `lpoco-health off TEST --reason WORDS [--by WHO]`, `lpoco-health
 on TEST`, `lpoco-health list` (tests, switches with who and when, conditions found now), kept in
 `/etc/lpoco-health/switches` on the phone and reported as `skip: switched off: REASON (by WHO, WHEN)`. A test
 is never off without a reason. From the lab: `lpoco lab suite off|on|list`, and the MCP door's

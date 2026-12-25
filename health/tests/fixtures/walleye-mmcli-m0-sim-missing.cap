@@ -1,0 +1,30 @@
+  -----------------------------
+  General  |              path: /org/freedesktop/ModemManager1/Modem/0
+           |         device id: 0000000000000000000000000000000000000000
+  -----------------------------
+  Hardware |      manufacturer: QUALCOMM INCORPORATED
+           |             model: 0
+           | firmware revision: g8998-00034-2006052136
+           |      h/w revision: 20001
+           |           current: cdma-evdo, gsm-umts, lte
+           |      equipment id: 000000000000000
+  -----------------------------
+  System   |            device: qcom-soc
+           |           physdev: /sys/devices/platform/soc@0/1e40000.ipa
+           |           drivers: ipa, qrtr
+           |            plugin: qcom-soc
+           |      primary port: qrtr0
+           |             ports: qrtr0 (qmi), rmnet_ipa0 (net)
+  -----------------------------
+  Status   |             state: [31mfailed[0m
+           |     failed reason: [31msim-missing[0m
+  -----------------------------
+  Modes    |         supported: allowed: any; preferred: none
+           |           current: allowed: any; preferred: none
+  -----------------------------
+  IP       |         supported: ipv4, ipv6, ipv4v6
+  -----------------------------
+  3GPP     |              imei: 000000000000000
+  -----------------------------
+  SIM      |    sim slot paths: slot 1: none (active)
+           |                    slot 2: /org/freedesktop/ModemManager1/SIM/0
