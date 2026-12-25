@@ -3,8 +3,10 @@
 //! for the kept slot's system. Each answers in its own words, which are said and logged.
 
 use crate::declared::{Declared, Slot};
+use crate::sum::Sha256;
 use lpoco_attended::{host, record, retry, RunInfo};
-use std::process::Command;
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -12,6 +14,44 @@ use std::time::Duration;
 const ASK: Duration = Duration::from_secs(300);
 /// Seconds between two looks while something is waited for.
 const EVERY: u64 = 2;
+/// What stands where the phone's serial would.
+const MASK: &str = "{serial}";
+
+/// Copies `from` to `to` as it comes, `secret` replaced: only an end that could be the secret's beginning waits for
+/// what follows.
+fn copy_masked(mut from: impl Read, mut to: impl Write, secret: &str) {
+    let secret = secret.as_bytes();
+    let mut held: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    // where our own output is gone the pipe is still read to its end: the writer is never cut by it
+    let mut gone = false;
+    loop {
+        let n = match from.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        held.extend_from_slice(&chunk[..n]);
+        let mut out = Vec::new();
+        let mut at = 0;
+        if !secret.is_empty() {
+            while let Some(i) = held[at..].windows(secret.len()).position(|w| w == secret) {
+                out.extend_from_slice(&held[at..at + i]);
+                out.extend_from_slice(MASK.as_bytes());
+                at += i + secret.len();
+            }
+        }
+        let keep = (1..secret.len())
+            .rev()
+            .find(|k| held[at..].ends_with(&secret[..*k]))
+            .unwrap_or(0);
+        out.extend_from_slice(&held[at..held.len() - keep]);
+        held.drain(..held.len() - keep);
+        gone = gone || to.write_all(&out).and_then(|()| to.flush()).is_err();
+    }
+    if !gone {
+        let _ = to.write_all(&held).and_then(|()| to.flush());
+    }
+}
 
 #[derive(Clone)]
 pub struct Phone {
@@ -33,7 +73,16 @@ impl Said {
 }
 
 impl Phone {
-    /// A program run on this machine; its words whatever its status. `limit` none: the tool bounds itself.
+    /// The words with the phone's serial taken out: no serial is printed or logged by this procedure.
+    pub fn mask(&self, said: &str) -> String {
+        match self.d.serial.as_str() {
+            "" => said.to_string(),
+            serial => said.replace(serial, MASK),
+        }
+    }
+
+    /// A program run on this machine; its words whatever its status, the serial taken out of them. `limit` none: the
+    /// tool bounds itself.
     pub fn program(
         &self,
         argv: &[String],
@@ -43,12 +92,12 @@ impl Phone {
         let (program, args) = argv.split_first().ok_or("an empty command")?;
         let mut command = Command::new(program);
         command.args(args).current_dir(&self.d.folder);
-        let line = argv.join(" ");
-        let out = host(command, stdin, limit).map_err(|e| format!("`{line}`: {e}"))?;
+        let line = self.mask(&argv.join(" "));
+        let out = host(command, stdin, limit).map_err(|e| self.mask(&format!("`{line}`: {e}")))?;
         let said = Said {
             status: out.status.code(),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            stdout: self.mask(&String::from_utf8_lossy(&out.stdout)),
+            stderr: self.mask(&String::from_utf8_lossy(&out.stderr)),
         };
         record("out", &line, said.both().trim());
         Ok(said)
@@ -67,7 +116,7 @@ impl Phone {
         } else {
             Err(format!(
                 "`{}` ended with status {:?}: {}",
-                argv.join(" "),
+                self.mask(&argv.join(" ")),
                 said.status,
                 said.both().trim()
             ))
@@ -246,10 +295,19 @@ impl Phone {
     }
 
     /// image-install runs the plan (or one partition of it) on this phone, told its serial in the variable the plan
-    /// reads it from. Its words come as it says them, on this run's own output: where a write fails it holds the
-    /// phone and says how to repair it while it holds, so nothing of it may wait for its end. It is never cut: a
-    /// write ends by image-install's own waits.
+    /// reads it from. Its words come as it says them, on this run's own output with the serial taken out: where a
+    /// write fails it holds the phone and says how to repair it while it holds, so nothing of it may wait for its
+    /// end. It is never cut: a write ends by image-install's own waits.
     pub fn image_install(&self, plan: &crate::plan::Plan, more: &[&str]) -> Result<(), String> {
+        // what is written is the plan the gate passed: image-install reads the file at each call
+        let is = Sha256::of_file(&plan.file)?;
+        if is.as_str() != plan.sha256 {
+            return Err(format!(
+                "the plan {} has sha256 {is}, and the gate passed it with {}: it changed since it was read, and nothing more is written",
+                plan.file.display(),
+                plan.sha256
+            ));
+        }
         let program = self.writer();
         let mut command = Command::new(&program);
         command
@@ -264,7 +322,23 @@ impl Phone {
             more.join(" ")
         );
         record("run", &line, "");
-        let status = command.status().map_err(|e| format!("`{line}`: {e}"))?;
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("`{line}`: {e}"))?;
+        let (out, err) = (child.stdout.take(), child.stderr.take());
+        let serial = self.d.serial.clone();
+        let status = std::thread::scope(|threads| {
+            if let Some(out) = out {
+                threads.spawn(|| copy_masked(out, std::io::stdout(), &serial));
+            }
+            if let Some(err) = err {
+                threads.spawn(|| copy_masked(err, std::io::stderr(), &serial));
+            }
+            child.wait()
+        })
+        .map_err(|e| format!("`{line}`: {e}"))?;
         record("out", &line, &status.to_string());
         if status.success() {
             Ok(())
@@ -279,5 +353,62 @@ impl Phone {
     pub fn write_tool(&self) -> Result<String, String> {
         let said = self.done(&[self.writer(), "--version".into()], "", Some(ASK))?;
         Ok(said.trim().to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A reader that gives its pieces one at a time, as a pipe does.
+    struct Pieces(Vec<&'static [u8]>);
+
+    impl Read for Pieces {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            if self.0.is_empty() {
+                return Ok(0);
+            }
+            let piece = self.0.remove(0);
+            into[..piece.len()].copy_from_slice(piece);
+            Ok(piece.len())
+        }
+    }
+
+    #[test]
+    fn the_serial_is_taken_out_of_what_a_program_says_however_it_is_cut() {
+        for pieces in [
+            vec![&b"-s SERIAL0001 getvar\nSERIAL0001"[..]],
+            vec![&b"-s SER"[..], b"IAL0", b"001 getvar\nS", b"ERIAL0001"],
+        ] {
+            let mut out = Vec::new();
+            copy_masked(Pieces(pieces), &mut out, "SERIAL0001");
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                "-s {serial} getvar\n{serial}"
+            );
+        }
+        let mut out = Vec::new();
+        copy_masked(Pieces(vec![b"a SERI"]), &mut out, "SERIAL0001");
+        assert_eq!(out, b"a SERI");
+    }
+
+    /// An output that is gone, as a closed terminal's.
+    struct Gone;
+
+    impl Write for Gone {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_writer_is_read_to_its_end_where_our_output_is_gone() {
+        let mut from = Pieces(vec![b"one", b"two", b"three"]);
+        copy_masked(&mut from, Gone, "SERIAL0001");
+        assert!(from.0.is_empty(), "left unread: {:?}", from.0);
     }
 }

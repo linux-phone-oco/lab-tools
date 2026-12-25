@@ -8,7 +8,7 @@
 
 use crate::rows::{NamedMoment, Table};
 use crate::{health, Promote};
-use lpoco_attended::{group, run_group, Kind, Step};
+use lpoco_attended::{group, record, run_group, Kind, Step};
 
 const READY: &str = "in the bootloader";
 const BOOT: &str = "the boot partition is written";
@@ -139,7 +139,8 @@ fn write_boot(p: &Promote) -> Step {
 
 fn from_memory(p: &Promote) -> Step {
     p.step(
-        Kind::Check,
+        // it starts the phone: it changes what runs, though it writes nothing
+        Kind::Do,
         "the written boot image, started from memory, comes to the bootloader",
         |p| {
             let passed = p.passed()?;
@@ -231,6 +232,34 @@ fn holds(p: &Promote) -> Step {
     })
 }
 
+/// What puts the written partitions back: each file and its sum, and the command the lab declares.
+fn say_what_puts_it_back(p: &Promote) -> Result<(), String> {
+    let passed = p.passed()?;
+    let mut lines = vec!["to put back what was written:".to_string()];
+    for write in &passed.plan.writes {
+        let back = passed
+            .plan
+            .way_back
+            .iter()
+            .find(|f| f.partition == write.to);
+        lines.push(match back {
+            Some(f) => format!("  {}: {} (sha256 {})", f.partition, f.file, f.sha256),
+            None => format!("  {}: nothing puts it back", write.to),
+        });
+    }
+    if let Some(put_back) = &p.phone.d.table.put_back {
+        lines.push(format!(
+            "  run, with the phone in its bootloader: {put_back}"
+        ));
+    }
+    for line in lines {
+        let line = p.phone.mask(&line);
+        println!("{line}");
+        record("put-back", "", &line);
+    }
+    Ok(())
+}
+
 /// After a failure: nothing is put back and no partition is written; a phone that runs a root of ours is sent to
 /// its bootloader by the word, and what the storage holds is said.
 fn rest_in_fastboot(p: &Promote) -> Step {
@@ -243,6 +272,7 @@ fn rest_in_fastboot(p: &Promote) -> Step {
                 println!("nothing was written: nothing to do");
                 return Ok(());
             }
+            say_what_puts_it_back(p)?;
             // a writer still holding the phone lets its lease lapse, and the written boot image comes by its word
             let _ = p.phone.wait(
                 p.phone.d.table.fastboot_wait,

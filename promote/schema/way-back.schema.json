@@ -1,33 +1,49 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "WayBack",
-  "description": "The way back's files (TOML, `[procedures.promote] way_back` names it): each with its sum and the copies of it.",
+  "description": "The way back's files (TOML, `[procedures.promote] way_back` names it).",
   "type": "object",
   "properties": {
+    "lane": {
+      "description": "`[procedures.promote] lane`: the lab's name of the phone; never its serial",
+      "type": "string"
+    },
     "file": {
       "type": "array",
       "items": {
         "$ref": "#/definitions/Kept"
       }
+    },
+    "dry_run": {
+      "description": "the log of a dry run of the program `[procedures.promote] put_back` names, of today",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Summed"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "additionalProperties": false,
   "required": [
+    "lane",
     "file"
   ],
   "definitions": {
     "Kept": {
-      "description": "One file of the way back that must be on two devices, and how each copy is read.",
+      "description": "One file of the way back that is kept in two places.",
       "type": "object",
       "properties": {
         "sha256": {
-          "type": "string"
+          "$ref": "#/definitions/Sha256"
         },
         "holds": {
-          "description": "where this is an archive: the sums of the files of the way back it holds",
+          "description": "where this is an archive (tar; plain, gzip, xz or zstd): the sums of the files of the way back it holds",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/definitions/Sha256"
           }
         },
         "copy": {
@@ -43,39 +59,82 @@
         "copy"
       ]
     },
+    "Sha256": {
+      "description": "A sha256 as it is written: 64 characters of 0-9a-f. Anything else is no sum, the empty word included.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "Copy": {
-      "description": "A command of this machine that prints the copy's sum, or the record of the day it was read (where the copy is on a\ndevice this lab may not touch).",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Here"
+        },
+        {
+          "$ref": "#/definitions/Seen"
+        }
+      ]
+    },
+    "Here": {
+      "description": "A copy on this machine: the gate sums it.",
       "type": "object",
       "properties": {
-        "command": {
-          "type": [
-            "array",
-            "null"
-          ],
-          "items": {
-            "type": "string"
-          }
+        "place": {
+          "description": "where it is kept, in words; two copies are in two places",
+          "type": "string"
         },
-        "record": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "at": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "sha256": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "file": {
+          "type": "string"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "place",
+        "file"
+      ]
+    },
+    "Seen": {
+      "description": "A copy this lab may not reach from here: what was read of it, today.",
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "record": {
+          "description": "the file that keeps what was read; it holds the sum and the day",
+          "type": "string"
+        },
+        "on": {
+          "description": "the day it was read, YYYY-MM-DD: today, or the write is refused",
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/definitions/Sha256"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "place",
+        "record",
+        "on",
+        "sha256"
+      ]
+    },
+    "Summed": {
+      "description": "A file a record speaks of, by its path (`~/`, or from the folder of device.toml) and its sum.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/definitions/Sha256"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256"
+      ]
     }
   }
 }

@@ -3,6 +3,7 @@
 //! refuses anything nested), so a list is words apart. A shape the procedure cannot run is refused here, before
 //! anything.
 
+use crate::checks::Check;
 use image_install::partlabel::Partlabel;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,10 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Table {
+    pub lane: String,
+    #[serde(default)]
+    pub checks: String,
+    pub put_back: Option<String>,
     pub default: Option<String>,
     pub candidate: String,
     pub word: Option<String>,
@@ -83,7 +88,37 @@ pub struct Slots {
     /// the line of the written root that marks its slot successful
     pub mark: String,
     /// the command of this machine that marks the kept slot successful once its system is up
-    pub mark_kept: Vec<String>,
+    pub mark_kept: ToPhone,
+}
+
+/// A command of this machine that reaches this phone and no other: `adb` or `fastboot`, then `-s {serial}`. Nothing
+/// else is run that the lab writes: no shell, no other program, nothing that could reach another lab's phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToPhone(Vec<String>);
+
+impl ToPhone {
+    pub fn parse(argv: Vec<String>) -> Result<ToPhone, String> {
+        match argv.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            // adb and fastboot take the last -s: an option before the command, or a second serial, reaches another phone
+            [program @ ("adb" | "fastboot"), "-s", "{serial}", command, rest @ ..]
+                if !command.starts_with('-')
+                    && (*program == "adb"
+                        || !rest
+                            .iter()
+                            .any(|w| w.starts_with("-s") || w.starts_with("--serial"))) =>
+            {
+                Ok(ToPhone(argv))
+            }
+            _ => Err(format!(
+                "`{}` is no command to this phone: it begins `adb -s {{serial}}` or `fastboot -s {{serial}}`, and no shell or other program is run for the lab",
+                argv.join(" ")
+            )),
+        }
+    }
+
+    pub fn words(&self) -> &[String] {
+        &self.0
+    }
 }
 
 /// The phone's shape, read off the declared writes.
@@ -104,6 +139,9 @@ pub struct Declared {
     /// the folder of device.toml, which relative paths are read from
     pub folder: PathBuf,
     pub serial: String,
+    /// `[device] codename`, which the plan names the device by
+    pub codename: String,
+    pub checks: Vec<Check>,
     pub battery_floor_mv: Option<u32>,
     images_dir: PathBuf,
     images: toml::value::Table,
@@ -127,17 +165,28 @@ impl Declared {
         let file: toml::Table =
             toml::from_str(&text).map_err(|e| format!("{}: {e}", device.display()))?;
         let table_of = |name: &str| file.get(name).and_then(toml::Value::as_table);
-        let table: Table = table_of("procedures")
+        let said = table_of("procedures")
             .and_then(|p| p.get("promote"))
-            .ok_or("device.toml has no [procedures.promote]")?
-            .clone()
-            .try_into()
-            .map_err(|e| format!("[procedures.promote]: {e}"))?;
+            .ok_or("device.toml has no [procedures.promote]")?;
         let serial = table_of("fastboot")
             .and_then(|f| f.get("serial"))
             .and_then(toml::Value::as_str)
             .ok_or("device.toml says no [fastboot] serial")?
             .to_string();
+        // before anything reads the table: its words are printed, in refusals too
+        let holds_it = |v: &toml::Value| v.as_str().is_some_and(|w| w.contains(&serial));
+        if let Some((key, _)) = said
+            .as_table()
+            .and_then(|t| t.iter().find(|(_, v)| !serial.is_empty() && holds_it(v)))
+        {
+            return Err(format!(
+                "[procedures.promote] {key} holds the phone's serial: what the table says is printed, so a command says {{serial}} and a program reads it from device.toml"
+            ));
+        }
+        let table: Table = said
+            .clone()
+            .try_into()
+            .map_err(|e| format!("[procedures.promote]: {e}"))?;
         let folder = device.parent().unwrap_or(Path::new(".")).to_path_buf();
         let images = table_of("images").cloned().unwrap_or_default();
         let images_dir = expand(
@@ -147,6 +196,18 @@ impl Declared {
                 .unwrap_or(""),
             &folder,
         );
+        let codename = table_of("device")
+            .and_then(|d| d.get("codename"))
+            .and_then(toml::Value::as_str)
+            .ok_or("device.toml says no [device] codename")?
+            .to_string();
+        let checks = words(&table.checks)
+            .iter()
+            .map(|said| Check::parse(said))
+            .collect::<Result<Vec<_>, _>>()?;
+        if table.lane.trim().is_empty() {
+            return Err("[procedures.promote] lane is the lab's name of this phone, which records and output say: never its serial".into());
+        }
         let (shape, writes) = shape(&table)?;
         let switches = table_of("fastboot")
             .and_then(|f| f.get("slot_switch"))
@@ -174,6 +235,8 @@ impl Declared {
             table,
             folder,
             serial,
+            codename,
+            checks,
             images_dir,
             images,
         })
@@ -257,7 +320,17 @@ fn shape(t: &Table) -> Result<(Shape, Vec<String>), String> {
                 "{AT} {key} is a phone's with slots, and writes names no partition of one"
             ));
         }
+        if t.put_back.as_deref().is_none_or(|p| p.trim().is_empty()) {
+            return Err(format!(
+                "{AT} put_back names no command: a phone without slots is written only where the command that puts its partitions back is declared"
+            ));
+        }
         return Ok((Shape::Partitions, writes));
+    }
+    if t.put_back.is_some() {
+        return Err(format!(
+            "{AT} put_back is a phone's without slots: a phone with slots is put back by its kept slot, which this procedure does"
+        ));
     }
     let missing =
         |key: &str| format!("{AT} {key} is needed where writes names a slot's partitions");
@@ -272,6 +345,7 @@ fn shape(t: &Table) -> Result<(Shape, Vec<String>), String> {
     if mark.trim().is_empty() || mark_kept.is_empty() {
         return Err(format!("{AT} mark and mark_kept each name a command"));
     }
+    let mark_kept = ToPhone::parse(mark_kept).map_err(|e| format!("{AT} mark_kept: {e}"))?;
     Ok((
         Shape::Slots(Slots {
             kept,
@@ -288,19 +362,21 @@ mod tests {
 
     fn table(writes: &str, more: &str) -> Table {
         toml::from_str(&format!(
-            "candidate = \"c\"\nplan = \"p\"\nwrites = {writes:?}\nproduct = \"x\"\nroot = \"r\"\n\
+            "lane = \"l\"\ncandidate = \"c\"\nplan = \"p\"\nwrites = {writes:?}\nproduct = \"x\"\nroot = \"r\"\n\
              to_bootloader = \"t\"\nroot_wait = 1\nverdict_wait = 1\nfastboot_wait = 1\nhands = \"h\"\n{more}"
         ))
         .unwrap()
     }
 
-    const SLOT_KEYS: &str = "kept_slot = \"b\"\nmark = \"m\"\nmark_kept = \"k\"\n";
+    const SLOT_KEYS: &str =
+        "kept_slot = \"b\"\nmark = \"m\"\nmark_kept = \"adb -s {serial} shell k\"\n";
+    const PUT_BACK: &str = "put_back = \"procedures/put-back.rs\"\n";
 
     #[test]
     fn the_shape_is_what_the_writes_say_and_what_cannot_be_run_is_refused() {
         let slots = table("boot_{other} system_{other}", SLOT_KEYS);
         assert!(matches!(shape(&slots), Ok((Shape::Slots(_), _))));
-        let named = table("boot userdata", "");
+        let named = table("boot userdata", PUT_BACK);
         assert!(matches!(shape(&named), Ok((Shape::Partitions, _))));
         for (writes, more, said) in [
             ("boot_{other} userdata", SLOT_KEYS, "mixes"),
@@ -311,9 +387,31 @@ mod tests {
             ("boot_{other}", "", "kept_slot is needed"),
             ("boot", "kept_slot = \"b\"\n", "a phone's with slots"),
             ("", "", "names no partition"),
+            ("boot userdata", "", "put_back names no command"),
         ] {
             let refused = shape(&table(writes, more)).map(|_| ()).unwrap_err();
             assert!(refused.contains(said), "{writes:?}: {refused}");
+        }
+    }
+
+    #[test]
+    fn the_command_run_for_the_lab_reaches_this_phone_by_adb_or_fastboot_and_nothing_else_does() {
+        let parse = |line: &str| ToPhone::parse(words(line));
+        assert!(parse("adb -s {serial} shell bootctl mark-boot-successful").is_ok());
+        assert!(parse("fastboot -s {serial} getvar product").is_ok());
+        for line in [
+            "sh -c 'adb -s OTHER shell x' -s {serial}",
+            "ssh user@phone -s {serial}",
+            "/usr/bin/adb -s {serial} shell x",
+            "adb -s OTHER shell -s {serial}",
+            "adb -s {serial}",
+            "adb shell x",
+            "adb -s {serial} -s OTHER shell x",
+            "adb -s {serial} -t 1 shell x",
+            "fastboot -s {serial} getvar product -s OTHER",
+            "fastboot -s {serial} getvar --serial=OTHER product",
+        ] {
+            assert!(parse(line).is_err(), "{line}");
         }
     }
 }

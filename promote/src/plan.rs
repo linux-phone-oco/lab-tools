@@ -2,7 +2,7 @@
 //! images by their sums, and how the run it makes ends. The procedure holds it to the lab's declared writes; a
 //! change of the plan's shape is a change here and nowhere else.
 
-use crate::declared::{Declared, Shape};
+use crate::declared::{Declared, Shape, ToPhone};
 use image_install::install::{After, Install};
 use image_install::slot::SlotStep;
 use std::path::PathBuf;
@@ -43,8 +43,18 @@ pub struct Plan {
     pub serial_env: String,
     /// for a write by name: how long after its end the writer still holds the phone (its lease's reach)
     pub writer_reach: u32,
-    /// the sums of the plan's way back files
-    pub way_back_sums: Vec<String>,
+    /// the plan's way back files, one for each partition a file puts back
+    pub way_back: Vec<PutBack>,
+    /// the device the plan is for, by its codename
+    pub device: String,
+}
+
+/// A file of this machine that puts a partition back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PutBack {
+    pub partition: String,
+    pub file: String,
+    pub sha256: String,
 }
 
 /// The plan's file, read and held to what the lab declares: it writes exactly the declared writes, leaves the phone
@@ -65,16 +75,16 @@ pub fn read(d: &Declared) -> Result<Plan, String> {
             })
             .ok_or_else(|| format!("the plan lists no image {name:?}"))
     };
-    let (writes, way_back_sums, writer_reach) = match d.shape {
+    let (writes, way_back, writer_reach) = match d.shape {
         Shape::Slots(_) => (slot_writes(&install)?, Vec::new(), 0),
         Shape::Partitions => {
-            let (writes, way_back_sums) = partition_writes(d, &install)?;
+            let (writes, way_back) = partition_writes(d, &install)?;
             let reach = install
                 .lease
                 .as_ref()
                 .ok_or("the plan of writes keeps no lease")?
                 .reach;
-            (writes, way_back_sums, reach)
+            (writes, way_back, reach)
         }
     };
     held_to_the_declared(d, &writes)?;
@@ -92,7 +102,15 @@ pub fn read(d: &Declared) -> Result<Plan, String> {
     let android = install
         .from_android
         .as_ref()
-        .map(|a| (d.argv(&a.probe), d.argv(&a.reboot)));
+        .map(|a| {
+            let to_phone = |argv: &[String]| {
+                ToPhone::parse(argv.to_vec())
+                    .map(|c| d.argv(c.words()))
+                    .map_err(|e| format!("the plan's [install.from_android]: {e}"))
+            };
+            Ok::<_, String>((to_phone(&a.probe)?, to_phone(&a.reboot)?))
+        })
+        .transpose()?;
     if matches!(d.shape, Shape::Slots(_)) && android.is_none() {
         return Err(
             "the plan says no [install.from_android]: the kept slot's system is asked by it".into(),
@@ -105,8 +123,9 @@ pub fn read(d: &Declared) -> Result<Plan, String> {
         writes,
         android,
         serial_env: install.serial_env.clone(),
+        device: install.device.clone(),
         writer_reach,
-        way_back_sums,
+        way_back,
         file,
     })
 }
@@ -130,8 +149,8 @@ fn slot_writes(i: &Install) -> Result<Vec<Write>, String> {
         .collect()
 }
 
-/// The writes of a plan by name, and the sums of its way back files.
-fn partition_writes(d: &Declared, i: &Install) -> Result<(Vec<Write>, Vec<String>), String> {
+/// The writes of a plan by name, and its way back files.
+fn partition_writes(d: &Declared, i: &Install) -> Result<(Vec<Write>, Vec<PutBack>), String> {
     let w = i
         .partition_write
         .as_ref()
@@ -169,6 +188,13 @@ fn partition_writes(d: &Declared, i: &Install) -> Result<(Vec<Write>, Vec<String
     {
         return Err("the plan writes the boot image first and then the root, one partition each: surya-lab procedures/first-write.md has why".into());
     }
+    // the root may be said to have nothing that puts it back; the boot partition may not: without it nothing starts
+    if let Some(boot) = writes.first().filter(|w| w.put_back_by.is_none()) {
+        return Err(format!(
+            "the plan puts nothing back on {}, which takes the boot image: a phone without slots is written only where its boot partition has a way back",
+            boot.to
+        ));
+    }
     let back_on = i.way_back.back_on.clone().unwrap_or_default();
     let by_fastboot = back_on.first().is_some_and(|p| {
         PathBuf::from(p)
@@ -185,7 +211,14 @@ fn partition_writes(d: &Declared, i: &Install) -> Result<(Vec<Write>, Vec<String
     }
     Ok((
         writes,
-        way_back.into_iter().map(|(_, _, sum)| sum).collect(),
+        way_back
+            .into_iter()
+            .map(|(partition, file, sha256)| PutBack {
+                partition,
+                file,
+                sha256,
+            })
+            .collect(),
     ))
 }
 

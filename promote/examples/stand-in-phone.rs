@@ -318,6 +318,9 @@ fn root_shell(phone: &mut Phone) -> i32 {
     }
     let script = script.trim();
     append("scripts", script);
+    if script.contains("/dev/disk/by-partlabel") {
+        return read_partitions(script);
+    }
     if let Some(program) = script.strip_prefix("command -v ") {
         return i32::from(read_json("faults.json")["no_program"] == json!(program));
     }
@@ -333,6 +336,10 @@ fn root_shell(phone: &mut Phone) -> i32 {
         }
         "cat /var/lib/lpoco-health/latest.jsonl" => {
             let skipped = read_json("faults.json")["skipped_check"].clone();
+            let boot = read_json("faults.json")["report_of_boot"]
+                .as_str()
+                .unwrap_or("boot-from-storage")
+                .to_string();
             for check in ["boot-warnings", "composed-base", "root-fills-its-partition"] {
                 let outcome = if skipped == json!(check) {
                     "skip"
@@ -341,7 +348,7 @@ fn root_shell(phone: &mut Phone) -> i32 {
                 };
                 println!(
                     "{}",
-                    json!({"boot": "boot-from-storage", "component": "kernel", "test": check, "outcome": outcome,
+                    json!({"boot": boot, "component": "kernel", "test": check, "outcome": outcome,
                         // what a check counted stands only in its words
                         "detail": if read_json("faults.json")["fewer"] == json!(check) { "counted 1" } else { "counted 3" }})
                 );
@@ -364,6 +371,20 @@ fn root_shell(phone: &mut Phone) -> i32 {
             127
         }
     }
+}
+
+/// A declared check's script, run by a shell on the files that stand for the partitions ($STAND_IN/parts).
+fn read_partitions(script: &str) -> i32 {
+    let parts = home().join("parts").display().to_string();
+    let script = script
+        .replace("/dev/disk/by-partlabel", &parts)
+        .replace("/dev/block/by-name", "/nonexistent/by-name");
+    std::process::Command::new("sh")
+        .args(["-c", &script])
+        .status()
+        .ok()
+        .and_then(|s| s.code())
+        .unwrap_or(126)
 }
 
 /// The judge's compare, in its declared shape: what passed before and does not now, or says otherwise where asked
@@ -414,9 +435,13 @@ fn compare(before: &str, after: &str, rest: &[&str]) -> i32 {
 fn adb(phone: &mut Phone, argv: &[String]) -> i32 {
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
     let up = phone.at == "android";
+    // the kept system once its slot lost its mark: it does not come up, or does not go to its bootloader again
+    let unmarked = !phone.successful.get("b").copied().unwrap_or(false);
+    let gone = fault("kept_system_does_not_come") && unmarked;
+    let stays = fault("kept_reboot_refused") && unmarked;
     match words.as_slice() {
-        ["-s", _, "get-state"] => i32::from(!up),
-        ["-s", _, "reboot", "bootloader"] if up => {
+        ["-s", _, "get-state"] => i32::from(!up || gone),
+        ["-s", _, "reboot", "bootloader"] if up && !stays => {
             phone.at = "fastboot".into();
             0
         }
@@ -463,6 +488,8 @@ fn image_install(phone: &mut Phone, argv: &[String]) -> i32 {
     };
     if dry {
         println!("dry run of {plan} {}", partition.unwrap_or(""));
+        // as image-install: its lines name the phone by its serial
+        println!("fastboot -s SERIAL0001 getvar product");
         return 0;
     }
     // as image-install: the phone's serial from the variable its plan names, and no other phone's
@@ -470,6 +497,21 @@ fn image_install(phone: &mut Phone, argv: &[String]) -> i32 {
         eprintln!("run now needs the device's serial in $GOOGLE_WALLEYE_SERIAL");
         return 1;
     }
+    // somebody changes the judge's report while the write runs
+    if fault("memory_report_changes") {
+        let report = home().join("../lab/memory.jsonl");
+        let had = std::fs::read_to_string(&report).unwrap_or_default();
+        // one of its lines a second time: still a report the judge reads
+        let again = had.lines().next().unwrap_or_default();
+        let _ = std::fs::write(&report, format!("{had}{again}\n"));
+    }
+    // somebody rebuilds the plan while the write runs: it is another file for what follows
+    if fault("plan_changes") {
+        let had = std::fs::read_to_string(plan).unwrap_or_default();
+        let _ = std::fs::write(plan, had + "\n");
+    }
+    println!("writing to SERIAL0001");
+    eprintln!("SERIAL0001: sending");
     match partition {
         None => write_slot(phone),
         Some(label) => write_partition(phone, label),

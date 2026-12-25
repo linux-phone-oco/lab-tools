@@ -1,6 +1,7 @@
 //! The one start from storage, judged: its health verdict, and its report held file against file to the report of
 //! the candidate's start from memory, by the judge.
 
+use crate::sum::Sha256;
 use crate::Promote;
 use lpoco_attended::record;
 use serde::Deserialize;
@@ -74,7 +75,16 @@ pub fn as_from_memory(p: &Promote) -> Result<(), String> {
         ))
         .ok_or("the log has no folder")?;
     std::fs::write(&kept, &report).map_err(|e| format!("cannot write {}: {e}", kept.display()))?;
-    let memory = passed.memory_report.display().to_string();
+    // the report compared against is the one the gate summed and the readers read
+    let (report, sum) = &passed.memory_report;
+    let is = Sha256::of_file(report)?;
+    if is != *sum {
+        return Err(format!(
+            "the judge's report {} has sha256 {is}, and the gate passed it with {sum}: it changed since it was read",
+            report.display()
+        ));
+    }
+    let memory = report.display().to_string();
     let after = kept.display().to_string();
     let expected = crate::declared::words(&p.phone.d.table.expected).join(" ");
     // a check that passes while what it counted fell is told only by its words: those the lab names stay the same
@@ -114,5 +124,12 @@ pub fn as_from_memory(p: &Promote) -> Result<(), String> {
         ));
     }
     println!("  the start from storage holds every check the start from memory passed ({after})");
+    let counted = if same.is_empty() {
+        "what the checks counted was NOT judged: [procedures.promote] same names no check, and a count that fell in a passing check is not seen".to_string()
+    } else {
+        format!("what was counted was judged only for {same} ([procedures.promote] same): a count that fell in another passing check was NOT judged")
+    };
+    println!("  {counted}");
+    record("not-judged", "", &counted);
     Ok(())
 }

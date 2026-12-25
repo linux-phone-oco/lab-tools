@@ -195,12 +195,39 @@ fn a_missing_or_stale_virtual_machine_run_and_one_reader_are_refused_by_name() {
     refused(&lab, "shown_failing_root");
     refused(&lab, "it shows another write");
     lab.records();
-    let plan = common::sha256(&std::fs::read(lab.plan_file()).unwrap());
-    lab.write(
-        "research/read.toml",
-        lab.record("read", &plan) + "[[reader]]\nwho = \"one\"\nat = \"today\"\n",
-    );
-    refused(&lab, "read_by names 1 readers");
+    lab.read_by(&[("lane-coordinator", "one", &[])]);
+    refused(&lab, "has 0 readers of the role top-coordinator");
+}
+
+#[test]
+fn a_kept_system_that_does_not_come_up_says_not_to_restart() {
+    for (name, fault) in [
+        (
+            "kept-gone",
+            json!({"unhealthy": true, "kept_system_does_not_come": true}),
+        ),
+        (
+            "kept-stays",
+            json!({"unhealthy": true, "kept_mark_does_not_take": true, "kept_reboot_refused": true}),
+        ),
+    ] {
+        let lab = lab(name);
+        // the phone already rests on the kept slot's system: only the put-back reboots it
+        lab.faults(fault);
+        let run = lab.run();
+        run.assert_failed_saying("DO NOT RESTART IT");
+        assert!(run.said.contains("HANDS: hold volume down"), "{}", run.said);
+    }
+}
+
+#[test]
+fn a_command_that_is_not_to_this_phone_is_refused_before_anything() {
+    let mut lab = lab("to-phone");
+    lab.set("mark_kept", "sh -c true");
+    lab.declare();
+    let run = lab.run_with(&[]);
+    run.assert_failed_saying("is no command to this phone");
+    assert!(lab.calls().is_empty(), "{:?}", lab.calls());
 }
 
 #[test]

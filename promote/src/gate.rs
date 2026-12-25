@@ -1,12 +1,15 @@
 //! The gate before a write (docs decision 2026-12-23-the-gate-to-the-first-write-is-quality): the candidate judged,
-//! the evidence of this very write, the way back held, and the programs the written root must hold. It reads files
-//! of this machine and asks the judge; it touches no phone. What it asks of the phone itself - which phone, its
-//! battery, its kept slot - the steps ask just before they change anything.
+//! the evidence of this very write, the way back held, the programs the written root must hold, the evidence read by
+//! both, and what the lab declares must be so of the phone. All of it is read off files of this machine and asked of
+//! the judge, but the declared checks, which come last and only read the phone. What else it asks of the phone - which
+//! phone, its battery, its kept slot - the steps ask just before they change anything.
 
 use crate::declared::{words, Shape};
 use crate::phone::Phone;
 use crate::plan::{self, Plan};
-use crate::records::{self, Kind};
+use crate::records::{self, Kind, ThisWrite};
+use crate::sum::Sha256;
+use crate::{checks, way_back};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -14,8 +17,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone)]
 pub struct Passed {
     pub plan: Plan,
-    /// the report of the candidate's start from memory, which the start from storage is held to
-    pub memory_report: PathBuf,
+    /// the report of the candidate's start from memory, which the start from storage is held to, and its sum
+    pub memory_report: (PathBuf, Sha256),
     pub said: Vec<String>,
 }
 
@@ -43,13 +46,31 @@ fn accepted(p: &Phone, name: &str) -> Result<Accepted, String> {
 
 pub fn pass(p: &Phone) -> Result<Passed, String> {
     let plan = plan::read(&p.d)?;
+    if plan.device != p.d.codename {
+        return Err(format!(
+            "the plan is for the device {:?}, and device.toml's codename is {:?}: it is another phone's plan",
+            plan.device, p.d.codename
+        ));
+    }
     let mut said = vec![format!(
-        "the plan {} writes exactly {} (sha256 {})",
+        "lane {}: the plan {} writes exactly {} (sha256 {})",
+        p.d.table.lane,
         plan.file.display(),
         p.d.writes.join(", "),
         plan.sha256
     )];
-    let memory_report = the_candidate(p, &plan, &mut said)?;
+    for image in [&plan.boot, &plan.rootfs] {
+        let is = Sha256::of_file(&image.file)?;
+        if is.as_str() != image.sha256 {
+            return Err(format!(
+                "{} has sha256 {is}, and the plan writes {}: it changed since the plan was made",
+                image.file.display(),
+                image.sha256
+            ));
+        }
+    }
+    let report = the_candidate(p, &plan, &mut said)?;
+    let memory_report = (report.clone(), Sha256::of_file(&report)?);
     // after a write by name the writer still holds the phone for its lease's reach: the start from storage follows
     for (key, wait) in [
         ("root_wait", p.d.table.root_wait),
@@ -63,9 +84,40 @@ pub fn pass(p: &Phone) -> Result<Passed, String> {
         }
     }
     let tool = p.write_tool()?;
-    said.extend(the_records(p, &plan, &tool)?);
-    said.extend(the_way_back(p, &plan)?);
+    let write = ThisWrite {
+        lane: &p.d.table.lane,
+        plan_sha256: &plan.sha256,
+        boot_sha256: &plan.boot.sha256,
+        rootfs_sha256: &plan.rootfs.sha256,
+        tool: &tool,
+    };
+    // every file a reader reads, gathered as the gate comes to it; device.toml says what is checked and expected
+    let mut evidence = vec![
+        p.run.device.clone(),
+        plan.file.clone(),
+        plan.boot.file.clone(),
+        plan.rootfs.file.clone(),
+        memory_report.0.clone(),
+    ];
+    said.push(the_records(p, &write, &mut evidence)?);
+    said.extend(the_way_back(p, &plan, &mut evidence)?);
     said.push(the_root_holds_its_programs(p, &plan)?);
+    said.extend(records::read_by_two(
+        p.d.table.read_by.as_ref().map(|f| p.d.path(f)).as_deref(),
+        &write,
+        &evidence,
+        |f| p.d.path(f),
+    )?);
+    for file in &evidence {
+        said.push(format!(
+            "the evidence read: {} sha256 {}",
+            file.display(),
+            Sha256::of_file(file)?
+        ));
+    }
+    said.extend(checks::pass(p, &p.d.checks)?);
+    // a place or a file's name in a record could hold it
+    let said = said.iter().map(|line| p.mask(line)).collect();
     Ok(Passed {
         plan,
         memory_report,
@@ -185,146 +237,79 @@ fn the_written_image(
     Ok(format!("{word} ends in fastboot by itself; {joined}"))
 }
 
-fn the_records(p: &Phone, plan: &Plan, tool: &str) -> Result<Vec<String>, String> {
+/// Every run the gate asks for, each shown by its own log, of this very write.
+fn the_records(
+    p: &Phone,
+    write: &ThisWrite,
+    evidence: &mut Vec<PathBuf>,
+) -> Result<String, String> {
     let t = &p.d.table;
-    let at = |path: &Option<String>| path.as_ref().map(|s| p.d.path(s));
-    let mut wanted: Vec<(&str, Option<PathBuf>, Kind)> = vec![
-        ("shown_write", at(&t.shown_write), Kind::Write),
-        ("shown_good_root", at(&t.shown_good_root), Kind::GoodRoot),
+    let mut wanted = vec![
+        ("shown_write", &t.shown_write, Kind::Write),
+        ("shown_good_root", &t.shown_good_root, Kind::GoodRoot),
         (
             "shown_failing_root",
-            at(&t.shown_failing_root),
+            &t.shown_failing_root,
             Kind::FailingRoot,
         ),
         (
             "shown_hanging_root",
-            at(&t.shown_hanging_root),
+            &t.shown_hanging_root,
             Kind::HangingRoot,
         ),
     ];
     if t.word.is_some() {
-        wanted.push(("shown_lapse", at(&t.shown_lapse), Kind::Lapse));
+        wanted.push(("shown_lapse", &t.shown_lapse, Kind::Lapse));
         wanted.push((
             "shown_killed_petter",
-            at(&t.shown_killed_petter),
+            &t.shown_killed_petter,
             Kind::KilledPetter,
         ));
     }
     for (what, file, kind) in &wanted {
-        records::holds(what, file.as_deref(), *kind, plan, tool)?;
+        let file = file.as_ref().map(|f| p.d.path(f));
+        evidence.extend(records::holds(what, file.as_deref(), *kind, write, |f| {
+            p.d.path(f)
+        })?);
     }
-    let read = records::read_by_two(at(&t.read_by).as_deref(), plan, tool)?;
-    Ok(vec![
-        format!(
-            "{} runs shown, each of this plan, these images and {tool}",
-            wanted.len()
-        ),
-        read,
-    ])
+    Ok(format!(
+        "{} runs shown, each passed by its own log, of this plan, these images and {}",
+        wanted.len(),
+        write.tool
+    ))
 }
 
-/// Each file of the way back is on two devices with equal sums, and every file the plan would put back is among
-/// them, itself or in an archive of them. A phone with slots keeps its way back on its kept slot, asked of the
-/// bootloader before the first change.
-fn the_way_back(p: &Phone, plan: &Plan) -> Result<Vec<String>, String> {
+/// The way back of a phone without slots, checked today, and the command that puts it back. A phone with slots keeps
+/// its way back on its kept slot, asked of the bootloader before the first change.
+fn the_way_back(
+    p: &Phone,
+    plan: &Plan,
+    evidence: &mut Vec<PathBuf>,
+) -> Result<Vec<String>, String> {
     let Some(named) = &p.d.table.way_back else {
         return match p.d.shape {
-            Shape::Partitions => Err("[procedures.promote] way_back names no file: a phone without slots is written only with its way back on two devices".into()),
+            Shape::Partitions => Err("[procedures.promote] way_back names no file: a phone without slots is written only with its way back in two places".into()),
             Shape::Slots(_) => Ok(vec!["the way back is the kept slot, asked of the bootloader before the write".into()]),
         };
     };
-    let kept = records::way_back(&p.d.path(named))?.file;
-    if kept.is_empty() {
-        return Err("way_back names no file of the way back".into());
-    }
-    if let Some(missing) = plan.way_back_sums.iter().find(|sum| {
-        !kept
-            .iter()
-            .any(|f| &f.sha256 == *sum || f.holds.contains(sum))
-    }) {
-        return Err(format!(
-            "the plan's way back file {missing} is in no file way_back names: it is kept on one device only"
-        ));
-    }
-    let mut said = Vec::new();
-    for file in &kept {
-        let sum = &file.sha256;
-        let apart = file
-            .copy
-            .iter()
-            .enumerate()
-            .filter(|(n, c)| !file.copy[..*n].contains(c))
-            .count();
-        if apart < 2 {
+    let needed: Vec<(String, String)> = plan
+        .way_back
+        .iter()
+        .map(|f| (f.partition.clone(), f.sha256.clone()))
+        .collect();
+    let held = way_back::check(&p.d.path(named), &p.d.table.lane, &needed, |f| p.d.path(f))?;
+    let mut said = held.said;
+    evidence.extend(held.evidence);
+    if let Some(put_back) = &p.d.table.put_back {
+        let program = put_back.split_whitespace().next().unwrap_or("");
+        if program.contains('/') && !p.d.path(program).is_file() {
             return Err(format!(
-                "the way back {sum} is read on {apart} device(s): it is kept on two"
+                "[procedures.promote] put_back runs {program}, and no such file is on this machine"
             ));
         }
-        for (n, copy) in file.copy.iter().enumerate() {
-            the_copy(p, sum, copy)
-                .map_err(|e| format!("the way back {sum}, copy {}: {e}", n + 1))?;
-        }
-        said.push(format!(
-            "the way back {sum}: {} copies with equal sums",
-            file.copy.len()
-        ));
+        said.push(format!("the put back is `{put_back}`"));
     }
     Ok(said)
-}
-
-fn the_copy(p: &Phone, sum: &str, read: &records::Copy) -> Result<(), String> {
-    match (&read.command, &read.record) {
-        (Some(command), None) => {
-            let argv = p.d.argv(command);
-            reaches_no_other_phone(p, &argv)?;
-            let said = p.program(&argv, "", None)?;
-            let printed = said.stdout.split_whitespace().next().unwrap_or("");
-            if said.status != Some(0) || printed != sum {
-                return Err(format!(
-                    "`{}` does not print the sum: {}",
-                    argv.join(" "),
-                    said.both().trim()
-                ));
-            }
-            Ok(())
-        }
-        (None, Some(record)) => {
-            if read.at.as_deref().is_none_or(|a| a.trim().is_empty()) {
-                return Err("a record of a copy says the day it was read (at)".into());
-            }
-            if read.sha256.as_deref() != Some(sum) {
-                return Err(format!(
-                    "the record says the copy read {}, not the way back's sum: the two copies differ",
-                    read.sha256.as_deref().unwrap_or("no sum")
-                ));
-            }
-            let file = p.d.path(record);
-            let text = std::fs::read_to_string(&file)
-                .map_err(|e| format!("no record at {}: {e}", file.display()))?;
-            if !text.contains(sum) {
-                return Err(format!("{} does not hold the sum", file.display()));
-            }
-            Ok(())
-        }
-        _ => Err("a copy is read by a command or by a record, one of the two".into()),
-    }
-}
-
-/// A command that reaches a device by adb or fastboot names this phone's serial: another lab's phone is its own
-/// keeper's.
-fn reaches_no_other_phone(p: &Phone, argv: &[String]) -> Result<(), String> {
-    let reaches = argv.iter().any(|w| {
-        Path::new(w)
-            .file_name()
-            .is_some_and(|n| n == "adb" || n == "fastboot")
-    });
-    if reaches && !argv.windows(2).any(|w| w[0] == "-s" && w[1] == p.d.serial) {
-        return Err(format!(
-            "`{}` reaches a device that is not this phone's serial: that copy is its keeper's to read, so give its record instead",
-            argv.join(" ")
-        ));
-    }
-    Ok(())
 }
 
 /// The folders a command's name is looked for in on the written root.

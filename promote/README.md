@@ -22,20 +22,33 @@ the tests hold each logged row to what a stand-in phone then held and to what it
 
 ## The gate, before anything on the phone
 
-1. the plan writes exactly what `writes` names, and nothing else (image-install's plan, read by its library); a slot
-   phone's plan writes only, with no `activate`, no `start` and nothing of a hand-over;
+1. the plan writes exactly what `writes` names, and nothing else (image-install's plan, read by its library), for the
+   device.toml's codename, and the images it writes are still the files it was made of; a slot phone's plan writes
+   only, with no `activate`, no `start` and nothing of a hand-over;
 2. the judge accepted `candidate` against `default`, and the plan's root is the root it accepted; where the written boot
    image is not the judged one, `word` was accepted by ending in fastboot (`judge word`) and the two images carry the
    same header facts, kernel and ramdisk files but those `join_differs` names;
 3. the runs of the write and of the start from storage (a good, a failing and a hanging root), with `word` the image's
-   lapse and killed petter, and the two readers of the evidence: records of this very plan, these images and this write
-   tool;
-4. each file of the way back on two devices with equal sums (a phone with slots keeps its way back on `kept_slot`,
-   which must be marked successful and bootable before anything);
-5. the root image holds the programs `mark` and `to_bootloader` name.
+   lapse and killed petter: records of this lane, this plan, these images and this write tool, each with the run's own
+   log, off which the gate reads that the run passed;
+4. the way back (needed without slots; a phone with slots keeps it on `kept_slot`, which must be marked successful and
+   bootable before anything): each file in two places, both summed today, and a dry run of today of the program that
+   puts it back, saying it writes exactly what the plan's way back is;
+5. the root image holds the programs `mark` and `to_bootloader` name;
+6. the lane's coordinator and the Top Coordinator, each in a session of its own, list by sum every file the gate read
+   above: device.toml, the plan, both images, the judge's report, the records, their logs, the way back's file, its dry
+   run's log;
+7. what `checks` names holds on the phone, read over the `root` connection. A check that cannot be read refuses.
 
 Just before it changes anything it asks the bootloader for the product and the battery. Every step that changes the
-phone runs the gate if it has not passed, and refuses unless the step before it passed in this run.
+phone runs the gate if it has not passed, and refuses unless the step before it passed in this run. Before each write
+the plan's file is summed again: one that changed since the gate is not written further. A phone without slots is
+written only where its boot partition has a way back.
+
+**What it cannot tell.** A reading says which bytes a reader names as read; that somebody read them, and with care, is
+the reader's word. A log is a file: the gate holds it to its sum and reads it, it cannot tell who wrote it. The way
+back's dry run is read by what it says it writes, not by which program wrote the log. Two phones of one codename are
+told apart by the lane the lab declares and the serial its device.toml reaches, never by the plan.
 
 ## The steps
 
@@ -46,8 +59,16 @@ start again. A failure after `set_active` puts back: `set_active` of the kept sl
 
 A phone **without slots**: image-install writes the boot partition; the written image from memory comes to the
 bootloader; image-install writes the root; its writer's lease lapses and the phone starts from storage; the verdict and
-the comparison. A failure leaves the phone in its bootloader, by the word where the root runs, and says what the
-storage holds. Nothing is written back.
+the comparison. A failure after a write began says each partition's way-back file, its sum and the `put_back` command,
+leaves the phone in its bootloader, by the word where the root runs, and says what the storage holds. Nothing is written
+back by the procedure.
+
+Where the kept system does not come up, or cannot be given its mark, the procedure says so and **DO NOT RESTART**: each
+restart spends a try.
+
+After the start from storage it says what was counted was judged only for the checks `same` names. The serial is shown
+as `{serial}` in all the procedure prints and logs; the lane names the phone. (image-install's own `install.log` is its
+own and is not this program's.)
 
 The default is never recorded by the program: `device.toml.default-CANDIDATE` is written beside the log for the lab to
 land.
@@ -59,6 +80,7 @@ device.toml's folder, `~/` the home.
 
 | key | what it says |
 |---|---|
+| `lane` | the lab's name of this phone, never its serial: said in the output and bound into every record |
 | `default` | N, the default now on the phone; absent for the first |
 | `candidate` | the accepted composition to write: its `[images.NAME]` |
 | `word` | the written boot image's own judgement, where it is not the candidate's |
@@ -71,7 +93,9 @@ device.toml's folder, `~/` the home.
 | `root` | the `[connections.NAME]` of the written root |
 | `to_bootloader` | the written root's line that restarts it into its bootloader |
 | `mark` | slots: the written root's line that marks its slot |
-| `mark_kept` | slots: this machine's command that marks the kept slot once its system is up (`{serial}`) |
+| `mark_kept` | slots: this machine's command that marks the kept slot once its system is up: `adb -s {serial} COMMAND ...` or `fastboot -s {serial} COMMAND ...`, with no option before the command and no second serial |
+| `put_back` | without slots: the command that puts the written partitions back, printed after a failed write; its program, where it is a path, must be on this machine; no serial in it |
+| `checks` | what must be so on the phone before the first write (below) |
 | `root_wait`, `verdict_wait`, `fastboot_wait` | seconds |
 | `expected` | checks expected to differ from storage |
 | `same` | checks whose words must be unchanged: a count a check prints (`IIO sensors: 3 ...`) stands only in its words, so a check that passes with fewer is told only so. Until a health report carries a counted value as a field of its own, a count that fell is caught only for the checks named here |
@@ -81,33 +105,70 @@ device.toml's folder, `~/` the home.
 | `shown_lapse`, `shown_killed_petter` | records, with `word` |
 | `way_back` | the way back's file (below); needed without slots |
 
+## The declared checks
+
+`checks` is words apart, each one of
+
+    NAME=zero:PARTITION                  # every byte of the partition is zero
+    NAME=bytes:PARTITION:OFFSET:HEX      # it holds these bytes at that byte
+
+read over the `[connections.NAME]` that `root` names, after all else the gate asks and before the first write. A check
+that does not hold, a partition that is not found or a phone that does not answer refuses, by the check's name. A phone
+whose first write starts from its bootloader answers no connection there: such a write is refused while `checks` names
+one, so it is started from a system that answers `root`, or the check is not declared.
+
 ## Records and the way back's file
 
-A record is TOML of the schema `schema/record.schema.json`, first line
-`#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/lpoco-promote-v0.1.0/promote/schema/record.schema.json`:
+A path in them is from the device.toml's folder, `~/` the home; a sum is 64 lower-case hex digits. A record is TOML of
+the schema `schema/record.schema.json`, first line
+`#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/lpoco-promote-v0.1.0/promote/schema/record.schema.json`.
+A run's:
 
-    kind = "write"                    # good-root | failing-root | hanging-root | lapse | killed-petter | read
+    kind = "write"                    # good-root | failing-root | hanging-root | lapse | killed-petter
+    lane = "..."                      # [procedures.promote] lane
     plan_sha256 = "..."               # sha256sum of the plan's file
     write_tool = "image-install 0.2.0"   # image-install --version
-    [images]
-    boot = "..."
-    rootfs = "..."
-    [[reader]]                        # kind = "read": the lane's coordinator and the Top Coordinator
-    who = "..."
-    at = "..."
+    images = { boot = "...", rootfs = "..." }
+    report = { file = "vm/write.log", sha256 = "..." }   # the run's own log
 
-The way back's file (`schema/way-back.schema.json`): each file with its sum and two copies, each read by a command of
-this machine that prints the sum, or by the record of the day it was read where the copy is on a device this lab may
-not touch. A command that reaches a device by `adb` or `fastboot` with another serial is refused.
+The reading's, `kind = "read"`: the same head without `report`, and one `[[reader]]` for each of the two:
 
+    [[reader]]
+    role = "lane-coordinator"         # and top-coordinator
+    session = "..."                   # its session's id: the two differ, however they are cased
+    at = "2026-12-24T10:00:00+01:00"
+    read = [{ file = "set/boot.img", sha256 = "..." }, ...]   # every file the gate read
+
+A file that changes after it was read no longer counts as read.
+
+**The runs' logs.** A run that a record names is an `lpoco-attended` program: its log is its report. It calls
+`lpoco_promote::shown(records::Kind::Write, plan)` once, and it passed only where the log ends `end : all steps passed`
+with no step failed or skipped. A log is appended to: only its last run, from its last `start` line, is judged.
+
+**The way back's file** (`schema/way-back.schema.json`), each file with its sum, what it holds where it is an archive
+(tar; plain, gzip, xz or one zstd frame, listed by the gate), and two copies in two places. A copy on this machine is
+summed by the gate, and two such copies are on two disks (none in memory); one on a device this lab may not touch is
+read the day of the write and kept in a record of its own that holds the sum and the day.
+
+    lane = "..."
     [[file]]
     sha256 = "..."
+    holds = ["...", "..."]            # the sums of the files of the way back inside it
     [[file.copy]]
-    command = ["sha256sum", "/home/.../way-back.tar.zst"]
+    place = "the lab machine"
+    file = "~/.../way-back.tar.zst"
     [[file.copy]]
+    place = "..."
     record = "research/.../way-back-read.md"
-    at = "2026-12-24"
+    on = "2026-12-24"
     sha256 = "..."
+    [dry_run]                         # needed without slots
+    file = "vm/put-back-dry.log"
+    sha256 = "..."
+
+The dry run is the log of today's `--dry-run` of the program `put_back` names, an `lpoco-attended` program that calls
+`lpoco_promote::puts_back(partition, file)` for every partition it writes, outside any step; the gate holds those lines
+to the plan's way back, no more and no less.
 
 ## What it takes from other tools
 

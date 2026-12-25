@@ -1,40 +1,63 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Record",
-  "description": "One record file (TOML).",
-  "type": "object",
-  "properties": {
-    "kind": {
-      "$ref": "#/definitions/Kind"
+  "description": "One record file: of a run, or of the reading.",
+  "anyOf": [
+    {
+      "$ref": "#/definitions/Shown"
     },
-    "plan_sha256": {
-      "description": "the sha256 of the plan's file",
-      "type": "string"
-    },
-    "write_tool": {
-      "description": "what `image-install --version` says",
-      "type": "string"
-    },
-    "images": {
-      "$ref": "#/definitions/Images"
-    },
-    "reader": {
-      "description": "who read the evidence, where `kind = \"read\"`",
-      "type": "array",
-      "items": {
-        "$ref": "#/definitions/Reader"
-      }
+    {
+      "$ref": "#/definitions/Reading"
     }
-  },
-  "additionalProperties": false,
-  "required": [
-    "kind",
-    "plan_sha256",
-    "write_tool",
-    "images"
   ],
   "definitions": {
+    "Shown": {
+      "description": "The record of a run (TOML).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/Kind"
+        },
+        "lane": {
+          "description": "`[procedures.promote] lane`: the lab's name of the phone; never its serial",
+          "type": "string"
+        },
+        "plan_sha256": {
+          "description": "the sha256 of the plan's file",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Sha256"
+            }
+          ]
+        },
+        "write_tool": {
+          "description": "what `image-install --version` says",
+          "type": "string"
+        },
+        "images": {
+          "$ref": "#/definitions/Images"
+        },
+        "report": {
+          "description": "the run's own log, as lpoco-attended wrote it",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Summed"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "lane",
+        "plan_sha256",
+        "write_tool",
+        "images",
+        "report"
+      ]
+    },
     "Kind": {
+      "description": "What a run shows.",
       "oneOf": [
         {
           "description": "the write shown whole on a virtual machine's disks laid out as the phone's",
@@ -65,22 +88,23 @@
           "description": "a boot image whose watchdog petter was killed",
           "type": "string",
           "const": "killed-petter"
-        },
-        {
-          "description": "the evidence read",
-          "type": "string",
-          "const": "read"
         }
       ]
     },
+    "Sha256": {
+      "description": "A sha256 as it is written: 64 characters of 0-9a-f. Anything else is no sum, the empty word included.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "Images": {
+      "description": "The images of the write a record is of.",
       "type": "object",
       "properties": {
         "boot": {
-          "type": "string"
+          "$ref": "#/definitions/Sha256"
         },
         "rootfs": {
-          "type": "string"
+          "$ref": "#/definitions/Sha256"
         }
       },
       "additionalProperties": false,
@@ -89,20 +113,101 @@
         "rootfs"
       ]
     },
-    "Reader": {
+    "Summed": {
+      "description": "A file a record speaks of, by its path (`~/`, or from the folder of device.toml) and its sum.",
       "type": "object",
       "properties": {
-        "who": {
+        "file": {
           "type": "string"
         },
-        "at": {
-          "type": "string"
+        "sha256": {
+          "$ref": "#/definitions/Sha256"
         }
       },
       "additionalProperties": false,
       "required": [
-        "who",
-        "at"
+        "file",
+        "sha256"
+      ]
+    },
+    "Reading": {
+      "description": "The record of the reading (TOML).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/ReadKind"
+        },
+        "lane": {
+          "type": "string"
+        },
+        "plan_sha256": {
+          "$ref": "#/definitions/Sha256"
+        },
+        "write_tool": {
+          "type": "string"
+        },
+        "images": {
+          "$ref": "#/definitions/Images"
+        },
+        "reader": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Reader"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "lane",
+        "plan_sha256",
+        "write_tool",
+        "images",
+        "reader"
+      ]
+    },
+    "ReadKind": {
+      "type": "string",
+      "enum": [
+        "read"
+      ]
+    },
+    "Reader": {
+      "description": "One reader and the sums of what it read. The sums bind the reading to those bytes; that they were read, and read\nwith care, is the reader's word alone.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "$ref": "#/definitions/Role"
+        },
+        "session": {
+          "description": "the reader's session: no two readers share one",
+          "type": "string"
+        },
+        "at": {
+          "description": "when it read, RFC 3339",
+          "type": "string"
+        },
+        "read": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Summed"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "session",
+        "at",
+        "read"
+      ]
+    },
+    "Role": {
+      "description": "Who reads the evidence before a write: each of them, once.",
+      "type": "string",
+      "enum": [
+        "lane-coordinator",
+        "top-coordinator"
       ]
     }
   }

@@ -27,6 +27,11 @@ flate2 = "1"
 xz2 = "0.1"
 # the records a gate reads have a committed schema
 schemars = "1"
+# the day a copy was read and the way back dry run is today's, and a reader's time is one
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# an archive of the way back is listed, plain or packed with gzip, xz or zstd
+tar = { version = "0.4", default-features = false }
+ruzstd = "0.8"
 
 [dev-dependencies]
 # the tests' boot images are lpoco-bringup's own, of a manifest's [boot]

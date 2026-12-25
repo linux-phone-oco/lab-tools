@@ -88,24 +88,50 @@ fn start_the_kept_system(p: &Promote) -> Result<(), String> {
         })
 }
 
+/// What is said of a kept slot whose system did not come up, or that could not be given its mark: the phone is not
+/// restarted, and what gives the slot its tries again.
+fn do_not_restart(p: &Promote, slots: &Slots, where_it_is: &str, why: &str) -> String {
+    let kept = slots.kept.letter();
+    format!(
+        "slot {kept} is current and NOT marked: {why}. {where_it_is}: DO NOT RESTART IT as it is - each restart spends a try; `fastboot set_active {kept}` gives it one again, then its mark is written. HANDS: {}",
+        p.phone.d.table.hands
+    )
+}
+
 /// The two named writes that make the kept slot the default again: it is made active, and marked successful by its
 /// own system; both read back from the bootloader, the phone left in it. The mark is asked again while the system
 /// is still coming up.
 fn keep(p: &Promote, slots: &Slots) -> Result<(), String> {
-    let kept = slots.kept.letter();
     p.phone.set_active(slots.kept)?;
-    start_the_kept_system(p)?;
-    let mark = p.phone.d.argv(&slots.mark_kept);
+    start_the_kept_system(p).map_err(|e| {
+        do_not_restart(
+            p,
+            slots,
+            "The kept system did not come up, the phone is where it stopped",
+            &e,
+        )
+    })?;
+    let mark = p.phone.d.argv(slots.mark_kept.words());
     let marked = p
         .phone
         .wait(p.phone.d.table.root_wait, "the kept slot's mark", || {
             Ok(p.phone.program(&mark, "", None)?.status == Some(0))
         });
-    to_the_bootloader(p)?;
+    let marked_why = marked.err().map_or(String::new(), |e| format!(" ({e})"));
+    to_the_bootloader(p).map_err(|e| {
+        do_not_restart(
+            p,
+            slots,
+            "The phone could not be brought to its bootloader",
+            &format!("{e}{marked_why}"),
+        )
+    })?;
     p.phone.slot_is_good(slots.kept).map_err(|why| {
-        let marked = marked.err().map_or(String::new(), |e| format!(" ({e})"));
-        format!(
-            "slot {kept} is current and NOT marked: {why}{marked}. The phone is in its bootloader: DO NOT RESTART IT as it is - each restart spends a try; `fastboot set_active {kept}` gives it one again, then its mark is written"
+        do_not_restart(
+            p,
+            slots,
+            "The phone is in its bootloader",
+            &format!("{why}{marked_why}"),
         )
     })
 }
@@ -131,7 +157,13 @@ fn on_the_kept_slot(p: &Promote, slots: &Slots) -> Step {
         }
         p.phone.slot_is_good(slots.kept)?;
         enter(p, &slots, SlotMoment::Untouched);
-        start_the_kept_system(p)?;
+        start_the_kept_system(p).map_err(|e| {
+            let kept = slots.kept.letter();
+            format!(
+                "slot {kept} is current and marked, and its system did not come up: {e}. DO NOT RESTART IT before somebody has looked at it; nothing was written. HANDS: {}",
+                p.phone.d.table.hands
+            )
+        })?;
         p.did(KEPT);
         Ok(())
     })

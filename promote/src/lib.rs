@@ -6,7 +6,9 @@
 //! back, the start from storage judged, the proposed default. Every step that changes the phone runs the gate first
 //! (`Promote::passed`) and asks for the step before it (`Promote::after`), so no `--from` reaches a write alone.
 
+mod checks;
 mod declared;
+mod disk;
 mod gate;
 mod health;
 mod join;
@@ -15,8 +17,12 @@ mod phone;
 mod plan;
 pub mod records;
 pub mod rows;
+mod run_log;
 mod slots;
 mod sum;
+mod way_back;
+
+pub use run_log::{puts_back, shown};
 
 use declared::{Declared, Shape};
 use gate::Passed;
@@ -95,7 +101,8 @@ impl Promote {
         run: impl FnOnce(&Promote) -> Result<(), String> + 'static,
     ) -> Step {
         let p = self.clone();
-        Step::new(kind, name, move || run(&p))
+        // a failure is printed and logged by the runner: the serial is taken out of it here
+        Step::new(kind, name, move || run(&p).map_err(|e| p.phone.mask(&e)))
     }
 
     /// The gate's findings: run once, by the first step that asks, whatever step that is.
@@ -163,8 +170,9 @@ impl Promote {
                 format!("the default {n}")
             });
         println!(
-            "promote {} over {over}; written: {}",
+            "promote {} over {over} on lane {}; written: {}",
             d.table.candidate,
+            d.table.lane,
             d.writes.join(", ")
         );
         for row in Table::of(d).all() {
@@ -187,7 +195,9 @@ impl Promote {
         let plan = plan::read(d);
         let plan = match plan {
             Ok(plan) => plan,
-            Err(e) if self.phone.run.dry => cannot_start(format!("the plan is refused: {e}")),
+            Err(e) if self.phone.run.dry => {
+                cannot_start(self.phone.mask(&format!("the plan is refused: {e}")))
+            }
             // a real run refuses it again at the gate, by name
             Err(_) => return,
         };
@@ -229,7 +239,10 @@ impl Promote {
                         .and_then(|p| p.writes.iter().find(|w| &w.to == write))
                         .map(|w| w.put_back_by.clone());
                     let back = match back {
-                        Some(Some(file)) => format!("restorable only from {file}"),
+                        // a dump's folder is often named by the phone's serial
+                        Some(Some(file)) => {
+                            format!("restorable only from {}", self.phone.mask(&file))
+                        }
                         Some(None) => "nothing puts it back".into(),
                         None => "restorable only from the way back files the plan names".into(),
                     };

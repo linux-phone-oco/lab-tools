@@ -13,6 +13,23 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const SERIAL: &str = "SERIAL0001";
+/// The lab's name of the stand-in phone.
+pub const LANE: &str = "walleye";
+
+/// The runs the gate asks for: the record's file under research/, the run's log under vm/, and the kind.
+pub const RUNS: [(&str, &str); 6] = [
+    ("write", "write"),
+    ("good", "good-root"),
+    ("failing", "failing-root"),
+    ("hanging", "hanging-root"),
+    ("lapse", "lapse"),
+    ("killed", "killed-petter"),
+];
+
+/// The day it is, as a record says it.
+pub fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
 
 pub fn sha256(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
@@ -141,6 +158,8 @@ pub struct Lab {
     pub kind: Kind,
     /// the keys of [procedures.promote], in order
     pub table: Vec<(String, String)>,
+    /// the reading as [`Lab::read_again`] last wrote it: both readers read again where device.toml then changes
+    pub reading: std::cell::RefCell<String>,
 }
 
 pub struct Run {
@@ -168,7 +187,9 @@ impl Lab {
             "lab/set",
             "lab/images",
             "lab/research",
-            "stand",
+            "lab/vm",
+            "lab/procedures",
+            "stand/parts",
             "home",
         ] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
@@ -181,6 +202,7 @@ impl Lab {
             dir,
             kind,
             table: Vec::new(),
+            reading: Default::default(),
         };
         lab.stand_phone();
         lab.make(kind);
@@ -258,8 +280,8 @@ impl Lab {
         );
         self.defaults(kind);
         self.judged(kind, None);
-        self.records();
         self.declare();
+        self.records();
     }
 
     fn images(&self) -> Images {
@@ -353,6 +375,7 @@ impl Lab {
             Kind::Partitions => ("boot userdata", "set/install-write.toml"),
         };
         for (key, value) in [
+            ("lane", LANE),
             ("candidate", "cand"),
             ("plan", plan),
             ("writes", writes),
@@ -398,6 +421,8 @@ impl Lab {
                 self.set("shown_lapse", "research/lapse.toml");
                 self.set("shown_killed_petter", "research/killed.toml");
                 self.set("way_back", "way-back.toml");
+                self.set("put_back", "procedures/put-back.rs --stage put-back");
+                self.write("procedures/put-back.rs", "the lab's put back");
                 self.way_back(2);
             }
         }
@@ -422,6 +447,7 @@ impl Lab {
             .iter()
             .map(|(k, v)| format!("{k} = {v}\n"))
             .collect();
+        let before = std::fs::read(self.file("device.toml")).ok();
         self.write(
             "device.toml",
             format!(
@@ -435,6 +461,12 @@ impl Lab {
                 sum("images/word.img"),
             ),
         );
+        let read = std::fs::read_to_string(self.file("research/read.toml"));
+        if before != std::fs::read(self.file("device.toml")).ok()
+            && read.is_ok_and(|r| r == *self.reading.borrow())
+        {
+            self.read_again();
+        }
     }
 
     /// The judge's answers: the candidate held to `against`, and the written image's own.
@@ -454,56 +486,167 @@ impl Lab {
         std::fs::write(self.stand("judge.json"), all.to_string()).unwrap();
     }
 
+    /// The sum of a file of the lab.
+    pub fn sum(&self, name: &str) -> String {
+        sha256(&std::fs::read(self.file(name)).unwrap())
+    }
+
+    /// The head every record has; a run's names its log, where one stands.
     pub fn record(&self, kind: &str, plan_sha256: &str) -> String {
         let images = self.images();
-        format!(
-            "kind = \"{kind}\"\nplan_sha256 = \"{plan_sha256}\"\nwrite_tool = \"image-install 0.2.0\"\n\
-             [images]\nboot = \"{}\"\nrootfs = \"{}\"\n",
+        let mut record = format!(
+            "kind = \"{kind}\"\nlane = \"{LANE}\"\nplan_sha256 = \"{plan_sha256}\"\n\
+             write_tool = \"image-install 0.2.0\"\nimages = {{ boot = \"{}\", rootfs = \"{}\" }}\n",
             images.boot.1, images.rootfs.1
-        )
+        );
+        if let Some((name, _)) = RUNS.iter().find(|(_, k)| *k == kind) {
+            let log = format!("vm/{name}.log");
+            record += &format!(
+                "report = {{ file = \"{log}\", sha256 = \"{}\" }}\n",
+                self.sum(&log)
+            );
+        }
+        record
+    }
+
+    /// A real run of lpoco-attended whose log stands at `vm/NAME.log` (examples/stand-in-run.rs).
+    pub fn stand_run(&self, name: &str, env: &[(&str, &str)], args: &[&str]) {
+        let device = self.write(
+            "vm/device.toml",
+            "[device]\ncodename = \"google-walleye\"\n",
+        );
+        let log = self.file(&format!("vm/{name}.log"));
+        let _ = std::fs::remove_file(&log);
+        let out = Command::new(example("stand-in-run"))
+            .arg("--device")
+            .arg(device)
+            .arg("--log")
+            .arg(&log)
+            .args(args)
+            .current_dir(self.file(""))
+            .env("HOME", self.dir.join("home"))
+            .env("LPOCO_ATTENDED_NOTIFY", "/nonexistent/no-notify")
+            .envs(env.iter().copied())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let failed = env.iter().any(|(k, _)| *k == "STAND_FAILS");
+        assert_eq!(
+            out.status.success(),
+            !failed,
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// The virtual machine's run that shows `kind`, and the record of it.
+    pub fn shown(&self, name: &str, kind: &str, more: &[(&str, &str)], args: &[&str]) {
+        let plan_file = self.plan_file().display().to_string();
+        let mut env = vec![("STAND_SHOWN", kind), ("STAND_PLAN", plan_file.as_str())];
+        env.extend_from_slice(more);
+        self.stand_run(name, &env, args);
+        let plan = sha256(&std::fs::read(self.plan_file()).unwrap());
+        self.write(&format!("research/{name}.toml"), self.record(kind, &plan));
     }
 
     /// Every record the gate reads, of the plan in hand.
     pub fn records(&self) {
-        let plan = sha256(&std::fs::read(self.plan_file()).unwrap());
-        for (name, kind) in [
-            ("write", "write"),
-            ("good", "good-root"),
-            ("failing", "failing-root"),
-            ("hanging", "hanging-root"),
-            ("lapse", "lapse"),
-            ("killed", "killed-petter"),
-        ] {
-            self.write(&format!("research/{name}.toml"), self.record(kind, &plan));
+        for (name, kind) in RUNS {
+            self.shown(name, kind, &[], &[]);
         }
-        let readers =
-            "[[reader]]\nwho = \"lane coordinator\"\nat = \"2026-12-24T10:00:00+01:00\"\n\
-                       [[reader]]\nwho = \"Top Coordinator\"\nat = \"2026-12-24T11:00:00+01:00\"\n";
-        self.write("research/read.toml", self.record("read", &plan) + readers);
+        self.read_again();
     }
 
-    /// The way back's file with `copies` copies: the host's own sum of it, then records of the day it was read.
+    /// The files of the lab a reader reads, those that stand.
+    fn evidence(&self) -> Vec<String> {
+        let plan = self.plan_file();
+        let plan = plan.strip_prefix(self.file("")).unwrap().display();
+        let mut files = vec![
+            "device.toml".into(),
+            plan.to_string(),
+            "set/boot.img".into(),
+            "set/rootfs.img".into(),
+            "memory.jsonl".into(),
+            "way-back.toml".into(),
+            "vm/put-back-dry.log".into(),
+            "research/pixel.md".into(),
+        ];
+        for (name, _) in RUNS {
+            files.push(format!("research/{name}.toml"));
+            files.push(format!("vm/{name}.log"));
+        }
+        files.retain(|f| self.file(f).is_file());
+        files
+    }
+
+    /// Both readers, having read every file as it is now.
+    pub fn read_again(&self) {
+        self.read_by(&[
+            ("lane-coordinator", "local_lane", &self.evidence()),
+            ("top-coordinator", "local_top", &self.evidence()),
+        ]);
+        *self.reading.borrow_mut() =
+            std::fs::read_to_string(self.file("research/read.toml")).unwrap();
+    }
+
+    /// The record of a reading: each reader's role, session and the files it read, by their sums now.
+    pub fn read_by(&self, readers: &[(&str, &str, &[String])]) {
+        let plan = sha256(&std::fs::read(self.plan_file()).unwrap());
+        let mut text = self.record("read", &plan);
+        for (role, session, files) in readers {
+            let read: Vec<String> = files
+                .iter()
+                .map(|f| format!("{{ file = \"{f}\", sha256 = \"{}\" }}", self.sum(f)))
+                .collect();
+            text += &format!(
+                "[[reader]]\nrole = \"{role}\"\nsession = \"{session}\"\nat = \"2026-12-24T10:00:00+01:00\"\nread = [{}]\n",
+                read.join(", ")
+            );
+        }
+        self.write("research/read.toml", text);
+    }
+
+    /// The way back's archive (the files the plan puts back), with `copies` copies of it: the one on this machine,
+    /// then the dated record of the other's, and today's dry run of the put back.
     pub fn way_back(&self, copies: usize) {
-        let kept = self.write("way-back.tar", "the way back");
-        let sum = sha256(&std::fs::read(&kept).unwrap());
-        self.write("research/pixel.md", format!("read on the Pixel 2: {sum}\n"));
-        // the archive holds the files the plan puts back
-        let held: Vec<String> = ["u-boot.img", "old.img"]
-            .iter()
-            .map(|name| format!("\"{}\"", sha256(&std::fs::read(self.file(name)).unwrap())))
-            .collect();
-        let mut text = format!(
-            "[[file]]\nsha256 = \"{sum}\"\nholds = [{}]\n",
-            held.join(", ")
+        let mut archive = tar::Builder::new(Vec::new());
+        for name in ["u-boot.img", "old.img"] {
+            archive
+                .append_path_with_name(self.file(name), name)
+                .unwrap();
+        }
+        self.write("way-back.tar", archive.into_inner().unwrap());
+        let sum = self.sum("way-back.tar");
+        let day = today();
+        self.write(
+            "research/pixel.md",
+            format!("read on the Pixel 2 on {day}: {sum}\n"),
         );
+        self.put_back_dry_run("boot:u-boot.img userdata:old.img");
+        let held = format!(
+            "\"{}\", \"{}\"",
+            self.sum("u-boot.img"),
+            self.sum("old.img")
+        );
+        let mut text =
+            format!("lane = \"{LANE}\"\n[[file]]\nsha256 = \"{sum}\"\nholds = [{held}]\n");
         let all = [
-            format!("[[file.copy]]\ncommand = [\"sha256sum\", {kept:?}]\n"),
+            "[[file.copy]]\nplace = \"the lab machine\"\nfile = \"way-back.tar\"\n".to_string(),
             format!(
-                "[[file.copy]]\nrecord = \"research/pixel.md\"\nat = \"2026-12-24\"\nsha256 = \"{sum}\"\n"
+                "[[file.copy]]\nplace = \"the Pixel 2\"\nrecord = \"research/pixel.md\"\non = \"{day}\"\nsha256 = \"{sum}\"\n"
             ),
         ];
         text.extend(all.iter().take(copies).cloned());
+        text += &format!(
+            "[dry_run]\nfile = \"vm/put-back-dry.log\"\nsha256 = \"{}\"\n",
+            self.sum("vm/put-back-dry.log")
+        );
         self.write("way-back.toml", text);
+    }
+
+    /// The put back's dry run, saying it writes these files to these partitions.
+    pub fn put_back_dry_run(&self, puts: &str) {
+        self.stand_run("put-back-dry", &[("STAND_PUTS", puts)], &["--dry-run"]);
     }
 
     pub fn run_with(&self, args: &[&str]) -> Run {
