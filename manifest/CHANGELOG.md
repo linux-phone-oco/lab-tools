@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.6...lpoco-manifest-v0.71.7) - 2026-12-24
+
+### Added
+
+- *(manifest)* lpoco-manifest hands on osfact's boot image format, android_bootimg
+
 ## [0.71.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.5...lpoco-manifest-v0.71.6) - 2026-12-24
 
 ### Added

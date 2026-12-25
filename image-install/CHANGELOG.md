@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.2.1...image-install-v0.2.2) - 2026-12-24
+
+### Other
+
+- a pack's files are in OUT/SHA12, in the two READMEs outside osfact that said OUT
+
 ## [0.2.1](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.2.0...image-install-v0.2.1) - 2026-12-24
 
 ### Fixed

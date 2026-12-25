@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.11...lpoco-v0.65.12) - 2026-12-24
+
+### Added
+
+- *(manifest)* lpoco-manifest hands on osfact's boot image format, android_bootimg
+- *(osfact)* [**breaking**] pack each image set into a folder named by its content
+- *(osfact)* [**breaking**] an apk root takes a lab's own package from its file, as a deb root does
+- *(packaging)* rmtfs-fsg-oem, tqftpserv-git and diag-router in our apk repository
+- *(osfact)* debian's own parts no-storage and lab/words-to-the-kernel-log
+- *(osfact)* the commons part stays-as-built keeps a Debian root's timers off
+- *(osfact)* a root carries its declared date as the clock's floor
+
+### Fixed
+
+- *(devlab)* the judge carries the commons part stays-as-built
+
+### Other
+
+- a pack's files are in OUT/SHA12, in the two READMEs outside osfact that said OUT
+
 ## [0.65.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.65.10...lpoco-v0.65.11) - 2026-12-24
 
 ### Added
