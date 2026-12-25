@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.2.2...image-install-v0.3.0) - 2026-12-25
+
+### Added
+
+- *(image-install)* a phone without slots enters its root by partlabel
+- *(image-install)* a phone without slots gets its images, by partlabel, read back
+
 ## [0.2.2](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.2.1...image-install-v0.2.2) - 2026-12-24
 
 ### Other
