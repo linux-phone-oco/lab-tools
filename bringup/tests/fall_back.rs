@@ -99,13 +99,18 @@ fn by_the_word_an_ended_program_has_restart2_give_it_and_the_sysrq_does_not_wait
     );
     let dir = folder("word-run");
     let said = dir.join("said");
-    // restart2 is a stand-in that hangs, as a restart by the word does where the device shutdown does not end
+    // restart2 is a stand-in that hangs, as a restart by the word does where the device shutdown does not end: until
+    // the wrapper has run its own reboot, so that no time is leant on; a wrapper that waited for it would see it end
+    // after HANGS_AT_MOST_S, long past any a busy machine takes for those steps, and before them
+    const HANGS_AT_MOST_S: u32 = 60;
+    let rebooted = dir.join("rebooted");
     let restart2 = dir.join("restart2");
     fs::write(
         &restart2,
         format!(
-            "#!/bin/sh\necho \"$*\" > '{}'\nsleep 2\necho restart2 returned\n",
-            said.display()
+            "#!/bin/sh\necho \"$*\" > '{}'\nn=0\nwhile [ ! -f '{}' ] && [ $n -lt {HANGS_AT_MOST_S} ]; do sleep 1; n=$((n+1)); done\necho restart2 returned\n",
+            said.display(),
+            rebooted.display()
         ),
     )
     .unwrap();
@@ -119,7 +124,8 @@ fn by_the_word_an_ended_program_has_restart2_give_it_and_the_sysrq_does_not_wait
         .args([
             "-c",
             &format!(
-                "sleep() {{ echo \"sleep $1\"; }}\nreboot() {{ echo \"reboot $*\"; }}\n{run}\nwait\n"
+                "sleep() {{ echo \"sleep $1\"; }}\nreboot() {{ echo \"reboot $*\"; : > '{}'; }}\n{run}\nwait\n",
+                rebooted.display()
             ),
         ])
         .output()
