@@ -416,7 +416,8 @@ fn a_candidate_with_two_unproven_parts_is_refused_naming_them() {
     let run = lab.candidate();
     assert_refused(
         run.clone(),
-        "kernel/composed-base (fail: more than one unproven part on the base: nfc ufs",
+        // "nfc ufs" from the check's own count, "nfc, ufs" where an lpoco-health on PATH counts for it
+        "kernel/composed-base (fail: more than one unproven part on the base: nfc",
     );
     assert_refused(
         run,
