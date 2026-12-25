@@ -1,7 +1,7 @@
 [package]
 name = "lpoco-root-finder"
 # released on its own (release-plz.toml): tagged only when its files change, so a pinned binary's hash moves only then
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "lpoco-root-finder: find the root of ours on the one partition of a name, reading only, say what was found as one declared line, and restart by a word if asked"
 license = "0BSD"

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lease-petter-v0.4.0...lpoco-lease-petter-v0.4.1) - 2026-12-25
+
+### Added
+
+- *(bringup)* a start image finds its root, enters it by itself, or gives the word
+
 ## [0.4.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lease-petter-v0.3.0...lpoco-lease-petter-v0.4.0) - 2026-12-24
 
 ### Added

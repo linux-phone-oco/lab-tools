@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.64.0...osfact-v0.65.0) - 2026-12-25
+
+### Added
+
+- *(osfact)* a pack refuses two unproven changes and says its image's kernel
+- *(bringup)* a start image finds its root, enters it by itself, or gives the word
+
 ## [0.64.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.63.0...osfact-v0.64.0) - 2026-12-25
 
 ### Added
