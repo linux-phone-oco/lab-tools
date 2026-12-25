@@ -5,6 +5,9 @@
 //! host (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one it says so and is not known yet -
 //! BRINGUP_INIT_QEMU=required makes that a failure.
 
+// each test file that shares this module uses its own part of it
+#![allow(dead_code)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
