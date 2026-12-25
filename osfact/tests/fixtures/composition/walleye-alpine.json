@@ -120,6 +120,9 @@
       "name": "modem",
       "origin": "device",
       "proven": null,
+      "needs": [
+        "qcom/modem-userland"
+      ],
       "packages": [
         {
           "neutral": "modemmanager",
@@ -287,6 +290,11 @@
       "path": "usr/share/osfact/composition",
       "mode": "644",
       "content": "kernel topic/pmic-wdt-wake-in-suspend\npart core unproven\npart display unproven\npart lab/usb-access unproven\npart nfc unproven\npart qcom/modem-userland unproven\npart modem unproven\n"
+    },
+    {
+      "path": "usr/share/osfact/composition-needs",
+      "mode": "644",
+      "content": "core\ndisplay\nlab/usb-access\nnfc\nqcom/modem-userland\nmodem qcom/modem-userland\n"
     }
   ],
   "ramdisk": {

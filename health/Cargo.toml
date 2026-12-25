@@ -12,3 +12,5 @@ argenv-resolve = "0.4"
 serde = { version = "1", features = ["derive"] }
 # the lab's tone crate, its analysis and WAV/raw reading only (no command-line parser of its own)
 tone = { package = "lpoco-tone", path = "../tone", default-features = false, features = ["wav"] }
+# the root's composition is osfact's to read: which of its unproven parts are one change (osfact::brought_up)
+osfact = { path = "../osfact" }

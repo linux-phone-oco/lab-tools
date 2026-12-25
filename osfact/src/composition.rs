@@ -70,8 +70,12 @@ pub struct Part {
     pub name: String,
     /// Where it was found: `device`, `distribution` or `commons`.
     pub origin: String,
-    /// The run that proved it; none: it is the part this image brings up.
+    /// The run that proved it; none: it has no run yet, and this image brings it up.
     pub proven: Option<String>,
+    /// The parts it needs, each one of `parts`; left out when it needs none. The root says the same in
+    /// `usr/share/osfact/composition-needs`, from which [`crate::brought_up`] says which parts are one change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
     pub packages: Vec<PackageNames>,
     /// Its services; how each is switched on is the composition's `services` entry of the same `name`.
     pub services: Vec<ServiceName>,
@@ -176,6 +180,7 @@ fn project(device: String, kernel_tag: Option<String>, image: Image) -> Composed
                 .expect("composing records each part's run with what it resolved to"),
             name: r.name,
             origin: r.origin,
+            needs: r.needs,
             packages: r.packages,
             services: r.services,
             files: r.files,

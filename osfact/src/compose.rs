@@ -44,6 +44,8 @@ pub struct Resolved {
     pub name: String,
     /// Where the part was found: `device`, `distribution` or `commons`.
     pub origin: String,
+    /// The parts it needs, as its file names them: each is composed with it.
+    pub needs: Vec<String>,
     /// Each package the part wants, with the distribution's packages for it.
     pub packages: Vec<PackageNames>,
     /// Each service the part wants, with the name the distribution's init knows it by.
@@ -424,6 +426,12 @@ fn add_part(
     let mut resolved = Resolved {
         name: l.name.as_str().to_string(),
         origin: l.origin.to_string(),
+        needs: l
+            .part
+            .needs
+            .iter()
+            .map(|n| n.as_str().to_string())
+            .collect(),
         packages: Vec::new(),
         services: Vec::new(),
         files: Vec::new(),

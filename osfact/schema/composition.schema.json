@@ -140,11 +140,18 @@
           "type": "string"
         },
         "proven": {
-          "description": "The run that proved it; none: it is the part this image brings up.",
+          "description": "The run that proved it; none: it has no run yet, and this image brings it up.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "needs": {
+          "description": "The parts it needs, each one of `parts`; left out when it needs none. The root says the same in\n`usr/share/osfact/composition-needs`, from which [`crate::brought_up`] says which parts are one change.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "packages": {
           "type": "array",

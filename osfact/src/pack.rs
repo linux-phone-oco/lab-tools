@@ -10,7 +10,7 @@ use crate::declaration::{self, Arch, Sha256Word};
 use crate::pack_folder::{self, PackFolder};
 use crate::package_file::{self, GivenPackage};
 use crate::pinned::{FromFile, PackageVersion};
-use crate::{compose, distro, kept, pkgformat, relations, rootfs, tree};
+use crate::{brought_up, compose, distro, kept, pkgformat, relations, rootfs, tree};
 use image_set::{digest, ImageFile, ImageSet, PlainName};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -830,9 +830,10 @@ pub fn composition_text(
     Ok(text)
 }
 
-/// The composition file into the image's profile, once the kernel is named; without a `[layer.kernel] tag` the root says
-/// nothing of its kernel. Returns what was done in one line, for the pack to say (nothing is printed here: the
-/// composition asked as data adds the same file).
+/// The composition file and beside it what each part needs ([`brought_up::NEEDS_PATH`], a file of its own so that the
+/// composition's lines stay as they are) into the image's profile, once the kernel is named; without a `[layer.kernel]
+/// tag` the root says nothing of its kernel. Returns what was done in one line, for the pack to say (nothing is printed
+/// here: the composition asked as data adds the same files).
 pub fn add_composition(
     image: &mut compose::Image,
     kernel_tag: Option<&str>,
@@ -840,22 +841,27 @@ pub fn add_composition(
     let Some(tag) = kernel_tag else {
         return Ok("composition: not written (the declaration has no [layer.kernel] tag)".into());
     };
-    if image
-        .profile
-        .file
-        .iter()
-        .any(|f| f.path == COMPOSITION_PATH)
-    {
-        return Err(format!(
-            "{COMPOSITION_PATH} is set by a part or the distribution: the pack writes it"
-        ));
+    let needs = brought_up::needs_text(
+        image
+            .resolved
+            .iter()
+            .map(|r| (r.name.as_str(), r.needs.as_slice())),
+    );
+    for (path, content) in [
+        (COMPOSITION_PATH, composition_text(tag, &image.proving)?),
+        (brought_up::NEEDS_PATH, needs),
+    ] {
+        if image.profile.file.iter().any(|f| f.path == path) {
+            return Err(format!(
+                "{path} is set by a part or the distribution: the pack writes it"
+            ));
+        }
+        image.profile.file.push(crate::root_links::File {
+            path: path.to_string(),
+            content,
+            mode: 0o644,
+        });
     }
-    let content = composition_text(tag, &image.proving)?;
-    image.profile.file.push(crate::root_links::File {
-        path: COMPOSITION_PATH.to_string(),
-        content,
-        mode: 0o644,
-    });
     Ok(format!(
         "composition: {COMPOSITION_PATH}, kernel {tag}, {} parts",
         image.proving.len()

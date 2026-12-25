@@ -12,6 +12,7 @@
 //!   lpoco-health awake [--once]             hold the kernel wake lock lpoco-awake (the lab phone's keep-awake; --once: one step)
 //!   lpoco-health after-boot                  wait LPOCO_HEALTH_SETTLE seconds (120), then run once: the OpenRC form of lpoco-health.timer
 //!   lpoco-health suspend plan|cycle         one controlled suspend and wake, counted (--seconds N, --settle N, --before CMD, --after CMD; the way back is the manifest's)
+//!   lpoco-health brought-up                  what this root brings up, one change after another: exit 0 one at most, 3 more, 2 cannot tell
 
 use argenv_resolve::*;
 
@@ -29,6 +30,8 @@ pub enum Command {
     Awake,
     #[serde(rename = "after-boot")]
     AfterBoot,
+    #[serde(rename = "brought-up")]
+    BroughtUp,
 }
 
 impl Command {
@@ -43,6 +46,7 @@ impl Command {
         "suspend",
         "awake",
         "after-boot",
+        "brought-up",
     ];
 }
 
@@ -59,6 +63,7 @@ impl FromRaw for Command {
             "suspend" => Command::Suspend,
             "awake" => Command::Awake,
             "after-boot" => Command::AfterBoot,
+            "brought-up" => Command::BroughtUp,
             _ => return None,
         })
     }
@@ -70,7 +75,7 @@ contract! {
         ty: Type::Enum,
         allowed: Command::TOKENS,
         arg: Some(Arg::positional(0)),
-        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read.",
+        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read.",
         ..Input::EMPTY
     };
 

@@ -3,8 +3,9 @@
 # ends in COMPOSED_KERNEL_MARK and a number N (walleye: "-proven-" and 4, from int/walleye/proven/v7.3/4), (2) the root
 # says what it composes, in the file osfact writes into it: a line "kernel TAG" and one line "part NAME RUN" per part,
 # RUN the run that proved it or "unproven", and (3) the kernel line's tag ends in the same N.
-# A part that is unproven is the one this boot brings up: named in the detail, it does not fail the check (one part
-# at a time is how the base grows); two or more unproven parts fail it. That every proven part still works is the
+# An unproven part is what this boot brings up: named in the detail, it does not fail the check (one change at a time
+# is how the base grows); two or more changes fail it. A part with the parts only it needs is one change: that rule is
+# osfact's (osfact/src/brought_up.rs), asked of `lpoco-health brought-up`. That every proven part still works is the
 # parts' own checks and the lab's watch, not this one.
 # The mark is the device's: [health] composed_kernel_mark in device.toml, COMPOSED_KERNEL_MARK in health.env. A phone
 # that gives none declares no composed base: the check skips (not known yet), it never fails for it.
@@ -42,10 +43,26 @@ case "$tag" in
 	;;
 esac
 parts=$(grep '^part ' "$file" | cut -d' ' -f2 | tr '\n' ' ')
-new=$(grep '^part [^ ]* unproven$' "$file" | cut -d' ' -f2 | tr '\n' ' ')
-count=$(grep -c '^part [^ ]* unproven$' "$file")
-if [ "$count" -gt 1 ]; then
-	say composed-base kernel fail "more than one unproven part on the base: ${new% } (one part at a time; parts: ${parts% })"
+# Which unproven parts are one change is lpoco-health's to say (exit 0: one at most; 3: more).
+up=$(lpoco-health brought-up 2>/dev/null)
+answer=$?
+case $answer in
+0 | 3) ;;
+*) # an lpoco-health that cannot say: each unproven part is a change
+	up=$(grep '^part [^ ]* unproven$' "$file" | cut -d' ' -f2 | tr '\n' ' ')
+	up=${up% }
+	answer=0
+	case "$up" in
+	*" "*)
+		up="$up, what needs what not known (this lpoco-health does not say)"
+		answer=3
+		;;
+	esac
+	;;
+esac
+if [ "$answer" = 3 ]; then
+	say composed-base kernel fail "more than one unproven part on the base: $up (one part at a time; parts: ${parts% })"
 	exit 0
 fi
-say composed-base kernel pass "kernel $tag; parts: ${parts% }${new:+; brought up now: ${new% }}"
+[ "$up" != none ] || up=
+say composed-base kernel pass "kernel $tag; parts: ${parts% }${up:+; brought up now: $up}"

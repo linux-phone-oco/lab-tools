@@ -814,7 +814,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["judge", "candidate"],
-        "Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal",
+        "Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven change, its parts' own checks passing; accepted, its baseline is written; exit 1 naming each refusal",
         &[C::COMPOSITION.key],
         &[C::AGAINST.key],
         |g| {

@@ -19,16 +19,18 @@ use crate::phone::Phone;
 use crate::suite;
 use anyhow::{bail, Context, Result};
 use lpoco_manifest::{Gaps, Image};
+use osfact::brought_up::{self, BroughtUp, NEEDS_PATH};
 use osfact::pack::{composition_text, COMPOSITION_PATH};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Starts from memory a composition is judged by (design section 6 (c)).
 const STARTS: usize = 3;
 /// The seconds one of them stays up, its health read then (design section 13, point 2).
 const HOUR_SECS: u64 = 3600;
-/// The suite's check of what the root composes: at most one part unproven (health/suite 96-composed-base.sh).
+/// The suite's check of what the root composes: at most one unproven change (health/suite 96-composed-base.sh; which
+/// parts are one change is [`osfact::brought_up`]'s to say, to the check and to the judge alike).
 const COMPOSED_BASE: &str = "kernel/composed-base";
 /// The suite's check for a kernel warning outside [health] known_warnings (health/suite 20-kernel.sh).
 const BOOT_WARNINGS: &str = "kernel/boot-warnings";
@@ -128,6 +130,9 @@ pub struct Read {
     mounts: String,
     /// the root's composition file, as osfact wrote it; empty where the root has none
     composition: String,
+    /// what each composed part needs, as osfact wrote it beside the composition; empty where the root has none
+    #[serde(default)]
+    needs: String,
     /// the phone's own verdict: its words, and whether it called itself healthy
     healthy: bool,
     verdict: String,
@@ -157,7 +162,7 @@ struct Declared {
     composition: String,
     /// the composition file's kernel line, as osfact's writer renders the declared tag
     kernel_line: String,
-    /// the part the image brings up
+    /// the part the image brings up: with what only it needs, one change
     brings_up: Option<String>,
 }
 
@@ -175,8 +180,8 @@ impl Declared {
         })
     }
 
-    /// Where the composition file read back from a root differs from the declaration.
-    fn differs(&self, read_back: &str) -> Vec<String> {
+    /// Where the composition file read back from a root differs from the declaration; `up`: what that root brings up.
+    fn differs(&self, read_back: &str, up: &BroughtUp) -> Vec<String> {
         if read_back.trim().is_empty() {
             return vec![format!(
                 "read back differs: the root says no composition (/{COMPOSITION_PATH})"
@@ -189,24 +194,18 @@ impl Declared {
                 self.kernel_line
             ));
         }
-        let up: Vec<&str> = read_back
-            .lines()
-            .filter_map(|l| l.strip_prefix("part ")?.strip_suffix(" unproven"))
-            .collect();
+        let tops: Vec<&str> = up.changes.iter().map(|c| c.part.as_str()).collect();
         let declared: Vec<&str> = self.brings_up.as_deref().into_iter().collect();
-        if up != declared {
-            let words = |parts: &[&str]| {
-                if parts.is_empty() {
-                    "none".to_string()
-                } else {
-                    parts.join(", ")
-                }
+        if tops != declared {
+            let not_known = if up.needs_known || up.changes.len() < 2 {
+                ""
+            } else {
+                " (what needs what is not recorded in this root: not known, each unproven part counts)"
             };
             differs.push(format!(
-                "read back differs: the root brings up {}, [images.{}] declares {}",
-                words(&up),
+                "read back differs: the root brings up {up}, [images.{}] declares {}{not_known}",
                 self.composition,
-                words(&declared)
+                self.brings_up.as_deref().unwrap_or("none")
             ));
         }
         differs
@@ -217,10 +216,18 @@ impl Declared {
 struct Bar<'a> {
     gaps: &'a Gaps,
     declared: &'a Declared,
-    /// the health checks the declaration of the part brought up names
-    part_checks: &'a [String],
-    /// N's name and baseline; none: the composition is the first N
-    against: Option<(&'a str, &'a BTreeSet<String>)>,
+    /// the health checks each declaration names, of the part brought up and of every part that comes with it
+    part_checks: &'a BTreeMap<String, Vec<String>>,
+    /// the proven N it is held to; none: the composition is the first N
+    against: Option<&'a Proven>,
+}
+
+/// The proven N a candidate is held to.
+struct Proven {
+    name: String,
+    baseline: BTreeSet<String>,
+    /// the parts every one of its kept starts says it holds; none: no start of it is counted, so not known
+    parts: Option<BTreeSet<String>>,
 }
 
 /// The judgement: what refuses the composition (none: it is accepted), and what is to be told either way.
@@ -284,24 +291,33 @@ fn judge_gaps(checks: &[Check], gaps: &Gaps, at: &str, refused: &mut Said, news:
     }
 }
 
-/// The checks of the part brought up: each there, and passing - a gap excuses none of them.
-fn judge_part(checks: &[Check], bar: &Bar, at: &str, refused: &mut Said) {
-    let Some(part) = &bar.declared.brings_up else {
+/// The part brought up and the parts that come with it, as a root says it.
+fn brought<'a>(top: &'a str, up: &'a BroughtUp) -> impl Iterator<Item = &'a str> {
+    let with = up.changes.iter().filter(move |c| c.part == top);
+    std::iter::once(top).chain(with.flat_map(|c| c.with.iter().map(String::as_str)))
+}
+
+/// The checks of the part brought up and of those that come with it: each there, and passing - a gap excuses none of
+/// them.
+fn judge_part(checks: &[Check], bar: &Bar, up: &BroughtUp, at: &str, refused: &mut Said) {
+    let Some(top) = &bar.declared.brings_up else {
         return;
     };
-    for id in bar.part_checks {
-        let named: Vec<&Check> = checks.iter().filter(|c| is_named(&c.key, id)).collect();
-        if named.is_empty() {
-            refused.add(format!("part {part}: its check {id} did not run"), at);
-        }
-        for c in named.iter().filter(|c| c.outcome != "pass") {
-            refused.add(
-                format!(
-                    "part {part}: its check {id} does not pass ({}: {})",
-                    c.outcome, c.detail
-                ),
-                at,
-            );
+    for part in brought(top, up) {
+        for id in bar.part_checks.get(part).into_iter().flatten() {
+            let named: Vec<&Check> = checks.iter().filter(|c| is_named(&c.key, id)).collect();
+            if named.is_empty() {
+                refused.add(format!("part {part}: its check {id} did not run"), at);
+            }
+            for c in named.iter().filter(|c| c.outcome != "pass") {
+                refused.add(
+                    format!(
+                        "part {part}: its check {id} does not pass ({}: {})",
+                        c.outcome, c.detail
+                    ),
+                    at,
+                );
+            }
         }
     }
 }
@@ -315,11 +331,32 @@ fn judge_read(read: &Read, checks: &[Check], bar: &Bar, refused: &mut Said, news
     if !read.healthy {
         refused.add(format!("the phone's own report: {}", read.verdict), at);
     }
-    for differs in bar.declared.differs(&read.composition) {
+    let mut up = brought_up::read(&read.composition, &read.needs);
+    if let Some(n) = bar.against {
+        let held = n.parts.iter().flatten().map(String::as_str).collect();
+        for part in up.held_to(&read.needs, &held) {
+            let why = match n.parts {
+                Some(_) => format!(
+                    "{part}: a proven part needs it now and {} did not hold it: it is new",
+                    n.name
+                ),
+                None => format!(
+                    "{part}: a proven part needs it, and no kept start of {} is counted: what it held is not known",
+                    n.name
+                ),
+            };
+            news.add(why, at);
+        }
+    }
+    for differs in bar.declared.differs(&read.composition, &up) {
         refused.add(differs, at);
     }
+    // what came with the part on top, or was in the base with no run of its own, is said, never just "one part"
+    if up.changes.iter().any(|c| !c.with.is_empty()) || !up.in_base.is_empty() {
+        news.add(format!("brought up: {up}"), at);
+    }
     judge_gaps(checks, bar.gaps, at, refused, news);
-    // never excused by a gap: the warnings and the one unproven part
+    // never excused by a gap: the warnings and at most one unproven change
     for key in [BOOT_WARNINGS, COMPOSED_BASE] {
         match checks.iter().find(|c| c.key == key) {
             Some(c) if c.outcome == "pass" => {}
@@ -327,12 +364,12 @@ fn judge_read(read: &Read, checks: &[Check], bar: &Bar, refused: &mut Said, news
             None => refused.add(format!("{key} (did not run)"), at),
         }
     }
-    if let Some((n, baseline)) = bar.against {
-        for worse in health::regressions(baseline, checks) {
-            refused.add(format!("worse than {n}: {worse}"), at);
+    if let Some(n) = bar.against {
+        for worse in health::regressions(&n.baseline, checks) {
+            refused.add(format!("worse than {}: {worse}", n.name), at);
         }
     }
-    judge_part(checks, bar, at, refused);
+    judge_part(checks, bar, &up, at, refused);
 }
 
 /// Too few starts, too short, or a new part nothing can prove.
@@ -351,10 +388,13 @@ fn judge_count(reads: &[Read], bar: &Bar) -> Vec<String> {
             "less time: the longest start was read at {longest} s; one is read at {HOUR_SECS} s or later"
         ));
     }
-    if let (Some(part), []) = (&bar.declared.brings_up, bar.part_checks) {
-        refused.push(format!(
-            "part {part}: it names no health check: nothing says it works (parts/{part}.toml: health = [..])"
-        ));
+    // the part on top says it works; what comes with it need not name a check of its own
+    if let Some(part) = &bar.declared.brings_up {
+        if bar.part_checks.get(part).is_none_or(Vec::is_empty) {
+            refused.push(format!(
+                "part {part}: it names no health check: nothing says it works (parts/{part}.toml: health = [..])"
+            ));
+        }
     }
     refused
 }
@@ -492,6 +532,7 @@ pub fn read(
         bail!("reading /proc/mounts on the phone failed");
     }
     let (_, composed) = phone.sh(&format!("cat /{COMPOSITION_PATH} 2>/dev/null; true\n"))?;
+    let (_, needs) = phone.sh(&format!("cat /{NEEDS_PATH} 2>/dev/null; true\n"))?;
     if !suite::of_boot(&ran.report, &boot) {
         bail!(
             "the report is not of the boot the phone is in ({boot}): it restarted under the read"
@@ -504,6 +545,7 @@ pub fn read(
         uptime_secs,
         mounts,
         composition: composed,
+        needs,
         healthy: ran.well,
         verdict: ran.verdict,
         report: ran.report,
@@ -596,6 +638,48 @@ fn baseline_of_n(device: &Device, n: &str) -> Result<BTreeSet<String>> {
         .collect())
 }
 
+/// The proven N as its baseline and its kept starts show it.
+fn proven(device: &Device, n: &str) -> Result<Proven> {
+    let baseline = baseline_of_n(device, n)?;
+    let (reads, _) = kept_reads(device, n)?;
+    // what every start holds: a later read, of a phone on another root, never widens it
+    let parts = reads
+        .iter()
+        .map(|r| {
+            brought_up::parts(&r.composition)
+                .map(|(name, _)| name.to_string())
+                .collect::<BTreeSet<String>>()
+        })
+        .reduce(|a, b| a.intersection(&b).cloned().collect());
+    Ok(Proven {
+        name: n.to_string(),
+        baseline,
+        parts,
+    })
+}
+
+/// The checks of the part brought up and of every part a start says comes with it, by part.
+fn checks_brought(
+    manifest_dir: &Path,
+    declared: &Declared,
+    reads: &[Read],
+) -> Result<BTreeMap<String, Vec<String>>> {
+    let Some(top) = &declared.brings_up else {
+        return Ok(BTreeMap::new());
+    };
+    let ups: Vec<BroughtUp> = reads
+        .iter()
+        .map(|r| brought_up::read(&r.composition, &r.needs))
+        .collect();
+    let parts: BTreeSet<&str> = std::iter::once(top.as_str())
+        .chain(ups.iter().flat_map(|up| brought(top, up)))
+        .collect();
+    parts
+        .into_iter()
+        .map(|part| Ok((part.to_string(), checks_of(manifest_dir, part)?)))
+        .collect()
+}
+
 /// The first N is judged once: with another composition proven, this one is its candidate.
 fn none_proven_but(device: &Device, composition: &str) -> Result<()> {
     let Ok(entries) = std::fs::read_dir(device.state_dir()) else {
@@ -623,26 +707,23 @@ pub fn judge(
 ) -> Result<Verdict> {
     let composition = named(composition)?;
     let declared = Declared::of(device, composition)?;
-    let part_checks = match &declared.brings_up {
-        Some(part) => checks_of(manifest_dir, part)?,
-        None => Vec::new(),
-    };
     let n = match against {
         Some(n) if n == composition => bail!("{n} cannot be judged against itself"),
-        Some(n) => Some((n, baseline_of_n(device, named(n)?)?)),
+        Some(n) => Some(proven(device, named(n)?)?),
         None => {
             none_proven_but(device, composition)?;
             None
         }
     };
     let (reads, other) = kept_reads(device, composition)?;
+    let part_checks = checks_brought(manifest_dir, &declared, &reads)?;
     let mut judged = verdict(
         &reads,
         &Bar {
             gaps: &device.health.gaps,
             declared: &declared,
             part_checks: &part_checks,
-            against: n.as_ref().map(|(name, b)| (*name, b)),
+            against: n.as_ref(),
         },
     );
     if other > 0 {

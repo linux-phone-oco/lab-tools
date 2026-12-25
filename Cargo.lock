@@ -871,6 +871,7 @@ version = "0.65.13"
 dependencies = [
  "argenv-resolve",
  "lpoco-tone",
+ "osfact 0.63.0",
  "serde",
  "serde_json",
 ]

@@ -12,6 +12,7 @@ pub mod android_bootimg;
 pub mod apk;
 pub mod avb;
 pub mod boot;
+pub mod brought_up;
 pub mod clock_floor;
 pub mod compose;
 pub mod composition;

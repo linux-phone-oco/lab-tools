@@ -21,6 +21,22 @@ program 127.
 ssh root@PHONE lpoco-health verdict
 ```
 
+## Asking what a root brings up: `lpoco-health brought-up`
+
+The suite's composed-base check asks it: which unproven parts of the root are one change (a part with what only it
+needs), by the rule of `osfact::brought_up` on the two files osfact writes into a root (../osfact/README.md). It
+prints one line, the changes by their top parts: `modem (with qcom/modem-userland)`, `none`, after it any unproven
+part that a proven part already needs. It says "not known" where the root does not say what its parts need.
+
+| exit | says |
+|---|---|
+| 0 | one change at most |
+| 3 | more than one change |
+| 2 | cannot tell: the composition file cannot be read |
+
+Any other code is not an answer (1 from an lpoco-health without `brought-up`): the check then counts each unproven
+part.
+
 ## What a report's clock rests on
 
 Every line of a report says what its `at` (and the run's name, a date too) rests on:

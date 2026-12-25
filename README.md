@@ -113,7 +113,9 @@ is in and keeps what it showed (report, verdict, uptime, mounts, the root's comp
 NAME` judges the kept starts of the first N, `judge candidate NAME --against N` those of N+1. Accepted: 3
 starts from memory, one read after an hour, the phone's own report healthy with 0 fail, no failure outside a
 gap that names its item, no new kernel warning, the composition file as `[images.NAME]` declares it
-(`kernel_tag`, `unproven_part`), the new part's `health` checks passing, and no check of N's baseline worse;
+(`kernel_tag`, `unproven_part`: one change at most; the parts only it needs come with it, and are named with it,
+`modem (with qcom/modem-userland)`; a part a proven part needs counts as in the base only where N's kept starts
+hold it), the `health` checks of the new part and of what comes with it passing, and no check of N's baseline worse;
 then NAME's baseline is written. Each refusal is a `refused:` line, exit 1. `--from-image IMAGE` reads a start
 of another image of the same `root_sha256` (the one that holds a boot lease for the hour); `judge discard
 NAME` sets NAME's reads aside. Not measured: that a restart was cold.
@@ -352,7 +354,9 @@ is proven against mkbootimg by test (`bringup/tests/pack_v0.rs`; where android-t
 An image that brings one root part up says so: `[images.NAME] unproven_part = "ufs"` (a part name as osfact reads
 it, `qcom/modem-userland` too; anything else is refused when the manifest is read). Its root is the device's proven
 `[[composition]]` plus that part with no run yet (decision 2026-12-01-bringup-on-the-composed-base, point 1); the key
-goes when a run proves the part and it enters `[[composition]]` with that run. Asked through the library
+goes when a run proves the part and it enters `[[composition]]` with that run. A part it needs that no other part of the
+root needs comes with it, unproven too, and is one change with it: the key names the part on top (the rule:
+`osfact/src/brought_up.rs`). Asked through the library
 (`Manifest::parse(..)`, `images.named[NAME].unproven_part`) or in a procedure (`dev("images.NAME.unproven_part")`, which ends the run on an image that names none);
 no lpoco program acts on it yet, and that the part is absent from `[[composition]]` is not checked here (osfact alone
 reads that table). Proof: `manifest/tests/image_unproven_part.rs`.

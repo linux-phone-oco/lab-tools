@@ -70,6 +70,8 @@ struct Start {
     report: String,
     verdict: &'static str,
     composition: String,
+    /// The needs file beside the composition; empty: a root that has none.
+    needs: String,
 }
 
 fn start(boot: &'static str, uptime: u64) -> Start {
@@ -80,6 +82,7 @@ fn start(boot: &'static str, uptime: u64) -> Start {
         report: REPORT.to_string(),
         verdict: HEALTHY,
         composition: composition(&["ufs"]),
+        needs: String::new(),
     }
 }
 
@@ -289,6 +292,7 @@ impl Lab {
         put("proc/uptime", &format!("{}.17 100.00\n", s.uptime));
         put("proc/sys/kernel/random/boot_id", &format!("{}\n", s.boot));
         put("usr/share/osfact/composition", &s.composition);
+        put("usr/share/osfact/composition-needs", &s.needs);
         let report: String = s
             .report
             .lines()
@@ -552,6 +556,199 @@ fn the_new_parts_own_checks_must_pass_and_must_be_named() {
     assert!(!said.contains("camera-front/image-sensor"), "{said}");
     std::fs::write(lab.0.join("lab/parts/ufs.toml"), ufs("[]")).unwrap();
     assert_refused(lab.candidate(), "part ufs: it names no health check");
+}
+
+/// The two files of a root that holds N's parts (ufs proven since) and brings up `brought`, each with the parts it
+/// needs, by osfact's writers.
+fn needing(brought: &[(&str, &[&str])]) -> (String, String) {
+    needing_of(&[], brought)
+}
+
+/// As [`needing`], where proven parts need something too: `of_proven` says what, by their name.
+fn needing_of(of_proven: &[(&str, &[&str])], brought: &[(&str, &[&str])]) -> (String, String) {
+    let proven: Vec<(&str, &str)> = PROVEN
+        .iter()
+        .copied()
+        .chain([("ufs", "61")])
+        .filter(|(n, _)| !brought.iter().any(|(b, _)| b == n))
+        .collect();
+    let parts: Vec<(String, Option<String>)> = proven
+        .iter()
+        .map(|(n, r)| (n.to_string(), Some(r.to_string())))
+        .chain(brought.iter().map(|(n, _)| (n.to_string(), None)))
+        .collect();
+    let needs: Vec<(&str, Vec<String>)> = proven
+        .iter()
+        .map(|(n, _)| {
+            let needs = of_proven.iter().find(|(p, _)| p == n);
+            (*n, needs.map_or(&[][..], |(_, needs)| needs))
+        })
+        .chain(brought.iter().copied())
+        .map(|(n, needs)| (n, needs.iter().map(|s| s.to_string()).collect()))
+        .collect();
+    (
+        osfact::pack::composition_text(TAG, &parts).unwrap(),
+        osfact::brought_up::needs_text(needs.iter().map(|(n, needs)| (*n, needs.as_slice()))),
+    )
+}
+
+/// The candidate brings up walleye's modem part, which needs the commons' qcom/modem-userland (walleye's
+/// parts/modem.toml). Its health check is one of the captured report's, so that it can pass here.
+fn modem_candidate(name: &str, root: (String, String)) -> Lab {
+    let lab = Lab::with_n(name);
+    std::fs::write(
+        lab.0.join("lab/parts/modem.toml"),
+        "for = \"the Pixel 2's modem\"\nneeds = [\"qcom/modem-userland\"]\nhealth = [\"ufs-sustained-read\"]\n",
+    )
+    .unwrap();
+    lab.with_image("proven-5", |i| i.unproven = "modem");
+    let mut starts = enough();
+    each(&mut starts, |s| {
+        (s.composition, s.needs) = root.clone();
+    });
+    lab.starts("proven-5", &starts);
+    lab
+}
+
+const USERLAND: (&str, &[&str]) = ("qcom/modem-userland", &[]);
+const MODEM: (&str, &[&str]) = ("modem", &["qcom/modem-userland"]);
+
+#[test]
+fn a_part_and_what_only_it_needs_is_judged_as_one_change_and_the_acceptance_names_both() {
+    let lab = modem_candidate("one-change", needing(&[USERLAND, MODEM]));
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("brought up: modem (with qcom/modem-userland)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_second_change_beside_it_is_refused_naming_what_came_with_each() {
+    let lab = modem_candidate("two-changes", needing(&[USERLAND, MODEM, ("nfc", &[])]));
+    assert_refused(
+        lab.candidate(),
+        "read back differs: the root brings up modem (with qcom/modem-userland), nfc, [images.proven-5] declares modem",
+    );
+}
+
+/// A proven part gained a need after its run: N did not hold that part, so it is a change, whatever needs it now.
+#[test]
+fn a_need_a_proven_part_gained_that_n_did_not_hold_is_a_change_of_its_own() {
+    let root = needing_of(&[("core", &["newfw"])], &[USERLAND, MODEM, ("newfw", &[])]);
+    let lab = modem_candidate("gained-need", root);
+    assert_refused(
+        lab.candidate(),
+        "read back differs: the root brings up modem (with qcom/modem-userland), newfw, [images.proven-5] declares modem",
+    );
+}
+
+/// N's starts hold ufs with no run; a part proven since needs it.
+#[test]
+fn a_part_n_held_that_a_proven_part_needs_is_in_the_base() {
+    let root = needing_of(&[("core", &["ufs"])], &[USERLAND, MODEM, ("ufs", &[])]);
+    let lab = modem_candidate("held-need", root);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("[in the base already, needed by a proven part: ufs]"),
+        "{said}"
+    );
+}
+
+/// A read of N taken later, with the candidate on the phone, says nothing of what N held.
+#[test]
+fn a_later_read_of_n_does_not_widen_what_n_held() {
+    let root = needing_of(&[("core", &["newfw"])], &[USERLAND, MODEM, ("newfw", &[])]);
+    let lab = modem_candidate("widened", root.clone());
+    let mut stray = start("boot-9", 200);
+    (stray.composition, stray.needs) = root;
+    lab.read(&["proven-4"], &stray);
+    assert_refused(
+        lab.candidate(),
+        "read back differs: the root brings up modem (with qcom/modem-userland), newfw, [images.proven-5] declares modem",
+    );
+}
+
+#[test]
+fn an_n_with_no_counted_start_leaves_what_it_held_not_known() {
+    let root = needing_of(&[("core", &["ufs"])], &[USERLAND, MODEM, ("ufs", &[])]);
+    let lab = modem_candidate("n-unread", root);
+    let of_n = lab
+        .0
+        .join("home/.local/state/devlab/google-walleye/starts/proven-4");
+    std::fs::remove_dir_all(&of_n).unwrap();
+    std::fs::create_dir(&of_n).unwrap();
+    let run = lab.candidate();
+    assert_refused(
+        run.clone(),
+        "read back differs: the root brings up modem (with qcom/modem-userland), ufs, [images.proven-5] declares modem",
+    );
+    assert!(
+        run.1.contains(
+            "ufs: a proven part needs it, and no kept start of proven-4 is counted: what it held is not known"
+        ),
+        "{}",
+        run.1
+    );
+}
+
+#[test]
+fn a_gained_need_with_a_need_of_its_own_can_be_the_one_change_brought_up() {
+    let lab = Lab::with_n("gained-chain");
+    std::fs::write(
+        lab.0.join("lab/parts/newfw.toml"),
+        "for = \"what core needs since its run\"\nneeds = [\"newlib\"]\nhealth = [\"ufs-sustained-read\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        lab.0.join("lab/parts/newlib.toml"),
+        "for = \"what only that needs\"\n",
+    )
+    .unwrap();
+    lab.with_image("proven-5", |i| i.unproven = "newfw");
+    let root = needing_of(
+        &[("core", &["newfw"])],
+        &[("newlib", &[]), ("newfw", &["newlib"])],
+    );
+    let mut starts = enough();
+    each(&mut starts, |s| {
+        (s.composition, s.needs) = root.clone();
+    });
+    lab.starts("proven-5", &starts);
+    let (code, said) = lab.candidate();
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("brought up: newfw (with newlib)"), "{said}");
+}
+
+#[test]
+fn a_part_that_comes_with_the_one_on_top_passes_its_own_checks_too() {
+    let extra: (&str, &[&str]) = ("modem-extra", &[]);
+    let modem: (&str, &[&str]) = ("modem", &["qcom/modem-userland", "modem-extra"]);
+    let lab = modem_candidate("with-checks", needing(&[USERLAND, extra, modem]));
+    std::fs::write(
+        lab.0.join("lab/parts/modem-extra.toml"),
+        "for = \"what only the modem part needs\"\nhealth = [\"extra-works\"]\n",
+    )
+    .unwrap();
+    assert_refused(
+        lab.candidate(),
+        "part modem-extra: its check extra-works did not run",
+    );
+}
+
+/// A root packed before osfact wrote what each part needs.
+#[test]
+fn a_root_without_the_needs_record_is_refused_as_before_saying_not_known() {
+    let (composition, _) = needing(&[USERLAND, MODEM]);
+    let lab = modem_candidate("no-record", (composition, String::new()));
+    let run = lab.candidate();
+    assert_refused(
+        run.clone(),
+        "read back differs: the root brings up qcom/modem-userland, modem, [images.proven-5] declares modem",
+    );
+    assert!(run.1.contains("not known"), "{}", run.1);
 }
 
 #[test]

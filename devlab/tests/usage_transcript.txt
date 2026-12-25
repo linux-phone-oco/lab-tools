@@ -434,7 +434,7 @@ Whether a composition is proven, no worse than N: what each start showed is read
 Actions:
   read       Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
   first      Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
-  candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+  candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven change, its parts' own checks passing; accepted, its baseline is written; exit 1 naming each refusal
   accepted   What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since
   compare    Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
   word       Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
@@ -455,7 +455,7 @@ Whether a composition is proven, no worse than N: what each start showed is read
 Actions:
   read       Run the suite on the phone now and keep what this start shows (report, verdict, uptime, mounts) for COMPOSITION
   first      Judge COMPOSITION's kept starts as the first N: 3 starts from memory, one read after an hour, healthy with 0 fail, known gaps each naming its item; accepted, its baseline is written; exit 1 naming each refusal
-  candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+  candidate  Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven change, its parts' own checks passing; accepted, its baseline is written; exit 1 naming each refusal
   accepted   What was accepted as COMPOSITION, one JSON object (composition, kind, sha256, root_sha256, against, within, report); exit 1 where nothing was, or its image was built anew since
   compare    Hold the report AFTER to BEFORE: one JSON object of the checks that passed before and are gone, not measured or failing after, or say otherwise where --same names them, and of those expected; exit 1 where one is not expected
   word       Judge a boot image that enters no root: started from memory 3 times, each must leave fastboot and be back in it within SECONDS (nothing is written; refused while the current slot is not marked successful); accepted, its sum is kept
@@ -663,7 +663,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
 
-Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven change, its parts' own checks passing; accepted, its baseline is written; exit 1 naming each refusal
 
 Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
@@ -679,7 +679,7 @@ exit 0
 --- stdout
 Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
 
-Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven change, its parts' own checks passing; accepted, its baseline is written; exit 1 naming each refusal
 
 Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
@@ -2179,7 +2179,7 @@ lpoco-lab: the argument COMPOSITION is needed
 
 Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
 
-Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven change, its parts' own checks passing; accepted, its baseline is written; exit 1 naming each refusal
 
 Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
@@ -2198,7 +2198,7 @@ lpoco-lab: --against N is needed: the proven composition it is held to
 
 Usage: lpoco-lab judge candidate [OPTIONS] COMPOSITION
 
-Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven part, its own checks passing; accepted, its baseline is written; exit 1 naming each refusal
+Judge COMPOSITION's kept starts as N+1: as `judge first`, and no check of N's baseline worse, at most one unproven change, its parts' own checks passing; accepted, its baseline is written; exit 1 naming each refusal
 
 Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).

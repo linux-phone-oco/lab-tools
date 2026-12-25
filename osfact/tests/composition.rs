@@ -12,6 +12,7 @@
 
 mod common;
 
+use osfact::brought_up;
 use osfact::pack::{self, ImageRequest};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -149,6 +150,76 @@ fn the_composed_base_check_passes_with_one_unproven_part_and_fails_with_two() {
         said.starts_with("fail composed-base kernel") && said.contains("more than one unproven"),
         "{said}"
     );
+}
+
+/// The pack's two files of an image of a proven `core`, a `modem` that needs its `userland`, and an `nfc` alone.
+fn packed(dir: &Path, with: &[&str]) -> (String, String) {
+    let device = device_with(
+        dir,
+        &[
+            ("core", Some("run-3")),
+            ("userland", None),
+            ("modem", None),
+            ("nfc", None),
+        ],
+    );
+    let modem = dir.join("parts/modem.toml");
+    let text = fs::read_to_string(&modem).expect("part");
+    fs::write(&modem, format!("{text}needs = [\"userland\"]\n")).expect("part");
+    let mut image = composed(&device, with);
+    pack::add_composition(&mut image, Some(TAG)).expect("added");
+    let file = |path: &str| {
+        image
+            .profile
+            .file
+            .iter()
+            .find(|f| f.path == path)
+            .unwrap_or_else(|| panic!("the pack writes {path}"))
+            .content
+            .clone()
+    };
+    (file(pack::COMPOSITION_PATH), file(brought_up::NEEDS_PATH))
+}
+
+/// Docs item composed-base-counts-a-part-once: the record of what each part needs stands beside the composition, whose
+/// own lines stay as they are, and from the two a part and what only it needs are one change.
+#[test]
+fn the_pack_writes_what_each_part_needs_and_a_part_with_its_own_needs_is_one_change() {
+    let (composition, needs) = packed(&scratch("composition-needs"), &["modem"]);
+    assert_eq!(
+        composition,
+        format!("kernel {TAG}\npart core run-3\npart userland unproven\npart modem unproven\n")
+    );
+    assert_eq!(needs, "core\nuserland\nmodem userland\n");
+    let up = brought_up::read(&composition, &needs);
+    assert_eq!(up.to_string(), "modem (with userland)");
+    assert!(up.needs_known);
+    assert_eq!(up.changes.len(), 1);
+
+    let (composition, needs) = packed(&scratch("composition-needs-two"), &["modem", "nfc"]);
+    let up = brought_up::read(&composition, &needs);
+    // the changes stand in the composed order of the parts on top: needs first, then name
+    assert_eq!(up.to_string(), "nfc, modem (with userland)");
+    assert_eq!(up.changes.len(), 2);
+}
+
+/// Never a guess: a record that is not there, or says nothing of one of the parts, leaves every unproven part counted.
+#[test]
+fn needs_that_are_not_recorded_for_every_part_are_not_known() {
+    let (composition, needs) = packed(&scratch("composition-needs-unknown"), &["modem"]);
+    for record in ["", &needs.replace("core\n", "")] {
+        let up = brought_up::read(&composition, record);
+        assert!(!up.needs_known, "{record:?}");
+        assert_eq!(up.to_string(), "userland, modem", "{record:?}");
+    }
+}
+
+/// A loop composing refuses has no part on top: from a record that holds one anyway, each part of it is counted.
+#[test]
+fn parts_that_need_each_other_are_each_counted() {
+    let composition = format!("kernel {TAG}\npart a unproven\npart b unproven\n");
+    let up = brought_up::read(&composition, "a b\nb a\n");
+    assert_eq!(up.to_string(), "a, b");
 }
 
 #[test]

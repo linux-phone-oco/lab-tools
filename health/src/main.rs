@@ -15,6 +15,8 @@
 //!   lpoco-health           run every check now; exit 1 when unhealthy
 //!   lpoco-health latest    print the latest report
 //!   lpoco-health verdict   exit by the verdict of this start's latest report (src/latest.rs)
+//!   lpoco-health brought-up   which unproven parts of the root are one change (osfact::brought_up), asked by the
+//!                           composed-base check
 //!   lpoco-health tone make|find ...   a test tone made, and found in a recording (src/tone.rs) -
 //!                           what a check computes, it asks of this one binary, not of awk
 //!   lpoco-health data plan|spent ...   the month's mobile data: what a check may spend, what it spent (src/data.rs)
@@ -460,6 +462,33 @@ fn now_utc() -> String {
     stamps(secs).1
 }
 
+/// `lpoco-health brought-up`: what the root brings up, said in one line; the exit is the answer.
+fn brought_up(places: &Places) -> i32 {
+    let composition = places.root.join(osfact::pack::COMPOSITION_PATH);
+    let composition = match std::fs::read_to_string(&composition) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("lpoco-health: {}: {e}", composition.display());
+            return 2;
+        }
+    };
+    // a root without the needs file says nothing of what its parts need: not known, and each counts
+    let needs = std::fs::read_to_string(places.root.join(osfact::brought_up::NEEDS_PATH))
+        .unwrap_or_default();
+    let up = osfact::brought_up::read(&composition, &needs);
+    let not_known = if up.needs_known || up.changes.len() < 2 {
+        ""
+    } else {
+        ", what needs what not known (this root does not say)"
+    };
+    println!("{up}{not_known}");
+    if up.changes.len() > 1 {
+        3
+    } else {
+        0
+    }
+}
+
 /// `lpoco-health list`: the tests with their state, the switches, the conditions.
 fn list(places: &Places) {
     let sw = switches::load(&places.switches);
@@ -524,6 +553,7 @@ fn main() {
                 std::process::exit(2);
             }
         },
+        Some(cli::Command::BroughtUp) => std::process::exit(brought_up(&places)),
         Some(cli::Command::List) => return list(&places),
         Some(cli::Command::Conditions) => return print!("{}", conditions(&places)),
         Some(cmd @ (cli::Command::Off | cli::Command::On)) => {
