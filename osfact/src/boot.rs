@@ -57,6 +57,11 @@ pub struct Boot {
     /// hand over (osfact reads it only)
     #[serde(default)]
     pub hand_over: bool,
+    /// Where the bring-up image sends the phone when a start gives up: `restart`, as when not declared, or
+    /// `bootloader` by that word, so a default boot that failed is not started again in a circle (osfact reads it only)
+    pub fall_back: Option<FallBack>,
+    /// `[boot.root]`: the root of ours a default boot enters by itself (osfact reads it only)
+    pub root: Option<Root>,
     /// Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)
     pub device_wait: Option<u32>,
     /// Seconds the phone takes to come back to its known-good system after a try
@@ -68,6 +73,37 @@ pub struct Boot {
 
 fn default_format() -> String {
     AndroidBootimg::NAME.to_string()
+}
+
+/// `[boot] fall_back`: the restart a start that gives up makes.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FallBack {
+    /// a plain restart: the bootloader starts what it starts
+    Restart,
+    /// reboot(2) RESTART2 with the word `bootloader`: the phone stops in its bootloader
+    Bootloader,
+}
+
+/// `[boot.root]`: with its gadget and network up, the bring-up init looks for a root of ours on the partition
+/// (lpoco-root-finder), mounts it without writing to it under a tmpfs overlay and hands over; where it does not, it
+/// gives the word `bootloader`. Only with `fall_back = "bootloader"` and `[boot.gadget] shell = false`. Every key is
+/// required.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Root {
+    /// the name of the partition in its table (GPT), as `[install.partition_write]` says it
+    pub partlabel: String,
+    /// the ext volume label a whole root of ours has, 1 to 16 bytes
+    pub ext4_label: String,
+    /// the folder of the image where the root is mounted and entered, as `[install.root]`'s; a petter's `--root`
+    pub path: String,
+    /// the root's PID 1, by its absolute path in the root
+    pub command: String,
+    /// seconds the finder serves its line on the port and takes the word there
+    pub listen_wait: u32,
+    /// the TCP port it does so on
+    pub port: u16,
 }
 
 /// `[boot.to_bootloader]`: the helper (an `[images.NAME]` with a sha256) the lab pushes to the phone at `to`, and `run`,
@@ -156,6 +192,11 @@ pub struct BootGadget {
     /// a second configuration, RNDIS + ACM, for Windows hosts
     #[serde(default = "yes")]
     pub rndis: bool,
+    /// the bring-up init's two root shells, telnet on port 23 and `sh` on the serial gadget, both without a password:
+    /// started when not declared. With `false` neither is, the port refuses and nothing reads the serial port; only
+    /// with `console = "acm"`. `[boot.root]` asks for `false` (osfact reads it only)
+    #[serde(default = "yes")]
+    pub shell: bool,
     /// a read-only mass-storage LUN the host can read: the init keeps the phone's kernel log and uptime written into it (a log window when the phone has no network yet)
     #[serde(default)]
     pub window: bool,

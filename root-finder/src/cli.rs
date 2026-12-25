@@ -77,6 +77,14 @@ contract! {
         ..Input::EMPTY
     };
 
+    FOR_ENTRY: bool = Input {
+        key: "for_entry",
+        ty: Type::Bool,
+        arg: Some(Arg::long("for-entry")),
+        summary: "The caller enters the root on exit 0 alone: needs --port and --word, takes no --restart.",
+        ..Input::EMPTY
+    };
+
     HELP: bool = Input {
         key: "help",
         ty: Type::Bool,
@@ -133,6 +141,13 @@ impl Line {
             (Some(_), None) => return Err("--restart needs --word".into()),
             (None, _) => None,
         };
+        // a caller that enters a root is told no by the word over the port, and passes this flag so that a finder
+        // whose 0 the word does not take away refuses its line
+        if Contract::FOR_ENTRY.get_from(r).unwrap_or(false)
+            && (serve.is_none() || word.is_none() || restart.is_some())
+        {
+            return Err("--for-entry takes --port and --word, and no --restart".into());
+        }
         Ok(Line {
             partition,
             label,
@@ -148,7 +163,7 @@ impl Line {
 
 pub fn usage() -> String {
     let mut out = String::from(
-        "Usage: lpoco-root-finder --partition PARTNAME --label LABEL [--port PORT --listen-for SECONDS] [--restart PROGRAM --word WORD]\n\nSay whether the one partition of that name holds a whole root of ours; it reads only. Exit: 0 root, 1 no root of ours,\n2 could not read, 3 ours and written to, 4 the restart program came back, 64 a wrong line or this help.\n--restart restarts whatever was found, a root too.\n\nArguments:\n",
+        "Usage: lpoco-root-finder --partition PARTNAME --label LABEL [--for-entry] [--port PORT --listen-for SECONDS] [--restart PROGRAM --word WORD]\n\nSay whether the one partition of that name holds a whole root of ours; it reads only. Exit: 0 root, 1 no root of ours,\n2 could not read, 3 ours and written to, 4 the restart program came back, 5 the word came over the port (whatever was found: enter no root), 6 the port\nfor the word could not be taken (enter no root), 64 a wrong line or this help.\n--restart restarts whatever was found, a root too.\n\nArguments:\n",
     );
     for r in &Contract::records() {
         let sig = r.usage();

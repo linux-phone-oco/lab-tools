@@ -17,17 +17,39 @@ pub fn on_the_logs(text: &str) {
     let _ = writeln!(std::io::stdout(), "{text}");
 }
 
-/// Served until the time is up or one answers with the word. A port that cannot be taken is said and passed over:
+/// The exit status that says one answered with the word, whatever was found: it is not a verdict, and an init that
+/// enters a root does not enter it on this one.
+pub const THE_WORD_CAME: i32 = 5;
+
+/// The exit status that says the port the word was to be taken on could not be had: nobody could have said it, so an
+/// init that enters a root does not enter it on this one either. Not a verdict.
+pub const THE_WORD_UNHEARD: i32 = 6;
+
+/// Whether the port's wait ended by the word, or by its time, or there was no port to take a word on.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Heard {
+    TheWord,
+    Nothing,
+    NoPort,
+}
+
+/// Served until the time is up or one answers with the word. A port that cannot be taken is said and not waited on:
 /// the restart must still come.
-pub fn on_the_cable(line: &Line, text: &str) {
+pub fn on_the_cable(line: &Line, text: &str) -> Heard {
     let Some((port, for_s)) = line.serve else {
-        return;
+        return Heard::Nothing;
     };
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .and_then(|l| l.set_nonblocking(true).map(|()| l));
     let listener = match listener {
         Ok(listener) => listener,
-        Err(e) => return kernel_log(&format!("lpoco-root-finder: port {port} not served: {e}")),
+        Err(e) => {
+            kernel_log(&format!("lpoco-root-finder: port {port} not served: {e}"));
+            return match line.word {
+                Some(_) => Heard::NoPort,
+                None => Heard::Nothing,
+            };
+        }
     };
     let until = Instant::now() + Duration::from_secs(for_s);
     while Instant::now() < until {
@@ -35,12 +57,14 @@ pub fn on_the_cable(line: &Line, text: &str) {
             Ok((stream, _)) => {
                 let by = until.min(Instant::now() + Duration::from_secs(CONNECTION_S));
                 if said_the_word(stream, text, line.word.as_deref(), by) {
-                    return kernel_log("lpoco-root-finder: the word came over the cable");
+                    kernel_log("lpoco-root-finder: the word came over the cable");
+                    return Heard::TheWord;
                 }
             }
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     }
+    Heard::Nothing
 }
 
 fn said_the_word(mut stream: TcpStream, text: &str, word: Option<&str>, by: Instant) -> bool {

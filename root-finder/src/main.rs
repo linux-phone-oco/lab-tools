@@ -21,11 +21,15 @@ fn main() {
         sectors: written(line.sys.as_ref()),
     };
     say::on_the_logs(&report.line());
-    say::on_the_cable(&line, &report.line());
+    let heard = say::on_the_cable(&line, &report.line());
     if let Some((program, word)) = &line.restart {
         say::restart(program, word);
     }
-    std::process::exit(report.verdict.exit_code());
+    std::process::exit(match heard {
+        say::Heard::TheWord => say::THE_WORD_CAME,
+        say::Heard::NoPort => say::THE_WORD_UNHEARD,
+        say::Heard::Nothing => report.verdict.exit_code(),
+    });
 }
 
 /// A wrong line ends 64: argenv's own end is 1, which here says "no root of ours".

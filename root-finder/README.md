@@ -29,15 +29,23 @@ block 0 first.
 Before it reads, the node has to be a block device with the number sysfs lists under its name, and is set read-only;
 where either fails, the answer is `unread`.
 
-Exit status: 0 `root`, 1 `no-root`, 2 `unread`, 3 `unclean`; 4 the restart did not happen; 64 a wrong line, and
-`--help`. `--wait` and `--listen-for` are at most 3600 s.
+Exit status: 0 `root`, 1 `no-root`, 2 `unread`, 3 `unclean`; 4 the restart did not happen; 5 the word came over the
+port, whatever was found; 6 `--port` and `--word` were given and the port could not be taken, so nobody could have
+said the word, whatever was found; 64 a wrong line, and `--help`. `--wait` and `--listen-for` are at most 3600 s.
 
 ## For an init that runs it
 
 - `--restart` restarts whatever was found, a root of ours too: an init that goes on into the root by itself does not
   pass it.
-- The exit status is the verdict and cannot say that the word came over the port (the lab machine's "stay"): an init
-  that needs that asks for it another way.
+- Without `--restart`, the word over the port (the lab machine's "stay") is exit 5, not the verdict, and a port that
+  cannot be taken for it (held by another program) is exit 6: an init enters a root on 0 alone, and goes to the
+  bootloader on every other status.
+- Such an init passes `--for-entry`, with `--port` and `--word` and without `--restart`. Release 0.1.0 does not know
+  the flag and ends 64; without the flag it ends by its verdict after the word, 0 for a good root.
+- Before it mounts the node an init sets it read-only itself and reads that back (`blockdev --setro`, `--getro`), and
+  only then mounts `ro,noload`: `ro,noload` alone can still write, since ext4 cleans up orphan inodes on a read-only
+  mount unless the block device itself is read-only (measured by lab-tools), and a `--setro` after the mount is too
+  late. That this program set the node read-only is not leant on (`bringup/README.md`, "Entering the root of ours").
 - A read that hangs in the kernel is not ended by this program: it answers `unread` after its wait, and only the
   unpetted watchdog ends what stays stuck.
 - With `--port` and `--word` an answer of the word on the port ends the wait; the port says nothing but the line and

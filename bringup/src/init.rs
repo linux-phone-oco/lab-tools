@@ -2,9 +2,10 @@
 //! `[boot.gadget]` (serial, product, label, whether RNDIS is offered), its `[[boot.start]]` programs and the
 //! gadget address. Replaces the init files each phone's lab kept for itself (walleye carried about twenty variants).
 
-use crate::boot::Start;
+use crate::boot::Boot;
 use crate::handover;
 use crate::initramfs::{rewrite_net, DEFAULT_NET};
+use crate::root::Root;
 use crate::start;
 use lpoco_manifest::{BootGadget, Console};
 
@@ -76,25 +77,70 @@ else
 fi
 ";
 
+/// The telnet shell, at init.sh's place after the DHCP server.
+const TELNET: &str = "telnetd -l /bin/sh -b 172.16.42.1
+say \"telnetd on 172.16.42.1:23\"
+
+";
+
+/// What stands there with `[boot.gadget] shell = false`: the self-test is told to hold the port to refusing.
+const NO_TELNET: &str = "# [boot.gadget] shell = false: no telnet and no shell on the serial port
+export SELFTEST_TELNET=SELFTEST-telnet-refuses
+
+";
+
 /// A shell on the kernel's ACM console for as long as the phone runs (the FunctionFS helper bridges its own).
 const SHELL_ACM: &str = "if [ -c /dev/ttyGS0 ]; then
     ( while :; do setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &
 fi
 ";
 
-/// The init text for this gadget at 172.16.`net`.1, starting the `[[boot.start]]` programs and, with `hand_over`,
-/// handing over to a root when its shell asks (handover.rs). The address is rewritten in the template first, the
-/// device's own words after, so a serial that looks like an address comes out as written.
-pub fn make(g: &BootGadget, start: &[Start], hand_over: bool, net: u8) -> Result<String, String> {
+/// How long init.sh waits for the USB controller, and then for usb0.
+pub(crate) const UDC_WAIT_S: u32 = 60;
+pub(crate) const USB0_WAIT_S: u32 = 20;
+
+/// With `[boot.root]`, init.sh's first write once /proc is there: a panic restarts after 10 s also where the command
+/// line says no `panic=`, with no watchdog held by anyone.
+const PANIC_RESTARTS: &str = "echo 10 > /proc/sys/kernel/panic\n";
+
+/// The self-test is asked for on the command line.
+const SELFTEST_ASKED: &str = "grep -q 'bringup.selftest=1' /proc/cmdline && SELFTEST=1\n";
+
+/// The init text for this gadget at 172.16.`net`.1, as the device's `[boot]` says: it starts the `[[boot.start]]`
+/// programs; with `hand_over` it hands over to a root when its shell asks, and with `[boot.root]` to the root it finds
+/// by itself (handover.rs, root.rs); where it gives up itself, it sends the phone as `fall_back` says, plainly where
+/// none is declared. The address is rewritten in the template first, the device's own words after, so a serial that
+/// looks like an address comes out as written.
+pub fn make(g: &BootGadget, boot: &Boot, net: u8) -> Result<String, String> {
+    let root = boot
+        .root
+        .as_ref()
+        .map(|r| Root::of(r, g.shell, boot.fall_back, boot.hand_over, &boot.start))
+        .transpose()?;
+    let ffs = g.console == Console::Ffs;
+    if ffs && !g.shell {
+        return Err("[boot.gadget] shell = false with console = \"ffs\": the ffs-acm helper is itself the shell on the serial gadget, and it is what binds the gadget - say console = \"acm\"".into());
+    }
+    // a root is entered by a phone that has nobody beside it: a panic restarts it, and the self-test, which ends in
+    // poweroff, is not taken from the command line
+    let (panic, selftest) = match root {
+        Some(_) => (PANIC_RESTARTS, ""),
+        None => ("", SELFTEST_ASKED),
+    };
+    let template = TEMPLATE
+        .replace("@TELNET@\n", if g.shell { TELNET } else { NO_TELNET })
+        .replace("@PANIC@\n", panic)
+        .replace("@SELFTEST@\n", selftest)
+        .replace("@UDCWAIT@", &UDC_WAIT_S.to_string())
+        .replace("@USB0WAIT@", &USB0_WAIT_S.to_string());
     let template = if net == DEFAULT_NET {
-        TEMPLATE.to_string()
+        template
     } else {
-        let bytes = rewrite_net(TEMPLATE.as_bytes().to_vec(), net, "init")?;
+        let bytes = rewrite_net(template.into_bytes(), net, "init")?;
         String::from_utf8(bytes).map_err(|e| e.to_string())?
     };
-    let ffs = g.console == Console::Ffs;
-    let handover = handover::texts(hand_over);
-    let shell = if ffs {
+    let handover = handover::texts(boot.hand_over, root.as_ref())?;
+    let shell = if ffs || !g.shell {
         String::new()
     } else {
         SHELL_ACM.replace("\nfi\n", &format!("\n{}fi\n", handover.shell_loop))
@@ -108,7 +154,6 @@ pub fn make(g: &BootGadget, start: &[Start], hand_over: bool, net: u8) -> Result
         .replace("@HANDOVER@\n", &handover.setup)
         .replace("@BIND@\n", if ffs { BIND_FFS } else { BIND_ACM })
         .replace("@SHELL@\n", &shell)
-        .replace("@WAIT@\n", handover.end)
         .replace("@RNDIS@\n", if g.rndis { RNDIS } else { "" });
     let (func, name) = if ffs {
         ("ffs.acm", "FFS-ACM")
@@ -124,20 +169,28 @@ pub fn make(g: &BootGadget, start: &[Start], hand_over: bool, net: u8) -> Result
         .replace("@SERIAL@", g.serial.as_str())
         .replace("@MANUFACTURER@", g.manufacturer.as_str())
         .replace("@PRODUCT@", g.product.as_str());
-    let lines = start::lines(start, g.label.as_str(), hand_over)?;
+    // an init that enters a root leaves its programs in the emptied ramdisk, as one that hands over when asked
+    let lines = start::lines(
+        &boot.start,
+        g.label.as_str(),
+        boot.hand_over || root.is_some(),
+        boot.fall_back,
+        root.as_ref().map(Root::path),
+    )?;
     fill(
         &text,
         [
             ("@STARTFN@\n", &lines.before_modules),
             ("@INSMOD@", lines.insmod),
             ("@START@\n", &lines.after_modules),
+            ("@WAIT@\n", &handover.end),
         ],
     )
 }
 
 /// The template's marks filled in one pass down the text, in the order they stand: what goes in is never read
 /// again, so a program's argument that looks like a mark comes out as written.
-fn fill(template: &str, marks: [(&str, &str); 3]) -> Result<String, String> {
+fn fill(template: &str, marks: [(&str, &str); 4]) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = template;
     for (mark, value) in marks {

@@ -1,0 +1,295 @@
+#!/bin/busybox sh
+# The bring-up initramfs, made by `lpoco-bringup initramfs init` from the device's [boot.gadget]: no storage, no
+# display. It raises a USB gadget (ACM serial console + ECM network, and RNDIS in a second configuration for
+# Windows hosts), gives the phone 172.16.43.1, hands out 172.16.43.2 by DHCP and answers on telnet (no password:
+# the phone sits on a cable in the lab, and this is a try held in memory - never to be left in an image that is
+# flashed). The shape follows postmarketOS's initramfs (172.16.43.1, telnet debug shell); the code is ours.
+#
+# Self-test (bringup.selftest=1 on the kernel command line, x86_64 QEMU only): the kernel's dummy_hcd makes a
+# host side for the gadget, and the init reaches the phone's address through it (/selftest.sh).
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+say() { echo "surya-small: $*"; echo "surya-small: $*" > /dev/kmsg 2>/dev/null; }
+
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null || { mount -t tmpfs dev /dev; mdev -s; }
+mkdir -p /dev/pts /sys/kernel/config /sys/fs/pstore /tmp /run
+mount -t devpts devpts /dev/pts
+mount -t configfs none /sys/kernel/config
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+exec > /dev/console 2>&1 < /dev/console
+say "up, kernel $(uname -r)"
+# [boot] hand_over: switch_root in this image's shell asks this init, which as PID 1 hands over (below)
+mkdir -p /run/handover
+SHELL_LOOP=
+WINDOW_LOOP=
+rm -f /bin/switch_root
+cat > /bin/switch_root <<'HANDOVER_ASK'
+#!/bin/sh
+# shell-logic: phone-side
+# switch_root in this image's shell. It asks the init, which is PID 1, to hand over; it never switches by itself:
+# busybox's switch_root works only as PID 1.
+#   switch_root ROOT COMMAND [ARG...]
+# 0: the init takes it, and ends this shell with the ramdisk's services. 2: the init stays, and says why here and on
+# the kernel log. 1: nothing was handed over, the init did not take the ask.
+d=/run/handover
+[ $# -ge 2 ] || { echo "switch_root: wants ROOT COMMAND [ARG...]" >&2; exit 2; }
+nl='
+'
+for word; do
+    case $word in *"$nl"*) echo "switch_root: a word holds a line break" >&2; exit 2 ;; esac
+done
+rm -f "$d/answer"
+{ printf '%s\n' "$@" > "$d/ask.new" && mv "$d/ask.new" "$d/ask"; } || { echo "switch_root: cannot ask the init" >&2; exit 1; }
+n=0
+while [ ! -f "$d/answer" ]; do
+    # the init takes an ask by renaming it: whichever renames it first has it, so an ask withdrawn here is never
+    # acted on, and one the init has is waited for
+    if [ $n -ge 45 ] && mv "$d/ask" "$d/withdrawn" 2>/dev/null; then
+        echo "switch_root: the init did not take the ask" >&2
+        exit 1
+    fi
+    sleep 1
+    n=$((n+1))
+done
+{ read -r status; read -r why; } < "$d/answer"
+echo "switch_root: $why" >&2
+exit "$status"
+HANDOVER_ASK
+cat > /bin/handover-probe <<'HANDOVER_PROBE'
+#!/bin/sh
+# shell-logic: phone-side
+# Can this kernel start COMMAND? Run by the init inside the root (chroot), before anything of the ramdisk is let go:
+# once busybox's switch_root has begun there is no way back, and an init that cannot be started is a kernel panic.
+#   probe RUNNER REFERENCE COMMAND
+# RUNNER runs a busybox applet (the ramdisk's busybox, bound into the root for this); REFERENCE is a program this
+# kernel runs, whose ELF class, byte order and machine COMMAND's must equal (that busybox again). COMMAND's links,
+# its script's interpreter and its loader are followed as the root has them; the loader is asked to find every
+# library and symbol version, which runs the loader and not the program. Says why not on standard output, and ends 1.
+run=$1
+reference=$2
+
+# the number of $1 bytes at offset $2 of $file
+num() { $run od -An -t "u$1" -j "$2" -N "$1" "$file" | $run tr -d ' '; }
+# $2 bytes of $1 from offset $3, in hex with nothing between
+hex() { $run od -An -t x1 -j "$3" -N "$2" "$1" | $run tr -d ' \n'; }
+
+check() {
+    file=$1
+    depth=$2
+    [ -f "$file" ] || { echo "$file is not there"; return 1; }
+    [ -x "$file" ] || { echo "$file is not executable"; return 1; }
+    case $(hex "$file" 4 0) in
+        2321*) # a script: its interpreter is what the kernel starts
+            [ "$depth" -lt 4 ] || { echo "$file: interpreters of interpreters without end"; return 1; }
+            read -r line < "$file"
+            line=${line#??}
+            # spaces and tabs alone part the words, as for the kernel: a CR is part of the name
+            line=${line#"${line%%[![:blank:]]*}"}
+            check "${line%%[[:blank:]]*}" $((depth+1))
+            return ;;
+        7f454c46) ;;
+        *) echo "$file is neither a program nor a script"; return 1 ;;
+    esac
+    # byte 4 the class, 5 the byte order, 18 and 19 the machine (System V ABI, ELF header)
+    is="$(hex "$file" 2 4) $(hex "$file" 2 18)"
+    runs="$(hex "$reference" 2 4) $(hex "$reference" 2 18)"
+    [ "$is" = "$runs" ] || { echo "$file is built for another machine (ELF class, order and machine $is; this kernel runs $runs)"; return 1; }
+    # where the program headers are: their offset, size and count, and where in one its bytes are said
+    case $(hex "$file" 1 4) in
+        02) table=$(num 4 32) size=$(num 2 54) count=$(num 2 56) at=8 length=32 ;;
+        *) table=$(num 4 28) size=$(num 2 42) count=$(num 2 44) at=4 length=16 ;;
+    esac
+    i=0
+    while [ "$i" -lt "$count" ]; do
+        header=$((table + i * size))
+        if [ "$(num 4 "$header")" = 3 ]; then # PT_INTERP: the loader's path, with its closing zero
+            loader=$($run dd if="$file" bs=1 skip="$(num 4 $((header + at)))" count=$(($(num 4 $((header + length))) - 1)) 2>/dev/null)
+            [ -x "$loader" ] || { echo "its loader $loader is not there"; return 1; }
+            # glibc's loader ends 0 when a library lacks a symbol version: "not found" says it
+            if said=$("$loader" --list "$file" 2>&1); then
+                case $said in *"not found"*) ;; *) return 0 ;; esac
+            fi
+            echo "its loader $loader cannot load $file: $said" | $run tr '\n' ' '
+            echo
+            return 1
+        fi
+        i=$((i+1))
+    done
+}
+
+check "$3" 0
+HANDOVER_PROBE
+chmod 755 /bin/switch_root
+[ "$(command -v switch_root)" = /bin/switch_root ] || say "this busybox's shell runs its own switch_root before /bin's: no hand-over can be asked"
+
+SELFTEST=0
+grep -q 'bringup.selftest=1' /proc/cmdline && SELFTEST=1
+
+# what the last boot left in pstore (a crash, a warm reset): name it, the shell can read it
+for f in /sys/fs/pstore/*; do [ -f "$f" ] && say "pstore: $f"; done
+
+# [[boot.start]] with `after`: each started once insmod has loaded its module
+START1=
+start1() {
+    START1=1
+    # boot.start entry 1 runs /bin/lpoco-lease-petter
+    say starting /bin/lpoco-lease-petter
+    ( command exec 8>/dev/kmsg; command exec 9>/proc/sysrq-trigger; /bin/lpoco-lease-petter --window 180 8>&- 9>&-; echo "surya-small:" /bin/lpoco-lease-petter "ended ($?): self-reboot now" >&8; echo s >&9; sleep 1; echo b >&9; sleep 5; reboot -f ) &
+}
+start_after() {
+    case $1 in qcom[-_]wdt.ko | qcom[-_]wdt.ko.* | */qcom[-_]wdt.ko | */qcom[-_]wdt.ko.*) start1 ;; esac
+}
+if [ -f /modules.list ]; then      # the self-test kernel has the gadget stack as modules
+    while read -r m; do if insmod "$m"; then start_after "$m"; else say "insmod $m failed"; fi; done < /modules.list
+fi
+# [[boot.start]]: the programs not yet started, in the order declared
+[ "$START1" ] || { say "module qcom_wdt was not loaded from /modules.list: starting all the same"; start1; }
+# boot.start entry 2 runs /bin/program
+say starting /bin/program
+/bin/program 'a word' &
+
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p $G
+echo 0x1d6b > $G/idVendor          # Linux Foundation
+echo 0x0104 > $G/idProduct         # Multifunction Composite Gadget
+echo 0x0100 > $G/bcdDevice
+echo 0x0200 > $G/bcdUSB
+mkdir -p $G/strings/0x409
+echo "surya-small-image" > $G/strings/0x409/serialnumber
+echo "linux-phone-oco" > $G/strings/0x409/manufacturer
+echo "surya small image" > $G/strings/0x409/product
+mkdir -p $G/functions/acm.usb0 $G/functions/ecm.usb0
+echo "02:42:ac:10:2b:01" > $G/functions/ecm.usb0/dev_addr
+echo "02:42:ac:10:2b:02" > $G/functions/ecm.usb0/host_addr
+mkdir -p $G/configs/c.1/strings/0x409
+echo "ACM + ECM" > $G/configs/c.1/strings/0x409/configuration
+ln -s $G/functions/acm.usb0 $G/configs/c.1/
+ln -s $G/functions/ecm.usb0 $G/configs/c.1/
+mkdir -p $G/functions/mass_storage.0 || say "window: mass_storage function failed"
+L=$G/functions/mass_storage.0/lun.0
+WIN=/tmp/window.img
+dd if=/dev/zero of=$WIN bs=1024 count=2048 2>/dev/null
+echo 1 > $L/ro
+echo 1 > $L/removable
+echo $WIN > $L/file || say "window: lun file failed"
+ln -s $G/functions/mass_storage.0 $G/configs/c.1/
+( while :; do
+    { echo "surya-small-LOG up=$(cut -d' ' -f1 /proc/uptime)s"; echo '--- uname'; uname -a; echo '--- cmdline'; cat /proc/cmdline
+      echo '--- kmsg'; dmesg | tail -n 200; } > /tmp/window.txt
+    dd if=/tmp/window.txt of=$WIN bs=65536 count=1 conv=notrunc,sync 2>/dev/null
+    sleep 5
+done ) &
+WINDOW_LOOP=$!
+# the controller may probe late (clocks, regulators, the PHY): wait for it, up to 60 s
+n=0
+while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done
+# shellcheck disable=SC2034 # only the ACM bind reads it; the FunctionFS helper finds the controller itself
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n1)
+if [ -z "$UDC" ]; then
+    say "NO UDC after 60 s: the USB controller did not probe"
+else
+    echo "$UDC" > $G/UDC && say "gadget bound to $UDC" || say "binding $UDC failed"
+fi
+
+ifconfig lo up
+n=0
+while ! ifconfig usb0 >/dev/null 2>&1 && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done
+ifconfig usb0 172.16.43.1 netmask 255.255.255.0 up && say "usb0 is 172.16.43.1" || say "usb0 did not come up"
+udhcpd -S /etc/udhcpd.conf
+telnetd -l /bin/sh -b 172.16.43.1
+say "telnetd on 172.16.43.1:23"
+
+if [ $SELFTEST = 1 ]; then
+    sh /selftest.sh
+    poweroff -f
+fi
+
+if [ -c /dev/ttyGS0 ]; then
+    ( while :; do setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &
+    SHELL_LOOP=$!
+fi
+# shell-logic: phone-side
+# The hand-over ([boot] hand_over): `switch_root ROOT COMMAND [ARG...]` in this image's shell leaves its words in
+# /run/handover/ask; this init, PID 1, answers and, where the root can be started, hands over to it. A refusal
+# leaves it as it was. Nothing here may end PID 1: the checks run in a subshell.
+
+# why ROOT COMMAND cannot be handed over to, on standard output, and status 1; nothing and 0 when it can
+handover_why() {
+    [ $# -ge 2 ] || { echo "wants ROOT and COMMAND"; return 1; }
+    case $1 in /?*) ;; *) echo "ROOT $1 is not an absolute folder"; return 1 ;; esac
+    case $2 in /?*) ;; *) echo "COMMAND $2 is not an absolute path"; return 1 ;; esac
+    # what busybox's switch_root ends on, and the end of PID 1 is a panic: no applet, no file /init, a ROOT that is
+    # not a mount point of another filesystem than /
+    /bin/busybox --list | grep -qx switch_root || { echo "this busybox has no switch_root"; return 1; }
+    [ -f /init ] || { echo "there is no file /init here, which switch_root asks for"; return 1; }
+    { mountpoint -q "$1" && [ "$(stat -c %d "$1")" != "$(stat -c %d /)" ]; } || { echo "$1 is not a mount point"; return 1; }
+    root=$(readlink -f "$1")
+    case $root in /proc/*|/sys/*|/dev/*) echo "$1 is inside /proc, /sys or /dev, which are moved into it"; return 1 ;; esac
+    options=
+    while read -r _ at _ found _; do [ "$at" != "$root" ] || options=$found; done < /proc/mounts
+    case ,$options, in *,noexec,*) echo "$1 is mounted noexec: nothing in it can be started"; return 1 ;; esac
+    for m in proc sys dev; do
+        [ -d "$1/$m" ] || mkdir "$1/$m" || { echo "$1/$m is not there and cannot be made"; return 1; }
+    done
+    # this busybox and the probe, seen from inside the root; under its /sys, which is moved over later
+    mount --bind /bin "$1/sys" || { echo "cannot look into $1"; return 1; }
+    chroot "$1" /sys/busybox sh /sys/handover-probe /sys/busybox /sys/busybox "$2"
+    status=$?
+    umount "$1/sys"
+    return $status
+}
+
+handover_answer() {
+    printf '%s\n%s\n' "$1" "$2" > /run/handover/answer.new && mv /run/handover/answer.new /run/handover/answer
+}
+
+# the ramdisk's services and shells are ended; the programs of [[boot.start]] live on
+handover_stop() {
+    killall udhcpd telnetd 2>/dev/null
+    [ -z "$SHELL_LOOP" ] || kill "$SHELL_LOOP" 2>/dev/null
+    [ -z "$WINDOW_LOOP" ] || kill "$WINDOW_LOOP" 2>/dev/null
+    # every shell on a telnet session's terminal or on the serial port, with what it runs: by standard input alone, so
+    # what was started from a shell to read something else (a sender of /dev/kmsg) stays
+    for p in /proc/[0-9]*; do
+        case $(readlink "$p/fd/0" 2>/dev/null) in /dev/pts/*|/dev/ttyGS0) kill -9 "${p#/proc/}" 2>/dev/null ;; esac
+    done
+}
+
+handover() {
+    if ! why=$(handover_why "$@" 2>&1); then
+        why=$(printf '%s' "$why" | tr '\n' ' ') # one line: the answer is read by lines
+        say "switch_root $*: refused, this init stays: $why"
+        handover_answer 2 "this init stays: $why"
+        return
+    fi
+    say "switch_root $*: handing over - udhcpd, telnetd and the shells are ended, /proc, /sys and /dev moved"
+    handover_answer 0 "handing over to $*"
+    # the shell that asked hears its answer before it is ended, and a program that enters ROOT on a beat of its own
+    # has had one (lpoco-lease-petter's is 2 s)
+    sleep 3
+    handover_stop
+    for m in proc sys dev; do
+        mount --move "/$m" "$1/$m" && continue
+        for back in proc sys dev; do
+            [ "$back" = "$m" ] && break
+            mount --move "$1/$back" "/$back"
+        done
+        say "mount --move /$m $1/$m failed: this init stays, its services ended"
+        return
+    done
+    cd /
+    exec /bin/busybox switch_root "$@"
+}
+
+say "ready"
+while :; do
+    if mv /run/handover/ask /run/handover/taken 2>/dev/null; then
+        set --
+        while IFS= read -r word; do set -- "$@" "$word"; done < /run/handover/taken
+        handover "$@"
+    fi
+    sleep 1
+done

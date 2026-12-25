@@ -522,6 +522,28 @@
           "type": "boolean",
           "default": false
         },
+        "fall_back": {
+          "description": "Where the bring-up image sends the phone when a start gives up: `restart`, as when not declared, or\n`bootloader` by that word, so a default boot that failed is not started again in a circle (osfact reads it only)",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FallBack"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "root": {
+          "description": "`[boot.root]`: the root of ours a default boot enters by itself (osfact reads it only)",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Root"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "device_wait": {
           "description": "Seconds the device takes to answer after a boot into a test image (an attended procedure waits this long)",
           "type": [
@@ -585,6 +607,11 @@
         },
         "rndis": {
           "description": "a second configuration, RNDIS + ACM, for Windows hosts",
+          "type": "boolean",
+          "default": true
+        },
+        "shell": {
+          "description": "the bring-up init's two root shells, telnet on port 23 and `sh` on the serial gadget, both without a password:\nstarted when not declared. With `false` neither is, the port refuses and nothing reads the serial port; only\nwith `console = \"acm\"`. `[boot.root]` asks for `false` (osfact reads it only)",
           "type": "boolean",
           "default": true
         },
@@ -671,6 +698,65 @@
           "type": "string",
           "const": "nothing"
         }
+      ]
+    },
+    "FallBack": {
+      "description": "`[boot] fall_back`: the restart a start that gives up makes.",
+      "oneOf": [
+        {
+          "description": "a plain restart: the bootloader starts what it starts",
+          "type": "string",
+          "const": "restart"
+        },
+        {
+          "description": "reboot(2) RESTART2 with the word `bootloader`: the phone stops in its bootloader",
+          "type": "string",
+          "const": "bootloader"
+        }
+      ]
+    },
+    "Root": {
+      "description": "`[boot.root]`: with its gadget and network up, the bring-up init looks for a root of ours on the partition\n(lpoco-root-finder), mounts it without writing to it under a tmpfs overlay and hands over; where it does not, it\ngives the word `bootloader`. Only with `fall_back = \"bootloader\"` and `[boot.gadget] shell = false`. Every key is\nrequired.",
+      "type": "object",
+      "properties": {
+        "partlabel": {
+          "description": "the name of the partition in its table (GPT), as `[install.partition_write]` says it",
+          "type": "string"
+        },
+        "ext4_label": {
+          "description": "the ext volume label a whole root of ours has, 1 to 16 bytes",
+          "type": "string"
+        },
+        "path": {
+          "description": "the folder of the image where the root is mounted and entered, as `[install.root]`'s; a petter's `--root`",
+          "type": "string"
+        },
+        "command": {
+          "description": "the root's PID 1, by its absolute path in the root",
+          "type": "string"
+        },
+        "listen_wait": {
+          "description": "seconds the finder serves its line on the port and takes the word there",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "port": {
+          "description": "the TCP port it does so on",
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "partlabel",
+        "ext4_label",
+        "path",
+        "command",
+        "listen_wait",
+        "port"
       ]
     },
     "ToBootloader": {

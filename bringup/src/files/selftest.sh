@@ -31,8 +31,10 @@ INNS $IP addr show "$H" | grep -q "inet 172.16.42.2/" || fail "no lease"
 echo "SELFTEST lease 172.16.42.2 on $H"
 INNS ping -c 2 -W 3 172.16.42.1 >/dev/null || fail "no ping"
 echo "SELFTEST ping 172.16.42.1 answers"
-R=$( (echo "echo SELFTEST-telnet-says-\$((6*7))"; sleep 2; echo exit) | INNS nc -w 5 172.16.42.1 23 2>&1 | tr -d '\000-\010\013-\037\377' | grep -o 'SELFTEST-telnet-says-42' | tail -1)
-[ -n "$R" ] || fail "telnet gave no answer"
-echo "SELFTEST telnet answered: $R"
+# The shell on telnet, asked for a sum; a connection that is refused says so. What it has to say is the sum, or what the
+# init names in SELFTEST_TELNET: with [boot.gadget] shell = false, that the port refuses.
+R=$( { (echo "echo SELFTEST-telnet-says-\$((6*7))"; sleep 2; echo exit) | INNS nc -w 5 172.16.42.1 23 || echo SELFTEST-telnet-refuses; } 2>&1 | tr -d '\000-\010\013-\037\377' | grep -o -e 'SELFTEST-telnet-says-42' -e 'SELFTEST-telnet-refuses' | head -n 1)
+[ "$R" = "${SELFTEST_TELNET:-SELFTEST-telnet-says-42}" ] || fail "telnet on 23 said '$R', not '${SELFTEST_TELNET:-SELFTEST-telnet-says-42}'"
+echo "SELFTEST telnet: $R"
 console_check
 echo "SELFTEST PASS"

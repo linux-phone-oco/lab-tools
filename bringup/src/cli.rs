@@ -23,9 +23,12 @@
 //!   lpoco-bringup initramfs build --spec FILE --out FILE [--root DIR] [--net N] [--codec gzip|xz]
 //!                                                a reproducible newc cpio from a gen_init_cpio spec, compressed (replaces build-initramfs.sh)
 //!   lpoco-bringup initramfs init [--device device.toml] [--out FILE] [--net N]
-//!                                                the bring-up /init made from the device's [boot.gadget] (configfs gadget, DHCP, telnet, ACM shell),
+//!                                                the bring-up /init made from the device's [boot.gadget] (configfs gadget, DHCP; telnet and ACM shell unless shell = false),
 //!                                                starting its [[boot.start]] programs; with [boot] hand_over, switch_root
-//!                                                in its shell hands over to a full root
+//!                                                in its shell hands over to a full root; with [boot] fall_back =
+//!                                                "bootloader", a start that gives up gives that word (/bin/restart2);
+//!                                                with [boot.root] the init enters the root of ours on a partition
+//!                                                by itself (/bin/lpoco-root-finder)
 //!   lpoco-bringup initramfs files --out DIR [--device device.toml] [--net N]
 //!                                                the files the init reads beside itself: udhcpd.conf, udhcpc.script, selftest.sh;
 //!                                                udhcpd's one lease lasts as [boot.gadget] dhcp_lease says (3600 s when not declared)
@@ -162,7 +165,7 @@ contract! {
         subcommands: &[Command::Image, Command::Initramfs, Command::Kernel],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
         env: Some(Env::new("LPOCO_DEVICE")),
-        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget], [[boot.start]] and hand_over; initramfs files: its [boot.gadget]) (device.toml in the current folder when none is given).",
+        summary: "The device manifest whose [boot] table says the header facts (initramfs init: its [boot.gadget], [[boot.start]], hand_over, fall_back and [boot.root]; initramfs files: its [boot.gadget]) (device.toml in the current folder when none is given).",
         ..Input::EMPTY
     };
 

@@ -1,0 +1,26 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/manifest/device.schema.json
+[device]
+codename = "p"
+[connection]
+user = "u"
+addresses = ["a"]
+[boot]
+kernel_offset = 0x8000
+ramdisk_offset = 0x1000000
+tags_offset = 0x100
+pagesize = 4096
+cmdline = "x"
+hand_over = true
+[boot.gadget]
+serial = "surya-small-image"
+product = "surya small image"
+label = "surya-small"
+rndis = false
+window = true
+[[boot.start]]
+after = "qcom_wdt"
+run = ["/bin/lpoco-lease-petter", "--window", "180"]
+on_exit = "restart"
+[[boot.start]]
+run = ["/bin/program", "a word"]
+on_exit = "nothing"
