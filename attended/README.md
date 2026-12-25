@@ -21,12 +21,17 @@ A way back depends on nothing around the run (`tests/way_back_holds.rs`).
   a closed pipe, a closed terminal, a dropped connection or a paused pager is noted in the log once, and the log is
   the record. A panic is said the same way (the runner sets the panic hook). A procedure and a lab's steps crate say with `lpoco_attended::say!` and `say_err!` (or
   `terminal_out()`, `terminal_err()` for bytes), never with `println!`, which panics on a closed stream.
+  For a lab's own steps and way backs: under a closed terminal a `println!` in a way back stops that way back.
 - **Signals.** SIGINT, SIGTERM, SIGHUP and SIGQUIT end a run through its way backs. From then on the calls made
   through the runner (`host`, `phone()`, the step types) are in a process group of their own, so a signal to the
   run's group does not reach them; a program a way back starts by itself is not. A third SIGINT, SIGTERM or SIGQUIT
   still ends a way back that hangs; a hang-up is never counted. SIGTSTP, SIGTTOU and SIGTTIN are ignored, by the
   run and by what it starts: a run held still would hold whatever writes the phone, and a read of the terminal from
   the background fails instead.
+- **Started in the background** (`&`). SIGTTIN being ignored, the first prompt's read of the terminal is an error:
+  where the prompt has no time limit the run says "nobody answered" and runs its way backs.
+- **A step hung in its own Rust code** (no call, no wait, no prompt) reads no signal: Ctrl-C and Ctrl-\ are noted
+  and never looked at, Ctrl-Z is ignored, and only `kill -9` ends the run - with no way back.
 - **A panic.** A way back that panics is one that failed, and the ones owed before it still run; a panic in the entry
   file's own code runs the way backs owed (exit 101).
 - **A cut nothing stops** (`kill -9`, the power). `record_synced(kind, name, lines)` puts lines on the disk, the file

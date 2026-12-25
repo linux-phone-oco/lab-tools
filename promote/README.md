@@ -87,6 +87,12 @@ A write that began is finished and read back, or its way back runs.
   reaches it. The run says it waits, lets the write come to its end by image-install's own waits, then runs the way
   back (exit 128 and the signal's number). Once the way back runs, more of them do not cut it; a third Ctrl-C ends one
   that hangs (`attended/README.md`). No further write is begun after a signal.
+- **A signal while the phone is between two states.** A kept slot being made the default again is finished by the way
+  back (made active, its system started, marked); a phone on its way to the bootloader is waited for there; a system
+  still starting is waited for before the put-back tells it anything; and a wait for a system that the signal ended
+  is not taken for that system's failure.
+- **A hang.** `root_wait`, `verdict_wait` and `fastboot_wait` are seconds by the clock: an ask that hangs is cut at
+  the wait's end. What image-install left holding its output after it ended is not waited for.
 - **`kill -9`, the power.** Nothing runs. Before the first write the commands that put the phone back are written to
   the log and synced to the disk, the file and its folder; where that fails, nothing is written to the phone. Read the
   last `put-back` lines of the log, with `{serial}` as device.toml's `[fastboot] serial`.

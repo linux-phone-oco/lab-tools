@@ -156,6 +156,20 @@ fn a_ctrl_backslash_ends_the_run_through_its_way_backs() {
 }
 
 #[test]
+fn what_a_step_failed_for_reaches_the_terminal_where_a_signal_came_meanwhile() {
+    let dir = folder("why", &[]);
+    let mut run = start(&dir);
+    wait_for(&dir, "holding");
+    send(&run, "INT");
+    std::thread::sleep(Duration::from_millis(200));
+    let err = all_of(run.stderr.take().unwrap());
+    go(&dir);
+    assert_eq!(end(&dir, &mut run), Some(130), "{}", log(&dir));
+    let err = err.join().unwrap();
+    assert!(err.contains("told to fail"), "{err}");
+}
+
+#[test]
 fn a_ctrl_z_does_not_hold_the_run_still() {
     let dir = folder("stop", &[]);
     let mut run = start(&dir);
@@ -250,6 +264,20 @@ fn a_way_back_that_panics_fails_alone_and_the_ones_owed_before_it_run() {
     let dir = folder("back-panics", &["panic-back", "go"]);
     let mut run = start(&dir);
     assert_eq!(end(&dir, &mut run), Some(1), "{}", log(&dir));
+    let log = log(&dir);
+    assert_eq!(read(&dir, "waybacks"), "outer\n", "{log}");
+    assert!(
+        log.contains("FAIL way back leave the inner mark: the way back panicked"),
+        "{log}"
+    );
+    assert!(log.contains("way-back leave the outer mark: ok"), "{log}");
+}
+
+#[test]
+fn a_panic_between_steps_and_a_way_back_that_panics_leave_the_others_to_run() {
+    let dir = folder("between-and-back", &["panic-between", "panic-back", "go"]);
+    let mut run = start(&dir);
+    assert_eq!(end(&dir, &mut run), Some(101), "{}", log(&dir));
     let log = log(&dir);
     assert_eq!(read(&dir, "waybacks"), "outer\n", "{log}");
     assert!(

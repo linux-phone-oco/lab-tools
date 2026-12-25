@@ -32,7 +32,7 @@ pub use run_log::{puts_back, shown};
 use declared::{Declared, Shape};
 use gate::Passed;
 use lpoco_attended::{
-    procedure, record, record_synced, run_info, run_step, say, say_err, Kind, Step,
+    procedure, record, record_synced, run_info, run_step, say, say_err, signalled, Kind, Step,
 };
 use phone::Phone;
 use rows::{Row, Table};
@@ -74,6 +74,10 @@ struct State {
     root_written: bool,
     /// this run sent the phone to its bootloader from a system it ran
     sent_to_bootloader: bool,
+    /// the phone was told to go to its bootloader, and a signal ended the run before it was seen there
+    bootloader_awaited: bool,
+    /// the kept slot is being made the default again (a phone with slots): a signal here leaves it unmarked
+    keeping: bool,
     /// the slot current when this run first asked the bootloader (a phone with slots)
     found: Option<declared::Slot>,
     /// a system this run started did not come up: nothing of this run restarts the phone into one again
@@ -97,6 +101,7 @@ impl Promote {
             phone: Phone {
                 run: Rc::new(run),
                 d: Rc::new(d),
+                until: Default::default(),
             },
             state: Rc::default(),
         }
@@ -145,6 +150,42 @@ impl Promote {
         for line in lines {
             say!("{line}");
         }
+        Ok(())
+    }
+
+    /// `send` tells a system this run reaches to go to the bootloader, and sees the phone there. Where a signal ends
+    /// that half way, the way backs still wait for it before they read where the phone is.
+    fn sent_to_the_bootloader(
+        &self,
+        send: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        {
+            let mut state = self.state.borrow_mut();
+            state.sent_to_bootloader = true;
+            state.bootloader_awaited = true;
+        }
+        let came = send();
+        if came.is_ok() || signalled().is_none() {
+            self.state.borrow_mut().bootloader_awaited = false;
+        }
+        came
+    }
+
+    /// In a way back: the phone a signal left on its way to the bootloader is waited for there. A word the signal
+    /// cut before it arrived never brings it: the system it was for, `still_up`, then answers.
+    fn await_the_bootloader(
+        &self,
+        still_up: impl FnOnce() -> Result<bool, String>,
+    ) -> Result<(), String> {
+        if !self.state.borrow().bootloader_awaited {
+            return Ok(());
+        }
+        if let Err(why) = self.phone.wait_for_fastboot() {
+            if !still_up()? {
+                return Err(why);
+            }
+        }
+        self.state.borrow_mut().bootloader_awaited = false;
         Ok(())
     }
 

@@ -12,6 +12,7 @@ use std::path::Path;
 
 const SHOWN: &str = "shown";
 const PUTS_BACK: &str = "puts-back";
+const TERMINAL: &str = "terminal";
 const PASSED: &str = "all steps passed";
 const WALKED: &str = "all steps walked (dry run: nothing was done)";
 
@@ -78,7 +79,11 @@ fn last_run(text: &str) -> Result<&str, String> {
 
 /// The log of a run that went to its end with nothing failed or left out: `end` is how its last line says it did.
 fn to_its_end<'a>(text: &'a str, end: &str) -> Result<Vec<Line<'a>>, String> {
-    let lines = lines(last_run(text)?)?;
+    let mut lines = lines(last_run(text)?)?;
+    // a terminal lost exactly at the run's last words is noted after its end (attended/src/out.rs): that one line
+    if lines.last().is_some_and(|l| l.what == TERMINAL) {
+        lines.pop();
+    }
     if let Some(bad) = lines
         .iter()
         .find(|l| matches!(l.what, "FAIL" | "PANIC" | "skip"))
@@ -175,6 +180,22 @@ mod tests {
             let refused = passed(&log(text), Kind::Write, "abc").unwrap_err();
             assert!(refused.contains(said), "{text:?}: {refused}");
         }
+        // a terminal lost exactly at the run's last words is noted after its end: that one line, and nothing else
+        let lost = "2 terminal : what the run says is not read any more (Broken pipe)\n";
+        assert_eq!(
+            passed(&log(&format!("{PASSED_RUN}{lost}")), Kind::Write, "abc"),
+            Ok(())
+        );
+        for after in [
+            format!("{lost}{lost}"),
+            format!("{lost}3 ok b: \n"),
+            "3 ok b: \n".to_string(),
+        ] {
+            let text = log(&format!("{PASSED_RUN}{after}"));
+            assert!(passed(&text, Kind::Write, "abc").is_err(), "{after:?}");
+        }
+        let unended = log(&format!("1 ok a: \n2 shown write: abc\n{lost}"));
+        assert!(passed(&unended, Kind::Write, "abc").is_err());
         let other = passed(&log(PASSED_RUN), Kind::GoodRoot, "abc").unwrap_err();
         assert!(other.contains("showed good-root"), "{other}");
         let none = passed(PASSED_RUN, Kind::Write, "abc").unwrap_err();

@@ -7,16 +7,22 @@ use crate::sum::Sha256;
 use lpoco_attended::{
     host, record, retry, say, say_err, signalled, terminal_err, terminal_out, RunInfo,
 };
+use std::cell::Cell;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::rc::Rc;
-use std::time::Duration;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 /// The longest one question of the phone or of a tool may take; a write is bounded by image-install's own waits.
 const ASK: Duration = Duration::from_secs(300);
 /// Seconds between two looks while something is waited for.
 const EVERY: u64 = 2;
+/// The least one ask inside a wait is given, however little of the wait is left, so that the last look can answer.
+const LAST_LOOK: Duration = Duration::from_secs(5);
+/// How long the writer's output is waited for once it has ended: what it started may hold its pipes for ever.
+const LAST_WORDS: Duration = Duration::from_secs(10);
 /// What stands where the phone's serial would.
 const MASK: &str = "{serial}";
 
@@ -56,6 +62,21 @@ fn copy_masked(mut from: impl Read, mut to: impl Write, secret: &str) {
     }
 }
 
+/// [`copy_masked`] on a thread of its own, which says when it came to the end.
+fn copied_out(
+    from: impl Read + Send + 'static,
+    to: impl Write + Send + 'static,
+    secret: &str,
+) -> Receiver<()> {
+    let secret = secret.to_string();
+    let (done, ended) = channel();
+    std::thread::spawn(move || {
+        copy_masked(from, to, &secret);
+        let _ = done.send(());
+    });
+    ended
+}
+
 /// The end of the writer, however long it takes. It is in a process group of its own, so a signal to this run does
 /// not reach it; one that comes is said and logged here, and the run ends by it once the step is done.
 fn ended(child: &mut Child, line: &str) -> std::io::Result<ExitStatus> {
@@ -80,6 +101,8 @@ fn ended(child: &mut Child, line: &str) -> std::io::Result<ExitStatus> {
 pub struct Phone {
     pub run: Rc<RunInfo>,
     pub d: Rc<Declared>,
+    /// while something is waited for ([`Phone::wait`]): when that wait ends, which no ask inside it outlasts
+    pub until: Cell<Option<Instant>>,
 }
 
 /// What a program said, when it ended.
@@ -116,6 +139,15 @@ impl Phone {
         let mut command = Command::new(program);
         command.args(args).current_dir(&self.d.folder);
         let line = self.mask(&argv.join(" "));
+        let limit = match self.until.get() {
+            Some(until) => {
+                let left = until
+                    .saturating_duration_since(Instant::now())
+                    .max(LAST_LOOK);
+                Some(limit.map_or(left, |l| l.min(left)))
+            }
+            None => limit,
+        };
         let out = host(command, stdin, limit).map_err(|e| self.mask(&format!("`{line}`: {e}")))?;
         let said = Said {
             status: out.status.code(),
@@ -285,18 +317,37 @@ impl Phone {
         self.root_sh("true\n").is_ok()
     }
 
-    /// Wait up to `seconds` for `what`, looking every two.
+    /// Wait up to `seconds` by the clock for `what`, looking every two: an ask that hangs is cut at the wait's end.
     pub fn wait(
         &self,
         seconds: u32,
         what: &str,
         mut holds: impl FnMut() -> Result<bool, String>,
     ) -> Result<(), String> {
+        let late = format!("{what} did not come within {seconds} s");
+        let until = Instant::now() + Duration::from_secs(seconds.into());
+        let around = self.until.replace(Some(until));
         let tries = seconds / EVERY as u32 + 1;
-        retry(tries, EVERY, || match holds() {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(format!("{what} did not come within {seconds} s")),
-            Err(e) => Err(e),
+        let mut last = Err(late.clone());
+        let waited = retry(tries, EVERY, || {
+            last = match holds() {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(late.clone()),
+                Err(e) => Err(e),
+            };
+            if last.is_err() && Instant::now() < until {
+                return last.clone();
+            }
+            Ok(())
+        });
+        self.until.set(around);
+        // a failure met at the wait's end says first that the wait is over
+        waited.and(last).map_err(|e| {
+            if e == late || Instant::now() < until {
+                e
+            } else {
+                format!("{late}: {e}")
+            }
         })
     }
 
@@ -368,18 +419,30 @@ impl Phone {
             .process_group(0)
             .spawn()
             .map_err(|e| format!("`{line}`: {e}"))?;
-        let (out, err) = (child.stdout.take(), child.stderr.take());
-        let serial = self.d.serial.clone();
-        let status = std::thread::scope(|threads| {
-            if let Some(out) = out {
-                threads.spawn(|| copy_masked(out, terminal_out(), &serial));
+        let copied = [
+            child
+                .stdout
+                .take()
+                .map(|from| copied_out(from, terminal_out(), &self.d.serial)),
+            child
+                .stderr
+                .take()
+                .map(|from| copied_out(from, terminal_err(), &self.d.serial)),
+        ];
+        let status = ended(&mut child, &line).map_err(|e| format!("`{line}`: {e}"))?;
+        let until = Instant::now() + LAST_WORDS;
+        for end in copied.into_iter().flatten() {
+            let left = until.saturating_duration_since(Instant::now());
+            if end.recv_timeout(left) == Err(RecvTimeoutError::Timeout) {
+                let held = format!(
+                    "image-install ended, and something it started still holds its output after {} s: not waited for",
+                    LAST_WORDS.as_secs()
+                );
+                record("out", &line, &held);
+                say_err!("{held}");
+                break;
             }
-            if let Some(err) = err {
-                threads.spawn(|| copy_masked(err, terminal_err(), &serial));
-            }
-            ended(&mut child, &line)
-        })
-        .map_err(|e| format!("`{line}`: {e}"))?;
+        }
         record("out", &line, &status.to_string());
         if status.success() {
             Ok(())

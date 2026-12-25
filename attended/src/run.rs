@@ -164,21 +164,20 @@ pub fn run_step(s: Step) {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).step.clear();
     if let Err(why) = &result {
         note("FAIL", &path, why);
+        let within = if path == name {
+            String::new()
+        } else {
+            format!(
+                " in {}",
+                path.strip_suffix(&format!(" > {name}")).unwrap_or(&path)
+            )
+        };
+        // said before a signal can end the run: the reason may be what says not to restart the phone
+        crate::say_err!("{}: stopped at {kind} {n} {name:?}{within}: {why}", c.name);
     }
     end_if_signalled(&path);
     match result {
         Ok(()) => note("ok", &path, ""),
-        Err(why) => {
-            let within = if path == name {
-                String::new()
-            } else {
-                format!(
-                    " in {}",
-                    path.strip_suffix(&format!(" > {name}")).unwrap_or(&path)
-                )
-            };
-            crate::say_err!("{}: stopped at {kind} {n} {name:?}{within}: {why}", c.name);
-            leave_failed();
-        }
+        Err(_) => leave_failed(),
     }
 }

@@ -34,6 +34,12 @@ struct Phone {
     /// how often the kept system was asked to mark its slot
     #[serde(default)]
     mark_asks: u64,
+    /// the asks still to come before a phone told to go to its bootloader is there (`bootloader_after_asks`)
+    #[serde(default)]
+    going: u64,
+    /// the asks still to come before a system just started answers (`kept_boot_asks`, `root_boot_asks`)
+    #[serde(default)]
+    booting: u64,
 }
 
 fn home() -> PathBuf {
@@ -76,6 +82,14 @@ impl Phone {
 
     fn holds(&self, partition: &str) -> &str {
         self.partitions.get(partition).map_or("", String::as_str)
+    }
+
+    /// Told to go to its bootloader: there at once, or after the asks `bootloader_after_asks` names.
+    fn go_to_the_bootloader(&mut self) {
+        self.going = read_json("faults.json")["bootloader_after_asks"]
+            .as_u64()
+            .unwrap_or(0);
+        self.at = if self.going == 0 { "fastboot" } else { "going" }.into();
     }
 
     /// The bootloader starts what it has: where the phone then is.
@@ -181,6 +195,20 @@ fn lose_output(called: &str) {
     }
 }
 
+/// The first call that `hold_at` names - by its `call`, and by `moment` or where the phone is (`at`) where given -
+/// waits, before it does anything, for the test: which sends the run a signal there, or lets it wait.
+fn hold(phone: &Phone, called: &str) {
+    let hold = read_json("faults.json")["hold_at"].clone();
+    let here = hold["call"].as_str().is_some_and(|c| called.contains(c))
+        && hold["moment"]
+            .as_str()
+            .is_none_or(|m| moment().as_deref() == Some(m))
+        && hold["at"].as_str().is_none_or(|at| phone.at == at);
+    if here && !home().join("holding").exists() {
+        meet("holding", "go-on");
+    }
+}
+
 /// A write that lasts until the test says go, where `write_waits` asks: what comes to the writer meanwhile ends it
 /// as it ends image-install, which handles no signal.
 fn a_write_lasts() {
@@ -221,6 +249,7 @@ fn main() {
     append("calls", &format!("{name} {}", argv.join(" ")));
     lose_output(&format!("{name} {}", argv.join(" ")));
     let mut phone = Phone::load();
+    hold(&phone, &format!("{name} {}", argv.join(" ")));
     let code = match name.as_str() {
         "devlab" => devlab(&mut phone, &argv),
         "image-install" => image_install(&mut phone, &argv),
@@ -259,6 +288,12 @@ fn devlab(phone: &mut Phone, argv: &[String]) -> i32 {
         },
         ["judge", "compare", before, after, rest @ ..] => compare(before, after, rest),
         ["fastboot", "state"] => {
+            if phone.at == "going" {
+                phone.going = phone.going.saturating_sub(1);
+                if phone.going == 0 {
+                    phone.at = "fastboot".into();
+                }
+            }
             let is = if phone.at == "fastboot" {
                 "is"
             } else {
@@ -322,6 +357,11 @@ fn devlab(phone: &mut Phone, argv: &[String]) -> i32 {
                 return 1;
             }
             phone.at = phone.start();
+            let asks = match phone.at.as_str() {
+                "android" => "kept_boot_asks",
+                _ => "root_boot_asks",
+            };
+            phone.booting = read_json("faults.json")[asks].as_u64().unwrap_or(0);
             // the kept system, its slot marked, does not come up: always, or once something was written
             let lost = &read_json("faults.json")["kept_does_not_come_back"];
             let marked_kept = phone.current == "b" && phone.successful.get("b") == Some(&true);
@@ -369,6 +409,12 @@ fn root_shell(phone: &mut Phone) -> i32 {
         eprintln!("ssh: connect to host: no route");
         return 255;
     }
+    // a root still starting answers nothing; each ask of it is one nearer
+    if phone.booting > 0 {
+        phone.booting -= 1;
+        eprintln!("ssh: connect to host: not yet");
+        return 255;
+    }
     let script = script.trim();
     append("scripts", script);
     if script.contains("/dev/disk/by-partlabel") {
@@ -409,7 +455,7 @@ fn root_shell(phone: &mut Phone) -> i32 {
             0
         }
         "restart2 --command bootloader" => {
-            phone.at = "fastboot".into();
+            phone.go_to_the_bootloader();
             255
         }
         "qbootctl -m" => {
@@ -487,7 +533,12 @@ fn compare(before: &str, after: &str, rest: &[&str]) -> i32 {
 
 fn adb(phone: &mut Phone, argv: &[String]) -> i32 {
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let up = phone.at == "android";
+    // a system still starting answers nothing; each ask of it is one nearer
+    let starting = phone.at == "android" && phone.booting > 0;
+    if starting && words.ends_with(&["get-state"]) {
+        phone.booting -= 1;
+    }
+    let up = phone.at == "android" && !starting;
     // the kept system once its slot lost its mark: it does not come up, or does not go to its bootloader again
     let unmarked = !phone.successful.get("b").copied().unwrap_or(false);
     let gone = fault("kept_system_does_not_come") && unmarked;
@@ -501,7 +552,7 @@ fn adb(phone: &mut Phone, argv: &[String]) -> i32 {
             i32::from(!up || gone)
         }
         ["-s", _, "reboot", "bootloader"] if up && !stays => {
-            phone.at = "fastboot".into();
+            phone.go_to_the_bootloader();
             0
         }
         ["-s", _, "shell", "bootctl", "mark-boot-successful"] if up => {
@@ -571,6 +622,14 @@ fn image_install(phone: &mut Phone, argv: &[String]) -> i32 {
     }
     println!("writing to SERIAL0001");
     eprintln!("SERIAL0001: sending");
+    // something the writer started outlives it, holding its output open
+    if fault("write_leaves_a_child") {
+        std::process::Command::new("sh")
+            .args(["-c", "sleep 60 & echo $! > \"$0\""])
+            .arg(home().join("child-pid"))
+            .status()
+            .expect("sh runs");
+    }
     let code = match partition {
         None => write_slot(phone),
         Some(label) => write_partition(phone, label),

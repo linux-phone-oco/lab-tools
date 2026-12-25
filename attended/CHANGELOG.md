@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A way back depends on nothing around the run: a closed or unread terminal no longer panics or holds a run (`say!`, `say_err!`, `terminal_out()`, `terminal_err()`), a way back that panics does not end the ones owed before it, a panic between steps runs them, SIGQUIT ends a run through them, hang-ups are not counted toward the third signal, and Ctrl-Z does not hold a run still (`README.md`)
+- Why a step failed is said on the terminal where a signal ends the run at its end, not in the log alone
 
 ### Added
 

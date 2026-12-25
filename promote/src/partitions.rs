@@ -61,8 +61,7 @@ fn ready(p: &Promote) -> Step {
                         p.phone.d.table.hands
                     ));
                 }
-                p.state.borrow_mut().sent_to_bootloader = true;
-                p.phone.root_to_fastboot()?;
+                p.sent_to_the_bootloader(|| p.phone.root_to_fastboot())?;
             }
             p.phone.is_this_phone()?;
             p.phone.battery_is_enough()?;
@@ -82,7 +81,11 @@ fn as_it_was_found(p: &Promote) -> Step {
                 let s = p.state.borrow();
                 (s.write_sent, s.sent_to_bootloader)
             };
-            if !written && sent && p.phone.in_fastboot()? {
+            if written || !sent {
+                return Ok(());
+            }
+            p.await_the_bootloader(|| Ok(p.phone.root_answers()))?;
+            if p.phone.in_fastboot()? {
                 p.phone.restart_from_fastboot()?;
                 say!("nothing was written: the phone is started again, as it was found");
             }

@@ -39,13 +39,28 @@ pub fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The built example `name`, from wherever cargo put this test's binary.
+/// The built example `name`, from wherever cargo put this test's binary. `cargo test --test NAME` builds no
+/// example, so one older than a source it was made of (cargo's `NAME.d` lists them) is refused: a test of an old
+/// program would pass over a broken guard.
 fn example(name: &str) -> PathBuf {
     let here = std::env::current_exe().unwrap();
-    here.ancestors()
+    let built = here
+        .ancestors()
         .map(|d| d.join("examples").join(name))
         .find(|f| f.is_file())
-        .unwrap_or_else(|| panic!("examples/{name} is not built beside {}", here.display()))
+        .unwrap_or_else(|| panic!("examples/{name} is not built beside {}", here.display()));
+    let changed = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
+    let made = changed(&built);
+    let of = std::fs::read_to_string(built.with_extension("d"))
+        .unwrap_or_else(|e| panic!("what examples/{name} was made of is not known: {e}"));
+    if let Some(newer) = of
+        .split_whitespace()
+        .skip(1)
+        .find(|source| changed(Path::new(source)) > made)
+    {
+        panic!("examples/{name} is older than {newer}: `cargo build -p lpoco-promote --examples` first");
+    }
+    built
 }
 
 /// A newc cpio of the files, gzipped, as a ramdisk is.
@@ -667,6 +682,9 @@ impl Lab {
             "writing",
             "go",
             "wrote",
+            "holding",
+            "go-on",
+            "child-pid",
         ] {
             let _ = std::fs::remove_file(self.stand(left));
         }

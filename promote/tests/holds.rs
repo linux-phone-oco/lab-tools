@@ -268,6 +268,189 @@ fn a_signal_mid_write_does_not_cut_the_write_and_the_way_back_runs_when_it_ends(
     }
 }
 
+/// A run held at the call `at` names and sent `signal` there: its exit, and what it said on standard error.
+fn signalled_at(lab: &Lab, at: Value, more: Value, signal: &str) -> (Option<i32>, String) {
+    let mut all = more;
+    all["hold_at"] = at;
+    faults(lab, all);
+    lab.prepare();
+    let said = lab.dir.join("stderr");
+    let mut run = lab
+        .command()
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(&said).unwrap())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    wait_for(lab, &mut run, "holding");
+    send(&run, signal);
+    let code = end(lab, &mut run);
+    (code, std::fs::read_to_string(said).unwrap())
+}
+
+#[test]
+fn a_signal_while_the_kept_slot_is_kept_ends_with_it_marked_and_current() {
+    // our own default runs, or the phone rests in its bootloader on it: the kept slot is made active and marked
+    for (n, (from, call, more, signal, exit)) in [
+        ("root", "mark-boot-successful", json!({}), "INT", 130),
+        // the kept system still starting when the signal comes
+        (
+            "root",
+            "get-state",
+            json!({"kept_boot_asks": 2}),
+            "HUP",
+            129,
+        ),
+        (
+            "root",
+            "get-state",
+            json!({"kept_boot_asks": 2}),
+            "TERM",
+            143,
+        ),
+        ("fastboot", "mark-boot-successful", json!({}), "INT", 130),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lab = lab(&format!("keeping-{n}"), Kind::Slots);
+        lab.set_phone(|p| {
+            p["at"] = json!(from);
+            p["current"] = json!("a");
+            p["successful"]["a"] = json!(true);
+            p["successful"]["b"] = json!(false);
+        });
+        let at = json!({"moment": "S0a", "call": call});
+        let (code, said) = signalled_at(&lab, at, more, signal);
+        let log = log(&lab);
+        assert_eq!(code, Some(exit), "{call} {signal}:\n{log}");
+        let phone = lab.phone();
+        assert_eq!(phone["current"], "b", "{call} {signal}: {phone}\n{log}");
+        assert_eq!(phone["successful"]["b"], true, "{call}: {phone}\n{log}");
+        // and its system is started, as the step itself would have left it
+        assert_eq!(phone["at"], "android", "{call} {signal}: {phone}\n{log}");
+        assert!(!log.contains("FAIL way back"), "{log}");
+        // what the step failed for reaches the terminal, not the log alone; and it gives nothing to type while the
+        // way back does it again
+        assert!(said.contains("DO NOT RESTART"), "{call} {signal}:\n{said}");
+        assert!(!said.contains("set_active b"), "{call} {signal}:\n{said}");
+    }
+}
+
+#[test]
+fn a_signal_while_the_written_slot_is_still_starting_ends_with_the_kept_slot_put_back() {
+    let lab = lab("written-starting", Kind::Slots);
+    let at = json!({"moment": "S5", "call": "phone root"});
+    let (code, _) = signalled_at(&lab, at, json!({"root_boot_asks": 2}), "INT");
+    let log = log(&lab);
+    assert_eq!(code, Some(130), "{log}");
+    let phone = lab.phone();
+    assert_eq!(phone["current"], "b", "{phone}\n{log}");
+    assert_eq!(phone["successful"]["b"], true, "{phone}\n{log}");
+    assert_eq!(phone["at"], "android", "{phone}\n{log}");
+    assert!(!log.contains("FAIL way back"), "{log}");
+}
+
+#[test]
+fn a_signal_that_cuts_the_read_of_the_kept_slots_mark_writes_nothing() {
+    // the slot is marked: a read the signal cut says nothing of it
+    let lab = lab("cut-read", Kind::Slots);
+    let at = json!({"call": "getvar slot-successful:b"});
+    let (code, _) = signalled_at(&lab, at, json!({}), "INT");
+    let log = log(&lab);
+    assert_eq!(code, Some(130), "{log}");
+    assert_eq!(lab.changes(), Vec::<String>::new(), "{log}");
+    assert_eq!(lab.phone()["at"], "android", "{log}");
+}
+
+#[test]
+fn a_signal_while_the_marked_kept_system_is_waited_for_is_not_recorded_as_its_failure() {
+    // the restart itself cut: the phone is still in its bootloader, and the way back starts it
+    let lab = lab("cut-restart", Kind::Slots);
+    let at = json!({"moment": "S0", "call": "fastboot reboot now"});
+    let (code, said) = signalled_at(&lab, at, json!({}), "INT");
+    let log = log(&lab);
+    assert_eq!(code, Some(130), "{log}");
+    assert_eq!(lab.phone()["at"], "android", "{log}");
+    assert!(!log.contains("did not come up"), "{log}");
+    assert!(!said.contains("did not come up"), "{said}");
+}
+
+#[test]
+fn a_word_to_the_bootloader_the_signal_cut_before_it_arrived_fails_no_way_back() {
+    // the phone never leaves its system, so no bootloader comes
+    let lab = lab("word-cut", Kind::Slots);
+    let at = json!({"call": "reboot bootloader"});
+    let (code, _) = signalled_at(&lab, at, json!({}), "INT");
+    let log = log(&lab);
+    assert_eq!(code, Some(130), "{log}");
+    assert_eq!(lab.phone()["at"], "android", "{log}");
+    assert!(!log.contains("FAIL way back"), "{log}");
+}
+
+#[test]
+fn a_way_back_waits_for_the_bootloader_the_signal_came_on_the_way_to() {
+    // (the shape, whether the phone runs our own default, where it is to end: as it was found)
+    for (n, (kind, ours, found)) in [
+        (Kind::Slots, false, "android"),
+        (Kind::Slots, true, "root"),
+        (Kind::Partitions, true, "old"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lab = lab(&format!("on-the-way-{n}"), kind);
+        if ours {
+            lab.set_phone(|p| {
+                p["at"] = json!("root");
+                if kind == Kind::Slots {
+                    p["current"] = json!("a");
+                    p["successful"]["a"] = json!(true);
+                }
+            });
+        }
+        // the first look for a phone that was told to go and is not there yet
+        let at = json!({"call": "fastboot state", "at": "going"});
+        let (code, _) = signalled_at(&lab, at, json!({"bootloader_after_asks": 3}), "INT");
+        let log = log(&lab);
+        assert_eq!(code, Some(130), "{log}");
+        // it came there and was started again, as it was found
+        assert_eq!(lab.phone()["at"], found, "{log}");
+        assert!(!log.contains("FAIL way back"), "{log}");
+    }
+}
+
+#[test]
+fn a_root_call_that_hangs_is_waited_for_by_the_clock() {
+    // the first ask of the written root after its start is never let go: root_wait is 4 s
+    let lab = lab("root-hangs", Kind::Slots);
+    faults(
+        &lab,
+        json!({"hold_at": {"moment": "S5", "call": "phone root"}}),
+    );
+    let began = Instant::now();
+    let run = lab.run_with(&[]);
+    assert_eq!(run.code, 1, "{}", run.said);
+    assert!(run.said.contains("did not come within 4 s"), "{}", run.said);
+    assert!(began.elapsed() < Duration::from_secs(40), "{}", run.said);
+    assert_eq!(lab.phone()["current"], "b", "{}", run.said);
+}
+
+#[test]
+fn what_the_writer_left_holding_its_output_does_not_hold_the_run() {
+    let lab = lab("left-child", Kind::Slots);
+    faults(&lab, json!({"write_leaves_a_child": true}));
+    let began = Instant::now();
+    let run = lab.run_with(&[]);
+    let took = began.elapsed();
+    // the child is the test's to end
+    if let Ok(pid) = std::fs::read_to_string(lab.stand("child-pid")) {
+        let _ = Command::new("kill").args(["-KILL", &pid]).status();
+    }
+    run.assert_passed();
+    assert!(took < Duration::from_secs(45), "{took:?}:\n{}", run.said);
+}
+
 #[test]
 fn a_run_killed_at_the_first_block_leaves_what_puts_the_phone_back_in_its_log() {
     for kind in [Kind::Slots, Kind::Partitions] {

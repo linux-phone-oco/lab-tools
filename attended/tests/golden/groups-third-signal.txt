@@ -7,6 +7,7 @@ group: reach the phone (way back: leave the outer mark)
 group: do the work
   group: the inner part (way back: leave the inner mark)
     step 3: work unless told not to
+groups: stopped at step 3 "work unless told not to" in do the work > the inner part: the phone's script: stopped by SIGINT; the call was cut
 groups: stopped by SIGINT at "do the work > the inner part > work unless told not to"
 way back: leave the inner mark
 groups: way back "leave the inner mark" left unfinished (a third signal ended the run); the way backs after it did not run. Its command may still be running; bring the phone back by hand - look at what "leave the inner mark" does in the procedure, and at the log
