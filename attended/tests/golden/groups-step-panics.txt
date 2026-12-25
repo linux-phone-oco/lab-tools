@@ -10,10 +10,8 @@ way back: leave the inner mark
 way back: leave the outer mark
 --- stderr
 groups: the author is reached by the terminal and the answer file only: no notify file at /nonexistent/lpoco-attended-test-no-notify
-
-thread 'main' (<ID>) panicked at <DIR>/groups.rs:49:29:
+thread 'main' panicked at <DIR>/groups.rs:49:29:
 boom
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 groups: stopped at step 3 "work unless told not to" in do the work > the inner part: the step panicked
 --- log
 start : groups on xiaomi-surya

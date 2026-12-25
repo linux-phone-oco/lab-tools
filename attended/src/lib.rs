@@ -23,7 +23,11 @@
 //!
 //! This file is the surface only: what an entry file may name, in its modules by purpose - `procedure` (the run's
 //! beginning and end), `entry` (the verbs), `group`, `run` (one step), `step` (the model), `phone`, `config`,
-//! `bounds` (deadlines), `window` (an image's reboot window), `way_back` (the way backs owed), `log`, `state`.
+//! `bounds` (deadlines), `window` (an image's reboot window), `way_back` (the way backs owed), `log`, `state`, `out`
+//! (what is said to the terminal, which nothing depends on: [`say!`] and [`say_err!`], never `println!`).
+
+// a print that panics on a closed stream would stop a run half way, its way backs among what is left undone
+#![deny(clippy::print_stdout, clippy::print_stderr)]
 
 pub mod bench;
 mod bounds;
@@ -37,6 +41,7 @@ mod group;
 pub mod install;
 mod log;
 mod notify;
+mod out; // what is said, whatever the terminal does
 mod outside;
 mod phone;
 mod procedure;
@@ -59,9 +64,10 @@ pub use entry::{
     press_power, replug_usb, step, swipe, touch, unplug_usb,
 };
 pub use group::{group, run_group, Group, Item};
+pub use out::{say_err_line, say_line, terminal_err, terminal_out, Terminal};
 pub use phone::{phone, phone_on, Phone};
 pub use procedure::{procedure, refuse_renamed_flags, Run};
-pub use program::{host, record, run_info, RunInfo};
+pub use program::{host, record, record_synced, run_info, signalled, RunInfo};
 pub use run::run_step;
 pub use step::{Kind, Outcome, Step};
 pub use values::Val;

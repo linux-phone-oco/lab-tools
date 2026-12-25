@@ -1,0 +1,411 @@
+//! Whatever happens to the lab machine's terminal or to the operator's keys, a write that began is finished and
+//! read back or its way back runs, and what puts the phone back stands in the run's log before anything is written.
+//! Each shape, against the stand-in phone, with the run's output closed at every row, signals sent mid-write and the
+//! run killed.
+
+mod common;
+
+use common::{Kind, Lab, SERIAL};
+use serde_json::{json, Value};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// The longest a run of this file may take: it is what tells a run that is held still from one that ends.
+const BOUND: Duration = Duration::from_secs(120);
+
+/// The put-back commands of a phone with slots, as the log holds them, and how to reach the bootloader for them.
+const SLOTS_BACK: [&str; 3] = [
+    "fastboot set-active now b",
+    "adb -s {serial} shell bootctl mark-boot-successful",
+    "by hand: hold volume down",
+];
+/// And of one without.
+const PARTITIONS_BACK: [&str; 2] = [
+    "run, with the phone in its bootloader: procedures/put-back.rs --stage put-back",
+    "by hand: hold volume down",
+];
+
+fn lab(name: &str, kind: Kind) -> Lab {
+    let lab = Lab::new(name, kind);
+    lab.declare();
+    lab
+}
+
+fn faults(lab: &Lab, faults: Value) {
+    std::fs::write(lab.stand("faults.json"), faults.to_string()).unwrap();
+}
+
+fn log(lab: &Lab) -> String {
+    std::fs::read_to_string(lab.dir.join("run.log")).unwrap_or_default()
+}
+
+fn wait_for(lab: &Lab, run: &mut Child, file: &str) {
+    let until = Instant::now() + BOUND;
+    while !lab.stand(file).exists() {
+        assert!(
+            run.try_wait().unwrap().is_none(),
+            "the run ended and no {file}:\n{}",
+            log(lab)
+        );
+        assert!(Instant::now() < until, "no {file}:\n{}", log(lab));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn end(lab: &Lab, run: &mut Child) -> Option<i32> {
+    let until = Instant::now() + BOUND;
+    loop {
+        if let Some(status) = run.try_wait().unwrap() {
+            return status.code();
+        }
+        if Instant::now() > until {
+            let _ = run.kill();
+            panic!("the run is held still:\n{}", log(lab));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The procedure in a process group of its own, as a terminal's foreground job is, its output in pipes of the test.
+fn start(lab: &Lab, piped: bool) -> Child {
+    let out = || if piped { Stdio::piped() } else { Stdio::null() };
+    lab.command()
+        .stdout(out())
+        .stderr(out())
+        .process_group(0)
+        .spawn()
+        .unwrap()
+}
+
+fn send(run: &Child, signal: &str) {
+    let ok = Command::new("kill")
+        .args([&format!("-{signal}"), "--", &format!("-{}", run.id())])
+        .status()
+        .unwrap();
+    assert!(ok.success(), "kill -{signal}");
+}
+
+fn says_what_puts_it_back(lab: &Lab) {
+    let log = log(lab);
+    let back: &[&str] = match lab.kind {
+        Kind::Slots => &SLOTS_BACK,
+        Kind::Partitions => &PARTITIONS_BACK,
+    };
+    for command in back {
+        assert!(log.contains(command), "no {command:?} in:\n{log}");
+    }
+}
+
+/// The run whose output goes away at the call `call` of the moment `row`: its exit, with what the phone held then
+/// and at the end.
+fn closed_at(lab: &Lab, row: &str, call: Option<&str>, both: bool, more: &Value) -> Option<i32> {
+    let mut all = more.clone();
+    all["lose_output_at"] = json!({ "moment": row, "call": call });
+    faults(lab, all);
+    lab.prepare();
+    let mut run = start(lab, true);
+    wait_for(lab, &mut run, "lose-output");
+    drop(run.stdout.take());
+    let kept = if both {
+        drop(run.stderr.take());
+        None
+    } else {
+        run.stderr.take()
+    };
+    std::fs::write(lab.stand("output-lost"), "").unwrap();
+    // what is kept of the error stream is read to its end, so that it never fills
+    let reader =
+        kept.map(|mut e| std::thread::spawn(move || std::io::copy(&mut e, &mut std::io::sink())));
+    let code = end(lab, &mut run);
+    drop(reader);
+    code
+}
+
+/// Every row a healthy run passes, and the call of it at which the output is closed: a row with no call of its own
+/// is met at the last one before it.
+type Rows = &'static [(&'static str, Option<&'static str>)];
+
+const SLOT_ROWS: Rows = &[
+    ("S0", None),
+    ("S1", None),
+    ("S2", None),
+    ("S3", None),
+    // S4 has no call: closed at the last read of S3, before the line of the tries and the row of S4
+    ("S3", Some("getvar slot-successful:a")),
+    ("S5", None),
+    ("S6", None),
+    ("S7", None),
+];
+
+#[test]
+fn a_run_of_a_phone_with_slots_goes_on_to_its_end_whatever_row_its_output_is_closed_at() {
+    for (n, (row, call)) in SLOT_ROWS.iter().enumerate() {
+        let lab = lab(&format!("closed-slots-{n}"), Kind::Slots);
+        let code = closed_at(&lab, row, *call, false, &json!({}));
+        let log = log(&lab);
+        assert_eq!(code, Some(0), "closed at {row} {call:?}:\n{log}");
+        assert_eq!(log.matches("is not read any more").count(), 1, "{log}");
+        let phone = lab.phone();
+        assert_eq!(phone["current"], "a", "{row}: {phone}");
+        assert_eq!(phone["successful"]["a"], true, "{row}: {phone}");
+        says_what_puts_it_back(&lab);
+    }
+}
+
+#[test]
+fn a_run_of_a_phone_with_slots_still_puts_back_whatever_row_its_output_is_closed_at() {
+    // the reaching of the kept slot, the write, the put-back and its two writes, and what follows it
+    let rows: [(&str, Option<&str>, Value); 6] = [
+        ("S0a", None, json!({"unhealthy": true})),
+        ("S1", None, json!({"unhealthy": true})),
+        ("S5", Some("phone root"), json!({"unhealthy": true})),
+        ("S8", None, json!({"unhealthy": true})),
+        ("S9", None, json!({"unhealthy": true})),
+        ("S1", None, json!({"write_dies_in": "boot"})),
+    ];
+    for (n, (row, call, more)) in rows.iter().enumerate() {
+        let lab = lab(&format!("closed-back-{n}"), Kind::Slots);
+        if *row == "S0a" {
+            lab.set_phone(|p| {
+                p["at"] = json!("root");
+                p["current"] = json!("a");
+                p["successful"]["a"] = json!(true);
+                p["successful"]["b"] = json!(false);
+            });
+        }
+        let code = closed_at(&lab, row, *call, true, more);
+        let log = log(&lab);
+        assert_eq!(code, Some(1), "closed at {row} {call:?}:\n{log}");
+        assert!(!log.contains("PANIC"), "{log}");
+        assert!(!log.contains("FAIL way back"), "{row}: {log}");
+        let phone = lab.phone();
+        assert_eq!(phone["current"], "b", "{row}: {phone}\n{log}");
+        assert_eq!(phone["successful"]["b"], true, "{row}: {phone}\n{log}");
+        says_what_puts_it_back(&lab);
+    }
+}
+
+#[test]
+fn a_run_of_a_phone_without_slots_ends_as_it_would_whatever_row_its_output_is_closed_at() {
+    for row in ["P0", "P1", "P2", "P3", "P4", "P5"] {
+        let lab = lab(&format!("closed-parts-{row}"), Kind::Partitions);
+        let call = (row == "P0").then_some("fastboot state");
+        let code = closed_at(&lab, row, call, false, &json!({}));
+        let log = log(&lab);
+        assert_eq!(code, Some(0), "closed at {row}:\n{log}");
+        assert_eq!(lab.phone()["at"], "root", "{row}: {log}");
+        says_what_puts_it_back(&lab);
+    }
+}
+
+#[test]
+fn a_run_of_a_phone_without_slots_still_rests_in_its_bootloader_whatever_row_its_output_is_closed_at(
+) {
+    for (row, more) in [
+        ("P1", json!({"write_dies_in": "boot"})),
+        ("P3", json!({"write_dies_in": "userdata"})),
+        // the last row before the start from storage is judged, and the row of the way back
+        ("P4", json!({"unhealthy": true})),
+        ("P6", json!({"unhealthy": true})),
+    ] {
+        let lab = lab(&format!("closed-parts-back-{row}"), Kind::Partitions);
+        let code = closed_at(&lab, row, None, true, &more);
+        let log = log(&lab);
+        assert_eq!(code, Some(1), "closed at {row}:\n{log}");
+        assert!(!log.contains("PANIC"), "{log}");
+        assert!(!log.contains("FAIL way back"), "{row}: {log}");
+        assert_eq!(lab.phone()["at"], "fastboot", "{row}: {log}");
+        says_what_puts_it_back(&lab);
+    }
+}
+
+#[test]
+fn a_signal_mid_write_does_not_cut_the_write_and_the_way_back_runs_when_it_ends() {
+    for (kind, signal, exit) in [
+        (Kind::Slots, "INT", 130),
+        (Kind::Slots, "HUP", 129),
+        (Kind::Slots, "QUIT", 131),
+        (Kind::Partitions, "INT", 130),
+    ] {
+        let lab = lab(&format!("signal-{signal}-{}", kind as u8), kind);
+        faults(&lab, json!({"write_waits": true}));
+        lab.prepare();
+        let mut run = start(&lab, false);
+        wait_for(&lab, &mut run, "writing");
+        send(&run, signal);
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            run.try_wait().unwrap().is_none(),
+            "{signal}: the run did not wait for the write:\n{}",
+            log(&lab)
+        );
+        std::fs::write(lab.stand("go"), "").unwrap();
+        let code = end(&lab, &mut run);
+        let log = log(&lab);
+        let phone = lab.phone();
+        match kind {
+            Kind::Slots => {
+                assert_eq!(
+                    phone["partitions"]["boot_a"], "candidate",
+                    "{signal}: the write was cut\n{log}"
+                );
+                assert_eq!(phone["current"], "b", "{log}");
+                assert_eq!(phone["at"], "android", "the way back ran: {log}");
+            }
+            Kind::Partitions => {
+                assert_eq!(
+                    phone["partitions"]["boot"], "candidate",
+                    "{signal}: the write was cut\n{log}"
+                );
+                assert_eq!(phone["partitions"]["userdata"], "before", "{log}");
+                assert_eq!(phone["at"], "fastboot", "the way back ran: {log}");
+            }
+        }
+        assert!(log.contains("the write is not cut"), "{log}");
+        assert_eq!(code, Some(exit), "{log}");
+        says_what_puts_it_back(&lab);
+    }
+}
+
+#[test]
+fn a_run_killed_at_the_first_block_leaves_what_puts_the_phone_back_in_its_log() {
+    for kind in [Kind::Slots, Kind::Partitions] {
+        let lab = lab(&format!("killed-{}", kind as u8), kind);
+        faults(&lab, json!({"write_waits": true}));
+        lab.prepare();
+        let mut run = start(&lab, false);
+        wait_for(&lab, &mut run, "writing");
+        // no handler sees this one: only what is already on the disk is left
+        run.kill().unwrap();
+        run.wait().unwrap();
+        says_what_puts_it_back(&lab);
+        // the writer is not the run's to kill: let it end before the test does
+        std::fs::write(lab.stand("go"), "").unwrap();
+        let until = Instant::now() + BOUND;
+        while !lab.stand("wrote").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(lab.stand("wrote").exists(), "the writer ended");
+    }
+}
+
+#[test]
+fn nothing_is_written_where_what_puts_the_phone_back_cannot_be_put_on_the_disk() {
+    for kind in [Kind::Slots, Kind::Partitions] {
+        let lab = lab(&format!("full-{}", kind as u8), kind);
+        lab.prepare();
+        let out = lab
+            .command_logged("/dev/full".as_ref())
+            .env_remove("STAND_IN_LOG")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{said}");
+        assert!(said.contains("is not on the disk"), "{said}");
+        assert_eq!(lab.changes(), Vec::<String>::new(), "{said}");
+    }
+}
+
+#[test]
+fn a_system_that_does_not_come_up_after_a_way_back_restarts_it_is_said_with_do_not_restart() {
+    for (name, more) in [
+        // the put-back's own last restart, and the restart of a phone found where nothing was written
+        (
+            "back",
+            json!({"unhealthy": true, "kept_does_not_come_back": "after_write"}),
+        ),
+        (
+            "found",
+            json!({"product": "another", "kept_does_not_come_back": true}),
+        ),
+    ] {
+        let lab = lab(&format!("gone-{name}"), Kind::Slots);
+        faults(&lab, more);
+        let run = lab.run_with(&[]);
+        let log = log(&lab);
+        assert_eq!(run.code, 1, "{}", run.said);
+        assert!(log.contains("DO NOT RESTART IT"), "{name}:\n{log}");
+        assert!(log.contains("hold volume down"), "{name}:\n{log}");
+    }
+}
+
+#[test]
+fn a_phone_said_not_to_restart_is_not_restarted_by_the_way_back_after_it() {
+    // the kept system fails and the phone comes back to its bootloader, where a way back could restart it
+    let lab = lab("drops-back", Kind::Slots);
+    faults(&lab, json!({"kept_does_not_come_back": "drops_back"}));
+    let run = lab.run_with(&[]);
+    let log = log(&lab);
+    assert_eq!(run.code, 1, "{}", run.said);
+    assert!(log.contains("DO NOT RESTART IT"), "{log}");
+    let restarts = lab
+        .calls()
+        .iter()
+        .filter(|c| c.contains("fastboot reboot now"))
+        .count();
+    assert_eq!(restarts, 1, "{log}");
+}
+
+#[test]
+fn a_probe_of_android_that_hangs_does_not_hold_the_run() {
+    let lab = lab("probe-hangs", Kind::Slots);
+    faults(&lab, json!({"probe_hangs": true}));
+    let began = Instant::now();
+    let run = lab.run_with(&[]);
+    assert_eq!(run.code, 1, "{}", run.said);
+    assert!(
+        began.elapsed() < Duration::from_secs(40),
+        "held by the probe:\n{}",
+        log(&lab)
+    );
+    assert_eq!(lab.changes(), Vec::<String>::new(), "{}", log(&lab));
+}
+
+#[test]
+fn an_export_reaches_no_phone_and_logs_the_checks_scripts() {
+    let mut lab = lab("export", Kind::Partitions);
+    lab.set("checks", "dtbo-empty=zero:dtbo");
+    lab.declare();
+    let run = lab.run_with(&["--export"]);
+    run.assert_passed();
+    let calls = lab.calls().join("\n");
+    assert!(!calls.contains("phone root"), "{calls}");
+    assert!(!calls.contains("fastboot"), "{calls}");
+    let log = log(&lab);
+    assert!(
+        log.lines()
+            .any(|l| l.contains(" script ") && l.contains("by-partlabel")),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_run_asked_for_one_stage_cannot_show_a_kind_of_run() {
+    let lab = Lab::new("stage", Kind::Slots);
+    let plan = lab.plan_file().display().to_string();
+    lab.stand_run(
+        "part",
+        &[
+            ("STAND_STAGES", "1"),
+            ("STAND_SHOWN", "write"),
+            ("STAND_PLAN", &plan),
+        ],
+        &["--stage", "boot-only"],
+    );
+    let log = std::fs::read_to_string(lab.file("vm/part.log")).unwrap();
+    assert!(!log.contains("shown write"), "{log}");
+}
+
+#[test]
+fn no_file_beside_the_log_holds_the_serial() {
+    let lab = lab("serial", Kind::Slots);
+    lab.run().assert_passed();
+    for entry in std::fs::read_dir(&lab.dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let held = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+            assert!(!held.contains(SERIAL), "{} holds it", path.display());
+        }
+    }
+}

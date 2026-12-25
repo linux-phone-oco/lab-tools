@@ -145,10 +145,10 @@ impl Phone {
     }
 }
 
-/// What the phone holds now, under the moment the procedure's log last entered.
-fn snapshot(phone: &Phone, after: &str) {
+/// The moment the procedure's log last entered.
+fn moment() -> Option<String> {
     let log = std::env::var("STAND_IN_LOG").unwrap_or_default();
-    let moment = std::fs::read_to_string(log)
+    std::fs::read_to_string(log)
         .unwrap_or_default()
         .lines()
         .rev()
@@ -156,7 +156,47 @@ fn snapshot(phone: &Phone, after: &str) {
             let mut words = l.splitn(3, ' ');
             let (_, what, rest) = (words.next()?, words.next()?, words.next()?);
             (what == "row").then(|| rest.split(':').next().unwrap_or("").to_string())
-        });
+        })
+}
+
+/// Tell the test `said` and wait until it answers by the file `answer`; a test that does not is not waited for long.
+fn meet(said: &str, answer: &str) {
+    append(said, "");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !home().join(answer).exists() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// The terminal of the run goes away at the first call of the moment `lose_output_at` names, of those that hold its
+/// `call` where it names one: the test closes the run's output while this call waits.
+fn lose_output(called: &str) {
+    let at = read_json("faults.json")["lose_output_at"].clone();
+    let here = at["moment"]
+        .as_str()
+        .is_some_and(|m| moment().as_deref() == Some(m))
+        && at["call"].as_str().is_none_or(|c| called.contains(c));
+    if here && !home().join("lose-output").exists() {
+        meet("lose-output", "output-lost");
+    }
+}
+
+/// A write that lasts until the test says go, where `write_waits` asks: what comes to the writer meanwhile ends it
+/// as it ends image-install, which handles no signal.
+fn a_write_lasts() {
+    if fault("write_waits") {
+        meet("writing", "go");
+    }
+}
+
+/// The write of this run has begun or ended: something of the candidate is on the phone.
+fn written(phone: &Phone) -> bool {
+    phone.partitions.values().any(|v| v == "partial") || phone.holds("system_a") == "candidate"
+}
+
+/// What the phone holds now, under the moment the procedure's log last entered.
+fn snapshot(phone: &Phone, after: &str) {
+    let moment = moment();
     append(
         "trace.jsonl",
         &json!({
@@ -179,6 +219,7 @@ fn main() {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     append("calls", &format!("{name} {}", argv.join(" ")));
+    lose_output(&format!("{name} {}", argv.join(" ")));
     let mut phone = Phone::load();
     let code = match name.as_str() {
         "devlab" => devlab(&mut phone, &argv),
@@ -281,6 +322,18 @@ fn devlab(phone: &mut Phone, argv: &[String]) -> i32 {
                 return 1;
             }
             phone.at = phone.start();
+            // the kept system, its slot marked, does not come up: always, or once something was written
+            let lost = &read_json("faults.json")["kept_does_not_come_back"];
+            let marked_kept = phone.current == "b" && phone.successful.get("b") == Some(&true);
+            // or it starts, fails and leaves the phone in its bootloader again
+            if marked_kept && *lost == json!("drops_back") {
+                phone.at = "fastboot".into();
+            }
+            if marked_kept
+                && (*lost == json!(true) || (*lost == json!("after_write") && written(phone)))
+            {
+                phone.at = "dead".into();
+            }
             println!("SERIAL0001 reboots");
             0
         }
@@ -440,7 +493,13 @@ fn adb(phone: &mut Phone, argv: &[String]) -> i32 {
     let gone = fault("kept_system_does_not_come") && unmarked;
     let stays = fault("kept_reboot_refused") && unmarked;
     match words.as_slice() {
-        ["-s", _, "get-state"] => i32::from(!up || gone),
+        ["-s", _, "get-state"] => {
+            // a connection that neither answers nor ends
+            if up && fault("probe_hangs") {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+            i32::from(!up || gone)
+        }
         ["-s", _, "reboot", "bootloader"] if up && !stays => {
             phone.at = "fastboot".into();
             0
@@ -512,10 +571,12 @@ fn image_install(phone: &mut Phone, argv: &[String]) -> i32 {
     }
     println!("writing to SERIAL0001");
     eprintln!("SERIAL0001: sending");
-    match partition {
+    let code = match partition {
         None => write_slot(phone),
         Some(label) => write_partition(phone, label),
-    }
+    };
+    append("wrote", "");
+    code
 }
 
 /// The write of the slot the phone is not on, from Android: each partition partial, then whole.
@@ -534,6 +595,7 @@ fn write_slot(phone: &mut Phone) -> i32 {
         let name = format!("{partition}_{other}");
         phone.partitions.insert(name.clone(), "partial".into());
         snapshot(phone, "a write begun");
+        a_write_lasts();
         if read_json("faults.json")["write_dies_in"] == json!(partition) {
             eprintln!("image-install: the write of {name} failed");
             return 1;
@@ -556,6 +618,7 @@ fn write_partition(phone: &mut Phone, label: &str) -> i32 {
     }
     phone.partitions.insert(label.into(), "partial".into());
     snapshot(phone, "a write begun");
+    a_write_lasts();
     if read_json("faults.json")["write_dies_in"] == json!(label) {
         eprintln!("image-install: writing {label} failed: it holds no image or part of one");
         return 1;

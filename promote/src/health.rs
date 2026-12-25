@@ -104,7 +104,7 @@ pub fn as_from_memory(p: &Promote) -> Result<(), String> {
     })?;
     for check in &compared.expected {
         let line = format!("expected to differ from storage: {check}");
-        println!("  {line}");
+        lpoco_attended::say!("  {line}");
         record("expected", "", &line);
     }
     let lost: Vec<String> = [
@@ -123,13 +123,15 @@ pub fn as_from_memory(p: &Promote) -> Result<(), String> {
             lost.join("; ")
         ));
     }
-    println!("  the start from storage holds every check the start from memory passed ({after})");
+    lpoco_attended::say!(
+        "  the start from storage holds every check the start from memory passed ({after})"
+    );
     let counted = if same.is_empty() {
         "what the checks counted was NOT judged: [procedures.promote] same names no check, and a count that fell in a passing check is not seen".to_string()
     } else {
         format!("what was counted was judged only for {same} ([procedures.promote] same): a count that fell in another passing check was NOT judged")
     };
-    println!("  {counted}");
+    lpoco_attended::say!("  {counted}");
     record("not-judged", "", &counted);
     Ok(())
 }

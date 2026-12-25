@@ -43,7 +43,7 @@ pub fn run_group(g: Group) {
     } else {
         back
     };
-    println!("{indent}group: {}{back}", g.name);
+    crate::say!("{indent}group: {}{back}", g.name);
     let path = label(
         &STATE.lock().unwrap_or_else(|e| e.into_inner()).groups,
         &g.name,

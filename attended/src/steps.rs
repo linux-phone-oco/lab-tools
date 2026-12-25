@@ -79,8 +79,8 @@ pub fn act(act: Act) -> Step {
 /// answer file, whichever comes first.
 fn person(act: &Act) -> Result<(), String> {
     let (to_do, to_check) = (act.to_do(), act.to_check());
-    println!("  ATTENDED - please {to_do}.");
-    println!("  Check that {to_check}. Answer ok, or say what you saw instead:");
+    crate::say!("  ATTENDED - please {to_do}.");
+    crate::say!("  Check that {to_check}. Answer ok, or say what you saw instead:");
     let prompt = Prompt {
         step: &act.name(),
         to_do: &to_do,
@@ -265,7 +265,7 @@ pub fn boot_once(name: &str) -> Step {
             None => crate::devlab(&["kernel", "try", &name])?,
             Some(m) => boot_from_memory(m)?,
         };
-        print!("{out}");
+        let _ = std::io::Write::write_all(&mut crate::out::terminal_out(), out.as_bytes());
         Ok::<(), String>(())
     });
     match waits {
@@ -440,7 +440,7 @@ fn ensure_said(m: &FromMemory) -> String {
             format!(" (image {name} not on disk, by ensure: {from})")
         }
         Err(e) => {
-            eprintln!(
+            crate::say_err!(
                 "{}: image {name} is not on disk and ensure cannot get it: {}",
                 crate::config().name,
                 e.replace('\n', " | ")
@@ -488,7 +488,7 @@ fn run_argv(
                 String::from_utf8_lossy(&out.stderr)
             ));
         }
-        println!("  {key} command passed: {gate}");
+        crate::say!("  {key} command passed: {gate}");
     }
     Ok(())
 }
@@ -552,7 +552,7 @@ pub fn runs_kernel(release: &str, name: &str) -> bool {
 
 /// Say a step was skipped because the phone is already in the state it would bring about: said, logged, passed.
 fn already_running(name: &str) -> Result<(), String> {
-    println!("  already running: {name} - nothing to do");
+    crate::say!("  already running: {name} - nothing to do");
     crate::note("skip", name, "already running");
     Ok(())
 }
@@ -576,7 +576,7 @@ fn declared_test_kernel(name: &str) {
     });
     if !listed.iter().any(|k| k == name) {
         let c = crate::config();
-        eprintln!(
+        crate::say_err!(
             "{}: {} does not list {name:?} under [kernels] test, which boot_once reads (it lists: {})",
             c.name,
             c.device.display(),

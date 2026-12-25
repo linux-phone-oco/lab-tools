@@ -7,7 +7,7 @@
 
 use crate::records::Kind;
 use crate::sum::Sha256;
-use lpoco_attended::record;
+use lpoco_attended::{record, run_info};
 use std::path::Path;
 
 const SHOWN: &str = "shown";
@@ -17,7 +17,13 @@ const WALKED: &str = "all steps walked (dry run: nothing was done)";
 
 /// In a run that shows `kind` of the write of the plan at `plan`: the run's log says so. Call it after
 /// `lpoco_attended::procedure(..)`; it says nothing about whether the run passes, which the log's own end does.
+/// Refused in a run asked for one stage (`--stage`): its log would end as a whole run's does.
 pub fn shown(kind: Kind, plan: &Path) -> Result<(), String> {
+    if let Some(stage) = run_info().stage {
+        return Err(format!(
+            "a run asked for --stage {stage:?} shows nothing: a part of the run is no proof of the write"
+        ));
+    }
     record(SHOWN, kind.word(), Sha256::of_file(plan)?.as_str());
     Ok(())
 }

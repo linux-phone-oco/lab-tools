@@ -30,7 +30,7 @@ pub(crate) fn step_outside(name: &str) {
     } else {
         leave(name, online)
     };
-    eprintln!(
+    crate::say_err!(
         "{name}: held to CPUs {allowed} and cannot step outside ({why}): running where it is"
     );
 }
@@ -90,7 +90,7 @@ fn leave(name: &str, online: &str) -> String {
     let moment = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    eprintln!("{name}: held to the agents' CPUs: stepping out to a scope of its own in app.slice, CPUs {online}");
+    crate::say_err!("{name}: held to the agents' CPUs: stepping out to a scope of its own in app.slice, CPUs {online}");
     let failed = scope(Some(format!("--unit=lpoco-attended-run-{pid}-{moment}")))
         .arg(me)
         .args(std::env::args_os().skip(1))

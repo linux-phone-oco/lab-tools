@@ -43,11 +43,49 @@ pub(crate) fn note_out(out: &str) {
 }
 
 pub(crate) fn note(what: &str, step: &str, detail: &str) {
+    if let Some(f) = STATE.lock().unwrap_or_else(|e| e.into_inner()).log.as_mut() {
+        let _ = line(f, what, step, detail);
+    }
+}
+
+/// [`note`] from a place that may be called with the run's state held (a print, a panic): false where it was, or no
+/// log is open yet, and nothing was written.
+pub(crate) fn try_note(what: &str, step: &str, detail: &str) -> bool {
+    let mut state = match STATE.try_lock() {
+        Ok(state) => state,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return false,
+    };
+    match state.log.as_mut() {
+        Some(f) => line(f, what, step, detail).is_ok(),
+        None => false,
+    }
+}
+
+fn line(to: &mut impl Write, what: &str, step: &str, detail: &str) -> std::io::Result<()> {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    if let Some(f) = STATE.lock().unwrap_or_else(|e| e.into_inner()).log.as_mut() {
-        let _ = writeln!(f, "{secs} {what} {step}: {}", detail.replace('\n', " | "));
+    writeln!(to, "{secs} {what} {step}: {}", detail.replace('\n', " | "))
+}
+
+/// Lines of the log that must outlive this process and the machine's power: written, and the file and its folder
+/// synced, before the caller goes on. An error is that they may not be on the disk.
+pub(crate) fn note_synced(what: &str, step: &str, details: &[String]) -> Result<(), String> {
+    let path = &crate::config::config().log;
+    let failed = |e: std::io::Error| format!("the log {} is not on the disk: {e}", path.display());
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = state.log.as_mut().ok_or("no log is open")?;
+    for detail in details {
+        line(f, what, step, detail).map_err(failed)?;
     }
+    f.sync_all().map_err(failed)?;
+    let folder = match path.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => std::path::Path::new("."),
+    };
+    std::fs::File::open(folder)
+        .and_then(|d| d.sync_all())
+        .map_err(failed)
 }

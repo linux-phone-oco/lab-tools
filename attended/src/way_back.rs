@@ -5,7 +5,6 @@ use crate::config::config;
 use crate::log::note;
 use crate::state::STATE;
 use crate::step::Step;
-use std::io::Write;
 
 thread_local! {
     /// the way backs of the groups now open that no step has started yet (a group skipped whole owes none)
@@ -41,7 +40,7 @@ pub(crate) fn end_if_signalled(at: &str) {
             at,
             &format!("{name}: the run was stopped; the way backs owed run"),
         );
-        say_err(&format!("{}: stopped by {name} at {at:?}", config().name));
+        crate::say_err!("{}: stopped by {name} at {at:?}", config().name);
         leave_with(128 + number);
     }
 }
@@ -49,6 +48,11 @@ pub(crate) fn end_if_signalled(at: &str) {
 /// End the run that failed: run the way backs owed, the last owed first, then exit 1.
 pub(crate) fn leave_failed() -> ! {
     leave_with(1)
+}
+
+/// Whether a way back is owed.
+pub(crate) fn owes() -> bool {
+    OWED.with(|o| !o.borrow().is_empty())
 }
 
 /// End the run with `code` after the way backs owed (a run that cannot go on, exit 2, leaves the phone as a failed one does).
@@ -59,19 +63,22 @@ pub(crate) fn leave_with(code: i32) -> ! {
     let owed = OWED.with(|o| std::mem::take(&mut *o.borrow_mut()));
     for (_, back) in owed.into_iter().rev() {
         let name = back.name.clone();
-        say_out(&format!("way back: {name}"));
+        crate::say!("way back: {name}");
         note("way-back", &name, "begin");
         STATE.lock().unwrap_or_else(|e| e.into_inner()).step = name.clone();
-        let result = back.execute();
+        // one that panics is one that failed: the ones owed before it still run
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| back.execute()))
+            .unwrap_or_else(|_| Err("the way back panicked".to_string()));
         STATE.lock().unwrap_or_else(|e| e.into_inner()).step.clear();
         match result {
             Ok(()) => note("way-back", &name, "ok"),
             Err(why) => {
                 note("FAIL", &format!("way back {name}"), &why);
-                eprintln!("{}: the way back {name:?} failed: {why}", config().name);
+                crate::say_err!("{}: the way back {name:?} failed: {why}", config().name);
             }
         }
     }
+    crate::out::drain();
     std::process::exit(code)
 }
 
@@ -82,20 +89,11 @@ fn escape_hung_way_back() {
         return; // between way backs or at the end: nothing hangs, the run is ending by itself
     }
     let program = config().name.clone();
-    say_err(&format!(
+    note("way-back", &name, "left unfinished by a third signal");
+    crate::say_err!(
         "{program}: way back {name:?} left unfinished (a third signal ended the run); the way backs after it did not run. \
          Its command may still be running; bring the phone back by hand - look at what {name:?} does in the procedure, and at the log"
-    ));
-    note("way-back", &name, "left unfinished by a third signal");
+    );
+    crate::out::drain();
     std::process::exit(3)
-}
-
-/// Say a line while the run is ending: a terminal that went away (SIGHUP) makes the print macros panic, and a run
-/// that is ending must still run its way backs.
-fn say_out(line: &str) {
-    let _ = writeln!(std::io::stdout(), "{line}");
-}
-
-fn say_err(line: &str) {
-    let _ = writeln!(std::io::stderr(), "{line}");
 }

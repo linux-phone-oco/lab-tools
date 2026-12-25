@@ -13,6 +13,28 @@ Where it cannot (no user systemd, as in a container) it says `cannot step outsid
 that is not held stays, a `devlab job`'s unit included, and so do `--dry-run`, `--export` and `--help`. A procedure
 pinned to a release from before this has none of it. Proof: `tests/outside.rs`.
 
+## What does not end a run half way
+
+A way back depends on nothing around the run (`tests/way_back_holds.rs`).
+
+- **The terminal.** What a run says is written by one thread that may fail or hang without the run failing or hanging:
+  a closed pipe, a closed terminal, a dropped connection or a paused pager is noted in the log once, and the log is
+  the record. A panic is said the same way (the runner sets the panic hook). A procedure and a lab's steps crate say with `lpoco_attended::say!` and `say_err!` (or
+  `terminal_out()`, `terminal_err()` for bytes), never with `println!`, which panics on a closed stream.
+- **Signals.** SIGINT, SIGTERM, SIGHUP and SIGQUIT end a run through its way backs. From then on the calls made
+  through the runner (`host`, `phone()`, the step types) are in a process group of their own, so a signal to the
+  run's group does not reach them; a program a way back starts by itself is not. A third SIGINT, SIGTERM or SIGQUIT
+  still ends a way back that hangs; a hang-up is never counted. SIGTSTP, SIGTTOU and SIGTTIN are ignored, by the
+  run and by what it starts: a run held still would hold whatever writes the phone, and a read of the terminal from
+  the background fails instead.
+- **A panic.** A way back that panics is one that failed, and the ones owed before it still run; a panic in the entry
+  file's own code runs the way backs owed (exit 101).
+- **A cut nothing stops** (`kill -9`, the power). `record_synced(kind, name, lines)` puts lines on the disk, the file
+  and its folder, before it returns: say there what puts the phone back before the first write, and write nothing
+  where it returns an error.
+- **A program a signal must not cut.** A step that runs one (a writer) starts it in a process group of its own and
+  waits for it; `signalled()` names the signal that came meanwhile, to say why it still waits.
+
 ## The reader a procedure reads with
 
 A lab's steps crate reads device.toml through lpoco-attended and names no `lpoco-manifest` of its own, so it never

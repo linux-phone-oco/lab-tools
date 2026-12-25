@@ -4,9 +4,12 @@
 
 use crate::declared::{Declared, Slot};
 use crate::sum::Sha256;
-use lpoco_attended::{host, record, retry, RunInfo};
+use lpoco_attended::{
+    host, record, retry, say, say_err, signalled, terminal_err, terminal_out, RunInfo,
+};
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -50,6 +53,26 @@ fn copy_masked(mut from: impl Read, mut to: impl Write, secret: &str) {
     }
     if !gone {
         let _ = to.write_all(&held).and_then(|()| to.flush());
+    }
+}
+
+/// The end of the writer, however long it takes. It is in a process group of its own, so a signal to this run does
+/// not reach it; one that comes is said and logged here, and the run ends by it once the step is done.
+fn ended(child: &mut Child, line: &str) -> std::io::Result<ExitStatus> {
+    let mut told = false;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if let Some(signal) = signalled().filter(|_| !told) {
+            told = true;
+            let waits = format!(
+                "{signal}: the write is not cut. image-install runs to its end, bounded by its own waits, and then the way back runs: leave the lab machine on"
+            );
+            record("waits", line, &waits);
+            say_err!("{waits}");
+        }
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -123,7 +146,15 @@ impl Phone {
         }
     }
 
-    fn lab_argv(&self, words: &[&str]) -> Vec<String> {
+    /// The longest one ask of a program that bounds nothing itself (an `adb shell` on a phone that stopped
+    /// answering): a minute, or the whole wait for the root where that is shorter. No ask waits for ever.
+    pub fn one_ask(&self) -> Option<Duration> {
+        Some(Duration::from_secs(
+            u64::from(self.d.table.root_wait).min(60),
+        ))
+    }
+
+    pub fn lab_argv(&self, words: &[&str]) -> Vec<String> {
         let mut argv = vec![
             self.run.devlab.clone(),
             "--device".into(),
@@ -186,7 +217,7 @@ impl Phone {
     }
 
     pub fn set_active(&self, slot: Slot) -> Result<(), String> {
-        println!(
+        say!(
             "{}",
             self.lab(&["fastboot", "set-active", "now", slot.letter()])?
                 .trim()
@@ -236,12 +267,16 @@ impl Phone {
                 "the battery is at {mv} mV, below [health] battery_floor_mv {floor}: charge it first"
             ));
         }
-        println!("  battery {mv} mV (floor {floor})");
+        say!("  battery {mv} mV (floor {floor})");
         Ok(())
     }
 
-    /// A script on the written root, over the connection the lab declares for it: its standard output.
+    /// A script on the written root, over the connection the lab declares for it: its standard output. A dry run
+    /// reaches no phone: an export logs the script (a `script` line) and gets nothing back.
     pub fn root_sh(&self, script: &str) -> Result<String, String> {
+        if self.run.dry {
+            return lpoco_attended::phone_on(&self.d.table.root).root(script);
+        }
         let argv = self.lab_argv(&["phone", "root", "--connection", &self.d.table.root]);
         self.done(&argv, script, Some(ASK))
     }
@@ -297,8 +332,12 @@ impl Phone {
     /// image-install runs the plan (or one partition of it) on this phone, told its serial in the variable the plan
     /// reads it from. Its words come as it says them, on this run's own output with the serial taken out: where a
     /// write fails it holds the phone and says how to repair it while it holds, so nothing of it may wait for its
-    /// end. It is never cut: a write ends by image-install's own waits.
+    /// end. It is never cut: it runs in a process group of its own, so neither Ctrl-C nor a closing terminal reaches
+    /// it, and a write ends by image-install's own waits.
     pub fn image_install(&self, plan: &crate::plan::Plan, more: &[&str]) -> Result<(), String> {
+        if let Some(signal) = signalled() {
+            return Err(format!("stopped by {signal}: no write is begun"));
+        }
         // what is written is the plan the gate passed: image-install reads the file at each call
         let is = Sha256::of_file(&plan.file)?;
         if is.as_str() != plan.sha256 {
@@ -323,20 +362,22 @@ impl Phone {
         );
         record("run", &line, "");
         let mut child = command
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            .process_group(0)
             .spawn()
             .map_err(|e| format!("`{line}`: {e}"))?;
         let (out, err) = (child.stdout.take(), child.stderr.take());
         let serial = self.d.serial.clone();
         let status = std::thread::scope(|threads| {
             if let Some(out) = out {
-                threads.spawn(|| copy_masked(out, std::io::stdout(), &serial));
+                threads.spawn(|| copy_masked(out, terminal_out(), &serial));
             }
             if let Some(err) = err {
-                threads.spawn(|| copy_masked(err, std::io::stderr(), &serial));
+                threads.spawn(|| copy_masked(err, terminal_err(), &serial));
             }
-            child.wait()
+            ended(&mut child, &line)
         })
         .map_err(|e| format!("`{line}`: {e}"))?;
         record("out", &line, &status.to_string());

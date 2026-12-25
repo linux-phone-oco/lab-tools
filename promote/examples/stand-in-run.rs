@@ -14,10 +14,16 @@ fn main() {
         let (partition, file) = put.split_once(':').expect("PARTITION:FILE");
         lpoco_promote::puts_back(partition, Path::new(file)).expect("the file is there");
     }
+    // as a procedure with stages looks at the one it was asked for
+    if !said("STAND_STAGES").is_empty() {
+        let _ = lpoco_attended::stage();
+    }
     for word in said("STAND_SHOWN").split_whitespace() {
         let kind: records::Kind =
             serde_json::from_value(serde_json::Value::String(word.into())).expect("a kind");
-        lpoco_promote::shown(kind, Path::new(&said("STAND_PLAN"))).expect("the plan is there");
+        if let Err(why) = lpoco_promote::shown(kind, Path::new(&said("STAND_PLAN"))) {
+            eprintln!("{why}");
+        }
     }
     run_step(Step::new(Kind::Do, "the run on the stand-in disks", || {
         Ok::<(), String>(())

@@ -219,7 +219,7 @@ impl Lab {
         file
     }
 
-    fn stand(&self, name: &str) -> PathBuf {
+    pub fn stand(&self, name: &str) -> PathBuf {
         self.dir.join("stand").join(name)
     }
 
@@ -649,39 +649,61 @@ impl Lab {
         self.stand_run("put-back-dry", &[("STAND_PUTS", puts)], &["--dry-run"]);
     }
 
-    pub fn run_with(&self, args: &[&str]) -> Run {
-        let path = format!(
-            "{}:{}",
-            self.dir.join("bin").display(),
-            std::env::var("PATH").unwrap()
-        );
-        let log = self.dir.join("run.log");
-        let _ = std::fs::remove_file(&log);
+    /// What a run of this lab starts from: an empty log, what each partition held as it began, nothing written down.
+    pub fn prepare(&self) {
+        let _ = std::fs::remove_file(self.dir.join("run.log"));
         // what each partition held as this run began: a row's "as before" is measured against it
         std::fs::write(
             self.stand("start.json"),
             self.phone()["partitions"].to_string(),
         )
         .unwrap();
-        for left in ["calls", "trace.jsonl", "scripts"] {
+        for left in [
+            "calls",
+            "trace.jsonl",
+            "scripts",
+            "lose-output",
+            "output-lost",
+            "writing",
+            "go",
+            "wrote",
+        ] {
             let _ = std::fs::remove_file(self.stand(left));
         }
-        let out = Command::new(example("promote"))
+    }
+
+    /// The procedure as the lab runs it, logging to `log`.
+    pub fn command_logged(&self, log: &Path) -> Command {
+        let path = format!(
+            "{}:{}",
+            self.dir.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let mut command = Command::new(example("promote"));
+        command
             .arg("--device")
             .arg(self.file("device.toml"))
             .arg("--log")
-            .arg(&log)
-            .args(args)
+            .arg(log)
             .current_dir(self.file(""))
             .env("PATH", path)
             .env("HOME", self.dir.join("home"))
             .env("STAND_IN", self.dir.join("stand"))
-            .env("STAND_IN_LOG", &log)
+            .env("STAND_IN_LOG", log)
             .env("LPOCO_ATTENDED_NOTIFY", "/nonexistent/no-notify")
             .env_remove("LPOCO_ATTENDED_DEVLAB")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+            .stdin(Stdio::null());
+        command
+    }
+
+    /// The procedure as the lab runs it, its log in the lab's folder.
+    pub fn command(&self) -> Command {
+        self.command_logged(&self.dir.join("run.log"))
+    }
+
+    pub fn run_with(&self, args: &[&str]) -> Run {
+        self.prepare();
+        let out = self.command().args(args).output().unwrap();
         Run {
             code: out.status.code().unwrap_or(-1),
             said: format!(

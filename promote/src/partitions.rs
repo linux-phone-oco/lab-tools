@@ -8,7 +8,7 @@
 
 use crate::rows::{NamedMoment, Table};
 use crate::{health, Promote};
-use lpoco_attended::{group, record, run_group, Kind, Step};
+use lpoco_attended::{group, record, run_group, say, Kind, Step};
 
 const READY: &str = "in the bootloader";
 const BOOT: &str = "the boot partition is written";
@@ -52,6 +52,7 @@ fn ready(p: &Promote) -> Step {
         "the phone in its bootloader: its product, its battery",
         |p| {
             p.passed()?;
+            p.put_down(&what_puts_it_back(p)?)?;
             enter(p, NamedMoment::Untouched);
             if !p.phone.in_fastboot()? {
                 if !p.phone.root_answers() {
@@ -83,7 +84,7 @@ fn as_it_was_found(p: &Promote) -> Step {
             };
             if !written && sent && p.phone.in_fastboot()? {
                 p.phone.restart_from_fastboot()?;
-                println!("nothing was written: the phone is started again, as it was found");
+                say!("nothing was written: the phone is started again, as it was found");
             }
             Ok(())
         },
@@ -147,7 +148,7 @@ fn from_memory(p: &Promote) -> Step {
             p.after(BOOT)?;
             let file = passed.plan.boot.file.display().to_string();
             let said = p.phone.lab(&["fastboot", "boot", "now", &file])?;
-            print!("{said}");
+            say!("{}", said.trim_end());
             if !said.contains("left fastboot") {
                 return Err(format!(
                     "the written boot image did not start from memory: {}",
@@ -233,7 +234,7 @@ fn holds(p: &Promote) -> Step {
 }
 
 /// What puts the written partitions back: each file and its sum, and the command the lab declares.
-fn say_what_puts_it_back(p: &Promote) -> Result<(), String> {
+fn what_puts_it_back(p: &Promote) -> Result<Vec<String>, String> {
     let passed = p.passed()?;
     let mut lines = vec!["to put back what was written:".to_string()];
     for write in &passed.plan.writes {
@@ -252,9 +253,17 @@ fn say_what_puts_it_back(p: &Promote) -> Result<(), String> {
             "  run, with the phone in its bootloader: {put_back}"
         ));
     }
-    for line in lines {
-        let line = p.phone.mask(&line);
-        println!("{line}");
+    lines.push(format!(
+        "  to reach the bootloader by hand: {}",
+        p.phone.d.table.hands
+    ));
+    Ok(lines.iter().map(|l| p.phone.mask(l)).collect())
+}
+
+/// Said and logged again where the run stops with something written.
+fn say_what_puts_it_back(p: &Promote) -> Result<(), String> {
+    for line in what_puts_it_back(p)? {
+        say!("{line}");
         record("put-back", "", &line);
     }
     Ok(())
@@ -269,7 +278,7 @@ fn rest_in_fastboot(p: &Promote) -> Step {
         |p| {
             p.say_where_it_stopped();
             if !p.state.borrow().write_sent {
-                println!("nothing was written: nothing to do");
+                say!("nothing was written: nothing to do");
                 return Ok(());
             }
             say_what_puts_it_back(p)?;
@@ -280,7 +289,7 @@ fn rest_in_fastboot(p: &Promote) -> Step {
                 || Ok(p.phone.in_fastboot()? || p.phone.root_answers()),
             );
             if p.phone.in_fastboot()? {
-                println!("the phone is in its bootloader and stays there");
+                say!("the phone is in its bootloader and stays there");
                 return Ok(());
             }
             if p.phone.root_answers() {
@@ -288,7 +297,7 @@ fn rest_in_fastboot(p: &Promote) -> Step {
                     enter(p, NamedMoment::Unhealthy);
                 }
                 p.phone.root_to_fastboot()?;
-                println!("the phone is in its bootloader, by the word; the storage holds what the moment above says");
+                say!("the phone is in its bootloader, by the word; the storage holds what the moment above says");
                 return Ok(());
             }
             Err(format!(

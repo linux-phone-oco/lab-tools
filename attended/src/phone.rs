@@ -86,7 +86,7 @@ pub(crate) fn ensure_image(name: &str, dry_run: bool) -> Result<String, String> 
     if o.status.success() {
         if !err.is_empty() {
             note_out(&format!("{err}\n"));
-            eprintln!("{err}");
+            crate::say_err!("{err}");
         }
         // the answer is the last line: one store path (absolute, and there), or one `NAME: ORIGIN (PATH)` line
         let line = out.lines().last().unwrap_or("").trim().to_string();

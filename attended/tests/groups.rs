@@ -431,7 +431,7 @@ fn a_third_signal_during_a_way_back_that_hangs_ends_the_run_naming_the_way_back_
     wait_for(&dir, "backing");
     let began = std::time::Instant::now();
     send_to_group(&run, "INT");
-    send_to_group(&run, "HUP");
+    send_to_group(&run, "TERM");
     let status = run.wait().unwrap();
     let said = said_so_far(&dir);
     let log = fs::read_to_string(dir.join("run.log")).unwrap_or_default();

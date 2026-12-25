@@ -189,10 +189,10 @@ pub fn ask(files: &Files, p: &Prompt, limit: Option<Duration>) -> Result<Answer,
     // a file that cannot be written is said and the terminal still asks: the file is the extra way
     let id = files
         .open(p, limit)
-        .map_err(|e| eprintln!("  (no prompt file: {e})"))
+        .map_err(|e| crate::say_err!("  (no prompt file: {e})"))
         .ok();
     if no_terminal && id.is_some() {
-        eprintln!("  (no terminal, waiting on the answer file)");
+        crate::say_err!("  (no terminal, waiting on the answer file)");
     }
     // the author is also reached on his phone when a notify file says where; its absence was said at the start
     let mut notify = files
@@ -204,7 +204,7 @@ pub fn ask(files: &Files, p: &Prompt, limit: Option<Duration>) -> Result<Answer,
             format!("{} s from now", l.as_secs())
         });
         if let Err(e) = n.publish(id, p, &until) {
-            eprintln!("  (not published to the author: {e})");
+            crate::say_err!("  (not published to the author: {e})");
         }
     }
     let began = Instant::now();

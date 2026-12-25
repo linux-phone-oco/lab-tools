@@ -121,6 +121,31 @@ impl ToPhone {
     }
 }
 
+/// A line the written root runs as its administrator: one program and plain arguments, so that what the lab wrote
+/// is what is run. No shell reads more into it: no `;`, `&`, `|`, `$`, quote, redirection or second line.
+fn plain_line(key: &str, line: &str) -> Result<(), String> {
+    let plain = |w: &str| {
+        w.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/=:,+-".contains(&b))
+    };
+    let mut words = line.split(' ').filter(|w| !w.is_empty());
+    let program = words
+        .next()
+        .is_some_and(|w| !w.starts_with('-') && plain(w));
+    if program && words.all(plain) {
+        Ok(())
+    } else {
+        Err(format!(
+            "[procedures.promote] {key} = {line:?} is no plain line: one program and arguments of letters, digits and . _ / = : , + -, run as written, with no shell around it"
+        ))
+    }
+}
+
+/// The write tool the lab pins: image-install, by any path to it and by no other name.
+fn is_image_install(program: &str) -> bool {
+    Path::new(program).file_name() == Some("image-install".as_ref())
+}
+
 /// The phone's shape, read off the declared writes.
 #[derive(Debug, Clone)]
 pub enum Shape {
@@ -309,6 +334,15 @@ fn shape(t: &Table) -> Result<(Shape, Vec<String>), String> {
             ));
         }
     }
+    plain_line("to_bootloader", &t.to_bootloader)?;
+    if let Some(mark) = &t.mark {
+        plain_line("mark", mark)?;
+    }
+    if let Some(program) = t.image_install.as_deref().filter(|p| !is_image_install(p)) {
+        return Err(format!(
+            "{AT} image_install = {program:?} is not image-install: the write tool is pinned by its path, never replaced by another program"
+        ));
+    }
     let slot_keys = [
         ("kept_slot", t.kept_slot.is_some()),
         ("mark", t.mark.is_some()),
@@ -392,6 +426,45 @@ mod tests {
             let refused = shape(&table(writes, more)).map(|_| ()).unwrap_err();
             assert!(refused.contains(said), "{writes:?}: {refused}");
         }
+    }
+
+    #[test]
+    fn a_line_the_root_runs_is_one_program_with_plain_arguments_and_the_writer_is_image_install() {
+        for line in [
+            "restart2 --command bootloader",
+            "qbootctl -m",
+            "/usr/bin/x a=1:2,3",
+        ] {
+            assert_eq!(plain_line("mark", line), Ok(()), "{line}");
+        }
+        for line in [
+            "",
+            "-x",
+            "qbootctl -m; dd if=/dev/zero of=/dev/sda",
+            "a && b",
+            "a | b",
+            "a $(b)",
+            "a `b`",
+            "a > /dev/sda",
+            "a\nb",
+            "sh -c 'x'",
+        ] {
+            assert!(plain_line("mark", line).is_err(), "{line:?}");
+        }
+        let with = |program: &str| {
+            shape(&table(
+                "boot userdata",
+                &format!("{PUT_BACK}image_install = {program:?}\n"),
+            ))
+            .map(|_| ())
+        };
+        assert_eq!(
+            with("/nix/store/x-image-install-0.3.0/bin/image-install"),
+            Ok(())
+        );
+        assert!(with("/bin/sh")
+            .unwrap_err()
+            .contains("is not image-install"));
     }
 
     #[test]

@@ -41,7 +41,7 @@ pub(crate) fn judge_window(s: &Step, path: &str, n: u32) {
     if let Err(why) = declared.check_bounds(&image, &steps) {
         let c = config();
         note("FAIL", path, &why);
-        eprintln!(
+        crate::say_err!(
             "{}: stopped at {} {n} {:?}: {why}",
             c.name,
             s.kind.word(),
@@ -81,7 +81,7 @@ pub(crate) fn hold_before_ask(s: &Step, path: &str, n: u32) -> Option<Hold> {
                  declare what holds the image's reboot"
             );
             note("FAIL", path, &why);
-            eprintln!(
+            crate::say_err!(
                 "{}: stopped at {} {n} {:?}: {why}",
                 c.name,
                 s.kind.word(),

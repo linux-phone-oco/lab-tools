@@ -16,8 +16,8 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// What the runner said and filed, as the golden file holds it: the folder of the run is `<DIR>`, the number of a
-/// thread in a panic's report is `<ID>`, the log lines have no seconds.
+/// What the runner said and filed, as the golden file holds it: the folder of the run is `<DIR>`, the log lines have
+/// no seconds.
 fn said_of(dir: &Path, code: Option<i32>, out: &str, err: &str, log: &str) -> String {
     let here = |t: &str| {
         // whether the test's own process is held to the agents' CPUs is the host's doing: a held real run says one
@@ -29,16 +29,7 @@ fn said_of(dir: &Path, code: Option<i32>, out: &str, err: &str, log: &str) -> St
                     && !l.contains(" and cannot step outside (")
             })
             .collect();
-        let t = t.replace(&dir.display().to_string(), "<DIR>");
-        let mut said = String::new();
-        let mut rest = t.as_str();
-        while let Some(at) = rest.find("thread 'main' (") {
-            let (head, tail) = rest.split_at(at + "thread 'main' (".len());
-            said.push_str(head);
-            said.push_str("<ID>");
-            rest = tail.trim_start_matches(|c: char| c.is_ascii_digit());
-        }
-        said + rest
+        t.replace(&dir.display().to_string(), "<DIR>")
     };
     let log: String = log
         .lines()
@@ -366,7 +357,7 @@ fn the_groups_example_says_and_files_the_same_words_in_every_kind_of_run() {
         &dir,
         "third-signal",
         &["hold-here", "hang-back"],
-        &[("holding", &["INT"]), ("backing", &["INT", "HUP"])],
+        &[("holding", &["INT"]), ("backing", &["INT", "TERM"])],
     );
 }
 

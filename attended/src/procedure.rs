@@ -9,12 +9,14 @@ use std::fs::OpenOptions;
 
 /// Begin the procedure: read the arguments (`--dry-run`, `--log FILE`, `--device FILE`, `--until FIRST_PROMPT`, `--stage NAME`, `--from STEP`, `--help`), load the device's manifest, open the log. Call it once,
 /// first, and keep what it returns until the end of main. Exits 0 for `--help`; 1 for a wrong argument (as
-/// argenv does in every lpoco program); 2 when the device's device.toml is missing, invalid or another phone's (even in a dry run; only its schema and codename are checked, devlab judges the rest), when the log cannot be written, or when `--stage` names a part the procedure has not got (a run stopped by `--until` exits 0 and leaves the log without an `end` line); 3 when a third signal ended a way back that hung (the run ends at once, naming the way back left unfinished).
+/// argenv does in every lpoco program); 2 when the device's device.toml is missing, invalid or another phone's (even in a dry run; only its schema and codename are checked, devlab judges the rest), when the log cannot be written, or when `--stage` names a part the procedure has not got (a run stopped by `--until` exits 0 and leaves the log without an `end` line); 3 when a third signal (a hang-up is not counted) ended a way back that hung (the run ends at once, naming the way back left unfinished).
 pub fn procedure(name: &str, device: &str) -> Run {
+    crate::out::say_panics();
     refuse_renamed_flags();
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage(name));
+        let _ =
+            std::io::Write::write_all(&mut crate::out::terminal_out(), cli::usage(name).as_bytes());
         std::process::exit(0);
     }
     let export = cli::Contract::EXPORT.get_from(&r).unwrap_or(false);
@@ -25,7 +27,7 @@ pub fn procedure(name: &str, device: &str) -> Run {
     }
     let (device_file, manifest, raw) =
         device::load(cli::Contract::DEVICE.get_from(&r).as_deref(), device).unwrap_or_else(|e| {
-            eprintln!("{name}: {e}");
+            crate::say_err!("{name}: {e}");
             std::process::exit(2)
         });
     let path = cli::Contract::LOG
@@ -36,7 +38,7 @@ pub fn procedure(name: &str, device: &str) -> Run {
         .append(true)
         .open(&path)
         .unwrap_or_else(|e| {
-            eprintln!("{name}: cannot write the log {path}: {e}");
+            crate::say_err!("{name}: cannot write the log {path}: {e}");
             std::process::exit(2)
         });
     let until_first_prompt = cli::Contract::UNTIL.get_from(&r).as_deref() == Some("FIRST_PROMPT");
@@ -53,18 +55,18 @@ pub fn procedure(name: &str, device: &str) -> Run {
         .unwrap_or_else(|| "/sys/bus/usb/devices".into());
     let call_limit = seconds("--call-limit", cli::Contract::CALL_LIMIT.get_from(&r))
         .unwrap_or_else(|e| {
-            eprintln!("{name}: {e}");
+            crate::say_err!("{name}: {e}");
             std::process::exit(2)
         });
     let tail_limit = seconds("--tail-limit", cli::Contract::TAIL_LIMIT.get_from(&r))
         .unwrap_or_else(|e| {
-            eprintln!("{name}: {e}");
+            crate::say_err!("{name}: {e}");
             std::process::exit(2)
         })
         .unwrap_or(call::DEFAULT_TAIL);
     let answer_limit = seconds("--answer-limit", cli::Contract::ANSWER_LIMIT.get_from(&r))
         .unwrap_or_else(|e| {
-            eprintln!("{name}: {e}");
+            crate::say_err!("{name}: {e}");
             std::process::exit(2)
         });
     let prompt_base = cli::Contract::PROMPT_DIR
@@ -83,7 +85,7 @@ pub fn procedure(name: &str, device: &str) -> Run {
         });
     if !dry {
         if let Err(e) = notify::Notify::read(&notify_file) {
-            eprintln!(
+            crate::say_err!(
                 "{name}: the author is reached by the terminal and the answer file only: {e}"
             );
         }
@@ -92,7 +94,7 @@ pub fn procedure(name: &str, device: &str) -> Run {
     // a signal ends the run through its way backs (a dry run owes none and is cut as it was)
     if !dry {
         stop::catch().unwrap_or_else(|e| {
-            eprintln!("{name}: {e}");
+            crate::say_err!("{name}: {e}");
             std::process::exit(2)
         });
     }
@@ -139,6 +141,11 @@ impl Drop for Run {
                 "",
                 "the procedure panicked; the run did not finish",
             );
+            // between its steps the entry file's own code runs, and a panic there leaves what the steps owe
+            if crate::way_back::owes() {
+                crate::leave_with(101);
+            }
+            crate::out::drain();
             return;
         }
         let (seen, reached) = {
@@ -146,7 +153,7 @@ impl Drop for Run {
             (st.seen.clone(), st.from_reached)
         };
         if let (Some(from), false) = (c.from.as_deref(), reached) {
-            eprintln!(
+            crate::say_err!(
                 "{}: no step is called {from:?} (--from); the steps are: {}",
                 c.name,
                 seen.iter()
@@ -154,6 +161,7 @@ impl Drop for Run {
                     .collect::<Vec<_>>()
                     .join(", ")
             );
+            crate::out::drain();
             std::process::exit(2);
         }
         note(
@@ -165,7 +173,7 @@ impl Drop for Run {
                 "all steps passed"
             },
         );
-        println!(
+        crate::say!(
             "{}: all {n} steps passed{}",
             c.name,
             if c.dry {
@@ -174,6 +182,7 @@ impl Drop for Run {
                 ""
             }
         );
+        crate::out::drain();
     }
 }
 
@@ -184,7 +193,7 @@ pub fn refuse_renamed_flags() {
         .skip(1)
         .any(|a| a == "--part" || a.starts_with("--part="))
     {
-        eprintln!("--part is now --stage: pass the stage's name to --stage");
+        crate::say_err!("--part is now --stage: pass the stage's name to --stage");
         std::process::exit(1);
     }
 }

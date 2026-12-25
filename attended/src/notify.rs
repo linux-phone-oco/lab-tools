@@ -103,7 +103,7 @@ impl Notify {
             Ok(l) => l,
             Err(e) => {
                 if !std::mem::replace(&mut self.said, true) {
-                    eprintln!("  (the reply topic cannot be read: {e})");
+                    crate::say_err!("  (the reply topic cannot be read: {e})");
                 }
                 return None;
             }

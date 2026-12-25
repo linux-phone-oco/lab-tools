@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 pub fn run_step(s: Step) {
     let c = config();
     if c.stage.is_some() && !STAGE_ASKED.load(Ordering::Relaxed) {
-        eprintln!(
+        crate::say_err!(
             "{}: this procedure has no stages (--stage {:?} was given); nothing was run",
             c.name,
             c.stage.as_deref().unwrap_or_default()
@@ -47,7 +47,7 @@ pub fn run_step(s: Step) {
             st.step.clear();
             st.skipped += 1;
             drop(st);
-            println!("{indent}{kind} {n}: {name} - skipped (before --from)");
+            crate::say!("{indent}{kind} {n}: {name} - skipped (before --from)");
             note("skip", &path, "before --from");
             return;
         }
@@ -68,10 +68,10 @@ pub fn run_step(s: Step) {
         };
         // the phone is left booted until the author comes: its reboot is held now, not when the run is resumed
         if let Some(hold) = hold.as_ref().filter(|_| !c.dry) {
-            println!("{indent}{}", hold.said());
+            crate::say!("{indent}{}", hold.said());
             if let Err(why) = hold.send() {
                 note("FAIL", &path, &why);
-                eprintln!("{}: stopped at {kind} {n} {name:?}: {why}", c.name);
+                crate::say_err!("{}: stopped at {kind} {n} {name:?}: {why}", c.name);
                 leave_failed();
             }
         }
@@ -80,7 +80,7 @@ pub fn run_step(s: Step) {
             &name,
             &format!("--until FIRST_PROMPT: the author is left alone; {resume}"),
         );
-        println!(
+        crate::say!(
             "{}: stopped before the first prompt ({:?}) after {} step(s){}; {resume}",
             c.name,
             name,
@@ -91,6 +91,7 @@ pub fn run_step(s: Step) {
                 ""
             }
         );
+        crate::out::drain();
         std::process::exit(0);
     }
     judge_window(&s, &path, n);
@@ -99,7 +100,7 @@ pub fn run_step(s: Step) {
             let from = c.device.parent().unwrap_or(std::path::Path::new("."));
             if let Err(why) = source::judge(from, s.source.as_deref()) {
                 note("FAIL", &path, &why);
-                eprintln!("{}: stopped at {kind} {n} {name:?}: {why}", c.name);
+                crate::say_err!("{}: stopped at {kind} {n} {name:?}: {why}", c.name);
                 leave_failed();
             }
         }
@@ -110,7 +111,7 @@ pub fn run_step(s: Step) {
         let held = hold
             .as_ref()
             .map_or(String::new(), |h| format!("; {}", h.said()));
-        println!("{indent}{kind} {n}: {name} - dry run, not run{by}{held}");
+        crate::say!("{indent}{kind} {n}: {name} - dry run, not run{by}{held}");
         note(
             "dry",
             &path,
@@ -144,13 +145,13 @@ pub fn run_step(s: Step) {
         .map_or(String::new(), |d| format!(" by {d}"));
     end_if_signalled(&path);
     arm_way_backs();
-    println!("{indent}{kind} {n}: {name}{by}");
+    crate::say!("{indent}{kind} {n}: {name}{by}");
     note("begin", &path, &format!("{kind}{by}"));
     set_deadline(s.bound);
     // a step that panics fails like one that returns an error: the way backs owed must still run
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if let Some(hold) = &hold {
-            println!("{indent}  {}", hold.said());
+            crate::say!("{indent}  {}", hold.said());
             hold.send()?;
         }
         s.execute()
@@ -176,7 +177,7 @@ pub fn run_step(s: Step) {
                     path.strip_suffix(&format!(" > {name}")).unwrap_or(&path)
                 )
             };
-            eprintln!("{}: stopped at {kind} {n} {name:?}{within}: {why}", c.name);
+            crate::say_err!("{}: stopped at {kind} {n} {name:?}{within}: {why}", c.name);
             leave_failed();
         }
     }

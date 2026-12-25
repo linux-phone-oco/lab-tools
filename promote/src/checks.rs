@@ -71,7 +71,7 @@ impl Check {
     fn script(&self) -> String {
         let part = &self.partition;
         let find = format!(
-            "p=; for d in /dev/disk/by-partlabel /dev/block/by-name; do [ -e \"$d/{part}\" ] && p=\"$d/{part}\"; done; [ -n \"$p\" ] || exit 9"
+            "p=/dev/disk/by-partlabel/{part}; [ -e \"$p\" ] || p=/dev/block/by-name/{part}; [ -e \"$p\" ] || exit 9"
         );
         match &self.expect {
             // a read that fails adds its own bytes, and is not taken for zeros
@@ -142,6 +142,12 @@ pub fn pass(p: &Phone, checks: &[Check]) -> Result<Vec<String>, String> {
                     check.name, p.d.table.root, check.partition
                 )
             })?;
+            if p.run.dry {
+                return Ok(format!(
+                    "check {} is NOT read: a dry run or an export reaches no phone",
+                    check.name
+                ));
+            }
             check.judge(&said)?;
             Ok(format!("check {} holds, read off the phone", check.name))
         })

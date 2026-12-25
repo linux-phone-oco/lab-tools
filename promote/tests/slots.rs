@@ -51,9 +51,15 @@ fn the_first_default_is_written_started_once_from_storage_and_only_then_marked()
     lab.rows_hold();
     let ids: Vec<String> = lab.rows().into_iter().map(|r| r.id).collect();
     assert_eq!(ids, ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7"]);
-    let proposed = std::fs::read_to_string(lab.dir.join("device.toml.default-cand")).unwrap();
-    assert!(proposed.contains("default = \"cand\""), "{proposed}");
-    assert!(proposed.starts_with("# the lab\n"), "{proposed}");
+    assert!(
+        run.said.contains("[procedures.promote] default = \"cand\""),
+        "{}",
+        run.said
+    );
+    assert!(
+        !lab.dir.join("device.toml.default-cand").exists(),
+        "no copy of device.toml, which holds the serial"
+    );
     assert!(
         !std::fs::read_to_string(lab.file("device.toml"))
             .unwrap()

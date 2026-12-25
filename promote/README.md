@@ -34,11 +34,14 @@ the tests hold each logged row to what a stand-in phone then held and to what it
 4. the way back (needed without slots; a phone with slots keeps it on `kept_slot`, which must be marked successful and
    bootable before anything): each file in two places, both summed today, and a dry run of today of the program that
    puts it back, saying it writes exactly what the plan's way back is;
-5. the root image holds the programs `mark` and `to_bootloader` name;
+5. the root image holds the programs `mark` and `to_bootloader` name (each is one program with plain arguments,
+   run as written: no `;`, `|`, `$`, quote or redirection);
 6. the lane's coordinator and the Top Coordinator, each in a session of its own, list by sum every file the gate read
    above: device.toml, the plan, both images, the judge's report, the records, their logs, the way back's file, its dry
    run's log;
 7. what `checks` names holds on the phone, read over the `root` connection. A check that cannot be read refuses.
+
+A dry run and an `--export` reach no phone: the export logs each check's script, and says the check is not read.
 
 Just before it changes anything it asks the bootloader for the product and the battery. Every step that changes the
 phone runs the gate if it has not passed, and refuses unless the step before it passed in this run. Before each write
@@ -46,7 +49,8 @@ the plan's file is summed again: one that changed since the gate is not written 
 written only where its boot partition has a way back.
 
 **What it cannot tell.** A reading says which bytes a reader names as read; that somebody read them, and with care, is
-the reader's word. A log is a file: the gate holds it to its sum and reads it, it cannot tell who wrote it. The way
+the reader's word. A log is a file: the gate holds it to its sum and reads it, it cannot tell who wrote it, so **a log
+typed by hand is not told from a run's**. The way
 back's dry run is read by what it says it writes, not by which program wrote the log. Two phones of one codename are
 told apart by the lane the lab declares and the serial its device.toml reaches, never by the plan.
 
@@ -64,14 +68,29 @@ leaves the phone in its bootloader, by the word where the root runs, and says wh
 back by the procedure.
 
 Where the kept system does not come up, or cannot be given its mark, the procedure says so and **DO NOT RESTART**: each
-restart spends a try.
+restart spends a try. So too where a system does not come up after a way back's restart.
 
 After the start from storage it says what was counted was judged only for the checks `same` names. The serial is shown
 as `{serial}` in all the procedure prints and logs; the lane names the phone. (image-install's own `install.log` is its
 own and is not this program's.)
 
-The default is never recorded by the program: `device.toml.default-CANDIDATE` is written beside the log for the lab to
-land.
+The default is never recorded by the program: it says and logs the one line of device.toml for the lab to change and
+land. No copy of device.toml is written, since it holds the serial.
+
+## What a run that is cut leaves
+
+A write that began is finished and read back, or its way back runs.
+
+- **The terminal.** A closed terminal, a dropped connection, a dead pipe or a paused pager changes nothing: the log is
+  the record, and it says once that the terminal was lost.
+- **Ctrl-C, Ctrl-\, a hang-up, `kill`, mid-write.** image-install runs in a process group of its own, so none of them
+  reaches it. The run says it waits, lets the write come to its end by image-install's own waits, then runs the way
+  back (exit 128 and the signal's number). Once the way back runs, more of them do not cut it; a third Ctrl-C ends one
+  that hangs (`attended/README.md`). No further write is begun after a signal.
+- **`kill -9`, the power.** Nothing runs. Before the first write the commands that put the phone back are written to
+  the log and synced to the disk, the file and its folder; where that fails, nothing is written to the phone. Read the
+  last `put-back` lines of the log, with `{serial}` as device.toml's `[fastboot] serial`.
+- **`--stage`.** A run of one stage shows no kind of run (`shown` refuses), so its log is no proof for the gate.
 
 ## `[procedures.promote]`
 
@@ -86,13 +105,13 @@ device.toml's folder, `~/` the home.
 | `word` | the written boot image's own judgement, where it is not the candidate's |
 | `join_differs` | the ramdisk files that may differ between the two (`header` for the header facts) |
 | `plan` | the plan of the write: `install-steps.toml` (slots) or `install-write.toml`, kept apart from a lab's other plans |
-| `image_install` | the pinned program; `image-install` on the PATH where absent |
+| `image_install` | the pinned program, a path to a file named `image-install`; `image-install` on the PATH where absent |
 | `writes` | every partition written: `boot_{other} system_{other}`, or `boot userdata` |
 | `product` | what `fastboot getvar product` answers |
 | `kept_slot` | slots: the slot never written |
 | `root` | the `[connections.NAME]` of the written root |
-| `to_bootloader` | the written root's line that restarts it into its bootloader |
-| `mark` | slots: the written root's line that marks its slot |
+| `to_bootloader` | the written root's line that restarts it into its bootloader: one program and plain arguments |
+| `mark` | slots: the written root's line that marks its slot: one program and plain arguments |
 | `mark_kept` | slots: this machine's command that marks the kept slot once its system is up: `adb -s {serial} COMMAND ...` or `fastboot -s {serial} COMMAND ...`, with no option before the command and no second serial |
 | `put_back` | without slots: the command that puts the written partitions back, printed after a failed write; its program, where it is a path, must be on this machine; no serial in it |
 | `checks` | what must be so on the phone before the first write (below) |
@@ -142,8 +161,8 @@ The reading's, `kind = "read"`: the same head without `report`, and one `[[reade
 A file that changes after it was read no longer counts as read.
 
 **The runs' logs.** A run that a record names is an `lpoco-attended` program: its log is its report. It calls
-`lpoco_promote::shown(records::Kind::Write, plan)` once, and it passed only where the log ends `end : all steps passed`
-with no step failed or skipped. A log is appended to: only its last run, from its last `start` line, is judged.
+`lpoco_promote::shown(records::Kind::Write, plan)` once (refused in a run asked for one `--stage`), and it passed only
+where the log ends `end : all steps passed` with no step failed or skipped. A log is appended to: only its last run, from its last `start` line, is judged.
 
 **The way back's file** (`schema/way-back.schema.json`), each file with its sum, what it holds where it is an archive
 (tar; plain, gzip, xz or one zstd frame, listed by the gate), and two copies in two places. A copy on this machine is

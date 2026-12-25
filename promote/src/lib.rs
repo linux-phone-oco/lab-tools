@@ -5,6 +5,11 @@
 //! `run` reads as the procedure: the moments of the write said, the gate, the write of the phone's shape with its way
 //! back, the start from storage judged, the proposed default. Every step that changes the phone runs the gate first
 //! (`Promote::passed`) and asks for the step before it (`Promote::after`), so no `--from` reaches a write alone.
+//!
+//! What is said goes through the runner's [`say!`](lpoco_attended::say!): nothing of a run depends on a terminal.
+
+// a print that panics on a closed stream would stop a write half way
+#![deny(clippy::print_stdout, clippy::print_stderr)]
 
 mod checks;
 mod declared;
@@ -26,7 +31,9 @@ pub use run_log::{puts_back, shown};
 
 use declared::{Declared, Shape};
 use gate::Passed;
-use lpoco_attended::{procedure, record, run_info, run_step, Kind, Step};
+use lpoco_attended::{
+    procedure, record, record_synced, run_info, run_step, say, say_err, Kind, Step,
+};
 use phone::Phone;
 use rows::{Row, Table};
 use std::cell::RefCell;
@@ -69,13 +76,15 @@ struct State {
     sent_to_bootloader: bool,
     /// the slot current when this run first asked the bootloader (a phone with slots)
     found: Option<declared::Slot>,
+    /// a system this run started did not come up: nothing of this run restarts the phone into one again
+    did_not_come_up: bool,
     /// the moment the run is in
     moment: Option<Row>,
 }
 
 /// Why the procedure cannot start: said, and exit 2 before anything.
 fn cannot_start(why: String) -> ! {
-    eprintln!("promote: {why}");
+    say_err!("promote: {why}");
     record("FAIL", "declaration", &why);
     std::process::exit(2)
 }
@@ -112,7 +121,7 @@ impl Promote {
         }
         let passed = Rc::new(gate::pass(&self.phone)?);
         for line in &passed.said {
-            println!("  gate: {line}");
+            say!("  gate: {line}");
             record("gate", "", line);
         }
         self.state.borrow_mut().passed = Some(passed.clone());
@@ -125,6 +134,18 @@ impl Promote {
             self.phone.d.table.candidate
         );
         self.step(Kind::Check, &name, |p| p.passed().map(drop))
+    }
+
+    /// Says what puts the phone back and puts it on the disk, before anything of the phone is changed: a run that is
+    /// killed, or a lab machine that loses power, leaves it in its log. Nothing is changed where it cannot be put.
+    fn put_down(&self, lines: &[String]) -> Result<(), String> {
+        record_synced("put-back", "", lines).map_err(|e| {
+            format!("{e}: nothing is written where what puts the phone back cannot be kept")
+        })?;
+        for line in lines {
+            say!("{line}");
+        }
+        Ok(())
     }
 
     fn did(&self, what: &'static str) {
@@ -144,7 +165,7 @@ impl Promote {
 
     /// The run enters a moment: its row is said and logged before anything of it is done.
     fn enter(&self, row: Row) {
-        println!("{}", row.lines());
+        say!("{}", row.lines());
         let json = serde_json::to_string(&row).expect("a row is plain data");
         record("row", &row.id, &json);
         self.state.borrow_mut().moment = Some(row);
@@ -153,8 +174,8 @@ impl Promote {
     /// What a way back says first: the moment the run stopped in.
     fn say_where_it_stopped(&self) {
         match &self.state.borrow().moment {
-            Some(row) => println!("the run stopped at this moment:\n{}", row.lines()),
-            None => println!("the run stopped before anything was changed"),
+            Some(row) => say!("the run stopped at this moment:\n{}", row.lines()),
+            None => say!("the run stopped before anything was changed"),
         }
     }
 
@@ -169,14 +190,14 @@ impl Promote {
             .map_or("no default: this is the FIRST N".to_string(), |n| {
                 format!("the default {n}")
             });
-        println!(
+        say!(
             "promote {} over {over} on lane {}; written: {}",
             d.table.candidate,
             d.table.lane,
             d.writes.join(", ")
         );
         for row in Table::of(d).all() {
-            println!("{}", row.lines());
+            say!("{}", row.lines());
         }
         self.say_the_plan();
     }
@@ -185,7 +206,7 @@ impl Promote {
         let d = &self.phone.d;
         let file = d.path(&d.table.plan);
         if !file.is_file() {
-            println!(
+            say!(
                 "the plan is not on this machine ({}): the write tool's lines are not listed",
                 file.display()
             );
@@ -222,12 +243,12 @@ impl Promote {
 
     fn say_what_is_lost(&self, plan: Option<&plan::Plan>) {
         let d = &self.phone.d;
-        println!("LOST FOR GOOD by this write (the author is told before the first):");
+        say!("LOST FOR GOOD by this write (the author is told before the first):");
         match &d.shape {
             Shape::Slots(slots) => {
                 let written = slots.kept.other().letter();
                 for write in &d.writes {
-                    println!(
+                    say!(
                         "  what {} holds now: nothing in this procedure puts it back",
                         write.replace("{other}", written)
                     );
@@ -246,36 +267,26 @@ impl Promote {
                         Some(None) => "nothing puts it back".into(),
                         None => "restorable only from the way back files the plan names".into(),
                     };
-                    println!("  what {write} holds now: {back}");
+                    say!("  what {write} holds now: {back}");
                 }
             }
         }
     }
 
-    /// The default is recorded by the lab, never by this program: the device.toml with the new default is written
-    /// beside the log, for the lab to land.
+    /// The default is recorded by the lab, never by this program: the one line of its device.toml to change is said
+    /// and logged. No copy of the file is written: it holds the phone's serial.
     fn propose_the_default(&self) -> Step {
         let candidate = self.phone.d.table.candidate.clone();
-        let name =
-            format!("the proposed device.toml: default = {candidate:?}, for the lab to land");
+        let name = format!("the lab's change: default = {candidate:?}, for the lab to land");
         self.step(Kind::Do, &name, move |p| {
             p.after("the default holds")?;
-            let device = &p.phone.run.device;
-            let text = std::fs::read_to_string(device)
-                .map_err(|e| format!("cannot read {}: {e}", device.display()))?;
-            let proposed = with_default(&text, &candidate)?;
-            let beside = p
-                .beside_the_log(&format!("device.toml.default-{candidate}"))
-                .ok_or("the log has no folder")?;
-            std::fs::write(&beside, proposed)
-                .map_err(|e| format!("cannot write {}: {e}", beside.display()))?;
-            println!("WRITTEN, not yet PROVEN FROM STORAGE: {candidate} is on the phone and started once. Later starts from storage and an hour, judged against its memory starts, prove it.");
-            println!(
-                "the lab's change, prepared and not committed: {}\n  see it: git diff --no-index {} {}",
-                beside.display(),
-                device.display(),
-                beside.display()
-            );
+            say!("WRITTEN, not yet PROVEN FROM STORAGE: {candidate} is on the phone and started once. Later starts from storage and an hour, judged against its memory starts, prove it.");
+            let line = p.phone.mask(&format!(
+                "the lab's change, to make and land: in {}, [procedures.promote] default = {candidate:?}",
+                p.phone.run.device.display()
+            ));
+            say!("{line}");
+            record("propose", "", &line);
             Ok(())
         })
     }
@@ -283,39 +294,5 @@ impl Promote {
     fn beside_the_log(&self, name: &str) -> Option<PathBuf> {
         let log = std::path::absolute(&self.phone.run.log).ok()?;
         log.parent().map(|d| d.join(name))
-    }
-}
-
-/// The device.toml with `[procedures.promote] default` set, everything else as it was written.
-fn with_default(text: &str, candidate: &str) -> Result<String, String> {
-    let mut document: toml_edit::DocumentMut = text
-        .parse()
-        .map_err(|e| format!("device.toml does not read: {e}"))?;
-    let table = document
-        .get_mut("procedures")
-        .and_then(|p| p.get_mut("promote"))
-        .and_then(toml_edit::Item::as_table_mut)
-        .ok_or("device.toml has no [procedures.promote] table to set the default in")?;
-    table["default"] = toml_edit::value(candidate);
-    Ok(document.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_proposed_default_changes_one_line_and_keeps_the_labs_words() {
-        let lab = "# the phone\n[procedures.promote]\ndefault = \"proven-4\"   # N\ncandidate = \"proven-5\"\n";
-        let out = with_default(lab, "proven-5").unwrap();
-        assert!(out.contains("default = \"proven-5\""), "{out}");
-        assert!(out.starts_with("# the phone\n"), "{out}");
-        let first = with_default(
-            "[procedures.promote]\ncandidate = \"proven-6\"\n",
-            "proven-6",
-        )
-        .unwrap();
-        assert!(first.contains("default = \"proven-6\""), "{first}");
-        assert!(with_default("[device]\n", "x").is_err());
     }
 }

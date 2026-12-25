@@ -1,15 +1,26 @@
-//! A run ended by a signal (SIGINT, SIGTERM, SIGHUP) is a run that failed: the handlers only note which signal came,
-//! and the run reads it between its calls (a call waited on, a prompt waited on, the start of a step), so the way
-//! backs owed run on the run's own thread as they do for a step that returned an error. Once the way backs have
-//! begun, a signal changes nothing: they are not cut short, and the calls they make leave this run's process
-//! group so a Ctrl-C meant for the run does not reach them. A third signal in all escapes a way back that hangs: the
-//! run ends (exit 3) naming the way back left unfinished.
+//! A run ended by a signal (SIGINT, SIGTERM, SIGHUP, SIGQUIT) is a run that failed: the handlers only note which
+//! signal came, and the run reads it between its calls (a call waited on, a prompt waited on, the start of a step),
+//! so the way backs owed run on the run's own thread as they do for a step that returned an error. Once the way
+//! backs have begun, a signal changes nothing: they are not cut short, and the calls they make leave this run's
+//! process group so a Ctrl-C meant for the run does not reach them. A third SIGINT, SIGTERM or SIGQUIT in all
+//! escapes a way back that hangs: the run ends (exit 3) naming the way back left unfinished. A hang-up is never
+//! counted: a terminal that closes, or a connection that drops, sends more than one, and nobody meant it.
+//!
+//! A run is not stopped by the terminal either: Ctrl-Z (SIGTSTP), a write from the background (SIGTTOU) and a read
+//! from it (SIGTTIN: the read fails instead) are ignored, by the run and by what it starts. A run held still half way
+//! reads nothing of what the program writing the phone says, and that program then waits on a full pipe with the
+//! phone half written.
 
-use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-const SIGNALS: [(i32, &str); 3] = [(SIGINT, "SIGINT"), (SIGTERM, "SIGTERM"), (SIGHUP, "SIGHUP")];
+const SIGNALS: [(i32, &str); 4] = [
+    (SIGINT, "SIGINT"),
+    (SIGTERM, "SIGTERM"),
+    (SIGHUP, "SIGHUP"),
+    (SIGQUIT, "SIGQUIT"),
+];
 
 static CAME: OnceLock<Vec<Arc<AtomicBool>>> = OnceLock::new();
 static LEAVING: AtomicBool = AtomicBool::new(false);
@@ -24,26 +35,38 @@ pub(crate) fn catch() -> Result<(), String> {
     if CAME.get().is_some() {
         return Ok(());
     }
+    for (sig, name) in [
+        (SIGTSTP, "SIGTSTP"),
+        (SIGTTOU, "SIGTTOU"),
+        (SIGTTIN, "SIGTTIN"),
+    ] {
+        // SAFETY: SIG_IGN installs no handler; an ignored signal stays ignored in what the run starts.
+        if unsafe { libc::signal(sig, libc::SIG_IGN) } == libc::SIG_ERR {
+            return Err(format!("cannot ignore {name}"));
+        }
+    }
     let mut flags = Vec::new();
     for (sig, name) in SIGNALS {
         let flag = Arc::new(AtomicBool::new(false));
         signal_hook::flag::register(sig, Arc::clone(&flag))
             .map_err(|e| format!("cannot catch {name}: {e}"))?;
-        // SAFETY: the handler only adds to an atomic, which is async-signal-safe.
-        unsafe {
-            signal_hook::low_level::register(sig, || {
-                COUNT.fetch_add(1, Ordering::SeqCst);
-            })
+        if sig != SIGHUP {
+            // SAFETY: the handler only adds to an atomic, which is async-signal-safe.
+            unsafe {
+                signal_hook::low_level::register(sig, || {
+                    COUNT.fetch_add(1, Ordering::SeqCst);
+                })
+            }
+            .map_err(|e| format!("cannot catch {name}: {e}"))?;
         }
-        .map_err(|e| format!("cannot catch {name}: {e}"))?;
         flags.push(flag);
     }
     let _ = CAME.set(flags);
     Ok(())
 }
 
-/// The first signal that came (SIGINT before SIGTERM before SIGHUP when several did), as its number and name;
-/// none once the way backs have begun.
+/// The first signal that came (in the order of [`SIGNALS`] when several did), as its number and name; none once the
+/// way backs have begun.
 pub(crate) fn came() -> Option<(i32, &'static str)> {
     if LEAVING.load(Ordering::SeqCst) {
         return None;

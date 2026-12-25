@@ -15,7 +15,7 @@ pub fn stage() -> Option<String> {
 
 /// A `--stage` the procedure has not got: name it and the known ones, end the run with exit 2.
 pub fn unknown_stage(asked: &str, known: &[&str]) -> ! {
-    eprintln!(
+    crate::say_err!(
         "{}: no stage {asked:?}; the stages are: {}",
         config().name,
         known.join(", ")
@@ -44,7 +44,7 @@ pub fn proc(key: &str) -> Val {
 
 /// End the run with exit 2 and the reason: a procedure that cannot know a value it needs must not start.
 pub(crate) fn stop(why: &str) -> ! {
-    eprintln!("{}: {why}", config().name);
+    crate::say_err!("{}: {why}", config().name);
     leave_with(2)
 }
 
@@ -58,7 +58,7 @@ pub(crate) fn declared<T>(
 ) -> T {
     let c = config();
     find(&c.manifest).unwrap_or_else(|| {
-        eprintln!(
+        crate::say_err!(
             "{}: {} has no {key}, which {step} reads",
             c.name,
             c.device.display()

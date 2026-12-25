@@ -830,6 +830,7 @@ name = "lpoco-attended"
 version = "0.47.61"
 dependencies = [
  "argenv-resolve",
+ "libc",
  "lpoco-manifest 0.71.8 (git+https://github.com/linux-phone-oco/lab-tools?tag=lpoco-manifest-v0.71.8)",
  "serde",
  "serde_json",
@@ -961,10 +962,10 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "flate2",
- "image-install 0.2.2",
+ "image-install 0.3.0",
  "lpoco-attended",
  "lpoco-bringup",
- "lpoco-manifest 0.71.7",
+ "lpoco-manifest 0.71.8",
  "ruzstd",
  "schemars",
  "serde",
@@ -972,7 +973,6 @@ dependencies = [
  "sha2",
  "tar",
  "toml",
- "toml_edit",
  "xz2",
 ]
 
