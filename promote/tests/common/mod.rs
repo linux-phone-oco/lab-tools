@@ -265,7 +265,10 @@ impl Lab {
     pub fn set_phone(&self, change: impl FnOnce(&mut Value)) {
         let mut phone = self.phone();
         change(&mut phone);
-        std::fs::write(self.stand("phone.json"), phone.to_string()).unwrap();
+        // renamed in whole: the stand-in reads the phone while a test changes it
+        let new = self.stand("phone.json.test");
+        std::fs::write(&new, phone.to_string()).unwrap();
+        std::fs::rename(&new, self.stand("phone.json")).unwrap();
     }
 
     pub fn faults(&self, faults: Value) {

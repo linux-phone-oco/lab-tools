@@ -72,12 +72,13 @@ impl Phone {
         serde_json::from_value(read_json("phone.json")).expect("phone.json is a phone")
     }
 
+    /// Written whole beside itself and renamed in: a test reads the phone while a run changes it, and must never
+    /// read a file cut short.
     fn save(&self) {
-        std::fs::write(
-            home().join("phone.json"),
-            serde_json::to_string_pretty(self).unwrap(),
-        )
-        .expect("the stand-in's folder is written");
+        let new = home().join(format!("phone.json.{}", std::process::id()));
+        std::fs::write(&new, serde_json::to_string_pretty(self).unwrap())
+            .and_then(|()| std::fs::rename(&new, home().join("phone.json")))
+            .expect("the stand-in's folder is written");
     }
 
     fn holds(&self, partition: &str) -> &str {
