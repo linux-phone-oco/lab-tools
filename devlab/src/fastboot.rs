@@ -296,7 +296,7 @@ pub fn watch(device: &Device, image: &Path) -> Result<Watched> {
             image.display()
         );
     }
-    let _held = crate::hold::boot_step(device)?;
+    let _held = crate::hold::hold(device)?;
     need(s)?;
     remember_port(device, s);
     let before = slots(s)?;
@@ -385,7 +385,7 @@ pub fn watch(device: &Device, image: &Path) -> Result<Watched> {
 /// Leaves fastboot to the active slot, or reboots back into fastboot.
 pub fn reboot(device: &Device, bootloader: bool) -> Result<String> {
     let s = serial(device)?;
-    let _held = crate::hold::boot_step(device)?;
+    let _held = crate::hold::hold(device)?;
     need(s)?;
     let args: &[&str] = if bootloader {
         &["reboot", "bootloader"]
@@ -416,7 +416,7 @@ pub fn set_active(device: &Device, slot: &str) -> Result<String> {
         bail!("{slot:?}: a slot is a or b");
     }
     let s = serial(device)?;
-    let _held = crate::hold::boot_step(device)?;
+    let _held = crate::hold::hold(device)?;
     need(s)?;
     let before = slots(s)?;
     let (ok, said) = fastboot(s, &["set_active", slot])?;

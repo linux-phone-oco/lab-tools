@@ -309,13 +309,10 @@ NAME` takes the lease (refused while another keeper is live), `renew NAME` as th
 NAME` as it ends, `status` says who keeps the phone. A lease left unrenewed for 90 minutes has lapsed: its
 keeper ended or was cut off, and the next one may take it.
 
-The lab machine's USB is one resource, shared by every phone it keeps. A boot or fastboot step that changes a
-phone (`fastboot boot|reboot|set-active`, `flash`, `phone reboot`, `kernel try`, and the MCP door's) waits while
-another phone's such step runs, and is refused while another phone's lease has the USB: the live lease taken
-first has it, so two keepers that each hold one never block each other. The refusal names that phone and its
-keeper, and the other phone's `keeper status` says so first, on a `USB:` line. Not held: reading the bootloader
-(`fastboot state|getvar`), a `reboot` sent through `phone root`, and a procedure that calls `fastboot` or `adb`
-itself - those ask `keeper status` first.
+Two phones on one host run side by side: no lease of one holds a step of the other. They were held apart from
+2026-12-24 (lpoco 0.66.0) to 2026-12-26 on no measured fault: the one overlap before (2026-12-24) and 122 USB logs
+show none. A write beside the other phone's boot is not measured; image-install reads its writes back by sum,
+`flash` (fastboot) does not.
 
 ## A long job: `lpoco-lab job`
 

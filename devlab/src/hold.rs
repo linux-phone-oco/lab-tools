@@ -1,59 +1,31 @@
 //! One change to the phone at a time, whoever asks - every session on the lab, the command line and the
 //! MCP door alike: an exclusive lock on STATE/phone.lock, held until the command ends (the lock goes with
 //! the process). A second change waits for the first, and says that it waits. Reading needs no hold.
-//! A step that boots the phone or changes it through its bootloader ([`boot_step`]) also takes the lab
-//! machine's USB, one for all its phones: it waits for another phone's step under way (STATE/usb.lock), and is
-//! refused while another phone's keeper has the USB (keeper.rs).
+//!
+//! The hold is the phone's own: two phones on one host run side by side. They were held apart from 2026-12-24
+//! (lpoco 0.66.0) to 2026-12-26 on no measured fault: the one overlap before (2026-12-24) and 122 USB logs show none.
+//! A write beside the other phone's boot is not measured; image-install reads its writes back by sum, `flash`
+//! (fastboot) does not.
 
 use crate::device::Device;
 use anyhow::Result;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 
-/// What a command holds until it ends.
-pub struct Held {
-    _phone: File,
-    _usb: Option<File>,
+pub fn hold(device: &Device) -> Result<File> {
+    hold_in(&device.state_dir())
 }
 
-pub fn hold(device: &Device) -> Result<Held> {
-    Ok(Held {
-        _phone: hold_in(&device.state_dir())?,
-        _usb: None,
-    })
-}
-
-/// The hold of a boot or fastboot step: the phone, then the lab machine's USB.
-pub fn boot_step(device: &Device) -> Result<Held> {
-    let mut held = hold(device)?;
-    held._usb = Some(lock(
-        &crate::device::state_root(),
-        "usb.lock",
-        "another phone's boot or fastboot step is under way",
-    )?);
-    crate::keeper::usb_free_for(device)?;
-    Ok(held)
-}
-
-/// The phone's lock under DIR (the test gives it a folder of its own).
+/// The same hold on the lock file under DIR (the test gives it a folder of its own).
 fn hold_in(dir: &Path) -> Result<File> {
-    lock(
-        dir,
-        "phone.lock",
-        "another change to the phone is under way",
-    )
-}
-
-/// The exclusive lock on DIR/FILE, waited for, saying what is waited on.
-fn lock(dir: &Path, file: &str, busy: &str) -> Result<File> {
     std::fs::create_dir_all(dir)?;
     let f = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(file))?;
+        .open(dir.join("phone.lock"))?;
     if f.try_lock().is_err() {
-        eprintln!("devlab: {busy} - waiting for it to end");
+        eprintln!("devlab: another change to the phone is under way - waiting for it to end");
         f.lock()?;
     }
     Ok(f)
