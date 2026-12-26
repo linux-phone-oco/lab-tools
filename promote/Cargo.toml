@@ -1,7 +1,7 @@
 [package]
 name = "lpoco-promote"
 # released on its own, tag prefix lpoco-promote-v (release-plz.toml)
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "The one procedure that makes a judged candidate a phone's default: the only step of the flow that writes a phone's storage"
 license = "0BSD"
