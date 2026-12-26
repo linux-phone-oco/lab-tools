@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.66.1...lpoco-health-v0.66.2) - 2026-12-26
+
+### Fixed
+
+- *(lpoco-lab)* one phone no longer waits for the other's lease
+
 ## [0.66.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.66.0...lpoco-health-v0.66.1) - 2026-12-25
 
 ### Fixed
