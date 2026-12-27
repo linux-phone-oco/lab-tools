@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.0...osfact-v0.65.1) - 2026-12-27
+
+### Added
+
+- *(osfact)* the part boot/mark-and-restart brings qbootctl and restart2
+- *(ffs-acm)* restart2 reaches a root as lpoco-restart2, a .deb and an apk
+
 ## [0.65.0](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.64.0...osfact-v0.65.0) - 2026-12-25
 
 ### Added
