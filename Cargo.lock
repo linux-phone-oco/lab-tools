@@ -817,7 +817,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lpoco"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "argenv-resolve",
  "regex",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-bringup"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "abootimg-oxide",
  "argenv-resolve",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-ffs-acm"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "argenv-resolve",
  "libc",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-health"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "argenv-resolve",
  "libc",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-host"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "argenv-resolve",
  "glob",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-lab"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "anyhow",
  "argenv-resolve",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-layer"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "argenv-resolve",
  "flate2",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-promote"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "chrono",
  "flate2",
@@ -995,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-tone"
-version = "0.66.6"
+version = "0.66.7"
 dependencies = [
  "anyhow",
  "argenv-resolve",
