@@ -77,7 +77,16 @@ fn parts() -> Parts {
     ] {
         common::need(tool);
     }
-    common::parts(&["virtio_blk", "virtio_pci", "ext4", "vfat", "f2fs"])
+    // vfat's code page and character set, which a kernel may keep as modules of their own
+    common::parts(&[
+        "virtio_blk",
+        "virtio_pci",
+        "ext4",
+        "vfat",
+        "nls_cp437",
+        "nls_iso8859_1",
+        "f2fs",
+    ])
 }
 
 /// The six disk images in `folder`, NAME.img each.

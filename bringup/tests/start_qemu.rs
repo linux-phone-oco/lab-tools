@@ -107,8 +107,12 @@ fn boot_with(
     );
     let (lines, mut list) = common::modules(parts, &folder);
     spec.push_str(&lines);
-    // the module the late program waits for is first, the one that is not there follows it
-    list.insert(1, NOT_THERE.to_string());
+    // the module the late program waits for is loaded (after what it needs), the one that is not there follows it
+    let late = list
+        .iter()
+        .position(|line| line.ends_with("/virtio-rng.ko"))
+        .map_or(1, |at| at + 1);
+    list.insert(late, NOT_THERE.to_string());
     fs::write(folder.join("modules.list"), list.join("\n") + "\n").unwrap();
     for (n, (to, from)) in programs.iter().enumerate() {
         fs::copy(from, folder.join(format!("program-{n}"))).unwrap();

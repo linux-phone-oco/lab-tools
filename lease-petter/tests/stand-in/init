@@ -12,6 +12,8 @@ mkdir -p /tmp /run
 # a stand-in watchdog: /dev/watchdog0 has the second serial port's device number (4:65), so every pet is a byte the host counts, and sysfs
 # shows that number as a watchdog whose device is bound to stand_in_wdt, linked as the kernel links one
 w=/sys/class/watchdog
+# a kernel that keeps its watchdog class as a module has none here: the stand-in's is laid where it would be
+[ -d $w ] || { mount -t tmpfs tmpfs /sys/class; mkdir $w; }
 rm -f /dev/watchdog0
 mknod /dev/watchdog0 c 4 65
 mount -t tmpfs tmpfs $w

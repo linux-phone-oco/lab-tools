@@ -15,9 +15,16 @@ use std::process::{Command, Stdio};
 pub struct Parts {
     pub kernel: PathBuf,
     pub busybox: PathBuf,
-    /// The host's module files the list names, in the order they are loaded.
+    /// The kernel's module files the list names, in the order they are loaded.
     pub modules: Vec<PathBuf>,
+    /// The module files loaded ahead of the init: none where the kernel has [`BUILT_IN_ON_A_PHONE`] built in.
+    early: Vec<PathBuf>,
 }
+
+/// What a phone's kernel has built in and a distribution's may keep as modules. The init mounts configfs, and the
+/// stand-in watchdog is laid over /sys/class/watchdog, before any module list is read: a kernel that keeps them as
+/// modules has them loaded ahead of the init ([`with_early_modules`]).
+const BUILT_IN_ON_A_PHONE: [&str; 2] = ["configfs", "watchdog"];
 
 pub struct Seen {
     pub console: String,
@@ -66,10 +73,23 @@ pub fn parts(wanted: &[&str]) -> Parts {
         busybox.display()
     );
     let (kernel, of_the_kernel) = kernel();
+    let early = module_files(&BUILT_IN_ON_A_PHONE, &of_the_kernel);
+    let mut modules = module_files(wanted, &of_the_kernel);
+    modules.retain(|module| !early.contains(module));
+    Parts {
+        kernel,
+        busybox,
+        modules,
+        early,
+    }
+}
+
+/// The files of the modules `wanted` and of what they need, in the order of loading; none for one built in.
+fn module_files(wanted: &[&str], of_the_kernel: &[String]) -> Vec<PathBuf> {
     let mut modules: Vec<PathBuf> = Vec::new();
     for name in wanted {
         let o = Command::new("modprobe")
-            .args(&of_the_kernel)
+            .args(of_the_kernel)
             .args(["--show-depends", name])
             .output()
             .unwrap();
@@ -88,11 +108,7 @@ pub fn parts(wanted: &[&str]) -> Parts {
             }
         }
     }
-    Parts {
-        kernel,
-        busybox,
-        modules,
-    }
+    modules
 }
 
 /// The kernel to boot, and what modprobe takes to read that kernel's modules: VM_KERNEL (the image) with VM_MODULES
@@ -200,13 +216,57 @@ pub fn modules(parts: &Parts, folder: &Path) -> (String, Vec<String>) {
     let mut spec = String::new();
     let mut list = Vec::new();
     for module in &parts.modules {
-        let file = module.file_name().unwrap().to_string_lossy().into_owned();
-        let plain = file.split_once(".ko").expect("a module file").0.to_string() + ".ko";
+        let plain = plain_name(module);
         unpack(module, &folder.join(&plain));
         spec.push_str(&format!("file /lib/modules/{plain} {plain} 644 0 0\n"));
         list.push(format!("/lib/modules/{plain}"));
     }
     (spec, list)
+}
+
+/// The module's file name without what says its compression.
+fn plain_name(module: &Path) -> String {
+    let file = module.file_name().unwrap().to_string_lossy().into_owned();
+    file.split_once(".ko").expect("a module file").0.to_string() + ".ko"
+}
+
+/// The ramdisk and command line to boot `folder`/ramdisk with: where modules are to be loaded ahead of the init, a
+/// second archive is laid after the ramdisk (the kernel unpacks both) and its /early-init is started first; it loads
+/// them and becomes the ramdisk's /init, still PID 1.
+fn with_early_modules(parts: &Parts, folder: &Path, cmdline: &str) -> (PathBuf, String) {
+    let ramdisk = folder.join("ramdisk");
+    if parts.early.is_empty() {
+        return (ramdisk, cmdline.to_string());
+    }
+    let tree = folder.join("early");
+    fs::create_dir_all(tree.join("early-modules")).unwrap();
+    let mut script = String::from("#!/bin/busybox sh\n");
+    let mut names = String::from("early-init\nearly-modules\n");
+    for module in &parts.early {
+        let plain = plain_name(module);
+        unpack(module, &tree.join("early-modules").join(&plain));
+        script.push_str(&format!("/bin/busybox insmod /early-modules/{plain}\n"));
+        names.push_str(&format!("early-modules/{plain}\n"));
+    }
+    script.push_str("exec /init \"$@\"\n");
+    let init = tree.join("early-init");
+    fs::write(&init, script).unwrap();
+    fs::set_permissions(&init, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    fs::write(tree.join("names"), names).unwrap();
+    need("cpio");
+    let archive = Command::new("cpio")
+        .args(["-o", "-H", "newc", "--quiet"])
+        .current_dir(&tree)
+        .stdin(fs::File::open(tree.join("names")).unwrap())
+        .output()
+        .unwrap();
+    assert!(archive.status.success(), "cpio did not pack {tree:?}");
+    let mut both = fs::read(&ramdisk).unwrap();
+    both.resize(both.len().next_multiple_of(4), 0);
+    both.extend(archive.stdout);
+    let packed = folder.join("ramdisk-early");
+    fs::write(&packed, both).unwrap();
+    (packed, format!("{cmdline} rdinit=/early-init"))
 }
 
 /// The module file unpacked to `to`, by the compression its name says.
@@ -250,6 +310,7 @@ pub fn run(parts: &Parts, folder: &Path, append: &str, more: &[String]) -> Seen 
 /// The same with `cmdline` the kernel's whole command line: a run that says no `panic=` of its own.
 pub fn run_with_cmdline(parts: &Parts, folder: &Path, cmdline: &str, more: &[String]) -> Seen {
     let console = folder.join("console.txt");
+    let (ramdisk, cmdline) = with_early_modules(parts, folder, cmdline);
     let accel = if Path::new("/dev/kvm")
         .metadata()
         .is_ok_and(|m| !m.permissions().readonly())
@@ -273,7 +334,7 @@ pub fn run_with_cmdline(parts: &Parts, folder: &Path, cmdline: &str, more: &[Str
         ])
         .arg(&parts.kernel)
         .arg("-initrd")
-        .arg(folder.join("ramdisk"))
+        .arg(ramdisk)
         .arg("-serial")
         .arg(format!("file:{}", console.display()))
         .args(more)
