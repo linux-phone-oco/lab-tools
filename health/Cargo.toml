@@ -14,3 +14,7 @@ serde = { version = "1", features = ["derive"] }
 tone = { package = "lpoco-tone", path = "../tone", default-features = false, features = ["wav"] }
 # the root's composition is osfact's to read: which of its unproven parts are one change (osfact::brought_up)
 osfact = { path = "../osfact" }
+
+[dev-dependencies]
+# the tests read what `up` writes by the petter's own reader and rule, the one program that takes it
+lpoco-lease-petter = { path = "../lease-petter" }

@@ -20,6 +20,8 @@
 //!   lpoco-health tone make|find ...   a test tone made, and found in a recording (src/tone.rs) -
 //!                           what a check computes, it asks of this one binary, not of awk
 //!   lpoco-health data plan|spent ...   the month's mobile data: what a check may spend, what it spent (src/data.rs)
+//!   lpoco-health up [check]   the lease the root writes itself while it is well, one beat of lpoco-up.timer
+//!                           (src/up.rs, part health/up)
 
 mod after_boot;
 mod awake;
@@ -32,6 +34,7 @@ mod suspend;
 mod switches;
 mod tone;
 mod trace;
+mod up;
 
 use argenv_resolve::{InputResolveExt, OnProblems};
 use places::Places;
@@ -526,7 +529,7 @@ fn main() {
     }
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake."));
+        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake, up [check]."));
         return;
     }
     if cli::Contract::VERSION.get_from(&r).unwrap_or(false) {
@@ -596,6 +599,14 @@ fn main() {
             }
             return;
         }
+        Some(cli::Command::Up) => match cli::Contract::VERB.get_from(&r).as_deref() {
+            None => std::process::exit(up::once(&places)),
+            Some("check") => return up::check(&places),
+            Some(other) => {
+                eprintln!("lpoco-health: up {other}? up, or up check");
+                std::process::exit(2);
+            }
+        },
         Some(cli::Command::Awake) => {
             let root: std::path::PathBuf =
                 cli::Contract::ROOT.get_from(&r).unwrap_or_default().into();

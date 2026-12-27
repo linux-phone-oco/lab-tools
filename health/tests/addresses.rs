@@ -134,6 +134,10 @@ const CHECKS: &[(&str, &[(&str, &str)])] = &[
         &[("composed-base", "pass")],
     ),
     (
+        "checks/base/97-root-says-up.sh",
+        &[("root-says-up", "pass")],
+    ),
+    (
         "checks/shell/10-sound-output.sh",
         &[("default-output", "pass")],
     ),
@@ -203,9 +207,15 @@ esac"#,
     ),
     ("iw", "echo '\tssid stand-in-net'"),
     ("curl", "echo 100000 5000.000 0.100"),
+    // `up check` is the runner's own reading of the made-up phone; the rest is a data plan's answer
     (
         "lpoco-health",
-        r#"echo '{"month":"2026-12","used_bytes":1000,"over":false,"weekly":false,"download_bytes":100000}'"#,
+        concat!(
+            r#"[ "$*" != "up check" ] || LPOCO_HEALTH_ROOT=%ROOT% exec '"#,
+            env!("CARGO_BIN_EXE_lpoco-health"),
+            r#"' up check
+echo '{"month":"2026-12","used_bytes":1000,"over":false,"weekly":false,"download_bytes":100000}'"#
+        ),
     ),
     (
         "bluetoothctl",
@@ -230,6 +240,11 @@ echo "	Powered: yes""#,
 	echo "made-up.service loaded failed failed" ;;
 "is-active -q"*) exit 1 ;;
 is-active*) echo active ;;
+show*lpoco-up.service)
+	echo "Result=success"
+	echo "ExecMainStartTimestampMonotonic=31000000"
+	echo "ExecMainExitTimestampMonotonic=31100000"
+	echo "ExecMainStatus=0" ;;
 esac"#,
     ),
     (
@@ -352,6 +367,13 @@ impl Phone {
             let p = phone.root.join("bin").join(tool);
             fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
         }
+        // the runner asks the phone's own systemctl by its full path
+        fs::create_dir_all(phone.root.join("usr/bin")).unwrap();
+        symlink(
+            phone.root.join("bin/systemctl"),
+            phone.root.join("usr/bin/systemctl"),
+        )
+        .unwrap();
         for (rel, text) in [
             ("etc/lpoco-health/health.env", HEALTH_ENV),
             (
@@ -397,6 +419,12 @@ impl Phone {
             ("proc/interrupts", " 5: 10 GIC made-irq\n"),
             ("proc/interrupts.next", " 5: 30 GIC made-irq\n"),
             ("proc/1/comm", "init\n"),
+            ("proc/uptime", "500.10 900.00\n"),
+            (
+                "etc/lpoco-health/up.env",
+                "LEASE=/run/made/lease\nWELL=/usr/bin/true\n",
+            ),
+            ("run/made/lease", "1090\n"),
             ("proc/cmdline", "androidboot.serialno=STANDIN0001 quiet\n"),
             ("proc/sys/kernel/osrelease", "7.1.0-proven-1\n"),
             ("proc/sys/kernel/random/boot_id", "made-boot\n"),

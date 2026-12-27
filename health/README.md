@@ -105,6 +105,56 @@ sha256 = "..."
 may_be_passed_on = true
 ```
 
+## The lease a root writes itself: `lpoco-health up` (part health/up)
+
+A phone's default boot has no lab machine beside it, so nobody else renews the lease `lpoco-lease-petter` reads
+([`lease-petter/README.md`](../lease-petter/README.md)). With the part `health/up` the root writes it itself while
+it is well, and stops when it is not: the lease then lapses and the petter falls back.
+
+A phone takes it with a part of its own, which says its two words:
+
+```toml
+for = "..."
+needs = ["health/up"]
+
+[[file]]
+path = "etc/lpoco-health/up.env"
+content = '''
+# the petter's --lease file
+LEASE=/run/PHONE/lease
+# well: exit status 0 of this program. Whoever switches ssh off changes this line.
+WELL=/usr/bin/systemctl is-active --quiet ssh.service
+'''
+```
+
+`WELL` is the one well test: a program by its full path and its arguments, run without a shell; a quote in it is
+refused. A unit that must be active is the lab's spelling; a phone with more to ask names a program of its own.
+
+`lpoco-up.timer` beats 1 s after it starts and then every 30 s. A beat runs `lpoco-health up`: the well test, and
+when it passes, one line into `LEASE`, the uptime plus 600 s.
+
+| exit | says | the unit |
+|---|---|---|
+| 0 | written | succeeded |
+| 3 | the root is not well: nothing written | succeeded (`SuccessExitStatus=3`) |
+| 1 | cannot tell (the declaration, the well test, the uptime or the write): nothing written | failed |
+
+A beat that hangs is ended after 25 s (`TimeoutStartSec=`); the next one runs.
+
+- **The petter's line must take 600 s**: `--lease-ahead` longer than that (surya's default boot: 660). A shorter
+  one refuses each lease, which shows only in the petter's log: nothing checks the two where they are put together. A
+  lab image with `--lease-ahead 120` is such a line, so the part belongs beside a default boot's petter line.
+- **The health check** `root-says-up` (`lpoco-health up check`) passes when the timer runs, its last beat wrote, and
+  the lease lies ahead of the uptime: that a lab machine writes the same file does not satisfy it. A beat still
+  running is waited for, a few seconds. A root with no `up.env` is skipped.
+- **A check that no timer runs which nobody chose** takes this one from the composition: `enable lpoco-up.timer` is
+  in the preset file the root is built with (`/etc/systemd/system-preset/50-osfact.preset`).
+- **A root that has it never ends by itself.** A lab that wants its phone back stops the timer
+  (`systemctl stop lpoco-up.timer`), or what the well test asks about, and the petter falls back within 600 s.
+- **Not measured:** the petter's clock counts sleep too, so by its sources a phone that sleeps longer than what is
+  left of its lease falls back when it wakes.
+- systemd roots only: there is no OpenRC form.
+
 ## Reports carry no addresses
 
 A check says that an address is there, or a count, never the value - an address of any kind, a network's name, a

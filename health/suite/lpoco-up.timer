@@ -1,0 +1,11 @@
+[Unit]
+Description=Every 30 s, write the petter's lease while the root is well
+
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=30s
+# the default lets a timer be a minute late
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

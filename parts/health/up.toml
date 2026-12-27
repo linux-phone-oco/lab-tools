@@ -1,0 +1,10 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: docs item health-up-writes-the-lease; surya's own part (surya-lab parts/up.toml at 3029bc5, shown on the phone
+# 2026-12-26, research surya-default-on-phone), made once for every phone. A default boot has no lab machine beside it:
+# nobody writes the petter's lease but the root itself, and only while it is well (health/src/up.rs,
+# health/README.md). The phone says its two words in its own part, which needs this one and places
+# /etc/lpoco-health/up.env; without that file nothing is written. systemd roots only: no OpenRC form.
+for = "a root that stays up on its own: while its well test passes, the lpoco-health package's timer writes the petter's lease every 30 s; when it stops passing the lease lapses and the petter falls back"
+packages = ["lpoco-health"]
+services = ["lpoco-up"]
+health = ["root-says-up"]

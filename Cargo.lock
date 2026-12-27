@@ -870,6 +870,7 @@ name = "lpoco-health"
 version = "0.66.3"
 dependencies = [
  "argenv-resolve",
+ "lpoco-lease-petter",
  "lpoco-tone",
  "osfact 0.65.1",
  "serde",

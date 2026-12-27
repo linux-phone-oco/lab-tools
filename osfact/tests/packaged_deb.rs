@@ -11,7 +11,8 @@
 //!   https://nfpm.goreleaser.com/docs/configuration/, read 2026-12-02 (nfpm 2.49.0 is the lab's, `nfpm --version`);
 //! a unit under /usr/lib/systemd/system, and `dpkg -L` listing a package's files: systemd.unit(5) (unit load path) and
 //!   dpkg-query(1), read 2026-12-02; Debian merged-/usr, policy 9.1.1 and the usrmerge default of trixie;
-//! the units' contents: health/suite/lpoco-health.service and .timer, lpoco-awake.service (already in the apk);
+//! the units' contents: health/suite/lpoco-health.service and .timer, lpoco-awake.service, lpoco-up.service and
+//!   .timer (in the apk too);
 //!   console-scale's oneshot after the panel is up: packaging/console-scale/lpoco-console-scale.initd (`need localmount`,
 //!   `after udev-settle`) in systemd's words, systemd.service(5) `Type=oneshot` `RemainAfterExit=`;
 //!   neard's `-n` and D-Bus name: packaging/neard/neard.initd and neard 0.20 src/main.c (`--nodaemon`), `Type=dbus`
@@ -45,6 +46,8 @@ const PACKAGES: &[(&str, &[&str])] = &[
             "lpoco-health.service",
             "lpoco-health.timer",
             "lpoco-awake.service",
+            "lpoco-up.service",
+            "lpoco-up.timer",
         ],
     ),
     ("lpoco-console-scale", &["lpoco-console-scale.service"]),

@@ -1,0 +1,26 @@
+#!/bin/sh
+# A stand-in for systemctl in tests/up.rs, run by a link in a made-up phone's usr/bin. `is-active [--quiet] UNIT`
+# answers from the file state-UNIT beside the link, with systemctl(1)'s exit status: 0 an active (or reloading)
+# unit, 3 one that is not, 4 one that is not there. `show ... UNIT` prints the file show-UNIT beside the link,
+# or once the file show-UNIT.once.
+case $1 in
+is-active)
+	shift
+	quiet=
+	[ "$1" != --quiet ] || { quiet=1; shift; }
+	[ $# = 1 ] || exit 64
+	if state=$(cat "${0%/*}/state-$1" 2>/dev/null); then code=3; else state=inactive code=4; fi
+	case $state in active | reloading) code=0 ;; esac
+	[ -n "$quiet" ] || echo "$state"
+	exit "$code"
+	;;
+show)
+	for unit; do :; done
+	# a file show-UNIT.once answers the first ask alone: a beat that ends before the next one
+	once=${0%/*}/show-$unit.once
+	[ ! -f "$once" ] || { cat "$once" && rm "$once"; exit; }
+	exec cat "${0%/*}/show-$unit"
+	;;
+die) kill -KILL $$ ;;
+*) exit 64 ;;
+esac

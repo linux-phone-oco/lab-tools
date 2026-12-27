@@ -101,6 +101,8 @@ modemmanager = "ModemManager"
 # lpoco-health's service has no [Install]: its timer carries it (health/suite/lpoco-health.service and .timer), so the
 # timer is the unit that is switched on (part health/suite).
 lpoco-health = "lpoco-health.timer"
+# the same for the writer of the root's own lease: lpoco-up.timer carries lpoco-up.service (part health/up)
+lpoco-up = "lpoco-up.timer"
 
 [package.initramfs]
 tool = "initramfs-tools"

@@ -13,6 +13,7 @@
 //!   lpoco-health after-boot                  wait LPOCO_HEALTH_SETTLE seconds (120), then run once: the OpenRC form of lpoco-health.timer
 //!   lpoco-health suspend plan|cycle         one controlled suspend and wake, counted (--seconds N, --settle N, --before CMD, --after CMD; the way back is the manifest's)
 //!   lpoco-health brought-up                  what this root brings up, one change after another: exit 0 one at most, 3 more, 2 cannot tell
+//!   lpoco-health up [check]                  one beat of the root's own lease: written while the root is well (exit 0; 3 not well; 1 cannot tell, nothing written); check: the health check's line
 
 use argenv_resolve::*;
 
@@ -32,6 +33,7 @@ pub enum Command {
     AfterBoot,
     #[serde(rename = "brought-up")]
     BroughtUp,
+    Up,
 }
 
 impl Command {
@@ -47,6 +49,7 @@ impl Command {
         "awake",
         "after-boot",
         "brought-up",
+        "up",
     ];
 }
 
@@ -64,6 +67,7 @@ impl FromRaw for Command {
             "awake" => Command::Awake,
             "after-boot" => Command::AfterBoot,
             "brought-up" => Command::BroughtUp,
+            "up" => Command::Up,
             _ => return None,
         })
     }
@@ -75,7 +79,7 @@ contract! {
         ty: Type::Enum,
         allowed: Command::TOKENS,
         arg: Some(Arg::positional(0)),
-        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read.",
+        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read. up: exit 0 the lease written, 3 the root is not well, 1 it cannot tell; the last two write nothing.",
         ..Input::EMPTY
     };
 
@@ -110,9 +114,9 @@ contract! {
     VERB: String, Command = Input {
         key: "verb",
         ty: Type::String,
-        subcommands: &[Command::Suspend],
+        subcommands: &[Command::Suspend, Command::Up],
         arg: Some(Arg::positional(0)),
-        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted).",
+        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up: check (the health check's line), or none for one beat.",
         ..Input::EMPTY
     };
 

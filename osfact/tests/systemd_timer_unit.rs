@@ -3,7 +3,8 @@
 //! units then passes verify's question, and the build stops on a unit no preset can switch on. OpenRC keeps the name.
 //!
 //! Where each expected value comes from (a check names its source):
-//! the parts: parts/health/suite.toml, parts/health/awake.toml and parts/console/readable.toml of this repository;
+//! the parts: parts/health/suite.toml, parts/health/awake.toml, parts/health/up.toml and
+//!   parts/console/readable.toml of this repository;
 //! the distributions: distributions/debian/distribution.toml and distributions/alpine/distribution.toml;
 //! the units: the files packaging/deb/lpoco-health.nfpm.yaml and lpoco-console-scale.nfpm.yaml ship under
 //!   /usr/lib/systemd/system, copied from this repository (health/suite, packaging/console-scale);
@@ -187,6 +188,29 @@ fn a_debian_composition_runs_the_health_suite_by_its_timer() {
             suite.services[0].name.as_str()
         ),
         ("lpoco-health", "lpoco-health.timer")
+    );
+}
+
+/// The writer of the root's own lease (part health/up) is switched on as its timer, and a lab's build over the
+/// .deb's units takes it.
+#[test]
+fn a_debian_composition_runs_the_lease_writer_by_its_timer() {
+    let dir = scratch("up");
+    let composed = composed(&dir, debian(), &["health/up"]);
+    let preset = composed
+        .files
+        .iter()
+        .find(|f| f.path == initsys::PRESET_FILE)
+        .expect("a preset file");
+    assert_eq!(preset.content, "enable lpoco-up.timer\n");
+    if !host_has_systemctl() {
+        eprintln!("skipped: the host has no systemctl");
+        return;
+    }
+    let root = root_of_the_debs_units(&dir, &composed);
+    assert_eq!(
+        switch_on_as_the_build_does(&root, &composed),
+        Vec::<String>::new()
     );
 }
 
