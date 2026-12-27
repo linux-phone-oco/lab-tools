@@ -1,5 +1,12 @@
 #!/bin/sh
-# A stand-in for qbootctl in tests/came_up.rs, run by a link in a made-up phone's usr/bin: it prints the file
-# qbootctl-print beside the link, and takes no argument (the dump reads, `-m` writes).
-[ $# = 0 ] || exit 64
-exec cat "${0%/*}/qbootctl-print"
+# A stand-in for qbootctl in tests/came_up.rs and tests/mark_when_well.rs, run by a link in a made-up phone's
+# usr/bin. With no argument it prints the file qbootctl-print beside the link. Every argument line is written down
+# in qbootctl-ran. `-m a` and `-m b`, a slot marked successful (qbootctl 0.2.2, qbootctl.c), then print what
+# qbootctl-marked holds, where that file is there; any other word, `-m` alone included, ends 64.
+here=${0%/*}
+[ $# != 0 ] || exec cat "$here/qbootctl-print"
+echo "$*" >> "$here/qbootctl-ran"
+case "$*" in
+"-m a" | "-m b") [ ! -f "$here/qbootctl-marked" ] || cp "$here/qbootctl-marked" "$here/qbootctl-print" ;;
+*) exit 64 ;;
+esac

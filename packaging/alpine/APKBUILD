@@ -34,6 +34,8 @@ package() {
 	install -Dm644 health/suite/lpoco-awake.service "$pkgdir"/usr/lib/systemd/system/lpoco-awake.service
 	install -Dm644 health/suite/lpoco-up.service "$pkgdir"/usr/lib/systemd/system/lpoco-up.service
 	install -Dm644 health/suite/lpoco-up.timer "$pkgdir"/usr/lib/systemd/system/lpoco-up.timer
+	install -Dm644 health/suite/lpoco-mark.service "$pkgdir"/usr/lib/systemd/system/lpoco-mark.service
+	install -Dm644 health/suite/lpoco-mark.timer "$pkgdir"/usr/lib/systemd/system/lpoco-mark.timer
 	install -Dm755 health/suite/lpoco-health.initd "$pkgdir"/etc/init.d/lpoco-health
 	install -Dm755 health/suite/lpoco-awake.initd "$pkgdir"/etc/init.d/lpoco-awake
 	# the names the phone's own checks used before the rename, until they call the new ones

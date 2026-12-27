@@ -1,0 +1,12 @@
+[Unit]
+Description=Mark the booted slot successful once the start came up well from storage
+
+[Service]
+Type=oneshot
+# a start that hangs would leave the unit activating and the timer with nothing to start: it is ended, the next beat runs
+TimeoutStartSec=60s
+ExecStart=/usr/bin/lpoco-health mark-when-well
+# not marked yet, or refused: the health report says it, and it is no failure of this unit
+SuccessExitStatus=4
+# the manager's lines of each start would be two on the kernel log every 30 s
+LogLevelMax=notice

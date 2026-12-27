@@ -2,8 +2,9 @@
 # A stand-in for systemctl in tests/up.rs, run by a link in a made-up phone's usr/bin. `is-active [--quiet] UNIT`
 # answers from the file state-UNIT beside the link, with systemctl(1)'s exit status: 0 an active (or reloading)
 # unit, 3 one that is not, 4 one that is not there. `show ... UNIT` prints the file show-UNIT beside the link,
-# or once the file show-UNIT.once.
+# or once the file show-UNIT.once. `reboot` is written down in the file asked beside the link.
 case $1 in
+reboot) echo "$*" >> "${0%/*}/asked" ;;
 is-active)
 	shift
 	quiet=

@@ -1,0 +1,366 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Answer",
+  "description": "The one line printed.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/definitions/Outcome"
+    },
+    "slot": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Letter"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "why": {
+      "description": "Why the slot is not marked.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "deadline_s": {
+      "description": "The deadline the root declares, where it was asked about.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "came_up": {
+      "description": "The judge's answer, where the start was judged.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Answer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "outcome"
+  ],
+  "definitions": {
+    "Outcome": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "already_successful",
+            "no_slots"
+          ]
+        },
+        {
+          "description": "The slot is marked now.",
+          "type": "string",
+          "const": "marked"
+        },
+        {
+          "description": "No verdict of `well` yet, or the slot cannot be told.",
+          "type": "string",
+          "const": "unmarked"
+        },
+        {
+          "description": "The start is well and the slot is not marked: the running image is not the slot's, or the slot is unbootable.",
+          "type": "string",
+          "const": "refused"
+        },
+        {
+          "description": "The declared deadline passed with no verdict: a restart is asked for.",
+          "type": "string",
+          "const": "restarting"
+        },
+        {
+          "description": "qbootctl or the restart was asked and did not do it.",
+          "type": "string",
+          "const": "failed"
+        }
+      ]
+    },
+    "Letter": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ]
+    },
+    "Answer": {
+      "description": "The one line printed.",
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/definitions/Verdict"
+        },
+        "boot_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uptime_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "root": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Root"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "has_slots": {
+          "description": "Whether the phone has boot slots; absent when its partitions cannot be read.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "slot": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Slot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "health": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "up": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Up"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "petter": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Petter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refused": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Refused"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "verdict",
+        "refused"
+      ]
+    },
+    "Verdict": {
+      "type": "string",
+      "enum": [
+        "well",
+        "not_well",
+        "not_yet",
+        "cannot_tell"
+      ]
+    },
+    "Root": {
+      "description": "The root's lower filesystem on storage.",
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string"
+        },
+        "partlabel": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "node",
+        "partlabel"
+      ]
+    },
+    "Slot": {
+      "description": "The booted slot, and its flags as qbootctl reads them.",
+      "type": "object",
+      "properties": {
+        "letter": {
+          "$ref": "#/definitions/Letter"
+        },
+        "sources": {
+          "description": "The sources that told the letter; they agree.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Source"
+          }
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "successful": {
+          "type": "boolean"
+        },
+        "bootable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "letter",
+        "sources",
+        "active",
+        "successful",
+        "bootable"
+      ]
+    },
+    "Source": {
+      "type": "string",
+      "enum": [
+        "cmdline_slot_suffix",
+        "root_partuuid",
+        "device_tree"
+      ]
+    },
+    "Up": {
+      "description": "The root's own beat, as read.",
+      "type": "object",
+      "properties": {
+        "timer": {
+          "type": "string"
+        },
+        "last_beat": {
+          "type": "string"
+        },
+        "lease_deadline_s": {
+          "description": "The lease's deadline, in seconds of uptime.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "timer",
+        "last_beat"
+      ]
+    },
+    "Petter": {
+      "description": "The line's bounds, its lease and what it guards with.",
+      "type": "object",
+      "properties": {
+        "window_s": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "lease_ahead_s": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "hard_limit_s": {
+          "description": "The uptime no lease holds the boot past; absent where the line has none.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "lease": {
+          "type": "string"
+        },
+        "guarded": {
+          "description": "The last GUARDED line's words: the watchdog's path, its driver and its device.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "window_s",
+        "lease_ahead_s",
+        "lease",
+        "guarded"
+      ]
+    },
+    "Refused": {
+      "description": "A fact that does not hold, with what was read.",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "$ref": "#/definitions/Fact"
+        },
+        "kind": {
+          "$ref": "#/definitions/Kind"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "fact",
+        "kind",
+        "why"
+      ]
+    },
+    "Fact": {
+      "type": "string",
+      "enum": [
+        "boot",
+        "uptime",
+        "root",
+        "slot",
+        "health",
+        "up",
+        "petter"
+      ]
+    },
+    "Kind": {
+      "description": "Why a fact does not hold; there is no kind that leaves the answer well.",
+      "type": "string",
+      "enum": [
+        "not_well",
+        "not_yet",
+        "cannot_tell"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Every 30 s, mark the booted slot successful if the start came up well from storage
+
+[Timer]
+OnActiveSec=30s
+OnUnitActiveSec=30s
+# the default lets a timer be a minute late
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

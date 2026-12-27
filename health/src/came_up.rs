@@ -19,6 +19,9 @@ mod petter;
 mod slot;
 mod storage;
 
+pub use petter::window as petter_window;
+pub use slot::Letter;
+
 use crate::latest;
 use crate::places::Places;
 use crate::up::{self, Beat};
@@ -211,6 +214,63 @@ pub fn judge(places: &Places) -> Answer {
         up,
         petter,
         refused: refused.0,
+    }
+}
+
+/// The proof that a start came up well from storage, on a phone with slots: what marks a boot slot takes it by value,
+/// and only the judge makes one.
+pub struct CameUp {
+    letter: Letter,
+    bootable: bool,
+}
+
+impl CameUp {
+    /// The slot that came up.
+    pub fn letter(&self) -> Letter {
+        self.letter
+    }
+
+    /// Whether qbootctl reads it bootable.
+    pub fn bootable(&self) -> bool {
+        self.bootable
+    }
+}
+
+/// [`judge`], with its proof where it says well of a phone with slots.
+pub fn proven(places: &Places) -> (Answer, Option<CameUp>) {
+    let answer = judge(places);
+    let proof = match (answer.verdict, &answer.slot) {
+        (Verdict::Well, Some(slot)) => Some(CameUp {
+            letter: slot.letter,
+            bootable: slot.bootable,
+        }),
+        _ => None,
+    };
+    (answer, proof)
+}
+
+/// The booted slot and its flags, asked without judging the start; none where the phone has no slots.
+pub fn booted_slot(places: &Places) -> Result<Option<slot::Slot>, String> {
+    let partitions = storage::partitions(places);
+    let read = partitions.as_ref().map_err(Clone::clone)?;
+    if !slot::has_slots(read) {
+        return Ok(None);
+    }
+    // a root that is not the storage one still has the other two sources of its slot
+    let root = storage::root(places, &partitions).ok();
+    slot::booted(places, read, root.as_ref())
+        .map(Some)
+        .map_err(|refusal| refusal.why)
+}
+
+/// The node of the boot partition of slot `letter`.
+pub fn boot_node(places: &Places, letter: Letter) -> Result<String, String> {
+    let name = format!("boot_{}", letter.word());
+    let partitions = storage::partitions(places)?;
+    let named: Vec<&storage::Partition> = partitions.iter().filter(|p| p.name == name).collect();
+    match named.as_slice() {
+        [one] => Ok(one.node.clone()),
+        more => Err(format!("{} partitions are named {name}", more.len())),
     }
 }
 

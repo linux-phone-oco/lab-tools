@@ -15,6 +15,7 @@
 //!   lpoco-health brought-up                  what this root brings up, one change after another: exit 0 one at most, 3 more, 2 cannot tell
 //!   lpoco-health up [check]                  one beat of the root's own lease: written while the root is well (exit 0; 3 not well; 1 cannot tell, nothing written); check: the health check's line
 //!   lpoco-health came-up                     did this start come up well from storage: one line of JSON, exit 0 well, 3 not well, 4 not yet, 2 cannot tell
+//!   lpoco-health mark-when-well [check]      the booted slot marked successful on came-up's well alone: exit 0 marked or no slots, 4 not marked, 2 the write did not take
 
 use argenv_resolve::*;
 
@@ -37,6 +38,8 @@ pub enum Command {
     Up,
     #[serde(rename = "came-up")]
     CameUp,
+    #[serde(rename = "mark-when-well")]
+    MarkWhenWell,
 }
 
 impl Command {
@@ -54,6 +57,7 @@ impl Command {
         "brought-up",
         "up",
         "came-up",
+        "mark-when-well",
     ];
 }
 
@@ -73,6 +77,7 @@ impl FromRaw for Command {
             "brought-up" => Command::BroughtUp,
             "up" => Command::Up,
             "came-up" => Command::CameUp,
+            "mark-when-well" => Command::MarkWhenWell,
             _ => return None,
         })
     }
@@ -84,7 +89,7 @@ contract! {
         ty: Type::Enum,
         allowed: Command::TOKENS,
         arg: Some(Arg::positional(0)),
-        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read. up: exit 0 the lease written, 3 the root is not well, 1 it cannot tell; the last two write nothing. came-up: did this start come up well from storage (one line of JSON; exit 0 well, 3 not well, 4 not yet, 2 cannot tell; writes nothing).",
+        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read. up: exit 0 the lease written, 3 the root is not well, 1 it cannot tell; the last two write nothing. came-up: did this start come up well from storage (one line of JSON; exit 0 well, 3 not well, 4 not yet, 2 cannot tell; writes nothing). mark-when-well: on came-up's well alone, mark the booted slot successful by its letter (one line of JSON; exit 0 marked or no slots, 4 not marked, 2 the write did not take).",
         ..Input::EMPTY
     };
 
@@ -119,9 +124,9 @@ contract! {
     VERB: String, Command = Input {
         key: "verb",
         ty: Type::String,
-        subcommands: &[Command::Suspend, Command::Up],
+        subcommands: &[Command::Suspend, Command::Up, Command::MarkWhenWell],
         arg: Some(Arg::positional(0)),
-        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up: check (the health check's line), or none for one beat.",
+        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up and mark-when-well: check (the health check's line), or none for one beat.",
         ..Input::EMPTY
     };
 

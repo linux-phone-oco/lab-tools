@@ -138,6 +138,10 @@ const CHECKS: &[(&str, &[(&str, &str)])] = &[
         &[("root-says-up", "pass")],
     ),
     (
+        "checks/base/98-boot-slot-mark.sh",
+        &[("boot-slot-mark", "skip")],
+    ),
+    (
         "checks/shell/10-sound-output.sh",
         &[("default-output", "pass")],
     ),
@@ -207,13 +211,14 @@ esac"#,
     ),
     ("iw", "echo '\tssid stand-in-net'"),
     ("curl", "echo 100000 5000.000 0.100"),
-    // `up check` is the runner's own reading of the made-up phone; the rest is a data plan's answer
+    // `up check` and `mark-when-well check` are the runner's own readings of the made-up phone; the rest is a data
+    // plan's answer
     (
         "lpoco-health",
         concat!(
-            r#"[ "$*" != "up check" ] || LPOCO_HEALTH_ROOT=%ROOT% exec '"#,
+            r#"case "$*" in "up check" | "mark-when-well check") LPOCO_HEALTH_ROOT=%ROOT% exec '"#,
             env!("CARGO_BIN_EXE_lpoco-health"),
-            r#"' up check
+            r#"' "$@" ;; esac
 echo '{"month":"2026-12","used_bytes":1000,"over":false,"weekly":false,"download_bytes":100000}'"#
         ),
     ),
@@ -239,6 +244,7 @@ echo "	Powered: yes""#,
 	echo "mnt-192.0.2.5.mount loaded failed failed"
 	echo "made-up.service loaded failed failed" ;;
 "is-active -q"*) exit 1 ;;
+"is-active lpoco-mark.timer") echo inactive ;;
 is-active*) echo active ;;
 show*lpoco-up.service)
 	echo "Result=success"

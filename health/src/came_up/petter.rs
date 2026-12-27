@@ -60,6 +60,14 @@ fn lines(places: &Places) -> Result<Vec<Vec<String>>, Refusal> {
     Ok(lines)
 }
 
+/// The window of the one petter line that runs; none where there is not one that can be read.
+pub fn window(places: &Places) -> Option<u64> {
+    match lines(places).ok()?.as_slice() {
+        [words] => Some(cli::line(&words[1..]).ok()?.limits.window_s()),
+        _ => None,
+    }
+}
+
 /// The records the kernel log holds: /dev/kmsg gives one a read, `prio,seq,usec,flags;text` (the kernel's ABI,
 /// Documentation/ABI/testing/dev-kmsg), and says EPIPE where records were overwritten before they were read.
 fn kernel_log(places: &Places) -> Result<String, Refusal> {

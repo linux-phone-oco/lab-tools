@@ -178,7 +178,7 @@ pub fn once(places: &Places) -> i32 {
 }
 
 /// What systemctl says, trimmed; empty when it cannot be asked.
-fn systemctl(places: &Places, args: &[&str]) -> String {
+pub fn systemctl(places: &Places, args: &[&str]) -> String {
     Command::new(at(places, SYSTEMCTL))
         .args(args)
         .stdin(Stdio::null())
