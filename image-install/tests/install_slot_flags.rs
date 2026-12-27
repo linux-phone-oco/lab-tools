@@ -10,6 +10,7 @@
 mod common;
 
 use common::phone::{At, Faults, Stand, Work, BOOTLOADER_AFTER_SET_ACTIVE_A};
+use common::walleye::{KEPT, TARGET};
 use image_install::install;
 use image_install::plan::{steps_plan_text, StepsPlan};
 use std::process::Command;
@@ -44,7 +45,9 @@ fn declaration(after: &str, more: &str) -> String {
     let (head, steps) = FIXTURE
         .split_once("[[install.step]]")
         .expect("the fixture declares steps");
-    format!("{head}[install]\nafter = \"{after}\"\n\n[[install.step]]{steps}{more}{TABLES}")
+    format!(
+        "{head}[install]\n{TARGET}after = \"{after}\"\n\n[[install.step]]{steps}{more}{TABLES}{KEPT}"
+    )
 }
 
 fn plan_text(work: &Work, declaration: &str) -> String {
@@ -111,6 +114,32 @@ fn after_an_activation_the_log_holds_the_slots_flags_as_the_bootloader_printed_t
     assert!(
         said.iter().any(|l| l.contains(line)),
         "the run did not say `{line}`:\n{}",
+        said.join("\n")
+    );
+}
+
+#[test]
+fn a_run_reads_a_bootloader_that_answers_as_getvar_all_says_it() {
+    let work = Work::new("getvar-all");
+    let faults = Faults {
+        bootloader_answers_as_getvar_all: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let (r, said, log) = run(
+        &work,
+        &plan_text(&work, &declaration("stay", "")),
+        &mut phone,
+    );
+    r.expect("the slot, the sizes and the flags were read");
+    assert!(
+        log.contains("(bootloader) current-slot:"),
+        "the bootloader was not asked in that shape:\n{log}"
+    );
+    assert!(
+        said.iter()
+            .any(|l| l.contains("retry count 1, unbootable no, successful no")),
+        "the flags were not read:\n{}",
         said.join("\n")
     );
 }

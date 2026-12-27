@@ -39,6 +39,16 @@ tests/install_slot_steps.rs.
 - What Android's `blockdev --getsize64` prints on this phone is not captured: not known yet. The stand-in and the
   virtual machine (tests/slot_write_vm.rs, busybox's `blockdev`) print the number alone, as toybox's source does.
 
+The same phone's slot, size and flag lines in the bootloader's own shape, as `getvar all` says them, read by the
+same readers and said by the stand-in when a test asks that shape of it. The tool asks one variable at a time, whose
+answer is the texts above and below, without the prefix.
+
+- `fastboot-getvar-all-on-b-slot-lines.txt`: the lines of `current-slot`, of `partition-size:` for `boot_a`, `boot_b`,
+  `system_a` and `system_b`, and of the two slots' `slot-retry-count`, `slot-successful` and `slot-unbootable`, of
+  google-walleye-lab procedures/steps/fixtures/fastboot-getvar-all-on-b.txt (last changed in c445318b), each taken
+  byte for byte: `(bootloader) ` before the name, a size in hex after `: `, the slot a bare letter. No other line of
+  that file is here: it also names the phone.
+
 What the image a phone started says of the slot it started from, read by the line a plan's `[install.connection]
 started_slot` runs in that image's own shell (tests/install_slot_start.rs).
 

@@ -115,9 +115,12 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    where a write was sent and not read back as the image) and whether a `set_active` was sent.
    (`[install.partition_write]` holds the same by the declared size: the image is no larger than it, and the
    device's partition is exactly it.)
-   **Which slot may be written** is refused by the run, before anything is pushed or written:
-   - `[install] target_slot = "a"` (or `"b"`), where the declaration names it, is in the plan: the run is refused where
-     the device runs from that slot, so a plan made to write `a` from `b` does not write `b` when `a` runs.
+   **Which slot may be written** is refused by the run, before anything is pushed or written. A plan of slot steps
+   names `target_slot`, or it is not run: the device is asked nothing, and the dry run says so. The other refusals
+   come after the slot is read, which restarts a device found in Android to its bootloader and back.
+   (`[install.partition_write]` writes no slot's partition at all: a partlabel ending `_a` or `_b` is refused.)
+   - `[install] target_slot = "a"` (or `"b"`), the slot the plan writes, is in the plan: the run is refused where the
+     device runs from that slot, so a plan made to write `a` from `b` does not write `b` when `a` runs.
    - `[procedures.promote] kept_slot` (the declaration's, the same one lpoco-promote reads; the plan carries it as
      `[install] kept_slot`) is never written: a run whose `{other}` is that slot is refused, and a `target_slot` equal
      to it makes no plan and reads no plan.

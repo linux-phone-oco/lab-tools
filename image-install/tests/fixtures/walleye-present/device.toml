@@ -185,6 +185,9 @@ rndis = false
 # (the release before it refused `after` here: "unknown field `after`", read 2026-11-30). Whether the phone is back on Android is the keeper run's read (back_on): NOT KNOWN YET.
 [install]
 after = "way-back"
+# The slot rule a run of slot steps needs, added here (with [procedures.promote] at the file's end): slot a is
+# written, slot b is kept, as google-walleye-lab's device.toml says kept_slot since.
+target_slot = "a"
 
 [[install.step]]
 write = "rootfs"
@@ -1579,3 +1582,6 @@ ramdisk = "c0bcdf6edae72886e40e4599672e53cbcac7aa174675ab052471ec2d6c315451"
 [images.wdt2-warm.recipe]
 control = "wdt2-hard"
 dtb = "d2ebe997e821c11bb121fe17d8c5f70a4916b5483ee60027076f8cb8f2b6c291"
+
+[procedures.promote]
+kept_slot = "b"

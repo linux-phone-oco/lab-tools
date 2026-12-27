@@ -23,7 +23,7 @@ use common::phone::{
     SIZE_OF_SYSTEM_A,
 };
 use common::vm::{free_port, host, shell_of, told, Disk, Machine, BOOTED, NETWORK};
-use common::walleye::declaration;
+use common::walleye::{declaration, keyless, KEPT};
 use common::write::{boot_image, pattern, MIB};
 use image_install::device::Live;
 use image_install::install::{self, Device, Shell, WayBack};
@@ -331,12 +331,9 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
     };
     let plan = |name: &str, bytes: &[u8], via: &str| plan_of(&declaration(), name, bytes, via);
     // walleye's write into slot a: the target named and Android's slot b kept
-    let named = declaration().replace(
-        "after = \"way-back\"\n",
-        "after = \"way-back\"\ntarget_slot = \"a\"\n",
-    ) + "\n[procedures.promote]\nkept_slot = \"b\"\n";
-    // and one that names no target: only the kept slot holds it
-    let kept_only = declaration() + "\n[procedures.promote]\nkept_slot = \"b\"\n";
+    let named = declaration();
+    // and one that keeps slot b but names no target
+    let kept_only = keyless() + KEPT;
 
     let (shell, push) = (free_port(), free_port());
     let init = format!("{BOOTED}{NAMED}{NETWORK}{SHELL}");
@@ -413,31 +410,32 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
 
     // the plan that wrote a, run again once a is the current slot: refused, and b - which the phone does not run
     // from now, and holds its only way back - is byte for byte as it was, like every partition of the disk
-    for (declared, words) in [
-        (
-            &named,
-            ["target is slot a", "runs from slot a", "kept slot is b"],
-        ),
-        (
-            &kept_only,
-            ["target is not named", "runs from slot a", "kept slot is b"],
-        ),
-    ] {
-        fill_stock(&disk);
-        let text = plan_of(declared, "boot.img", &boot, "fastboot");
-        let (out, after) = run(&mut phone, 'b', &text);
-        out.unwrap_or_else(|why| panic!("the write into a: {why}\n{}", machine.console()));
-        assert_eq!(changed(&stock, &after), ["boot_a", "system_a"]);
-        let (out, again) = run(&mut phone, 'a', &text);
-        let why = out.expect_err("slot b was written from a");
-        for word in words {
-            assert!(why.contains(word), "no `{word}` in: {why}");
-        }
-        assert_eq!(changed(&after, &again), [""; 0], "{why}");
-        assert!(
-            !sent(&phone.ops, "push") && !sent(&phone.ops, "flash"),
-            "{}",
-            phone.ops.join("\n")
-        );
+    fill_stock(&disk);
+    let text = plan_of(&named, "boot.img", &boot, "fastboot");
+    let (out, after) = run(&mut phone, 'b', &text);
+    out.unwrap_or_else(|why| panic!("the write into a: {why}\n{}", machine.console()));
+    assert_eq!(changed(&stock, &after), ["boot_a", "system_a"]);
+    let (out, again) = run(&mut phone, 'a', &text);
+    let why = out.expect_err("slot b was written from a");
+    for word in ["target is slot a", "runs from slot a", "kept slot is b"] {
+        assert!(why.contains(word), "no `{word}` in: {why}");
     }
+    assert_eq!(changed(&after, &again), [""; 0], "{why}");
+    assert!(
+        !sent(&phone.ops, "push") && !sent(&phone.ops, "flash"),
+        "{}",
+        phone.ops.join("\n")
+    );
+
+    // a kept slot alone names no slot to write: not run, the phone asked nothing, the disk as it was
+    fill_stock(&disk);
+    let (out, after) = run(
+        &mut phone,
+        'b',
+        &plan_of(&kept_only, "boot.img", &boot, "fastboot"),
+    );
+    let why = out.expect_err("a plan that names no target was run");
+    assert!(why.contains("`[install] target_slot`"), "{why}");
+    assert_eq!(changed(&stock, &after), [""; 0], "{why}");
+    assert!(phone.ops.is_empty(), "{}", phone.ops.join("\n"));
 }

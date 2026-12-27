@@ -48,7 +48,10 @@ fn without_declaration(made: &str, folder: &Path) -> String {
         table.starts_with(&format!("path = {:?}\n", device.to_str().unwrap())),
         "{table}"
     );
+    // and without the slot rule the walleye fixture declares, which the captures are older than
     format!("{head}{tail}")
+        .replace("target_slot = \"a\"\n", "")
+        .replace("kept_slot = \"b\"\n", "")
 }
 
 /// The declaration with no [install] table: each table whose header starts with it is left out.
@@ -298,7 +301,21 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
             said.starts_with("status 0\n"),
             "{name}: a plan that reads says it is not checked: {said}"
         );
-        assert_eq!(said.replace(&not_checked, ""), before, "{name}");
+        // a slot plan captured then names no slot rule: a run refuses it now, and the dry run says that first
+        let refused: String = said
+            .split_inclusive('\n')
+            .filter(|l| l.contains("a run refuses this plan"))
+            .collect();
+        assert_eq!(
+            !refused.is_empty(),
+            before.contains("read the slot the device runs from"),
+            "{name}: {said}"
+        );
+        assert_eq!(
+            said.replace(&not_checked, "").replace(&refused, ""),
+            before,
+            "{name}"
+        );
         seen += 1;
     }
     assert_eq!(seen, 11, "dry runs captured");

@@ -10,6 +10,7 @@
 mod common;
 
 use common::phone::{hex, At, Faults, Stand, Work};
+use common::walleye::{KEPT, TARGET};
 use image_install::install;
 use image_install::plan::{
     left_to_itself_plan_text, steps_plan_text_for_image, write_steps_plans, StepsPlan,
@@ -41,7 +42,7 @@ fn declaration(work: &Work, start: &str) -> String {
         .expect("the fixture declares steps");
     format!(
         r#"{head}[install]
-after = "way-back"
+{TARGET}after = "way-back"
 
 [[install.step]]{steps}
 [[install.step]]
@@ -86,7 +87,7 @@ file = "{tool}"
 sha256 = "{sha256}"
 to = "/tmp/walleye-reboot"
 command = "/tmp/walleye-reboot --command bootloader"
-"#,
+{KEPT}"#,
         tool = work.file("walleye-reboot"),
         sha256 = hex(TOOL),
     )
@@ -161,11 +162,7 @@ fn one_declaration_packs_the_hand_over_and_the_start_left_to_itself() {
 #[test]
 fn the_start_left_to_itself_holds_the_same_slot_rules() {
     let work = work("slot-rules");
-    let after = "after = \"way-back\"\n";
-    let declared = declaration(&work, BOTH)
-        .replace(after, &format!("{after}target_slot = \"a\"\n"))
-        + "\n[procedures.promote]\nkept_slot = \"b\"\n";
-    let left = made(left_to_itself_plan_text(&declared, &work.packed()));
+    let left = left_to_itself_plan(&work);
     assert!(
         left.contains("target_slot = \"a\"") && left.contains("kept_slot = \"b\""),
         "{left}"

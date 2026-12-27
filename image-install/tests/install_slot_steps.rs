@@ -9,7 +9,7 @@
 mod common;
 
 use common::phone::{hex, At, Faults, Stand, Work};
-use common::walleye::{declaration, FIXTURE};
+use common::walleye::{declaration, keyless, FIXTURE};
 use image_install::install;
 use image_install::plan::{steps_plan_text, StepsPlan};
 use std::process::Command;
@@ -260,6 +260,11 @@ fn a_slot_that_cannot_be_set_back_is_never_restarted_into() {
         "{why}"
     );
     assert!(!why.contains("the device is back"), "{why}");
+    // the run went through: what it left on the phone is said with the failed way back
+    assert!(
+        why.contains("written by this run: system_a new, boot_a new; set_active a was sent"),
+        "{why}"
+    );
     // a restart would start the slot just written: none is sent, the phone waits in its bootloader
     let set_back = phone
         .ops
@@ -536,7 +541,7 @@ fn a_declaration_with_steps_and_no_android_table_packs_no_steps_plan() {
 
 /// Walleye's declaration with a named target slot, a kept slot, both or neither.
 fn declaring(target: Option<&str>, kept: Option<&str>) -> String {
-    let mut text = declaration();
+    let mut text = keyless();
     if let Some(slot) = target {
         let after = "after = \"way-back\"\n";
         assert!(text.contains(after));
@@ -576,6 +581,24 @@ fn refused_before_anything(work: &Work, declaration: &str, phone: &mut Stand, wo
     }
 }
 
+/// Without a named target the run would write whichever slot the phone does not run from, with a kept slot or
+/// without one: it is not run at all, and the dry run a lab reviews says so.
+#[test]
+fn a_slot_plan_that_names_no_target_is_not_run_and_the_phone_is_asked_nothing() {
+    for kept in [None, Some("b")] {
+        let work = Work::new("no-target");
+        let mut phone = Stand::new(At::Android, Faults::default());
+        let plan = plan_of(&work, &declaring(None, kept)).expect("the plan is made");
+        let why = install::run(&plan, &mut phone, &mut |_| {}).expect_err("it was run");
+        assert!(why.contains("`[install] target_slot`"), "{why}");
+        assert!(phone.ops.is_empty(), "{}", phone.said());
+        let dry = install::commands_for(&plan, None)
+            .expect("it is said")
+            .join("\n");
+        assert!(dry.contains("a run refuses this plan"), "{dry}");
+    }
+}
+
 #[test]
 fn a_plan_whose_target_is_the_slot_the_phone_runs_from_writes_nothing() {
     let work = Work::new("target-current");
@@ -596,15 +619,15 @@ fn a_plan_whose_target_is_the_slot_the_phone_runs_from_writes_nothing() {
 
 #[test]
 fn a_write_that_would_land_on_the_kept_slot_writes_nothing() {
-    // no target named: the bare rerun of a plan that wrote a, once a is current, would overwrite b
+    // the bare rerun of a plan that wrote a, once a is current, would overwrite b
     let work = Work::new("kept");
     let mut phone = Stand::new(At::Android, Faults::default());
     phone.active = 'a';
     refused_before_anything(
         &work,
-        &declaring(None, Some("b")),
+        &declaring(Some("a"), Some("b")),
         &mut phone,
-        &["target is not named", "runs from slot a", "kept slot is b"],
+        &["target is slot a", "runs from slot a", "kept slot is b"],
     );
 }
 
@@ -625,15 +648,17 @@ fn a_target_or_kept_slot_is_never_written_where_the_current_slot_is_not_read() {
 }
 
 #[test]
-fn a_target_beside_the_kept_slot_writes_the_named_slot() {
-    let work = Work::new("target-written");
-    let mut phone = Stand::new(At::Android, Faults::default());
-    let plan = plan_of(&work, &declaring(Some("a"), Some("b"))).expect("the plan is made");
-    install::run(&plan, &mut phone, &mut |_| {})
-        .unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
-    assert_eq!(phone.partitions["system_a"], work.rootfs);
-    assert_eq!(phone.partitions["boot_a"], work.boot);
-    assert_eq!(phone.partitions["system_b"], b"stock system_b");
+fn a_named_target_is_written_with_a_kept_slot_beside_it_or_none() {
+    for kept in [Some("b"), None] {
+        let work = Work::new("target-written");
+        let mut phone = Stand::new(At::Android, Faults::default());
+        let plan = plan_of(&work, &declaring(Some("a"), kept)).expect("the plan is made");
+        install::run(&plan, &mut phone, &mut |_| {})
+            .unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+        assert_eq!(phone.partitions["system_a"], work.rootfs);
+        assert_eq!(phone.partitions["boot_a"], work.boot);
+        assert_eq!(phone.partitions["system_b"], b"stock system_b");
+    }
 }
 
 #[test]

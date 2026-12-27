@@ -122,12 +122,11 @@ impl Slot {
         }
     }
 
-    /// The slot in what `fastboot getvar current-slot` said: the line `current-slot: b` (fastboot's own form, on its
-    /// standard error) or `current-slot:b` (as a lab keeps it). Anything else is a doubt.
+    /// The slot in what the bootloader said of `current-slot`, in any of the shapes [`value_of`] reads. Anything
+    /// else is a doubt.
     pub fn of_bootloader(text: &str) -> Result<Slot, String> {
-        text.lines()
-            .find_map(|l| l.trim().strip_prefix("current-slot:"))
-            .and_then(|v| Slot::of_letter(v.trim()))
+        value_of(text, "current-slot")
+            .and_then(Slot::of_letter)
             .ok_or_else(|| {
                 format!(
                     "the bootloader named no current slot a or b: {:?}",
@@ -172,14 +171,25 @@ const FLAGS: [(&str, &str); 3] = [
     ("slot-successful", "successful"),
 ];
 
-/// The value of the flag `name` of `slot` in what `fastboot getvar NAME:SLOT` said: the line `NAME:SLOT: VALUE`
-/// (fastboot's own form) or `NAME:SLOT:VALUE` (as a lab keeps it). None where no line names it.
+/// The value the bootloader named `variable` with, in the first line of `text` that names it: `NAME: VALUE`
+/// (fastboot's own form for one variable, on its standard error), `NAME:VALUE` (as a lab keeps it) or
+/// `(bootloader) NAME:VALUE` (as `getvar all` says it), spaces around the value not part of it.
+fn value_of<'a>(text: &'a str, variable: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let line = line.trim();
+        line.strip_prefix("(bootloader) ")
+            .unwrap_or(line)
+            .strip_prefix(variable)?
+            .strip_prefix(':')
+            .map(str::trim)
+    })
+}
+
+/// The value of the flag `name` of `slot` in what the bootloader said. None where no line names it.
 pub fn flag_of(text: &str, name: &str, slot: Slot) -> Option<String> {
-    let key = format!("{name}:{}:", slot.letter());
-    text.lines()
-        .find_map(|l| l.trim().strip_prefix(&key))
-        .map(|v| v.trim().to_string())
+    value_of(text, &format!("{name}:{}", slot.letter()))
         .filter(|v| !v.is_empty())
+        .map(str::to_string)
 }
 
 /// How a slot step reaches the device.
@@ -598,6 +608,12 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
         ),
         "before the first write every image is held to its partition's size, as the device says it where the step writes: one that does not fit writes nothing".into(),
     ];
+    if let Err(why) = target_of(i) {
+        out.insert(
+            0,
+            format!("a run refuses this plan before the device is asked anything: {why}"),
+        );
+    }
     for s in &i.slot_step {
         match s {
             SlotStep::Write {
@@ -896,7 +912,7 @@ impl<'a> Run<'a> {
                 android.letter()
             ));
         }
-        may_write(self.install.target_slot, bootloader, self.install.kept_slot)?;
+        may_write(target_of(self.install)?, bootloader, self.install.kept_slot)?;
         self.stand.ran_from = Some(bootloader);
         Ok(bootloader)
     }
@@ -1151,20 +1167,26 @@ impl<'a> Run<'a> {
     }
 }
 
+/// The slot a plan of slot steps writes, which it names or is not run: a plan that names none writes whichever slot
+/// the device does not run from, a second run over what the first left to fall back on. A kept slot alone leaves
+/// that choice to the device too.
+pub(crate) fn target_of(i: &Install) -> Result<Slot, String> {
+    i.target_slot.ok_or_else(|| "this plan of slot steps names no target_slot, so it would write whichever slot the device does not run from: a lab declares in its declaration `[install] target_slot` (the slot the plan writes; `[procedures.promote] kept_slot`, the slot never written, does not say it) and makes the plan again".into())
+}
+
 /// Whether the plan may write the other slot of a device that runs from `from`: never where the plan's target is
-/// the slot it runs from, and never the kept slot - which a plan that names no target would write once the device
-/// runs from the slot it wrote before.
-fn may_write(target: Option<Slot>, from: Slot, kept: Option<Slot>) -> Result<(), String> {
+/// the slot it runs from, and never the kept slot.
+fn may_write(target: Slot, from: Slot, kept: Option<Slot>) -> Result<(), String> {
     let to = from.other();
-    let why = match (target == Some(from), kept == Some(to)) {
+    let why = match (target == from, kept == Some(to)) {
         (true, _) => "the slot the device runs from is never written".into(),
         (false, true) => format!("it would write slot {}, the kept slot", to.letter()),
         (false, false) => return Ok(()),
     };
-    let target = target.map_or("not named".into(), |t| format!("slot {}", t.letter()));
     let kept = kept.map_or("not declared", Slot::letter);
     Err(format!(
-        "the plan's target is {target}, the device runs from slot {}, the kept slot is {kept}: {why}, so nothing is written",
+        "the plan's target is slot {}, the device runs from slot {}, the kept slot is {kept}: {why}, so nothing is written",
+        target.letter(),
         from.letter()
     ))
 }
@@ -1241,13 +1263,11 @@ fn size_of_android(text: &str) -> Result<u64, String> {
         .map_err(|_| format!("Android said {:?}, which is no size", text.trim()))
 }
 
-/// The size in what `fastboot getvar partition-size:NAME` said of `partition`: the line `partition-size:NAME: 0xHEX`
-/// (AOSP fastboot's own form; a bootloader pads it with spaces). Anything else is a doubt.
+/// The size in what the bootloader said of `partition-size:NAME`: hexadecimal, `0x` first, in any of the shapes
+/// [`value_of`] reads (a bootloader pads it with spaces). Anything else is a doubt.
 fn size_of_bootloader(text: &str, partition: &str) -> Result<u64, String> {
-    let key = format!("partition-size:{partition}:");
-    text.lines()
-        .find_map(|l| l.trim().strip_prefix(&key))
-        .and_then(|v| v.trim().strip_prefix("0x"))
+    value_of(text, &format!("partition-size:{partition}"))
+        .and_then(|v| v.strip_prefix("0x"))
         .and_then(|hex| u64::from_str_radix(hex, 16).ok())
         .ok_or_else(|| {
             format!(
@@ -1276,6 +1296,36 @@ mod tests {
         include_str!("../tests/fixtures/slot/fastboot-partition-size-system-a.txt");
     const SIZE_NOT_REPORTED: &str =
         include_str!("../tests/fixtures/slot/fastboot-partition-size-unknown.txt");
+
+    /// Walleye's own lines as its bootloader says them in `getvar all` (tests/fixtures/slot/SOURCES.md).
+    const GETVAR_ALL_ON_B: &str =
+        include_str!("../tests/fixtures/slot/fastboot-getvar-all-on-b-slot-lines.txt");
+
+    #[test]
+    fn the_slot_and_the_sizes_are_read_in_the_bootloaders_own_shape() {
+        assert_eq!(Slot::of_bootloader(GETVAR_ALL_ON_B), Ok(Slot::B));
+        for (partition, size) in [
+            ("boot_a", 0x200_0000),
+            ("boot_b", 0x200_0000),
+            ("system_a", 0xA000_0000),
+            ("system_b", 0xA000_0000),
+        ] {
+            assert_eq!(
+                size_of_bootloader(GETVAR_ALL_ON_B, partition),
+                Ok(size),
+                "{partition}"
+            );
+        }
+        assert!(size_of_bootloader(GETVAR_ALL_ON_B, "vendor_a").is_err());
+        assert_eq!(
+            flag_of(GETVAR_ALL_ON_B, "slot-unbootable", Slot::A).as_deref(),
+            Some("yes")
+        );
+        assert_eq!(
+            flag_of(GETVAR_ALL_ON_B, "slot-retry-count", Slot::B).as_deref(),
+            Some("0")
+        );
+    }
 
     #[test]
     fn a_partitions_size_is_read_from_what_a_phone_said_and_nothing_else() {

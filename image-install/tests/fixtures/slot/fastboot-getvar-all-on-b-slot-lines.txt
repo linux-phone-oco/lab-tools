@@ -1,0 +1,11 @@
+(bootloader) partition-size:system_b: 0xA0000000
+(bootloader) partition-size:system_a: 0xA0000000
+(bootloader) partition-size:boot_b: 0x2000000
+(bootloader) partition-size:boot_a: 0x2000000
+(bootloader) current-slot:b
+(bootloader) slot-retry-count:b:0
+(bootloader) slot-unbootable:b:no
+(bootloader) slot-successful:b:yes
+(bootloader) slot-retry-count:a:0
+(bootloader) slot-unbootable:a:yes
+(bootloader) slot-successful:a:yes

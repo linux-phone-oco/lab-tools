@@ -11,6 +11,7 @@ mod common;
 use common::phone::{
     hex, switch_root_answer, At, Faults, Stand, Work, NO_INIT_IN_THE_FOREGROUND, OVERLAY_REFUSED,
 };
+use common::walleye::{KEPT, TARGET};
 use image_install::install;
 use image_install::plan::{steps_plan_text, steps_plan_text_for_image, StepsPlan};
 use std::process::Command;
@@ -102,7 +103,7 @@ fn declaration_with(work: &Work, receiver: &str) -> String {
         .split_once("[[install.step]]")
         .expect("the fixture declares steps");
     format!(
-        "{head}[install]\nafter = \"way-back\"\n\n[[install.step]]{steps}{}",
+        "{head}[install]\n{TARGET}after = \"way-back\"\n\n[[install.step]]{steps}{}{KEPT}",
         tables(work, receiver)
     )
 }

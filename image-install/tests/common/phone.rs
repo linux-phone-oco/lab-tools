@@ -16,6 +16,19 @@ pub const BOOTLOADER_ON_B: &str = include_str!("../fixtures/slot/fastboot-slots-
 pub const BOOTLOADER_AFTER_SET_ACTIVE_A: &str =
     include_str!("../fixtures/slot/fastboot-slots-after-set-active-a.txt");
 pub const ANDROID_ON_B: &str = include_str!("../fixtures/slot/android-slot-suffix-on-b.txt");
+/// The same bootloader's lines in the shape `getvar all` says them (SOURCES.md).
+pub const GETVAR_ALL_ON_B: &str =
+    include_str!("../fixtures/slot/fastboot-getvar-all-on-b-slot-lines.txt");
+
+/// The captured line of `variable`, as the bootloader said it in `getvar all`, its value made `value`.
+fn said_as_getvar_all(variable: &str, value: &str) -> Option<String> {
+    let line = GETVAR_ALL_ON_B
+        .lines()
+        .find(|l| l.starts_with(&format!("(bootloader) {variable}:")))?;
+    let (name, _) = line.rsplit_once(':')?;
+    let space = if line.contains(": ") { " " } else { "" };
+    Some(format!("{name}:{space}{value}\n"))
+}
 /// The command line of an image on the phone's slot b (SOURCES.md): the text the image's shell is asked of.
 const IMAGE_CMDLINE_ON_B: &str = include_str!("../fixtures/slot/started-image-cmdline-on-b.txt");
 /// The word of that command line that names its slot.
@@ -125,6 +138,8 @@ pub struct Faults {
     pub image_is_on_the_old_slot: bool,
     /// the image's command line holds no word that names a slot
     pub image_names_no_slot: bool,
+    /// the bootloader answers each variable as its `getvar all` says it: `(bootloader) NAME:VALUE`
+    pub bootloader_answers_as_getvar_all: bool,
 }
 
 pub struct Stand {
@@ -264,6 +279,14 @@ impl Stand {
     fn answer(&mut self, argv: &[String]) -> Result<Shell, String> {
         let words: Vec<&str> = argv.iter().map(String::as_str).collect();
         match (self.at, words.as_slice()) {
+            (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "current-slot"])
+                if self.faults.bootloader_answers_as_getvar_all =>
+            {
+                ok(
+                    &said_as_getvar_all("current-slot", &self.active.to_string())
+                        .ok_or("the capture names no current slot")?,
+                )
+            }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "current-slot"]) => {
                 ok(&BOOTLOADER_ON_B
                     .replace("current-slot:b", &format!("current-slot:{}", self.active)))
@@ -274,8 +297,21 @@ impl Stand {
             {
                 match (self.faults.bootloader_names_no_flags, self.active) {
                     (true, _) => failed(format!("the stand-in names no {flag}")),
-                    (false, 'a') => ok(BOOTLOADER_AFTER_SET_ACTIVE_A),
-                    (false, _) => ok(BOOTLOADER_ON_B),
+                    (false, active) => {
+                        let printed = match active {
+                            'a' => BOOTLOADER_AFTER_SET_ACTIVE_A,
+                            _ => BOOTLOADER_ON_B,
+                        };
+                        if !self.faults.bootloader_answers_as_getvar_all {
+                            return ok(printed);
+                        }
+                        let said = printed
+                            .lines()
+                            .find_map(|l| l.strip_prefix(&format!("{flag}:")))
+                            .and_then(|value| said_as_getvar_all(flag, value))
+                            .ok_or_else(|| format!("the captures name no {flag}"))?;
+                        ok(&said)
+                    }
                 }
             }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "product"]) => {
@@ -291,6 +327,10 @@ impl Stand {
                     }
                 }
                 match self.sizes.get(name) {
+                    Some(size) if self.faults.bootloader_answers_as_getvar_all => {
+                        ok(&said_as_getvar_all(variable, &format!("0x{size:X}"))
+                            .ok_or_else(|| format!("the capture names no {variable}"))?)
+                    }
                     Some(size) => ok(&SIZE_OF_SYSTEM_A
                         .replace("system_a", name)
                         .replace("0xA0000000", &format!("0x{size:X}"))),

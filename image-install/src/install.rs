@@ -43,8 +43,8 @@ pub struct Install {
     /// The environment variable that holds the device's serial; every fastboot call names it.
     pub serial_env: String,
     /// The slot a plan of slot steps means to write, as the declaration's `[install] target_slot` names it: the run
-    /// refuses, before anything is written, where the device runs from it. Without it the slot written is the one the
-    /// device does not run from.
+    /// refuses, before anything is written, where the device runs from it. A plan of slot steps without it is not
+    /// run: the device is asked nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_slot: Option<Slot>,
     /// The slot never written, as the declaration's `[procedures.promote] kept_slot` says it: a run that would write
@@ -1323,7 +1323,10 @@ fn run_slot_steps(
     lease: &mut Keeper,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
-    // what the way back needs is held before anything is written: nothing was done yet, so nothing is undone
+    // nothing was asked of the device yet, so these refusals undo nothing
+    slot::target_of(i)
+        .map_err(|why| format!("before slot step 1 (the plan's target slot) failed: {why}"))?;
+    // what the way back needs is held before anything is written
     slot_start::tool_is_the_declared_one(i)
         .map_err(|why| format!("before slot step 1 (the way to the bootloader) failed: {why}"))?;
     let mut stand = slot::Stand::new();
@@ -1352,7 +1355,10 @@ fn run_slot_steps(
         }
         After::WayBack => {
             say("the run is done: taking the device back (after = \"way-back\")");
-            let said = slot_way_back(i, device, &mut stand, &handed_over, lease)?;
+            // said before the way back, which undoes the activation
+            let written = stand.said_written(i);
+            let said = slot_way_back(i, device, &mut stand, &handed_over, lease)
+                .map_err(|why| format!("{why}; {written}"))?;
             say(&said);
             Ok(())
         }

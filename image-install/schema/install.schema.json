@@ -23,7 +23,7 @@
           "type": "string"
         },
         "target_slot": {
-          "description": "The slot a plan of slot steps means to write, as the declaration's `[install] target_slot` names it: the run\nrefuses, before anything is written, where the device runs from it. Without it the slot written is the one the\ndevice does not run from.",
+          "description": "The slot a plan of slot steps means to write, as the declaration's `[install] target_slot` names it: the run\nrefuses, before anything is written, where the device runs from it. A plan of slot steps without it is not\nrun: the device is asked nothing.",
           "anyOf": [
             {
               "$ref": "#/definitions/InstallSlotName"

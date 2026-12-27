@@ -25,7 +25,7 @@ pub struct InstallTables {
     /// the good run too, and confirmed by its `back_on`).
     pub after: Option<After>,
     /// The slot the declared steps mean to write (`a` or `b`): a run refuses, before anything is written, where the
-    /// device runs from it. Without it the slot written is the one the device does not run from. Never the kept slot
+    /// device runs from it. A plan of slot steps made without it is not run. Never the kept slot
     /// (`[procedures.promote] kept_slot`).
     pub target_slot: Option<Slot>,
     /// How the host reaches the booted image: a root shell with no login, its address and port.

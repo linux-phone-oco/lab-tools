@@ -257,7 +257,7 @@
           ]
         },
         "target_slot": {
-          "description": "The slot the declared steps mean to write (`a` or `b`): a run refuses, before anything is written, where the\ndevice runs from it. Without it the slot written is the one the device does not run from. Never the kept slot\n(`[procedures.promote] kept_slot`).",
+          "description": "The slot the declared steps mean to write (`a` or `b`): a run refuses, before anything is written, where the\ndevice runs from it. A plan of slot steps made without it is not run. Never the kept slot\n(`[procedures.promote] kept_slot`).",
           "anyOf": [
             {
               "$ref": "#/definitions/InstallSlotName"
