@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.66.5...lpoco-layer-v0.66.6) - 2026-12-27
+
+### Added
+
+- *(health)* came-up, the one judge of a default start from storage
+
 ## [0.66.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.66.4...lpoco-layer-v0.66.5) - 2026-12-27
 
 ### Added
