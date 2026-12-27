@@ -67,9 +67,10 @@ workflow attached them have none):
 |---|---|
 | `lpoco-health_X.Y.Z_arm64.deb` | lpoco-health, its generic checks and its systemd units (`packaging/deb/lpoco-health.nfpm.yaml`) |
 | `lpoco-console-scale_X.Y.Z_arm64.deb` | the console-scale step and its unit; depends on `kbd` (`packaging/deb/lpoco-console-scale.nfpm.yaml`) |
+| `lpoco-restart2_X.Y.Z_arm64.deb` | `restart2`, which restarts the phone into its bootloader by the word; no unit (`packaging/deb/lpoco-restart2.nfpm.yaml`) |
 
 Each has its sum beside it as `NAME.deb.sha256`. The run that attaches them packed them and installed them in an arm64
-trixie, by the `osfact-deb-arm64` part of `make land-check` that CI runs. Both are ours, 0BSD. neard, which that run
+trixie, by the `osfact-deb-arm64` part of `make land-check` that CI runs. All are ours, 0BSD. neard, which that run
 also packs, is not attached: it is upstream's, GPL-2.0-only, and its binary is passed on only with its source beside it
 (GPL-2.0 section 3), which the release does not carry.
 
@@ -82,7 +83,7 @@ sha256sum -c *_arm64.deb.sha256
 ```
 
 Then `device.toml` says which file each package is (osfact's README, "A package that is only a file of the lab"); a
-part has to name the package, as `health/suite` and `console/readable` do:
+part has to name the package, as `health/suite`, `console/readable` and `boot/mark-and-restart` do:
 
 ```toml
 [package_files]
@@ -95,6 +96,11 @@ may_be_passed_on = true           # ours, 0BSD
 
 [package_files.debian.lpoco-console-scale]
 file = "lpoco-console-scale_X.Y.Z_arm64.deb"
+sha256 = "..."
+may_be_passed_on = true
+
+[package_files.debian.lpoco-restart2]
+file = "lpoco-restart2_X.Y.Z_arm64.deb"
 sha256 = "..."
 may_be_passed_on = true
 ```

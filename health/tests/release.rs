@@ -1,5 +1,6 @@
-//! What a Debian root names by file and sha256 (`[package_files]`, osfact/README.md): the arm64 .debs of lpoco-health
-//! and lpoco-console-scale on the lpoco-health release (item lpoco-health-release-carries-arm64-debs). The assets
+//! What a Debian root names by file and sha256 (`[package_files]`, osfact/README.md): the arm64 .debs of lpoco-health,
+//! lpoco-console-scale and lpoco-restart2 on the lpoco-health release (items lpoco-health-release-carries-arm64-debs and
+//! slot-mark-and-restart-by-word-packaged). The assets
 //! workflow packs and installs them by CI's own `osfact-deb-arm64` part of `make land-check` and attaches what that
 //! run left, each with its .sha256, the hash first.
 
@@ -45,7 +46,8 @@ fn the_debs_attached_are_the_ones_cis_own_target_installed_in_that_run() {
         "OSFACT_DEBS_KEPT: ${{ runner.temp }}/debs",
         "h=\"lpoco-health_${V}_arm64.deb\"",
         "c=\"lpoco-console-scale_${V}_arm64.deb\"",
-        "cp \"$RUNNER_TEMP/debs/$h\" \"$RUNNER_TEMP/debs/$c\" dist/",
+        "r=\"lpoco-restart2_${V}_arm64.deb\"",
+        "cp \"$RUNNER_TEMP/debs/$h\" \"$RUNNER_TEMP/debs/$c\" \"$RUNNER_TEMP/debs/$r\" dist/",
     ] {
         assert!(
             debs.contains(needed),
@@ -64,7 +66,7 @@ fn each_deb_goes_to_the_health_release_after_its_sha256() {
         debs.find(needle)
             .unwrap_or_else(|| panic!("no {needle}:\n{debs}"))
     };
-    assert!(at("for f in \"$h\" \"$c\"; do") < at("gh release upload"));
+    assert!(at("for f in \"$h\" \"$c\" \"$r\"; do") < at("gh release upload"));
     assert!(
         at("gh release upload \"lpoco-health-v$V\" \"dist/$f.sha256\"\n")
             < at("gh release upload \"lpoco-health-v$V\" \"dist/$f\"\n"),
@@ -104,6 +106,7 @@ fn the_readme_says_the_asset_names_and_how_to_fetch_and_check_them() {
     for needle in [
         "lpoco-health_X.Y.Z_arm64.deb",
         "lpoco-console-scale_X.Y.Z_arm64.deb",
+        "lpoco-restart2_X.Y.Z_arm64.deb",
         ".deb.sha256",
         "gh release download lpoco-health-vX.Y.Z",
         "sha256sum -c",

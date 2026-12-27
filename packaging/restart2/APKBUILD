@@ -1,0 +1,28 @@
+# restart2: restarts the phone by a word (`restart2 --command bootloader`), which busybox's reboot cannot pass. It is the
+# restart2 program of lab-tools' lpoco-ffs-acm crate, released with the lpoco family; the part boot/mark-and-restart names it.
+# Published by the package conveyor (packaging/restart2/conveyor.toml) beside lpoco-health in one signed repository:
+# pkgver and the checksum are filled in for each release tag, as lpoco-health's are.
+# Origin: written in this repository (linux-phone-oco/lab-tools), source at the release tag below
+pkgname=lpoco-restart2
+pkgver=0.59.13
+pkgrel=0
+pkgdesc="Restarts a phone by a word: restart2 --command bootloader (linux-phone-oco)"
+url="https://github.com/linux-phone-oco/lab-tools"
+arch="aarch64 x86_64"
+license="0BSD"
+makedepends="cargo"
+options="net !check"
+source="$pkgname-$pkgver.tar.gz::https://github.com/linux-phone-oco/lab-tools/archive/refs/tags/lpoco-ffs-acm-v$pkgver.tar.gz"
+builddir="$srcdir/lab-tools-lpoco-ffs-acm-v$pkgver"
+
+build() {
+	cargo build --release --locked -p lpoco-ffs-acm --bin restart2
+}
+
+package() {
+	install -Dm755 target/release/restart2 "$pkgdir"/usr/bin/restart2
+}
+
+sha512sums="
+f7eba3f3901996b3b2698753aad668a316ef57de8e938a539e91f9d85348f65140e821ee8d413b5aef40330ced91d8f21b7f6cc233adc54dc91bb4309996bf20  lpoco-restart2-0.59.13.tar.gz
+"

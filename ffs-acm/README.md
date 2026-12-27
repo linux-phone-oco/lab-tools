@@ -10,5 +10,6 @@ A Rust crate of the lpoco family; how to use it is in the repository README, its
   `run` the command). Each `lpoco-ffs-acm-vVERSION` release carries it static for aarch64 as
   `restart2-aarch64-unknown-linux-gnu` with its `.sha256`; `packaging/build-static.sh lpoco-ffs-acm restart2 OUT_DIR`
   builds the same from a checkout. That static binary has not run on a phone. Lifted from google-walleye-lab
-  `tools/walleye-reboot`.
+  `tools/walleye-reboot`. A root carries it as the package `lpoco-restart2` (`/usr/bin/restart2`): a .deb on each
+  `lpoco-health-vVERSION` release, an apk in the lab-tools repository; the part `boot/mark-and-restart` names it.
 - `console-scale [--dry-run]`: at boot, reads the panel's physical size and mode from the framebuffer (the connector's width_mm/height_mm) and sets a Terminus font of 16 x scale pixels on tty1..6 with kbd's setfont, scale by phoc's rule (ceil(dpi/180), capped to keep 360x540); a size the panel does not report is scale 1, not known yet; the Terminus file is found by height in --fonts-dir (default /usr/share/consolefonts) under Alpine's (`ter-v24n`) or Debian's (`Uni3-Terminus24x12`) names

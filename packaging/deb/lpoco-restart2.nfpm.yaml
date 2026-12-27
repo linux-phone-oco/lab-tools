@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/goreleaser/nfpm/v2.49.0/www/static/schema.json
+# lpoco-restart2 as a .deb for a systemd root (Debian trixie), beside its apk (packaging/restart2/APKBUILD).
+# `ARCH=arm64 VERSION=X nfpm package --packager deb --config packaging/deb/lpoco-restart2.nfpm.yaml`,
+# target/deb-bin holding the restart2 binary of lpoco-ffs-acm built for ARCH. No unit: a program that is run when a restart
+# by a word is wanted (part boot/mark-and-restart).
+name: lpoco-restart2
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: admin
+priority: optional
+maintainer: linux-phone-oco
+description: "Restarts a phone by a word: restart2 --command bootloader (linux-phone-oco)"
+homepage: https://github.com/linux-phone-oco/lab-tools
+license: 0BSD
+contents:
+  - src: target/deb-bin/restart2
+    dst: /usr/bin/restart2
+    file_info:
+      mode: 0o755

@@ -48,6 +48,8 @@ const PACKAGES: &[(&str, &[&str])] = &[
         ],
     ),
     ("lpoco-console-scale", &["lpoco-console-scale.service"]),
+    // restart2 is run when a restart by a word is wanted: no unit
+    ("lpoco-restart2", &[]),
     ("neard", &["neard.service"]),
 ];
 
@@ -178,7 +180,7 @@ fn each_deb_installs_in_an_arm64_trixie_under_qemu() {
     pack_and_install(&ARM64);
 }
 
-/// Packs the three .debs and installs each in a clean container of `arch`. With `OSFACT_DEBS_KEPT` set to an absolute
+/// Packs the .debs and installs each in a clean container of `arch`. With `OSFACT_DEBS_KEPT` set to an absolute
 /// folder, every .deb is copied there after all of them installed (the assets workflow attaches from it); a run that
 /// fails keeps none.
 fn pack_and_install(arch: &Arch) {
@@ -216,7 +218,7 @@ fn pack_and_install(arch: &Arch) {
         }
         run(&mut cargo);
     }
-    for bin in ["lpoco-health", "console-scale"] {
+    for bin in ["lpoco-health", "console-scale", "restart2"] {
         fs::copy(
             built
                 .iter()
@@ -291,7 +293,7 @@ fn version_of(package: &str) -> String {
                 .expect("the APKBUILD's pkgver")
                 .to_string()
         }
-        "lpoco-console-scale" => "lpoco-ffs-acm",
+        "lpoco-console-scale" | "lpoco-restart2" => "lpoco-ffs-acm",
         crate_of_its_name => crate_of_its_name,
     };
     let id = run(Command::new("cargo")
@@ -380,12 +382,13 @@ fn the_debs_are_kept_in_the_folder_named_and_nothing_else_is() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A released .deb says which release it is: dpkg, a root's pins and the file's name go by its version. The two of the
+/// A released .deb says which release it is: dpkg, a root's pins and the file's name go by its version. The three of the
 /// family carry the family's one version (release-plz.toml version_group), neard upstream's (its APKBUILD's pkgver).
 #[test]
 fn each_deb_carries_the_version_of_what_it_packs() {
     let health = version_of("lpoco-health");
     assert_eq!(version_of("lpoco-console-scale"), health);
+    assert_eq!(version_of("lpoco-restart2"), health);
     assert!(
         health.split('.').count() == 3 && health != "0.0.1",
         "{health}"
@@ -404,7 +407,7 @@ fn the_health_readmes_package_files_lines_are_a_declaration_osfact_reads() {
         .nth(1)
         .and_then(|rest| rest.split("\n```").next())
         .expect("a toml block in health/README.md");
-    for name in ["lpoco-health", "lpoco-console-scale"] {
+    for name in ["lpoco-health", "lpoco-console-scale", "lpoco-restart2"] {
         assert!(
             lines.contains(&format!("[package_files.debian.{name}]")),
             "{name}:\n{lines}"
