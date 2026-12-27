@@ -930,6 +930,58 @@ pub struct Part {
 /// Asked while a device is waited on: why it is taken to be gone, or nothing while it is not.
 pub type Gone<'a> = &'a mut dyn FnMut() -> Option<String>;
 
+/// Told how far a line that says its pieces has got: the pieces finished so far.
+pub type Pieces<'a> = &'a mut dyn FnMut(u64);
+
+/// Between two words to the operator of how far such a line is: a healthy one ends before the first.
+const TELL: Duration = Duration::from_secs(10);
+
+/// How far a line that says its pieces is, as the operator is told it every `TELL` while it goes on: a slow one can
+/// run for its pieces times its limit of standing still.
+pub(crate) struct HowFar {
+    what: String,
+    of: u64,
+    told: Instant,
+}
+
+impl HowFar {
+    pub(crate) fn of(what: &str, of: u64, now: Instant) -> HowFar {
+        HowFar {
+            what: what.to_string(),
+            of,
+            told: now,
+        }
+    }
+
+    /// The words to say, when it is time: `done` pieces are.
+    pub(crate) fn heard(&mut self, done: u64, now: Instant) -> Option<String> {
+        (now.duration_since(self.told) >= TELL).then(|| {
+            self.told = now;
+            format!("{}: {done} of {} pieces of 16 MiB done", self.what, self.of)
+        })
+    }
+}
+
+#[cfg(test)]
+mod how_far {
+    use super::{HowFar, TELL};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_slow_line_is_said_every_ten_seconds_and_a_quick_one_not_at_all() {
+        let began = Instant::now();
+        let after = |s| began + Duration::from_secs(s);
+        let mut far = HowFar::of("read-back of the whole image", 32, began);
+        assert_eq!(far.heard(32, after(4)), None);
+        assert_eq!(
+            far.heard(1, began + TELL).as_deref(),
+            Some("read-back of the whole image: 1 of 32 pieces of 16 MiB done")
+        );
+        assert_eq!(far.heard(2, after(19)), None);
+        assert!(far.heard(3, after(20)).is_some());
+    }
+}
+
 /// How long a send may take: for the port to answer, standing still, and from its first byte to its last.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SendLimits {
@@ -969,13 +1021,25 @@ pub trait Device {
     fn shell_unless(&mut self, command: &str, wait_s: u32, _gone: Gone) -> Result<Shell, String> {
         self.shell(command, wait_s)
     }
-    /// `shell_unless` for a line that says its progress: no total, given up once it says nothing new for `still_s`
-    /// seconds. A device that cannot watch what is said holds it to `still_s` in all.
-    fn shell_moving(&mut self, command: &str, still_s: u32, gone: Gone) -> Result<Shell, String> {
+    /// `shell_unless` for a line that says each piece it has done: no total, given up once it finishes no further
+    /// piece for `still_s` seconds, whatever else it prints; `done` is told the pieces finished each time there are
+    /// more. A device that cannot watch what is said holds it to `still_s` in all.
+    fn shell_moving(
+        &mut self,
+        command: &str,
+        still_s: u32,
+        gone: Gone,
+        _done: Pieces,
+    ) -> Result<Shell, String> {
         self.shell_unless(command, still_s, gone)
     }
-    /// `said`, held the same way: given up once the command says nothing new for `still_s` seconds.
-    fn said_moving(&mut self, argv: &[String], still_s: u32) -> Result<Shell, String> {
+    /// `said`, held the same way.
+    fn said_moving(
+        &mut self,
+        argv: &[String],
+        still_s: u32,
+        _done: Pieces,
+    ) -> Result<Shell, String> {
         self.said(argv, still_s)
     }
     /// Whether the shell's connection has ended: nothing more is heard over it.
@@ -1441,7 +1505,7 @@ fn slot_steps(
         say(&at);
         // the started image's shell answers once a start is done: the lease is written from then on
         let device_said = run
-            .step(s)
+            .step(s, say)
             .and_then(|said| match s {
                 SlotStep::Start => lease.start(handed_over).map(|()| said),
                 _ => Ok(said),

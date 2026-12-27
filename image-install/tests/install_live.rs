@@ -217,18 +217,23 @@ fn progressing_shell(pieces: u32, ends: bool) -> u16 {
 fn a_line_that_says_its_progress_is_given_up_only_once_it_stands_still() {
     let mut device = live(progressing_shell(8, true));
     device.connect(5).unwrap();
+    let mut done = Vec::new();
     let said = device
-        .shell_moving("read", 1, &mut || None)
+        .shell_moving("read", 1, &mut || None, &mut |n| done.push(n))
         .expect("2.4 s of pieces, none 1 s apart");
     assert_eq!(said.status, 0);
+    assert_eq!(done, (1..=8).collect::<Vec<u64>>());
 
     let mut device = live(progressing_shell(2, false));
     device.connect(5).unwrap();
     let started = std::time::Instant::now();
     let why = device
-        .shell_moving("read", 1, &mut || None)
+        .shell_moving("read", 1, &mut || None, &mut |_| {})
         .expect_err("it stood still");
-    assert!(why.contains("said nothing new for 1 s"), "{why}");
+    assert!(
+        why.contains("finished no further piece for 1 s, after 2 of them"),
+        "{why}"
+    );
     assert_eq!(why.matches("PIECE").count(), 2, "{why}");
     assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
 }
@@ -238,22 +243,69 @@ fn a_line_that_says_its_progress_is_given_up_only_once_it_stands_still() {
 fn a_host_command_that_says_its_progress_is_given_up_only_once_it_stands_still() {
     let mut device = live(0);
     let sh = |script: &str| vec!["sh".to_string(), "-c".into(), script.into()];
+    let mut done = 0;
     let said = device
         .said_moving(
             &sh("for i in 1 2 3 4 5 6 7 8; do echo PIECE; sleep 0.3; done; echo ended"),
             1,
+            &mut |n| done = n,
         )
         .expect("2.4 s of pieces, none 1 s apart");
     assert_eq!(said.status, 0);
     assert!(said.shown().ends_with("ended\n"), "{}", said.shown());
+    assert_eq!(done, 8);
 
     let started = std::time::Instant::now();
     let why = device
-        .said_moving(&sh("echo PIECE; exec sleep 30"), 1)
+        .said_moving(&sh("echo PIECE; exec sleep 30"), 1, &mut |_| {})
         .expect_err("it stood still");
-    assert!(why.contains("said nothing new for 1 s"), "{why}");
+    assert!(
+        why.contains("finished no further piece for 1 s, after 1 of them"),
+        "{why}"
+    );
     assert!(why.contains("PIECE"), "{why}");
     assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
+
+/// Only a finished piece is progress: what a stuck line goes on printing - an error said again and again - keeps
+/// no hung `dd` waited for.
+#[test]
+fn chatter_that_finishes_no_piece_keeps_no_line_alive() {
+    let mut device = live(chattering_shell());
+    device.connect(5).unwrap();
+    let started = std::time::Instant::now();
+    let why = device
+        .shell_moving("read", 1, &mut || None, &mut |_| {})
+        .expect_err("it finished nothing");
+    assert!(started.elapsed().as_secs() < 5, "{why}");
+
+    let sh = [
+        "sh",
+        "-c",
+        "echo PIECE; while :; do echo PIE; echo dd: retried >&2; sleep 0.2; done",
+    ]
+    .map(str::to_string);
+    let started = std::time::Instant::now();
+    let why = live(0)
+        .said_moving(&sh, 1, &mut |_| {})
+        .expect_err("it finished one piece and then nothing");
+    assert!(started.elapsed().as_secs() < 5, "{why}");
+}
+
+/// A shell that goes on printing for 10 s and finishes nothing.
+fn chattering_shell() -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if s.write_all(b"dd: retried\n").is_err() {
+                return;
+            }
+        }
+    });
+    port
 }
 
 #[test]

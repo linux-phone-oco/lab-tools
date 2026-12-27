@@ -104,8 +104,9 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    the device by sha256 (a flash from Android, after a restart) and an activation by the bootloader's own current
    slot.
    `write_wait` holds each send whole (`adb push`, `fastboot flash`: neither says how far it is). A script on the
-   phone that hashes, writes or reads back has no total: it says each 16 MiB it has done and is given up once it
-   says nothing new for `stall_wait` seconds (60 where not said; the measure is under the writes below).
+   phone that hashes, writes or reads back has no total: it says each 16 MiB it has done, is given up once it
+   finishes no further one for `stall_wait` seconds (60 where not said; the measure is under the writes below), and
+   how far it is is said every 10 s while it goes on.
    Before anything of an image is sent, the device says how large the partition is - `blockdev --getsize64` in
    Android for `android-dd`, `fastboot getvar partition-size:NAME` in the bootloader for `fastboot` - and an image
    larger than that is refused with both sizes and the partition named, nothing written to it; one as large as the
@@ -260,7 +261,7 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
 
    **A limit notices something that stopped.** A long read-back (an earlier partition's, what follows the first
    MiB, the whole) reads in pieces of 16 MiB and says each, so it has no total and `read_stall_wait` gives it up
-   once no new piece is said. A flush, a discard, a clearing, the first block's write and the short reads say
+   once no further piece is finished, whatever else it prints; how far it is is said every 10 s while it goes on. A flush, a discard, a clearing, the first block's write and the short reads say
    nothing while they run: the lines of one stage (the clearing, what follows the send, a clearing anew) share
    one total, `wait`, which the read-backs take nothing from. A line given up says which limit it had, that limit's whole value and what had used it. Measured with
    512 MiB: on surya (a disk in memory) the send 13.6 s, the two read-backs 4.4 s and 4.0 s, the whole step 29 s,

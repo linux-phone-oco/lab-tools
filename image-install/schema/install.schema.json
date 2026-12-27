@@ -370,7 +370,7 @@
           "minimum": 0
         },
         "stall_wait": {
-          "description": "Seconds a script on the device that writes or reads back may stand still before it is given up: it has no\ntotal, and says each piece of 16 MiB it has done. 60 where not said.",
+          "description": "Seconds a script on the device that writes or reads back may take over a further piece of 16 MiB, whatever\nelse it prints, before it is given up: it has no total, and says each piece it has done. 60 where not said.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
@@ -569,7 +569,7 @@
           "minimum": 0
         },
         "read_stall_wait": {
-          "description": "Seconds a long read-back may stand still before it is given up: it has no total, and says each piece of\n16 MiB it has read. 60 where not said.",
+          "description": "Seconds a long read-back may take over a further piece of 16 MiB, whatever else it prints, before it is given\nup: it has no total, and says each piece it has read. 60 where not said.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0,

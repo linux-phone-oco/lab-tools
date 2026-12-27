@@ -3,7 +3,7 @@
 //! since the run began. A run that stops says which file to read (osfact's second phone run could not tell why its
 //! check was not true: the device's side of it was kept nowhere).
 
-use crate::install::{Device, Gone, Part, SendLimits, Shell, WayBack};
+use crate::install::{Device, Gone, Part, Pieces, SendLimits, Shell, WayBack};
 use std::io::Write;
 use std::ops::DerefMut;
 use std::sync::{Arc, Mutex};
@@ -130,11 +130,17 @@ where
         r
     }
 
-    fn shell_moving(&mut self, command: &str, still_s: u32, gone: Gone) -> Result<Shell, String> {
+    fn shell_moving(
+        &mut self,
+        command: &str,
+        still_s: u32,
+        gone: Gone,
+        done: Pieces,
+    ) -> Result<Shell, String> {
         self.note(&format!("> {command}"))?;
-        let r = self.inner.shell_moving(command, still_s, gone);
+        let r = self.inner.shell_moving(command, still_s, gone, done);
         let r = self.after(
-            &format!("< (no {still_s} s without a word) shell"),
+            &format!("< (no {still_s} s without a piece) shell"),
             r,
             |s| format!("status {}", s.status),
         );
@@ -144,12 +150,17 @@ where
         r
     }
 
-    fn said_moving(&mut self, argv: &[String], still_s: u32) -> Result<Shell, String> {
+    fn said_moving(
+        &mut self,
+        argv: &[String],
+        still_s: u32,
+        done: Pieces,
+    ) -> Result<Shell, String> {
         self.note(&format!(
-            "> host: {} (no {still_s} s without a word)",
+            "> host: {} (no {still_s} s without a piece)",
             argv.join(" ")
         ))?;
-        let r = self.inner.said_moving(argv, still_s);
+        let r = self.inner.said_moving(argv, still_s, done);
         let r = self.after("< host", r, |s| format!("status {}", s.status));
         if let Ok(s) = &r {
             self.note_said(&s.text)?;

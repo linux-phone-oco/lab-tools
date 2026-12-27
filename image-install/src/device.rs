@@ -2,7 +2,9 @@
 //! (a telnetd with no login: one command at a time, its end marked), and a file pushed as a stream to a port.
 //! Nothing here is written to the device beyond what the plan's own commands do in its RAM.
 
-use crate::install::{Connection, Device, Gone, Part, RootConnection, SendLimits, Shell, WayBack};
+use crate::install::{
+    Connection, Device, Gone, Part, Pieces, RootConnection, SendLimits, Shell, WayBack,
+};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
@@ -23,30 +25,60 @@ const FASTBOOT_S: u64 = 60;
 enum Limit {
     /// Ended within this many seconds in all.
     Total(u32),
-    /// No total: given up once it says nothing new for this many seconds.
+    /// No total: given up once it finishes no further piece for this many seconds.
     Still(u32),
 }
 
-impl Limit {
-    fn seconds(self) -> Duration {
-        match self {
-            Limit::Total(s) | Limit::Still(s) => Duration::from_secs(s.into()),
+/// The pieces a line has said done: its lines that are `PIECE`, and nothing else it prints. The echo of a command
+/// that says them spells the word in halves or inside a longer line.
+fn pieces_done(said: &[u8]) -> u64 {
+    said.split(|b| *b == b'\n')
+        .filter(|line| line.trim_ascii() == b"PIECE")
+        .count() as u64
+}
+
+/// One line's limit as it runs.
+struct Clock {
+    limit: Limit,
+    since: Instant,
+    pieces: u64,
+}
+
+impl Clock {
+    fn of(limit: Limit) -> Clock {
+        Clock {
+            limit,
+            since: Instant::now(),
+            pieces: 0,
         }
     }
 
-    /// Since when the limit counts, after something new was said.
-    fn after_words(self, since: Instant) -> Instant {
-        match self {
-            Limit::Total(_) => since,
-            Limit::Still(_) => Instant::now(),
+    /// All that was said so far: a line held to standing still starts its seconds over with each further piece done,
+    /// and tells `done` how many are.
+    fn hears(&mut self, said: &[u8], done: Pieces) {
+        if matches!(self.limit, Limit::Total(_)) {
+            return;
+        }
+        let pieces = pieces_done(said);
+        if pieces > self.pieces {
+            (self.pieces, self.since) = (pieces, Instant::now());
+            done(pieces);
         }
     }
 
-    /// What a line that passed it did.
-    fn passed(self) -> String {
-        match self {
+    fn passed(&self) -> bool {
+        let (Limit::Total(s) | Limit::Still(s)) = self.limit;
+        self.since.elapsed() >= Duration::from_secs(s.into())
+    }
+
+    /// What a line that passed its limit did.
+    fn gave_up(&self) -> String {
+        match self.limit {
             Limit::Total(s) => format!("did not end within {s} s"),
-            Limit::Still(s) => format!("said nothing new for {s} s and is given up"),
+            Limit::Still(s) => format!(
+                "finished no further piece for {s} s, after {} of them, and is given up",
+                self.pieces
+            ),
         }
     }
 }
@@ -127,11 +159,18 @@ impl Live {
     }
 
     /// One command in the root shell, waited for as `limit` says and given up once `gone` says why the device is.
-    fn line(&mut self, command: &str, limit: Limit, gone: Gone) -> Result<Shell, String> {
+    fn line(
+        &mut self,
+        command: &str,
+        limit: Limit,
+        gone: Gone,
+        done: Pieces,
+    ) -> Result<Shell, String> {
         // a session a command was given up in is ended: this one opens another, so nothing is typed into a shell
         // that may still be stuck in the last line
         if self.session.is_none() && self.again {
-            self.connect((limit.seconds().as_secs() as u32).min(AGAIN_S))?;
+            let (Limit::Total(s) | Limit::Still(s)) = limit;
+            self.connect(s.min(AGAIN_S))?;
         }
         let (first, second) = MARK.split_at(MARK.len() / 2);
         // each command's mark carries its number: nothing else is ever read as its answer
@@ -142,9 +181,10 @@ impl Live {
             self.end_session(true);
             return Err(format!("the shell: {e}"));
         }
-        let mut since = Instant::now();
+        let mut clock = Clock::of(limit);
         loop {
             let said = clean(&self.pending);
+            clock.hears(&said, done);
             if let Some((status, text)) = marked(&said, asked) {
                 self.pending.clear();
                 return Ok(Shell { status, text });
@@ -153,11 +193,11 @@ impl Live {
                 self.end_session(false);
                 return Err(format!("`{command}` was given up: {why}"));
             }
-            if since.elapsed() >= limit.seconds() {
+            if clock.passed() {
                 self.end_session(false);
                 return Err(format!(
                     "`{command}` {}; its text so far: {}",
-                    limit.passed(),
+                    clock.gave_up(),
                     String::from_utf8_lossy(&said).trim()
                 ));
             }
@@ -167,10 +207,7 @@ impl Live {
                     self.end_session(true);
                     return Err("the shell closed the connection".into());
                 }
-                Ok(n) => {
-                    self.pending.extend_from_slice(&buf[..n]);
-                    since = limit.after_words(since);
-                }
+                Ok(n) => self.pending.extend_from_slice(&buf[..n]),
                 Err(e)
                     if e.kind() == std::io::ErrorKind::WouldBlock
                         || e.kind() == std::io::ErrorKind::TimedOut => {}
@@ -366,6 +403,7 @@ impl Device for Live {
             &ssh_args(&rc, command),
             Stdio::null(),
             Limit::Total(wait_s),
+            &mut |_| {},
         )
     }
 
@@ -382,6 +420,7 @@ impl Device for Live {
             &ssh_args(&rc, &format!("cat > {to}")),
             Stdio::from(from),
             Limit::Total(wait_s),
+            &mut |_| {},
         )?;
         match sent.status {
             0 => Ok(()),
@@ -427,11 +466,17 @@ impl Device for Live {
     }
 
     fn shell_unless(&mut self, command: &str, wait_s: u32, gone: Gone) -> Result<Shell, String> {
-        self.line(command, Limit::Total(wait_s), gone)
+        self.line(command, Limit::Total(wait_s), gone, &mut |_| {})
     }
 
-    fn shell_moving(&mut self, command: &str, still_s: u32, gone: Gone) -> Result<Shell, String> {
-        self.line(command, Limit::Still(still_s), gone)
+    fn shell_moving(
+        &mut self,
+        command: &str,
+        still_s: u32,
+        gone: Gone,
+        done: Pieces,
+    ) -> Result<Shell, String> {
+        self.line(command, Limit::Still(still_s), gone, done)
     }
 
     fn send(&mut self, port: u16, file: &str, wait_s: u32) -> Result<u64, String> {
@@ -558,13 +603,24 @@ impl Device for Live {
     fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
-        run_captured(program, args, Stdio::null(), Limit::Total(limit_s))
+        run_captured(
+            program,
+            args,
+            Stdio::null(),
+            Limit::Total(limit_s),
+            &mut |_| {},
+        )
     }
 
-    fn said_moving(&mut self, argv: &[String], still_s: u32) -> Result<Shell, String> {
+    fn said_moving(
+        &mut self,
+        argv: &[String],
+        still_s: u32,
+        done: Pieces,
+    ) -> Result<Shell, String> {
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
-        run_captured(program, args, Stdio::null(), Limit::Still(still_s))
+        run_captured(program, args, Stdio::null(), Limit::Still(still_s), done)
     }
 
     fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
@@ -637,6 +693,7 @@ fn run_captured(
     args: &[String],
     stdin: Stdio,
     limit: Limit,
+    done: Pieces,
 ) -> Result<Shell, String> {
     let mut child = Command::new(program)
         .args(args)
@@ -666,16 +723,18 @@ fn run_captured(
     let err = drain(Box::new(child.stderr.take().expect("piped")));
     let said = |held: &Mutex<Vec<u8>>| held.lock().expect("no panic").clone();
     let length = |held: &Mutex<Vec<u8>>| held.lock().expect("no panic").len();
-    let (mut since, mut heard) = (Instant::now(), 0);
+    let (mut clock, mut heard) = (Clock::of(limit), 0);
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| format!("{program}: {e}"))? {
             break s;
         }
-        let now = length(&out.0) + length(&err.0);
+        // pieces are said on standard output alone
+        let now = length(&out.0);
         if now > heard {
-            (since, heard) = (limit.after_words(since), now);
+            clock.hears(&said(&out.0), done);
+            heard = now;
         }
-        if since.elapsed() >= limit.seconds() {
+        if clock.passed() {
             let _ = child.kill();
             let _ = child.wait();
             let so_far = match limit {
@@ -685,11 +744,13 @@ fn run_captured(
                     String::from_utf8_lossy(&[said(&out.0), said(&err.0)].concat()).trim()
                 ),
             };
-            return Err(format!("{program} {}{so_far}", limit.passed()));
+            return Err(format!("{program} {}{so_far}", clock.gave_up()));
         }
         std::thread::sleep(Duration::from_millis(50));
     };
     let _ = (out.1.join(), err.1.join());
+    // the pieces said between the last look and the end
+    clock.hears(&said(&out.0), done);
     Ok(Shell {
         status: status.code().unwrap_or(-1),
         text: [said(&out.0), said(&err.0)].concat(),

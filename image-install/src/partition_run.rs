@@ -14,7 +14,7 @@
 //! failure is never that: nothing is undone and no restart is sent, the lease is still written, and the run holds the
 //! device in the image from memory, where it can be repaired (`hold`).
 
-use crate::install::{self, Device, Install, Part, SendLimits};
+use crate::install::{self, Device, HowFar, Install, Part, SendLimits};
 use crate::lease::{Keeper, Lease};
 use crate::partition_write::{self, PartitionImage, PartitionWrite, Target, BLOCK, HEAD};
 use crate::partlabel;
@@ -71,7 +71,7 @@ pub(crate) trait Doer {
     fn sum(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String>;
     /// `sum` of a long read (`pieced_line`): no total holds it, only standing still, and what it takes is not taken
     /// from the phase's `wait`.
-    fn read_back(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String>;
+    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), String>;
     /// `blkid` of the node says one ext4 filesystem of this label.
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String>;
     /// A receiver started, seen listening, fed and ended.
@@ -477,19 +477,26 @@ fn read_by_hand_line(node: &Node, length: u64) -> String {
     format!("[ -b {node} ] && head -c {length} {node} 2> {ERRORS} | sha256sum")
 }
 
+/// A long read of a partition: its line, and the pieces of `PIECE_MIB` it says.
+pub(crate) struct Pieced {
+    line: String,
+    pieces: u64,
+}
+
 /// `length` bytes of the partition from its MiB `from` on, to one sum, read in pieces of `PIECE_MIB`. Each piece read
 /// is said on the shell's own output (descriptor 3, the sum's pipe taking the line's), the word in halves so the
 /// shell's echo of the line is not one. `ERRORS` holds the words of the last `dd`: one that fails ends the pieces.
-fn pieced_line(node: &Node, from: u64, length: u64) -> String {
+fn pieced_line(node: &Node, from: u64, length: u64) -> Pieced {
     let Node(node) = node;
     let pieces = pieces(length);
     let skip = match from {
         0 => format!("$((i*{PIECE_MIB}))"),
         from => format!("$((i*{PIECE_MIB}+{from}))"),
     };
-    format!(
+    let line = format!(
         "[ -b {node} ] && {{ {{ i=0; while [ $i -lt {pieces} ]; do dd if={node} bs={HEAD} skip={skip} count={PIECE_MIB} 2> {ERRORS} || break; echo \"PIE\"\"CE\" >&3; i=$((i+1)); done; }} | head -c {length} | sha256sum; }} 3>&1"
-    )
+    );
+    Pieced { line, pieces }
 }
 
 /// The first MiB behind its first block.
@@ -597,8 +604,8 @@ impl Doer for Said<'_> {
         Ok(())
     }
 
-    fn read_back(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String> {
-        self.sum(line, sha256, of)
+    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), String> {
+        self.sum(read.line, sha256, of)
     }
 
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String> {
@@ -896,18 +903,25 @@ impl Doer for Real<'_> {
         self.says_sum(&line, &said, sha256, of)
     }
 
-    fn read_back(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String> {
+    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), String> {
+        let Pieced { line, pieces } = read;
         let (lease, after) = (self.lease, gone_after(self.write, self.limit));
         let still = self.write.read_stall_wait;
         let started = Instant::now();
-        let said = self
-            .device
-            .shell_moving(&line, still, &mut || silent(lease, after));
+        let mut far = HowFar::of(&format!("read-back of {of}"), pieces, started);
+        let say = &mut self.say;
+        let said =
+            self.device
+                .shell_moving(&line, still, &mut || silent(lease, after), &mut |done| {
+                    if let Some(words) = far.heard(done, Instant::now()) {
+                        say(&words);
+                    }
+                });
         self.answered = said.is_ok();
         self.until += started.elapsed();
         let said = said.map_err(|why| {
             format!(
-                "{why} (its limit: `[install.partition_write] read_stall_wait` = {still} s without a new piece of {PIECE_MIB} MiB; a read-back has no total; it ran {} s)",
+                "{why} (its limit: `[install.partition_write] read_stall_wait` = {still} s without a further piece of {PIECE_MIB} MiB, of {pieces}; a read-back has no total; it ran {} s)",
                 started.elapsed().as_secs()
             )
         })?;

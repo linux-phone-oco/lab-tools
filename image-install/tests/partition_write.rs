@@ -1714,7 +1714,7 @@ fn a_read_back_is_held_to_standing_still_and_takes_nothing_from_the_shared_wait(
     });
     for (lab, still) in [(&lab_default, 60), (&lab_said, 90)] {
         let mut stand = booted(lab);
-        stand.faults.reads_take = Some(Duration::from_millis(1100));
+        stand.faults.reads_take = Some(Duration::from_secs(2));
         run(lab, "userdata", &mut stand).expect("userdata");
         // boot held to its image, then userdata's rest and its whole
         let reads: Vec<&(String, u32)> = stand
@@ -1735,7 +1735,8 @@ fn a_read_back_is_held_to_standing_still_and_takes_nothing_from_the_shared_wait(
             .rev()
             .find(|(line, _)| line.starts_with("blkid "))
             .expect("the label is looked at");
-        assert!(*left >= 298, "{left} s left for {line}");
+        // the three read-backs, 2 s each here, taken from `wait` would leave 292 s: the slack is a busy host's
+        assert!(*left >= 295, "{left} s left for {line}");
     }
     lab_default.declare(&format!("{}{}", surya(), lab_default.table(9001)).replace(
         "stall_wait = 60\n",

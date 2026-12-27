@@ -52,7 +52,7 @@ pub(crate) fn restart_line(word: Option<RestartWord>) -> &'static str {
 pub(crate) const HEAD: u64 = 1024 * 1024;
 /// The block of the head that is written last.
 pub(crate) const BLOCK: u64 = 4096;
-/// Seconds a long read or write may say nothing new, where the plan does not say: more than five times what one piece
+/// Seconds a long read or write may finish no further piece, where the plan does not say: more than five times what one piece
 /// of 16 MiB took at the slowest read-back measured (512 MiB in some 332 s on a busy host emulating the writer: some
 /// 11 s a piece). The real phone read 512 MiB back in 4.0 to 4.4 s.
 pub(crate) const READ_STALL_WAIT_S: u32 = 60;
@@ -79,8 +79,8 @@ pub struct PartitionWrite {
     /// written last. One total for the lines of each of the two: a flush and a discard say nothing while they run.
     /// The long read-backs are not in it (`read_stall_wait`).
     pub wait: u32,
-    /// Seconds a long read-back may stand still before it is given up: it has no total, and says each piece of
-    /// 16 MiB it has read. 60 where not said.
+    /// Seconds a long read-back may take over a further piece of 16 MiB, whatever else it prints, before it is given
+    /// up: it has no total, and says each piece it has read. 60 where not said.
     #[serde(default = "read_stall_wait")]
     pub read_stall_wait: u32,
     /// Where a restart before anything is written goes. `bootloader`: the image from memory restarts by

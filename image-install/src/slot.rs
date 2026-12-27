@@ -11,9 +11,10 @@
 //! stages the image on Android and writes it with `dd` as root; `fastboot` flashes it in the bootloader and reads
 //! it back from Android; an activation is the bootloader's `set_active`.
 
-use crate::install::{basename, image, Device, FromAndroid, Image, Install, Shell};
+use crate::install::{basename, image, Device, FromAndroid, HowFar, Image, Install, Shell};
 use crate::install_tables;
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 
 /// The blocks of one piece a script says it has done, 16 MiB (`partition_write::READ_STALL_WAIT_S` is measured
 /// against it).
@@ -41,8 +42,8 @@ pub struct Android {
     /// Seconds one send of an image may take: `adb push` of the staged copy, or `fastboot flash`. Neither says how
     /// far it is while it runs, so this is a total.
     pub write_wait: u32,
-    /// Seconds a script on the device that writes or reads back may stand still before it is given up: it has no
-    /// total, and says each piece of 16 MiB it has done. 60 where not said.
+    /// Seconds a script on the device that writes or reads back may take over a further piece of 16 MiB, whatever
+    /// else it prints, before it is given up: it has no total, and says each piece it has done. 60 where not said.
     #[serde(default = "crate::partition_write::read_stall_wait")]
     pub stall_wait: u32,
 }
@@ -870,16 +871,30 @@ impl<'a> Run<'a> {
         Self::ended_well(argv, said)
     }
 
-    /// `ask` of a root script in Android that says each piece it has done (`piecewise`): no total, given up once it
-    /// says nothing new for `stall_wait`.
-    fn ask_script(&mut self, script: &str) -> Result<String, String> {
+    /// `ask` of a root script in Android that says each of its `pieces` pieces as it is done (`piecewise`): no total,
+    /// given up once it finishes no further one for `stall_wait`. The operator is told how far `what` is meanwhile.
+    fn ask_script(
+        &mut self,
+        script: &str,
+        what: &str,
+        pieces: u64,
+        told: &mut dyn FnMut(&str),
+    ) -> Result<String, String> {
         let still = self.android.stall_wait;
         let argv = argv::android_shell(script);
-        let said = self.device.said_moving(&argv, still).map_err(|why| {
-            format!(
-                "{why} (its limit: `[install.android] stall_wait` = {still} s without a new piece of 16 MiB; the script has no total)"
-            )
-        })?;
+        let mut far = HowFar::of(what, pieces, Instant::now());
+        let said = self
+            .device
+            .said_moving(&argv, still, &mut |done| {
+                if let Some(words) = far.heard(done, Instant::now()) {
+                    told(&words);
+                }
+            })
+            .map_err(|why| {
+                format!(
+                    "{why} (its limit: `[install.android] stall_wait` = {still} s without a further piece of 16 MiB, of {pieces}; the script has no total)"
+                )
+            })?;
         Self::ended_well(&argv, said)
     }
 
@@ -1057,7 +1072,11 @@ impl<'a> Run<'a> {
     /// One slot step, carried out and read back; Ok with what the device said that the run says on (a slot's
     /// flags after its activation). The slot read at the start is read again where the step runs, and a device
     /// found on another slot is not written.
-    pub fn step(&mut self, s: &SlotStep) -> Result<Option<String>, String> {
+    pub fn step(
+        &mut self,
+        s: &SlotStep,
+        told: &mut dyn FnMut(&str),
+    ) -> Result<Option<String>, String> {
         let ran_from = self
             .stand
             .ran_from
@@ -1083,7 +1102,10 @@ impl<'a> Run<'a> {
                         let wrote = self.ask_send(&argv::stage(&m.file, &staged)).and_then(|_| {
                             // noted before it is sent: a write whose answer is lost may have written
                             self.stand.sent.push((partition.clone(), false));
-                            self.ask_script(&write_script(&node, &staged, &m.sha256, blocks))
+                            // the staged copy summed, the partition written, then summed
+                            let script = write_script(&node, &staged, &m.sha256, blocks);
+                            let pieces = 3 * blocks.div_ceil(PIECE_BLOCKS);
+                            self.ask_script(&script, &format!("write of {partition}"), pieces, told)
                         });
 
                         // the copy is taken off whether or not it was whole and the write held
@@ -1101,7 +1123,12 @@ impl<'a> Run<'a> {
                         self.stand.sent.push((partition.clone(), false));
                         self.ask_send(&argv::flash(&partition, &m.file))?;
                         self.reach_android()?;
-                        self.ask_script(&read_back_script(&node, blocks))?
+                        self.ask_script(
+                            &read_back_script(&node, blocks),
+                            &format!("read-back of {partition}"),
+                            blocks.div_ceil(PIECE_BLOCKS),
+                            told,
+                        )?
                     }
                 };
                 let there = read_back.lines().last().unwrap_or("").trim();
