@@ -57,6 +57,9 @@ folder = "alpine"
 # script of lpoco-health (health/suite/lpoco-awake.initd, its -openrc subpackage), part health/awake (item lpoco-awake-openrc).
 [names.packages]
 lpoco-awake = ["lpoco-health"]
+# qbootctl's OpenRC script is its -openrc subpackage (aports community/qbootctl/APKBUILD): a part that keeps the service
+# off needs the script in the root (part boot/mark-and-restart).
+qbootctl = ["qbootctl", "qbootctl-openrc"]
 
 [services]
 sysinit = ["udev", "udev-trigger", "udev-settle"]

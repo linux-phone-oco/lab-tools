@@ -38,6 +38,10 @@ const BOOT_WARNINGS: &str = "kernel/boot-warnings";
 /// The commons' parts (lab-tools parts/), built in: an installed lpoco-lab has no source tree beside it.
 const COMMONS: &[(&str, &str)] = &[
     (
+        "boot/mark-and-restart",
+        include_str!("../../parts/boot/mark-and-restart.toml"),
+    ),
+    (
         "console/readable",
         include_str!("../../parts/console/readable.toml"),
     ),

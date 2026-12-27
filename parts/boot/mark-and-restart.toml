@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: docs item slot-mark-and-restart-by-word-packaged. qbootctl is the distribution's own package (Debian trixie
+# 0.2.2, Alpine 3.24 community 0.2.2); lpoco-restart2 is ours (ffs-acm's restart2): a .deb of the lpoco-health release on
+# Debian ([package_files]), an apk of the lab-tools repository on Alpine.
+# The service of qbootctl runs `qbootctl -m` at every boot, and Debian's package switches it on: it would mark a slot
+# before anything judged the system on it, so it is kept off. Whoever has judged the boot runs the mark.
+for = "the root can mark its own boot slot good (qbootctl -m) and restart into its bootloader by a word (restart2 --command bootloader), and marks nothing by itself"
+packages = ["qbootctl", "lpoco-restart2"]
+services_off = ["qbootctl"]
