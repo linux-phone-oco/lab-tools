@@ -97,7 +97,8 @@ fn run_plan(r: &Resolution) -> Result<(), String> {
     println!("{}", declaration::still_reads(&plan_file, &plan.install)?);
 
     if Contract::DRY_RUN.get_from(r).unwrap_or(false) {
-        return Ok(());
+        // no dry run passes a plan the run itself refuses unasked
+        return image_install::slot::names_its_target(&plan.install);
     }
     if let (Some(w), None) = (writes, &partition) {
         return Err(partition_write::name_one(w));

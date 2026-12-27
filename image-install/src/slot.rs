@@ -608,12 +608,6 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
         ),
         "before the first write every image is held to its partition's size, as the device says it where the step writes: one that does not fit writes nothing".into(),
     ];
-    if let Err(why) = target_of(i) {
-        out.insert(
-            0,
-            format!("a run refuses this plan before the device is asked anything: {why}"),
-        );
-    }
     for s in &i.slot_step {
         match s {
             SlotStep::Write {
@@ -1170,8 +1164,17 @@ impl<'a> Run<'a> {
 /// The slot a plan of slot steps writes, which it names or is not run: a plan that names none writes whichever slot
 /// the device does not run from, a second run over what the first left to fall back on. A kept slot alone leaves
 /// that choice to the device too.
-pub(crate) fn target_of(i: &Install) -> Result<Slot, String> {
+pub fn target_of(i: &Install) -> Result<Slot, String> {
     i.target_slot.ok_or_else(|| "this plan of slot steps names no target_slot, so it would write whichever slot the device does not run from: a lab declares in its declaration `[install] target_slot` (the slot the plan writes; `[procedures.promote] kept_slot`, the slot never written, does not say it) and makes the plan again".into())
+}
+
+/// Why a run refuses this plan for its target before the device is asked anything, so that a dry run and `check`
+/// refuse it too. A plan without slot steps names no target.
+pub fn names_its_target(i: &Install) -> Result<(), String> {
+    if i.slot_step.is_empty() {
+        return Ok(());
+    }
+    target_of(i).map(drop)
 }
 
 /// Whether the plan may write the other slot of a device that runs from `from`: never where the plan's target is
@@ -1268,6 +1271,8 @@ fn size_of_android(text: &str) -> Result<u64, String> {
 fn size_of_bootloader(text: &str, partition: &str) -> Result<u64, String> {
     value_of(text, &format!("partition-size:{partition}"))
         .and_then(|v| v.strip_prefix("0x"))
+        // digits alone: the parser would take a sign
+        .filter(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit()))
         .and_then(|hex| u64::from_str_radix(hex, 16).ok())
         .ok_or_else(|| {
             format!(
@@ -1340,6 +1345,8 @@ mod tests {
             SIZE_NOT_REPORTED,
             "partition-size:system_b: ",
             "partition-size:system_b: 33554432",
+            "partition-size:system_b: 0x",
+            "partition-size:system_b: 0x+10",
         ] {
             assert!(size_of_bootloader(doubt, "system_b").is_err(), "{doubt:?}");
         }
@@ -1347,6 +1354,57 @@ mod tests {
         for doubt in ["", "blockdev: not found", "33554432 bytes"] {
             assert!(size_of_android(doubt).is_err(), "{doubt:?}");
         }
+    }
+
+    /// Lines in the shape `getvar all` says them that are not the answer asked: another partition's or slot's, a
+    /// longer name of the same start, and the name asked with no value or one of another kind.
+    #[test]
+    fn a_prefixed_line_that_is_not_the_one_asked_is_no_answer() {
+        let other = "(bootloader) partition-size:system_a:0xA0000000";
+        assert_eq!(
+            size_of_bootloader(
+                &format!("{other}\npartition-size:system_b: 0x20"),
+                "system_b"
+            ),
+            Ok(0x20)
+        );
+        for doubt in [
+            other,
+            "(bootloader) partition-size:system_b_raw:0xA0000000",
+            "(bootloader) partition-size:system_b:33554432",
+            "(bootloader) partition-size:system_b:",
+        ] {
+            assert!(size_of_bootloader(doubt, "system_b").is_err(), "{doubt:?}");
+        }
+        for doubt in [
+            "(bootloader) slot-unbootable:b:yes",
+            "(bootloader) slot-unbootable-reason:a:yes",
+            "(bootloader) slot-unbootable:a:",
+        ] {
+            assert_eq!(
+                flag_of(doubt, "slot-unbootable", Slot::A),
+                None,
+                "{doubt:?}"
+            );
+        }
+        for doubt in [
+            "(bootloader) current-slot-suffix:_b",
+            "(bootloader) current-slot:",
+        ] {
+            assert!(Slot::of_bootloader(doubt).is_err(), "{doubt:?}");
+        }
+    }
+
+    /// A plan read from a file never targets the slot it keeps ([`check`]); this holds for one that was not read, at
+    /// the last place before a write.
+    #[test]
+    fn the_kept_slot_is_never_the_one_written() {
+        let why = may_write(Slot::B, Slot::A, Some(Slot::B)).expect_err("slot b is kept");
+        assert!(
+            why.contains("it would write slot b, the kept slot"),
+            "{why}"
+        );
+        assert_eq!(may_write(Slot::B, Slot::A, Some(Slot::A)), Ok(()));
     }
 
     // what a phone said: tests/fixtures/slot/SOURCES.md

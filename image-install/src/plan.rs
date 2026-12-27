@@ -12,7 +12,7 @@ use crate::install_tables::{self, DeclaredInstall, Identity, InstallTables, Root
 use crate::lease::Lease;
 use crate::partition_write;
 use crate::schema;
-use crate::slot::{SlotStep, SlotStepText};
+use crate::slot::{self, SlotStep, SlotStepText};
 use crate::slot_start::{PartitionRoot, ToBootloader};
 use image_set::{digest, ImageSet};
 use std::fs;
@@ -920,6 +920,7 @@ fn refusal(file: &str, field: &str, why: String) -> String {
 pub fn check_plan(file: &str, text: &str) -> Result<(), String> {
     let p = install::read(text).map_err(|e| format!("{file}: {e}"))?;
     say(&declaration::still_reads(file, &p.install)?);
+    slot::names_its_target(&p.install).map_err(|e| format!("{file}: {e}"))?;
     check_images(file, &p)?;
     partition_write::the_lab_machine_holds(&p.install)
         .map(drop)

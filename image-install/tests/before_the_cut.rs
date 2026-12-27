@@ -298,24 +298,26 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
         );
         assert_eq!(
             said.contains(&not_checked),
-            said.starts_with("status 0\n"),
+            before.starts_with("status 0\n"),
             "{name}: a plan that reads says it is not checked: {said}"
         );
-        // a slot plan captured then names no slot rule: a run refuses it now, and the dry run says that first
-        let refused: String = said
-            .split_inclusive('\n')
-            .filter(|l| l.contains("a run refuses this plan"))
-            .collect();
-        assert_eq!(
-            !refused.is_empty(),
-            before.contains("read the slot the device runs from"),
-            "{name}: {said}"
-        );
-        assert_eq!(
-            said.replace(&not_checked, "").replace(&refused, ""),
-            before,
-            "{name}"
-        );
+        let said = said.replace(&not_checked, "");
+        // a slot plan captured then names no target_slot: a run refuses it now, so its dry run says that first and
+        // fails, and lists what it listed
+        let said = if before.contains("read the slot the device runs from") {
+            let (why, listed) = said
+                .strip_prefix("status 2\n--- stdout\na run refuses this plan before the device is asked anything: ")
+                .and_then(|rest| rest.split_once('\n'))
+                .unwrap_or_else(|| panic!("{name}: the refusal is not said first: {said}"));
+            assert!(why.contains("names no target_slot"), "{name}: {why}");
+            let listed = listed
+                .strip_suffix(&format!("image-install: {why}\n"))
+                .unwrap_or_else(|| panic!("{name}: the failure is not the refusal: {said}"));
+            format!("status 0\n--- stdout\n{listed}")
+        } else {
+            said
+        };
+        assert_eq!(said, before, "{name}");
         seen += 1;
     }
     assert_eq!(seen, 11, "dry runs captured");

@@ -756,7 +756,13 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
             "a partition is named for a plan of writes: this plan writes none by name".into(),
         );
     }
-    let mut out = partition_write::said_before(i);
+    let mut out = Vec::new();
+    if let Err(why) = slot::names_its_target(i) {
+        out.push(format!(
+            "a run refuses this plan before the device is asked anything: {why}"
+        ));
+    }
+    out.extend(partition_write::said_before(i));
 
     if let Some(f) = &i.from_android {
         out.push(format!(

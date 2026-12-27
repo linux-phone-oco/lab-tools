@@ -592,10 +592,43 @@ fn a_slot_plan_that_names_no_target_is_not_run_and_the_phone_is_asked_nothing() 
         let why = install::run(&plan, &mut phone, &mut |_| {}).expect_err("it was run");
         assert!(why.contains("`[install] target_slot`"), "{why}");
         assert!(phone.ops.is_empty(), "{}", phone.said());
-        let dry = install::commands_for(&plan, None)
-            .expect("it is said")
-            .join("\n");
-        assert!(dry.contains("a run refuses this plan"), "{dry}");
+        let dry = install::commands_for(&plan, None).expect("it is said");
+        assert!(dry[0].starts_with("a run refuses this plan"), "{dry:?}");
+    }
+}
+
+/// What `run` refuses before the phone is asked anything, its dry run and `check` refuse too: neither passes a plan
+/// that would not be run.
+#[test]
+fn the_dry_run_and_check_of_a_plan_that_names_no_target_fail() {
+    for (target, passes) in [(Some("a"), true), (None, false)] {
+        let work = Work::new(if passes { "said-target" } else { "said-none" });
+        let file = work.dir.join("device.toml");
+        let declared = declaring(target, Some("b"));
+        std::fs::write(&file, &declared).unwrap();
+        image_install::plan::write_steps_plans(&work.dir, &file, &declared, &work.packed(), None)
+            .expect("the plan is written");
+        let said = |args: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_image-install"))
+                .args(args)
+                .arg("--plan")
+                .arg(work.dir.join("install-steps.toml"))
+                .output()
+                .expect("image-install runs");
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )
+        };
+        let (ok, out, err) = said(&["run", "now", "--dry-run"]);
+        assert_eq!(ok, passes, "{out}{err}");
+        assert_eq!(out.starts_with("a run refuses this plan"), !passes, "{out}");
+        assert!(out.contains("bring the phone to fastboot"), "{out}");
+        assert_eq!(err.contains("names no target_slot"), !passes, "{err}");
+        let (ok, out, err) = said(&["check"]);
+        assert_eq!(ok, passes, "{out}{err}");
+        assert_eq!(err.contains("names no target_slot"), !passes, "{err}");
     }
 }
 
@@ -618,7 +651,7 @@ fn a_plan_whose_target_is_the_slot_the_phone_runs_from_writes_nothing() {
 }
 
 #[test]
-fn a_write_that_would_land_on_the_kept_slot_writes_nothing() {
+fn a_rerun_from_the_target_slot_writes_nothing_over_the_kept_one() {
     // the bare rerun of a plan that wrote a, once a is current, would overwrite b
     let work = Work::new("kept");
     let mut phone = Stand::new(At::Android, Faults::default());
@@ -713,19 +746,14 @@ fn a_plan_whose_slot_rules_were_edited_is_refused() {
 fn a_plan_is_refused_once_the_declaration_keeps_another_slot() {
     let work = Work::new("kept-changed");
     let file = work.dir.join("device.toml");
-    std::fs::write(&file, declaring(None, Some("b"))).unwrap();
-    image_install::plan::write_steps_plans(
-        &work.dir,
-        &file,
-        &declaring(None, Some("b")),
-        &work.packed(),
-        None,
-    )
-    .expect("the plan is written");
+    let made = declaring(Some("a"), Some("b"));
+    std::fs::write(&file, &made).unwrap();
+    image_install::plan::write_steps_plans(&work.dir, &file, &made, &work.packed(), None)
+        .expect("the plan is written");
     let plan_file = work.dir.join("install-steps.toml");
     let text = std::fs::read_to_string(&plan_file).unwrap();
     image_install::plan::check_plan("install-steps.toml", &text).expect("it reads as made");
-    std::fs::write(&file, declaring(None, Some("a"))).unwrap();
+    std::fs::write(&file, declaring(Some("b"), Some("a"))).unwrap();
     let why = image_install::plan::check_plan("install-steps.toml", &text)
         .expect_err("a plan of another kept slot passed");
     assert!(why.contains("reads differently"), "{why}");
