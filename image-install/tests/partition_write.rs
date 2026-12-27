@@ -1117,6 +1117,8 @@ fn a_phone_that_leaves_during_the_write_is_said_to_by_name_within_stall_wait() {
             ],
         );
         assert!(!e.contains("nothing was written"), "{e}");
+        // the receiver's end was not heard because the phone left, not because a `wait` ran out
+        assert!(!e.contains("of the send's end"), "{e}");
     }
 }
 
@@ -1781,6 +1783,43 @@ fn a_line_that_is_given_up_names_its_limit_whole_and_what_used_it() {
             "a read-back has no total",
         ],
     );
+}
+
+/// A line cut short says what cut it: a limit is named only where the limit is what ran out, never for a shell that
+/// closed.
+#[test]
+fn a_line_names_a_limit_only_where_the_limit_is_what_cut_it() {
+    let lab = lab_with("cut-named", short_reach);
+    // (words of the line that is cut, its limit as a failure names it)
+    for (line, limit) in [
+        ("dmesg ", "a look's own limit: 10 s"),
+        ("grep -c -e", "a short look's own limit: 15 s"),
+        ("netstat ", "a short look's own limit: 15 s"),
+        ("command -v", "a short look's own limit: 15 s"),
+        ("cut -d. -f1 /proc/uptime", "a short look's own limit: 15 s"),
+        (
+            "dd if=/dev/zero",
+            "`[install.partition_write] wait` = 300 s",
+        ),
+        (
+            "skip=$((i*16+1))",
+            "`[install.partition_write] read_stall_wait` = 60 s",
+        ),
+    ] {
+        for by_limit in [true, false] {
+            let mut stand = faulty(Faults {
+                cut: Some((line, by_limit)),
+                ..Faults::default()
+            });
+            // past the clearing a failure holds the device until the lease's hard limit: it is near
+            stand.uptimes = vec![100, 4499];
+            let e = run(&lab, "boot", &mut stand).expect_err("cut");
+            assert_eq!(e.contains(limit), by_limit, "{line}, {by_limit}: {e}");
+            if !by_limit {
+                contains_all(&e, &["the shell closed the connection"]);
+            }
+        }
+    }
 }
 
 /// What image-install tells the writer's shell where a plan names the word: `restart2`, and after `bring-up`'s 25 s

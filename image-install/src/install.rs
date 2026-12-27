@@ -1046,6 +1046,11 @@ pub trait Device {
     fn lost(&self) -> bool {
         false
     }
+    /// Whether the last shell line or `said` command was given up by its own limit: not by a connection that closed,
+    /// a device that left or a failure it said.
+    fn timed_out(&self) -> bool {
+        false
+    }
     /// The declared way back, sent.
     fn way_back(&mut self, back: &WayBack) -> Result<(), String>;
     /// The way back worked: the host command `argv` (`{serial}` the device's serial) ends with status 0 within

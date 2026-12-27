@@ -891,8 +891,11 @@ impl<'a> Run<'a> {
                 }
             })
             .map_err(|why| {
-                format!(
-                    "{why} (its limit: `[install.android] stall_wait` = {still} s without a further piece of 16 MiB, of {pieces}; the script has no total)"
+                self.cut_by_limit(
+                    why,
+                    &format!(
+                        "its limit: `[install.android] stall_wait` = {still} s without a further piece of 16 MiB, of {pieces}; the script has no total"
+                    ),
                 )
             })?;
         Self::ended_well(&argv, said)
@@ -902,10 +905,20 @@ impl<'a> Run<'a> {
     fn ask_send(&mut self, argv: &[String]) -> Result<String, String> {
         let total = self.android.write_wait;
         self.ask(argv, total).map_err(|why| {
-            format!(
-                "{why} (its limit: `[install.android] write_wait` = {total} s, one send's total)"
+            self.cut_by_limit(
+                why,
+                &format!("its limit: `[install.android] write_wait` = {total} s, one send's total"),
             )
         })
+    }
+
+    /// What a command that was not heard failed with, naming `limit` only where that limit is what cut it: a
+    /// connection that closed or a phone that left is not blamed on one.
+    fn cut_by_limit(&self, why: String, limit: &str) -> String {
+        match self.device.timed_out() {
+            true => format!("{why} ({limit})"),
+            false => why,
+        }
     }
 
     fn ended_well(argv: &[String], said: Shell) -> Result<String, String> {

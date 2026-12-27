@@ -263,7 +263,9 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    MiB, the whole) reads in pieces of 16 MiB and says each, so it has no total and `read_stall_wait` gives it up
    once no further piece is finished, whatever else it prints; how far it is is said every 10 s while it goes on. A flush, a discard, a clearing, the first block's write and the short reads say
    nothing while they run: the lines of one stage (the clearing, what follows the send, a clearing anew) share
-   one total, `wait`, which the read-backs take nothing from. A line given up says which limit it had, that limit's whole value and what had used it. Measured with
+   one total, `wait`, which the read-backs take nothing from. A failure names a limit (its whole value and what had
+   used it) only where that limit is what cut the line; a shell that closed or a phone that left is said as that, and
+   past the lease's `hard_limit` the phone is said to have restarted. Measured with
    512 MiB: on surya (a disk in memory) the send 13.6 s, the two read-backs 4.4 s and 4.0 s, the whole step 29 s,
    and its storage reads 512 MiB in 1.97 s; emulated, a quiet host 127, 116 and 114 s, a busy one 248, 166 and
    some 332 s, a piece then some 11 s: 60 s is more than five times that. The one total over a read-back is the

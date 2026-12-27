@@ -118,6 +118,10 @@ where
         self.inner.lost()
     }
 
+    fn timed_out(&self) -> bool {
+        self.inner.timed_out()
+    }
+
     fn shell_unless(&mut self, command: &str, wait_s: u32, gone: Gone) -> Result<Shell, String> {
         self.note(&format!("> {command}"))?;
         let r = self.inner.shell_unless(command, wait_s, gone);

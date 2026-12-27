@@ -140,6 +140,9 @@ pub struct Faults {
     pub image_names_no_slot: bool,
     /// the bootloader answers each variable as its `getvar all` says it: `(bootloader) NAME:VALUE`
     pub bootloader_answers_as_getvar_all: bool,
+    /// the first host command holding these words is cut short: by its own limit (true), or because the device's
+    /// connection closed
+    pub cut: Option<(&'static str, bool)>,
 }
 
 pub struct Stand {
@@ -153,6 +156,8 @@ pub struct Stand {
     pub sizes: BTreeMap<String, u64>,
     pub staged: BTreeMap<String, Vec<u8>>,
     pub faults: Faults,
+    /// whether the last host command was cut by its own limit
+    timed_out: bool,
     pub set_actives: u32,
     /// how often Android was asked its slot
     pub slot_asked: u32,
@@ -245,6 +250,7 @@ impl Stand {
             sizes,
             staged: BTreeMap::new(),
             faults,
+            timed_out: false,
             set_actives: 0,
             slot_asked: 0,
             sent: BTreeMap::new(),
@@ -740,7 +746,22 @@ impl Device for Stand {
     fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
         self.ops.push(argv.join(" "));
         self.waits.push((argv.join(" "), limit_s));
+        self.timed_out = false;
+        if let Some((words, by_limit)) = self.faults.cut {
+            if argv.join(" ").contains(words) {
+                self.faults.cut = None;
+                self.timed_out = by_limit;
+                return Err(match by_limit {
+                    true => "the command did not end in time",
+                    false => "the shell closed the connection",
+                }
+                .into());
+            }
+        }
         self.answer(argv)
+    }
+    fn timed_out(&self) -> bool {
+        self.timed_out
     }
     fn once(&mut self, argv: &[String], _limit_s: u32) -> Result<(), String> {
         self.host(argv, 0)

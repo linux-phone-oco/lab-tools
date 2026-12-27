@@ -96,6 +96,8 @@ pub struct Live {
     lost: bool,
     /// A session was ended: the next command opens another.
     again: bool,
+    /// The last shell line or `said` command was given up by its own limit.
+    timed_out: bool,
     booted: bool,
 }
 
@@ -109,6 +111,7 @@ impl Live {
             pending: Vec::new(),
             asked: 0,
             lost: false,
+            timed_out: false,
             again: false,
             booted: false,
         }
@@ -166,6 +169,7 @@ impl Live {
         gone: Gone,
         done: Pieces,
     ) -> Result<Shell, String> {
+        self.timed_out = false;
         // a session a command was given up in is ended: this one opens another, so nothing is typed into a shell
         // that may still be stuck in the last line
         if self.session.is_none() && self.again {
@@ -194,6 +198,7 @@ impl Live {
                 return Err(format!("`{command}` was given up: {why}"));
             }
             if clock.passed() {
+                self.timed_out = true;
                 self.end_session(false);
                 return Err(format!(
                     "`{command}` {}; its text so far: {}",
@@ -217,6 +222,17 @@ impl Live {
                 }
             }
         }
+    }
+
+    /// A host command of the plan, its `{serial}` filled in, keeping whether its own limit is what ended it.
+    fn host_said(&mut self, argv: &[String], limit: Limit, done: Pieces) -> Result<Shell, String> {
+        self.timed_out = false;
+        let argv = back_on_argv(argv, &self.serial);
+        let (program, args) = argv.split_first().ok_or("no command named")?;
+        let mut clock = Clock::of(limit);
+        let said = run_captured(program, args, Stdio::null(), &mut clock, done);
+        self.timed_out = said.is_err() && clock.passed();
+        said
     }
 
     /// The session ended: the next command opens another. `lost`: it ended by itself, not by us.
@@ -393,6 +409,10 @@ impl Device for Live {
         }
     }
 
+    fn timed_out(&self) -> bool {
+        self.timed_out
+    }
+
     fn root_shell(&mut self, command: &str, wait_s: u32) -> Result<Shell, String> {
         let rc = self
             .root
@@ -402,7 +422,7 @@ impl Device for Live {
             "ssh",
             &ssh_args(&rc, command),
             Stdio::null(),
-            Limit::Total(wait_s),
+            &mut Clock::of(Limit::Total(wait_s)),
             &mut |_| {},
         )
     }
@@ -419,7 +439,7 @@ impl Device for Live {
             "ssh",
             &ssh_args(&rc, &format!("cat > {to}")),
             Stdio::from(from),
-            Limit::Total(wait_s),
+            &mut Clock::of(Limit::Total(wait_s)),
             &mut |_| {},
         )?;
         match sent.status {
@@ -601,15 +621,7 @@ impl Device for Live {
     }
 
     fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
-        let argv = back_on_argv(argv, &self.serial);
-        let (program, args) = argv.split_first().ok_or("no command named")?;
-        run_captured(
-            program,
-            args,
-            Stdio::null(),
-            Limit::Total(limit_s),
-            &mut |_| {},
-        )
+        self.host_said(argv, Limit::Total(limit_s), &mut |_| {})
     }
 
     fn said_moving(
@@ -618,9 +630,7 @@ impl Device for Live {
         still_s: u32,
         done: Pieces,
     ) -> Result<Shell, String> {
-        let argv = back_on_argv(argv, &self.serial);
-        let (program, args) = argv.split_first().ok_or("no command named")?;
-        run_captured(program, args, Stdio::null(), Limit::Still(still_s), done)
+        self.host_said(argv, Limit::Still(still_s), done)
     }
 
     fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
@@ -687,12 +697,13 @@ pub fn ssh_args(rc: &RootConnection, command: &str) -> Vec<String> {
     v
 }
 
-/// A host command run to its end as `limit` says, reading `stdin`: its status and its text (stdout then stderr).
+/// A host command run to its end as `clock`'s limit says, reading `stdin`: its status and its text (stdout then
+/// stderr).
 fn run_captured(
     program: &str,
     args: &[String],
     stdin: Stdio,
-    limit: Limit,
+    clock: &mut Clock,
     done: Pieces,
 ) -> Result<Shell, String> {
     let mut child = Command::new(program)
@@ -723,7 +734,7 @@ fn run_captured(
     let err = drain(Box::new(child.stderr.take().expect("piped")));
     let said = |held: &Mutex<Vec<u8>>| held.lock().expect("no panic").clone();
     let length = |held: &Mutex<Vec<u8>>| held.lock().expect("no panic").len();
-    let (mut clock, mut heard) = (Clock::of(limit), 0);
+    let mut heard = 0;
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| format!("{program}: {e}"))? {
             break s;
@@ -737,7 +748,7 @@ fn run_captured(
         if clock.passed() {
             let _ = child.kill();
             let _ = child.wait();
-            let so_far = match limit {
+            let so_far = match clock.limit {
                 Limit::Total(_) => String::new(),
                 Limit::Still(_) => format!(
                     "; its text so far: {}",

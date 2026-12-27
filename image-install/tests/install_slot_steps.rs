@@ -211,6 +211,27 @@ fn the_scripts_on_the_phone_are_held_to_standing_still_and_the_sends_to_write_wa
     assert!(why.contains("stall_wait"), "{why}");
 }
 
+/// A send or a script cut short names its limit only where the limit is what cut it, never for a connection that
+/// closed.
+#[test]
+fn a_cut_send_or_script_names_its_limit_only_where_the_limit_cut_it() {
+    let work = Work::new("cut");
+    for (words, limit) in [
+        (" push ", "`[install.android] write_wait` = 1800 s"),
+        ("| sha256sum", "`[install.android] stall_wait` = 60 s"),
+    ] {
+        for by_limit in [true, false] {
+            let faults = Faults {
+                cut: Some((words, by_limit)),
+                ..Faults::default()
+            };
+            let mut phone = Stand::new(At::Android, faults);
+            let why = run(&work, &mut phone).expect_err("cut");
+            assert_eq!(why.contains(limit), by_limit, "{words}, {by_limit}: {why}");
+        }
+    }
+}
+
 #[test]
 fn a_run_started_in_the_bootloader_reads_the_slot_the_same() {
     let work = Work::new("from-bootloader");

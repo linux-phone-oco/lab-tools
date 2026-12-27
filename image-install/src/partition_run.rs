@@ -701,6 +701,15 @@ fn gone_after(w: &PartitionWrite, lease: &Lease) -> Duration {
     Duration::from_secs(w.stall_wait.into()).max(Keeper::longest_quiet(lease.period))
 }
 
+/// Whether the uptime the device said before the write (`seen`) and the time since are past the lease's hard limit:
+/// the device has restarted by then.
+fn past_hard_limit(seen: Option<(u64, Instant)>, hard_limit: u32, now: Instant) -> bool {
+    seen.is_some_and(|(uptime, at)| {
+        let since = now.saturating_duration_since(at).as_secs();
+        uptime.saturating_add(since) >= u64::from(hard_limit)
+    })
+}
+
 /// Why the device is gone, where its lease says so: the lease's own connection writes beside every wait.
 fn silent(lease: &Keeper, after: Duration) -> Option<String> {
     let silent = lease.silent_for();
@@ -725,8 +734,15 @@ impl Real<'_> {
                 .then(|| "its shell's connection ended".to_string())
         })?;
         let (what, since) = self.doing;
+        let limit = self.limit.hard_limit;
+        let over = match past_hard_limit(self.seen, limit, Instant::now()) {
+            true => format!(
+                "; its lease holds no boot past {limit} s of uptime, and that time has passed"
+            ),
+            false => String::new(),
+        };
         Some(format!(
-            "the phone stopped answering {} s into the {what} of {label} ({why})",
+            "the phone stopped answering {} s into the {what} of {label} ({why}{over})",
             since.elapsed().as_secs()
         ))
     }
@@ -769,11 +785,24 @@ impl Real<'_> {
         }
     }
 
+    /// What a line that was not answered failed with, naming `limit` only where that limit is what cut it: a shell
+    /// that closed or a phone that left is not blamed on one.
+    fn cut_by_limit(&self, why: String, limit: &str) -> String {
+        match self.device.timed_out() {
+            true => format!("{why} ({limit})"),
+            false => why,
+        }
+    }
+
+    fn short_look(&self, why: String) -> String {
+        self.cut_by_limit(why, &format!("a short look's own limit: {LOOK_S} s"))
+    }
+
     /// A short look that must end with status 0.
     fn held(&mut self, line: &str) -> Result<(), String> {
         let said = self
             .line(line, LOOK_S)
-            .map_err(|why| format!("{why} (a short look's own limit: {LOOK_S} s)"))?;
+            .map_err(|why| self.short_look(why))?;
         ended_well(line, &said)
     }
 
@@ -782,7 +811,7 @@ impl Real<'_> {
         let left = self.left();
         let started = Instant::now();
         let said = self.line(line, left);
-        let said = said.map_err(|why| format!("{why} ({})", self.had(left)));
+        let said = said.map_err(|why| self.cut_by_limit(why, &self.had(left)));
         let took = started.elapsed().as_secs();
         if took > 0 {
             self.used.push((line.to_string(), took));
@@ -830,11 +859,11 @@ impl Real<'_> {
     }
 
     fn listening(&mut self) -> Result<bool, String> {
-        Ok(self
+        let said = self
             .device
-            .shell(&listening_line(self.write.port), LOOK_S)?
-            .status
-            == 0)
+            .shell(&listening_line(self.write.port), LOOK_S)
+            .map_err(|why| self.short_look(why))?;
+        Ok(said.status == 0)
     }
 
     /// The number a file of the device holds, asked every second until there is one, `until` passed or the phone is
@@ -858,7 +887,13 @@ impl Doer for Real<'_> {
     fn ready(&mut self, line: String) -> Result<(), String> {
         (self.say)("wait until the image from memory is ready");
         let until = Instant::now() + Duration::from_secs(self.connect_wait.into());
-        while self.device.shell(&line, 10)?.status != 0 {
+        while self
+            .device
+            .shell(&line, 10)
+            .map_err(|why| self.cut_by_limit(why, "a look's own limit: 10 s"))?
+            .status
+            != 0
+        {
             if Instant::now() >= until {
                 return Err(format!(
                     "the image from memory was not ready: `{line}` did not hold within {} s (`[install.connection] wait`)",
@@ -871,7 +906,10 @@ impl Doer for Real<'_> {
     }
 
     fn find(&mut self, p: &PartitionImage) -> Result<Node, String> {
-        let said = self.device.shell(&lookup_line(p), LOOK_S)?;
+        let said = self
+            .device
+            .shell(&lookup_line(p), LOOK_S)
+            .map_err(|why| self.short_look(why))?;
         one_partition(p, &said.shown())
     }
 
@@ -920,9 +958,12 @@ impl Doer for Real<'_> {
         self.answered = said.is_ok();
         self.until += started.elapsed();
         let said = said.map_err(|why| {
-            format!(
-                "{why} (its limit: `[install.partition_write] read_stall_wait` = {still} s without a further piece of {PIECE_MIB} MiB, of {pieces}; a read-back has no total; it ran {} s)",
-                started.elapsed().as_secs()
+            self.cut_by_limit(
+                why,
+                &format!(
+                    "its limit: `[install.partition_write] read_stall_wait` = {still} s without a further piece of {PIECE_MIB} MiB, of {pieces}; a read-back has no total; it ran {} s",
+                    started.elapsed().as_secs()
+                ),
             )
         })?;
         self.says_sum(&line, &said, sha256, of)
@@ -1004,15 +1045,15 @@ impl Doer for Real<'_> {
                     r.part.length
                 ))
             });
-        let failed = short
+        // a phone that left is not one whose receiver ran out of time, and nothing was counted of what arrived
+        let unheard = (ended.is_none() && send_failed.is_none() && self.stopped("").is_some())
+            .then(|| "the receiver's end was not heard".to_string());
+        let failed = unheard
+            .or(short)
             .or_else(|| send_failed.clone())
             .or_else(|| match ended {
                 Some(0) => None,
                 Some(status) => Some(format!("the receiver ended with status {status}")),
-                None if send_failed.is_some() => Some(format!(
-                    "the receiver did not end within {} s, what it is waited for after a send that failed",
-                    AFTER_A_FAILED_SEND_S.min(self.write.wait.into())
-                )),
                 None => Some(format!(
                     "the receiver did not end within {} s of the send's end (`[install.partition_write] wait`)",
                     self.write.wait
@@ -1054,8 +1095,8 @@ impl Doer for Real<'_> {
             }
             std::thread::sleep(Duration::from_millis(500));
         }
-        let uptime =
-            uptime_of(self.device).ok_or("the image from memory did not say its uptime")?;
+        let uptime = uptime_of(self.device)
+            .map_err(|why| format!("the image from memory did not say its uptime: {why}"))?;
         let limit = u64::from(self.limit.hard_limit);
         let seconds = lines.saturating_add(read_backs.seconds());
         if uptime.saturating_add(seconds.into()) > limit {
@@ -1100,10 +1141,16 @@ fn ended_well(line: &str, said: &install::Shell) -> Result<(), String> {
     }
 }
 
-/// The seconds the device has been up, as it says now.
-fn uptime_of(d: &mut dyn Device) -> Option<u64> {
-    let said = d.shell(UPTIME, LOOK_S).ok()?;
-    said.shown().lines().find_map(|l| l.trim().parse().ok())
+/// The seconds the device has been up, as it says now; or why it did not say them.
+fn uptime_of(d: &mut dyn Device) -> Result<u64, String> {
+    let said = d.shell(UPTIME, LOOK_S).map_err(|why| match d.timed_out() {
+        true => format!("{why} (a short look's own limit: {LOOK_S} s)"),
+        false => why,
+    })?;
+    said.shown()
+        .lines()
+        .find_map(|l| l.trim().parse().ok())
+        .ok_or_else(|| format!("`{UPTIME}` said no number: {:?}", said.shown().trim()))
 }
 
 /// The one partition a lookup's answer names: exactly one, as many as the device counted, a block device of the
@@ -1199,7 +1246,7 @@ pub(crate) fn hold(
     ));
     let mut said_at: Option<Instant> = None;
     loop {
-        let uptime = uptime_of(d).unwrap_or_else(|| seen.0 + seen.1.elapsed().as_secs());
+        let uptime = uptime_of(d).unwrap_or_else(|_| seen.0 + seen.1.elapsed().as_secs());
         let left = limit.saturating_sub(uptime.saturating_add(reach));
         if left == 0 {
             return format!(
@@ -1220,5 +1267,20 @@ pub(crate) fn hold(
             said_at = Some(Instant::now());
         }
         std::thread::sleep(Duration::from_secs(lease.period.into()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::past_hard_limit;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_hard_limit_is_past_once_the_uptime_and_the_time_since_reach_it() {
+        let at = Instant::now();
+        let later = |s| at + Duration::from_secs(s);
+        assert!(!past_hard_limit(None, 4500, later(9000)));
+        assert!(!past_hard_limit(Some((4000, at)), 4500, later(499)));
+        assert!(past_hard_limit(Some((4000, at)), 4500, later(500)));
     }
 }

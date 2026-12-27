@@ -191,6 +191,8 @@ pub struct Faults {
     pub reads_take: Option<Duration>,
     /// The device restarts under a read-back of this node: of what follows its first MiB (true), or of the whole.
     pub restarts_in_read_back: Option<(&'static str, bool)>,
+    /// The first line holding these words is cut short: by its own limit (true), or because the shell closed.
+    pub cut: Option<(&'static str, bool)>,
 }
 
 /// When a device leaves.
@@ -230,6 +232,8 @@ pub struct Stand {
     status: Option<i32>,
     count: Option<u64>,
     looks: BTreeMap<String, u32>,
+    /// whether the last line was cut by its own limit
+    timed_out: bool,
 }
 
 /// The word after `before` in a line.
@@ -269,6 +273,7 @@ impl Stand {
             status: None,
             count: None,
             looks: BTreeMap::new(),
+            timed_out: false,
         }
     }
 
@@ -641,9 +646,26 @@ impl Device for Stand {
     fn shell(&mut self, command: &str, wait_s: u32) -> Result<Shell, String> {
         self.ops.push(format!("shell {command}"));
         self.waits.push((command.to_string(), wait_s));
-        let answer = self.carry_out(command);
+        let cut = self.faults.cut.filter(|(words, _)| command.contains(words));
+        let answer = match cut {
+            Some((_, by_limit)) => {
+                self.faults.cut = None;
+                Err(match by_limit {
+                    true => "the command did not end in time",
+                    false => "the shell closed the connection",
+                }
+                .to_string())
+            }
+            None => self.carry_out(command),
+        };
+        // every line the stand-in gives no answer to in time was cut by its limit
+        self.timed_out = matches!(&answer, Err(e) if e == "the command did not end in time");
         self.judged();
         answer
+    }
+
+    fn timed_out(&self) -> bool {
+        self.timed_out
     }
 
     /// As the real shell, which asks after the device while it waits for the answer.
