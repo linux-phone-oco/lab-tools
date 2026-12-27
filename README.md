@@ -352,8 +352,9 @@ device's `device.toml` (postmarketOS deviceinfo's words: `kernel_offset`, `ramdi
     lpoco bringup image unpack IMG --out DIR
 
 `--device FILE` (or `LPOCO_DEVICE`) names the manifest; `device.toml` in the current folder otherwise. The packer
-is proven against mkbootimg by test (`bringup/tests/pack_v0.rs`; its tests are ignored where android-tools is not
-looked for, and run where it is with `cargo test -- --ignored`). Swap, initramfs and the rest are their own items.
+is proven against mkbootimg by test (`bringup/tests/pack_v0.rs`; ignored unless asked for, `cargo test -- --ignored`,
+as the lab machine's land check does: android-tools is in neither `shell.nix` nor CI). Swap, initramfs and the rest
+are their own items.
 
 An image that brings one root part up says so: `[images.NAME] unproven_part = "ufs"` (a part name as osfact reads
 it, `qcom/modem-userland` too; anything else is refused when the manifest is read). Its root is the device's proven
