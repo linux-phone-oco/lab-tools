@@ -1,8 +1,9 @@
 //! The generated init booted in QEMU on the host's kernel, shared by tests/start_qemu.rs and
 //! tests/handover_qemu.rs: the parts the host must have, the module lines of a ramdisk's spec and the run.
 //!
-//! Needs qemu-system-x86_64, modprobe, zstd, the host's kernel with its modules and a static busybox built for the
-//! host (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one the test fails, naming it.
+//! Needs qemu-system-x86_64, modprobe, what unpacks the kernel's modules (xz, zstd), a kernel with its modules
+//! (VM_KERNEL and VM_MODULES, else the newest under /usr/lib/modules) and a static busybox built for the host
+//! (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one the test fails, naming it.
 
 // each test file that shares this module uses its own part of it
 #![allow(dead_code)]
@@ -50,7 +51,7 @@ pub fn need(tool: &str) {
 /// What a run needs from the host, the modules `wanted` and what they need among it: a part that is not there fails
 /// the test, named.
 pub fn parts(wanted: &[&str]) -> Parts {
-    for tool in ["qemu-system-x86_64", "modprobe", "zstd", "timeout"] {
+    for tool in ["qemu-system-x86_64", "modprobe", "timeout"] {
         need(tool);
     }
     let busybox = std::env::var_os("BUSYBOX_X86_64")
@@ -64,27 +65,17 @@ pub fn parts(wanted: &[&str]) -> Parts {
         "needs a static busybox for the host at {} (BUSYBOX_X86_64)",
         busybox.display()
     );
-    let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|d| d.path())
-        .filter(|d| d.join("vmlinuz").is_file())
-        .collect();
-    kernels.sort();
-    let folder = kernels
-        .pop()
-        .expect("needs a host kernel under /usr/lib/modules");
-    let version = folder.file_name().unwrap().to_string_lossy().into_owned();
+    let (kernel, of_the_kernel) = kernel();
     let mut modules: Vec<PathBuf> = Vec::new();
     for name in wanted {
         let o = Command::new("modprobe")
-            .args(["--set-version", &version, "--show-depends", name])
+            .args(&of_the_kernel)
+            .args(["--show-depends", name])
             .output()
             .unwrap();
         assert!(
             o.status.success(),
-            "needs the module {name} for {version}: {}",
+            "needs the module {name} ({of_the_kernel:?}): {}",
             String::from_utf8_lossy(&o.stderr)
         );
         for line in String::from_utf8_lossy(&o.stdout).lines() {
@@ -98,9 +89,55 @@ pub fn parts(wanted: &[&str]) -> Parts {
         }
     }
     Parts {
-        kernel: folder.join("vmlinuz"),
+        kernel,
         busybox,
         modules,
+    }
+}
+
+/// The kernel to boot, and what modprobe takes to read that kernel's modules: VM_KERNEL (the image) with VM_MODULES
+/// (ROOT/lib/modules/VERSION), for a host that keeps them elsewhere, else the newest under /usr/lib/modules.
+fn kernel() -> (PathBuf, Vec<String>) {
+    let named = |name| std::env::var_os(name).map(PathBuf::from);
+    let text = |path: &Path| path.to_str().expect("a path in UTF-8").to_string();
+    match (named("VM_KERNEL"), named("VM_MODULES")) {
+        (Some(kernel), Some(modules)) => {
+            assert!(
+                kernel.is_file(),
+                "needs a kernel at {} (VM_KERNEL)",
+                kernel.display()
+            );
+            let version = text(Path::new(modules.file_name().expect("VM_MODULES")));
+            let root = modules
+                .ancestors()
+                .nth(3)
+                .filter(|root| root.join("lib/modules").join(&version) == modules)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "VM_MODULES is ROOT/lib/modules/VERSION, not {}",
+                        modules.display()
+                    )
+                });
+            let args = ["-d", &text(root), "--set-version", &version];
+            (kernel, args.map(String::from).to_vec())
+        }
+        (None, None) => {
+            let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|d| d.path())
+                .filter(|d| d.join("vmlinuz").is_file())
+                .collect();
+            kernels.sort();
+            let folder = kernels
+                .pop()
+                .expect("needs a kernel under /usr/lib/modules (or VM_KERNEL and VM_MODULES)");
+            let version = text(Path::new(folder.file_name().unwrap()));
+            let args = ["--set-version", &version];
+            (folder.join("vmlinuz"), args.map(String::from).to_vec())
+        }
+        _ => panic!("VM_KERNEL and VM_MODULES name one kernel: set both or neither"),
     }
 }
 
@@ -165,17 +202,29 @@ pub fn modules(parts: &Parts, folder: &Path) -> (String, Vec<String>) {
     for module in &parts.modules {
         let file = module.file_name().unwrap().to_string_lossy().into_owned();
         let plain = file.split_once(".ko").expect("a module file").0.to_string() + ".ko";
-        let done = Command::new("zstd")
-            .args(["-d", "-q", "-f", "-o"])
-            .arg(folder.join(&plain))
-            .arg(module)
-            .status()
-            .unwrap();
-        assert!(done.success(), "zstd -d {}", module.display());
+        unpack(module, &folder.join(&plain));
         spec.push_str(&format!("file /lib/modules/{plain} {plain} 644 0 0\n"));
         list.push(format!("/lib/modules/{plain}"));
     }
     (spec, list)
+}
+
+/// The module file unpacked to `to`, by the compression its name says.
+fn unpack(module: &Path, to: &Path) {
+    let tool = match module.extension().and_then(|e| e.to_str()) {
+        Some("xz") => "xz",
+        Some("zst") => "zstd",
+        Some("gz") => "gzip",
+        _ => return fs::write(to, fs::read(module).unwrap()).unwrap(),
+    };
+    need(tool);
+    let done = Command::new(tool)
+        .args(["-d", "-c"])
+        .arg(module)
+        .stdout(fs::File::create(to).unwrap())
+        .status()
+        .unwrap();
+    assert!(done.success(), "{tool} -d {}", module.display());
 }
 
 pub fn lpoco(args: &[&str], folder: &Path) {

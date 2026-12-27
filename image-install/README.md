@@ -318,10 +318,10 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
 
    Proven on a virtual machine with disks laid out as surya's (`tests/partition_write_vm.rs`), with the write
    killed at each stage, and the mount of a written root over an ext4 with an orphan, byte for byte. It needs QEMU,
-   `sfdisk`, `cpio`, `mke2fs`, `dumpe2fs`, `zstd`, the host's kernel and modules under `/usr/lib/modules` and a
-   static busybox, and fails naming what is missing (CI, which has none, ignores it: `--cfg lpoco_no_vm`). Not known
-   yet, a phone's run says them: how long each write
-   takes over its cable, that its busybox takes each line as the machine's did, and that its storage keeps what
+   `sfdisk`, `cpio`, `mke2fs`, `dumpe2fs`, `modprobe`, a kernel with its modules (`VM_KERNEL` and `VM_MODULES`, else
+   the host's under `/usr/lib/modules`; `shell.nix` names one) and a static busybox (`BUSYBOX_X86_64`), and fails
+   naming what is missing (CI, which has none, ignores it: `--cfg lpoco_no_vm`). Not known yet, a phone's run says
+   them: how long each write takes over its cable, that its busybox takes each line as the machine's did, and that its storage keeps what
    `fsync` was told (a virtual disk cannot show a lost cache).
 
 5. **the root on a partlabel** (a phone without slots): `[install.partition_root]` names the partition by its

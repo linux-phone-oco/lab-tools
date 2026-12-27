@@ -6,7 +6,8 @@
 //! Sources of what is expected: the rule's values are this test's own (window 8, lease reach 4, beat 1); that a
 //! process the ramdisk started is left in the emptied ramdisk is research walleye-petter-is-stranded-after-switch-root;
 //! the petter's two processes and every end of either are item lease-petter-guard's.
-//! Needs qemu-system-x86_64, cpio, ldd, the host's kernel image and the recorded busybox built for the host
+//! Needs qemu-system-x86_64, cpio, ldd, a kernel image (VM_KERNEL, else the newest under /usr/lib/modules) and the
+//! recorded busybox built for the host
 //! (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one the test fails, naming it.
 
 use lpoco_lease_petter::klog::UNGUARDED;
@@ -804,17 +805,30 @@ fn parts(work: &str) -> Parts {
         "needs a static busybox for the host at {} (BUSYBOX_X86_64)",
         busybox.display()
     );
-    let mut kernels: Vec<PathBuf> = std::fs::read_dir("/usr/lib/modules")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|d| d.path().join("vmlinuz"))
-        .filter(|k| k.is_file())
-        .collect();
-    kernels.sort();
-    let kernel = kernels
-        .pop()
-        .expect("needs a host kernel under /usr/lib/modules");
+    // VM_KERNEL names the image where a host keeps it elsewhere
+    let kernel = match std::env::var_os("VM_KERNEL").map(PathBuf::from) {
+        Some(kernel) => {
+            assert!(
+                kernel.is_file(),
+                "needs a kernel at {} (VM_KERNEL)",
+                kernel.display()
+            );
+            kernel
+        }
+        None => {
+            let mut kernels: Vec<PathBuf> = std::fs::read_dir("/usr/lib/modules")
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|d| d.path().join("vmlinuz"))
+                .filter(|k| k.is_file())
+                .collect();
+            kernels.sort();
+            kernels
+                .pop()
+                .expect("needs a kernel under /usr/lib/modules (or VM_KERNEL)")
+        }
+    };
     let ldd = Command::new("ldd")
         .arg(env!("CARGO_BIN_EXE_lpoco-lease-petter"))
         .output()

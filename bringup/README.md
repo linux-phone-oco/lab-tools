@@ -230,8 +230,9 @@ the root from being entered.
 and hands over to one that can, then holds the lease from the root, lets it go, runs into the hard limit and kills
 the petter - by the word too.
 
-`tests/start_qemu.rs` boots the generated init on the host's kernel. **CI runs no virtual machine:** the runner has no
-kernel or busybox for one, so there the tests are ignored and say so (`--cfg lpoco_no_vm`). Everywhere else they run,
-and fail naming what is missing (a host kernel and modules, `BUSYBOX_X86_64`, QEMU). The text of the init, and the
-refusal of a ramdisk without a declared program, are tested everywhere (`tests/start.rs`, `tests/fall_back.rs`); so are
-the refusals of `[boot.root]` and its steps with stand-ins (`tests/root.rs`).
+`tests/start_qemu.rs` boots the generated init on a kernel of the host: `VM_KERNEL` and `VM_MODULES` (the image and its
+`lib/modules/VERSION` folder; `shell.nix` names one), else the newest under `/usr/lib/modules`. **CI runs no virtual
+machine:** the runner has no kernel or busybox for one, so there the tests are ignored and say so (`--cfg lpoco_no_vm`).
+Everywhere else they run, and fail naming what is missing (the kernel, `BUSYBOX_X86_64`, QEMU). The text of the init,
+and the refusal of a ramdisk without a declared program, are tested everywhere (`tests/start.rs`,
+`tests/fall_back.rs`); so are the refusals of `[boot.root]` and its steps with stand-ins (`tests/root.rs`).

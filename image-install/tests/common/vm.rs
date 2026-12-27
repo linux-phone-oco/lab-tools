@@ -1,10 +1,10 @@
 //! A virtual machine that stands for a phone's running image: busybox, a telnet shell and disks with a GPT, for the
 //! tests that run a plan's own lines against partitions (`partition_write_vm`, `slot_write_vm`).
 //!
-//! What a run needs from the host: qemu-system-x86_64, sfdisk, cpio, mke2fs, dumpe2fs, modprobe, zstd, the host's
-//! kernel with its modules under /usr/lib/modules and a static busybox for the host
-//! (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64), as bringup's QEMU tests (bringup/tests/common).
-//! Without one the test fails, naming it.
+//! What a run needs from the host: qemu-system-x86_64, sfdisk, cpio, mke2fs, dumpe2fs, modprobe, what unpacks the
+//! kernel's modules (xz, zstd), a kernel with its modules (VM_KERNEL and VM_MODULES, else the newest under
+//! /usr/lib/modules) and a static busybox for the host (~/Projects/walleye-build/busybox-x86_64, or
+//! BUSYBOX_X86_64), as bringup's QEMU tests (bringup/tests/common). Without one the test fails, naming it.
 
 use super::write::MIB;
 use image_install::device::Live;
@@ -64,7 +64,6 @@ pub fn host() -> Host {
         "mke2fs",
         "dumpe2fs",
         "modprobe",
-        "zstd",
     ] {
         which(tool);
     }
@@ -79,27 +78,17 @@ pub fn host() -> Host {
         "needs a static busybox for the host at {} (BUSYBOX_X86_64)",
         busybox.display()
     );
-    let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|d| d.path())
-        .filter(|d| d.join("vmlinuz").is_file())
-        .collect();
-    kernels.sort();
-    let folder = kernels
-        .pop()
-        .expect("needs a host kernel under /usr/lib/modules");
-    let version = folder.file_name().unwrap().to_string_lossy().into_owned();
+    let (kernel, of_the_kernel) = kernel();
     let mut modules: Vec<PathBuf> = Vec::new();
     for name in ["virtio_pci", "virtio_blk", "virtio_net", "ext4", "loop"] {
         let said = Command::new("modprobe")
-            .args(["--set-version", &version, "--show-depends", name])
+            .args(&of_the_kernel)
+            .args(["--show-depends", name])
             .output()
             .unwrap();
         assert!(
             said.status.success(),
-            "needs the module {name} for {version}: {}",
+            "needs the module {name} ({of_the_kernel:?}): {}",
             String::from_utf8_lossy(&said.stderr)
         );
         for line in String::from_utf8_lossy(&said.stdout).lines() {
@@ -113,10 +102,72 @@ pub fn host() -> Host {
         }
     }
     Host {
-        kernel: folder.join("vmlinuz"),
+        kernel,
         busybox,
         modules,
     }
+}
+
+/// The kernel to boot, and what modprobe takes to read that kernel's modules: VM_KERNEL (the image) with VM_MODULES
+/// (ROOT/lib/modules/VERSION), for a host that keeps them elsewhere, else the newest under /usr/lib/modules.
+fn kernel() -> (PathBuf, Vec<String>) {
+    let named = |name| std::env::var_os(name).map(PathBuf::from);
+    let text = |path: &Path| path.to_str().expect("a path in UTF-8").to_string();
+    match (named("VM_KERNEL"), named("VM_MODULES")) {
+        (Some(kernel), Some(modules)) => {
+            assert!(
+                kernel.is_file(),
+                "needs a kernel at {} (VM_KERNEL)",
+                kernel.display()
+            );
+            let version = text(Path::new(modules.file_name().expect("VM_MODULES")));
+            let root = modules
+                .ancestors()
+                .nth(3)
+                .filter(|root| root.join("lib/modules").join(&version) == modules)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "VM_MODULES is ROOT/lib/modules/VERSION, not {}",
+                        modules.display()
+                    )
+                });
+            let args = ["-d", &text(root), "--set-version", &version];
+            (kernel, args.map(String::from).to_vec())
+        }
+        (None, None) => {
+            let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|d| d.path())
+                .filter(|d| d.join("vmlinuz").is_file())
+                .collect();
+            kernels.sort();
+            let folder = kernels
+                .pop()
+                .expect("needs a kernel under /usr/lib/modules (or VM_KERNEL and VM_MODULES)");
+            let version = text(Path::new(folder.file_name().unwrap()));
+            let args = ["--set-version", &version];
+            (folder.join("vmlinuz"), args.map(String::from).to_vec())
+        }
+        _ => panic!("VM_KERNEL and VM_MODULES name one kernel: set both or neither"),
+    }
+}
+
+/// The module file unpacked to `to`, by the compression its name says.
+fn unpack(module: &Path, to: &Path) {
+    let tool = match module.extension().and_then(|e| e.to_str()) {
+        Some("xz") => "xz",
+        Some("zst") => "zstd",
+        Some("gz") => "gzip",
+        _ => return fs::write(to, fs::read(module).unwrap()).unwrap(),
+    };
+    done(
+        Command::new(which(tool))
+            .args(["-d", "-c"])
+            .arg(module)
+            .stdout(fs::File::create(to).unwrap()),
+    );
 }
 
 pub fn done(command: &mut Command) {
@@ -131,16 +182,17 @@ fn ramdisk(host: &Host, dir: &Path, init: &str) -> PathBuf {
         fs::create_dir_all(root.join(folder)).unwrap();
     }
     fs::copy(&host.busybox, root.join("bin/busybox")).unwrap();
+    // a busybox kept read-only (a store path) would not be copied over at the next boot
+    fs::set_permissions(
+        root.join("bin/busybox"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
     let mut list = String::new();
     for module in &host.modules {
         let file = module.file_name().unwrap().to_string_lossy().into_owned();
         let plain = file.split_once(".ko").expect("a module file").0.to_string() + ".ko";
-        done(
-            Command::new("zstd")
-                .args(["-d", "-q", "-f", "-o"])
-                .arg(root.join("lib").join(&plain))
-                .arg(module),
-        );
+        unpack(module, &root.join("lib").join(&plain));
         list.push_str(&format!("/lib/{plain}\n"));
     }
     fs::write(root.join("modules.list"), list).unwrap();
