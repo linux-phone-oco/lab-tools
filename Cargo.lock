@@ -817,7 +817,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lpoco"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "argenv-resolve",
  "regex",
@@ -841,13 +841,13 @@ dependencies = [
 
 [[package]]
 name = "lpoco-bringup"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "abootimg-oxide",
  "argenv-resolve",
  "flate2",
- "lpoco-manifest 0.71.11",
- "osfact 0.65.1",
+ "lpoco-manifest 0.71.12",
+ "osfact 0.65.2",
  "serde",
  "serde_json",
  "sha2",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-ffs-acm"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "argenv-resolve",
  "libc",
@@ -867,23 +867,23 @@ dependencies = [
 
 [[package]]
 name = "lpoco-health"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "argenv-resolve",
  "lpoco-lease-petter",
  "lpoco-tone",
- "osfact 0.65.1",
+ "osfact 0.65.2",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "lpoco-host"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "argenv-resolve",
  "glob",
- "lpoco-manifest 0.71.11",
+ "lpoco-manifest 0.71.12",
  "serde",
  "serde_json",
  "sha1",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-lab"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "anyhow",
  "argenv-resolve",
@@ -901,9 +901,9 @@ dependencies = [
  "ideal-agent",
  "image-install 0.3.0",
  "lpoco-host",
- "lpoco-manifest 0.71.11",
+ "lpoco-manifest 0.71.12",
  "lpoco-tone",
- "osfact 0.65.1",
+ "osfact 0.65.2",
  "rmcp",
  "serde",
  "serde_json",
@@ -913,12 +913,12 @@ dependencies = [
 
 [[package]]
 name = "lpoco-layer"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "argenv-resolve",
  "flate2",
- "lpoco-manifest 0.71.11",
- "osfact 0.65.1",
+ "lpoco-manifest 0.71.12",
+ "osfact 0.65.2",
  "serde",
  "toml",
 ]
@@ -947,11 +947,11 @@ dependencies = [
 
 [[package]]
 name = "lpoco-manifest"
-version = "0.71.11"
+version = "0.71.12"
 dependencies = [
  "argenv-resolve",
  "image-install 0.3.0",
- "osfact 0.65.1",
+ "osfact 0.65.2",
  "schemars",
  "serde",
  "serde_json",
@@ -960,14 +960,14 @@ dependencies = [
 
 [[package]]
 name = "lpoco-promote"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "flate2",
  "image-install 0.3.0",
  "lpoco-attended",
  "lpoco-bringup",
- "lpoco-manifest 0.71.11",
+ "lpoco-manifest 0.71.12",
  "ruzstd",
  "schemars",
  "serde",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-tone"
-version = "0.66.3"
+version = "0.66.4"
 dependencies = [
  "anyhow",
  "argenv-resolve",
@@ -1105,7 +1105,7 @@ dependencies = [
 
 [[package]]
 name = "osfact"
-version = "0.65.1"
+version = "0.65.2"
 dependencies = [
  "abootimg-oxide",
  "argenv-resolve",

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.1...osfact-v0.65.2) - 2026-12-27
+
+### Added
+
+- *(health)* a root writes the petter's lease itself while it is well (part health/up)
+
 ## [0.65.1](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.0...osfact-v0.65.1) - 2026-12-27
 
 ### Added

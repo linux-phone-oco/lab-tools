@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.66.3...lpoco-lab-v0.66.4) - 2026-12-27
+
+### Added
+
+- *(health)* a root writes the petter's lease itself while it is well (part health/up)
+
 ## [0.66.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.66.2...lpoco-lab-v0.66.3) - 2026-12-27
 
 ### Added
