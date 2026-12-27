@@ -195,7 +195,10 @@ impl Run {
 
 impl Lab {
     pub fn new(name: &str, kind: Kind) -> Lab {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("promote-{name}"));
+        // named by the test binary too: every binary has the one CARGO_TARGET_TMPDIR, the landing check runs them
+        // side by side, and each new lab clears its folder first
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("promote-{}-{name}", env!("CARGO_CRATE_NAME")));
         let _ = std::fs::remove_dir_all(&dir);
         for sub in [
             "bin",
