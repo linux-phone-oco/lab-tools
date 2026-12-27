@@ -228,7 +228,7 @@ from what is there. The hash covers the kernel (with its device tree), the ramdi
 line; **not** the header's addresses, page size or os_version, nor the AVB footer.
 
 - an image without the word, or packed by a tool that leaves `auto`, marks nothing;
-- **stamp images only with lpoco-bringup 0.66.7 or newer.** `image swap` of 0.66.6 and older copies the control's
+- **stamp images only with lpoco-bringup 0.66.8 or newer.** `image swap` of 0.66.7 and older copies the control's
   word to an image of other content, which would then pass for it: a lab moves its pin first;
 - **not told apart: a start from memory of the very image the slot's partition holds.** A lab keeps this rule: no
   `fastboot boot` of the slot's own image while the slot is unmarked - after `set_active`, it would mark a slot that
@@ -273,7 +273,7 @@ where the slot or `mark.env` cannot be read. A root without the part is skipped.
 
 Each of these is seen on the phone, not assumed:
 
-1. a release that stamps images (lpoco-bringup 0.66.7 or newer) with the lab's pins on it;
+1. a release that stamps images (lpoco-bringup 0.66.8 or newer) with the lab's pins on it;
 2. from our own image started from slot a: /proc/cmdline holds the `lpoco.image=` word and `root=PARTUUID`, and a
    print by `qbootctl` alone, which writes nothing, shows the slot `Bootable 1`;
 3. one attended mark, with the other slot successful, and the flags read back from fastboot;
