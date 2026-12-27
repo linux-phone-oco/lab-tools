@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.3.0...image-install-v0.4.0) - 2026-12-27
+
+### Added
+
+- *(image-install)* never write the slot the device runs from or keeps
+
+### Fixed
+
+- *(image-install)* pass no dry run or check of a slot plan without a target
+- *(image-install)* run no slot plan that names no target slot
+- *(image-install)* refuse an image larger than its partition before writing
+
 ## [0.3.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.2.2...image-install-v0.3.0) - 2026-12-25
 
 ### Added

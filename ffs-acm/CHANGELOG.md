@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.66.4...lpoco-ffs-acm-v0.66.5) - 2026-12-27
+
+### Added
+
+- *(image-install)* never write the slot the device runs from or keeps
+
+### Fixed
+
+- *(image-install)* run no slot plan that names no target slot
+- *(image-install)* pass no dry run or check of a slot plan without a target
+- *(image-install)* refuse an image larger than its partition before writing
+
+### Other
+
+- *(manifest)* every reader of device.toml reads [install] target_slot
+
 ## [0.66.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.66.3...lpoco-ffs-acm-v0.66.4) - 2026-12-27
 
 ### Added

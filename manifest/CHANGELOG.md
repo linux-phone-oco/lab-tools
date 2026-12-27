@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.13](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.12...lpoco-manifest-v0.71.13) - 2026-12-27
+
+### Added
+
+- *(image-install)* never write the slot the device runs from or keeps
+
+### Fixed
+
+- *(image-install)* run no slot plan that names no target slot
+
+### Other
+
+- *(manifest)* every reader of device.toml reads [install] target_slot
+
 ## [0.71.12](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.11...lpoco-manifest-v0.71.12) - 2026-12-27
 
 ### Other

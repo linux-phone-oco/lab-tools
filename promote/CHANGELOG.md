@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-promote-v0.1.6...lpoco-promote-v0.1.7) - 2026-12-27
+
+### Fixed
+
+- *(promote)* refuse a slot plan without target_slot when it is read
+
+### Other
+
+- *(manifest)* every reader of device.toml reads [install] target_slot
+
 ## [0.1.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-promote-v0.1.5...lpoco-promote-v0.1.6) - 2026-12-27
 
 ### Other
