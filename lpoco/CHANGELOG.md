@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.66.2...lpoco-v0.66.3) - 2026-12-27
+
+### Added
+
+- *(ffs-acm)* restart2 reaches a root as lpoco-restart2, a .deb and an apk
+- *(osfact)* the part boot/mark-and-restart brings qbootctl and restart2
+
+### Other
+
+- *(host)* follow's tests tell a stub that ran from a word in a path
+
 ## [0.66.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.66.1...lpoco-v0.66.2) - 2026-12-26
 
 ### Fixed
