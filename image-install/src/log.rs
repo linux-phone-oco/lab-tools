@@ -100,6 +100,10 @@ where
         self.after("< boot", r, |()| "ended".into())
     }
 
+    fn booted(&self) -> bool {
+        self.inner.booted()
+    }
+
     fn connect(&mut self, wait_s: u32) -> Result<(), String> {
         self.note(&format!("> connect (up to {wait_s} s)"))?;
         let r = self.inner.connect(wait_s);

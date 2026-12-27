@@ -148,6 +148,13 @@ pub(crate) fn procedure(
     if let Some(text) = &w.ready_log {
         d.ready(ready_line(text)?)?;
     }
+    if w.restart_word.is_some() {
+        d.quick(partition_write::RESTART_WORD_TOOL.into()).map_err(|e| {
+            format!(
+                "the image from memory has no `restart2`, which `[install.partition_write] restart_word = \"bootloader\"` restarts by; the restart that follows goes into what the storage holds, and `fastboot` answers only if that is the bootloader: {e}"
+            )
+        })?;
+    }
     let node = d.find(target.partition)?;
     for before in earlier {
         holds(d, before).map_err(|e| {

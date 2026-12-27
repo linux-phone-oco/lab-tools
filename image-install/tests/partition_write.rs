@@ -1747,3 +1747,133 @@ fn a_line_that_is_given_up_names_its_limit_whole_and_what_used_it() {
         ],
     );
 }
+
+/// What image-install tells the writer's shell where a plan names the word: `restart2`, and after `bring-up`'s 25 s
+/// for a restart that hangs, the plain one.
+const WORD_LINE: &str =
+    "sync; restart2 --command bootloader & sleep 25; echo b > /proc/sysrq-trigger";
+
+/// A lab whose plan restarts the phone into its bootloader.
+fn lab_word(name: &str) -> Lab {
+    lab_with(name, |declaration| {
+        declaration.replace(
+            "stall_wait = 60\n",
+            "stall_wait = 60\nrestart_word = \"bootloader\"\n",
+        )
+    })
+}
+
+#[test]
+fn a_plan_that_names_the_bootloader_restarts_there_and_is_confirmed_by_fastboot() {
+    let word = lab_word("word");
+    let made = plan(&word);
+    assert_eq!(made.install.way_back.command.as_deref(), Some(WORD_LINE));
+    assert_eq!(
+        made.install.way_back.back_on.as_deref(),
+        Some(&["fastboot", "-s", "{serial}", "getvar", "product"].map(String::from)[..])
+    );
+    // a failure before anything changed takes it
+    let mut stand = faulty(Faults {
+        fsync_fails: true,
+        ..Faults::default()
+    });
+    run(&word, "boot", &mut stand).expect_err("fsync");
+    assert!(!stand.touched(), "{}", stand.said());
+    assert!(
+        stand
+            .ops
+            .iter()
+            .any(|o| *o == format!("way back {WORD_LINE}")),
+        "{}",
+        stand.said()
+    );
+    // and restart2 is looked for before anything else is asked of the writer
+    let at = |word: &str| stand.ops.iter().position(|o| o.contains(word));
+    let looked = at("command -v restart2").expect("looked for");
+    assert!(
+        looked < at("PARTNAME=").expect("a lookup"),
+        "{}",
+        stand.said()
+    );
+
+    // a plan that names nothing restarts as before and asks nothing of restart2
+    let plain = lab("no-word");
+    let mut stand = phone();
+    run(&plain, "boot", &mut stand).expect("boot");
+    assert!(!stand.said().contains("restart2"), "{}", stand.said());
+}
+
+#[test]
+fn a_writer_without_restart2_is_refused_before_anything_is_sent() {
+    let lab = lab_word("no-restart2");
+    let mut stand = faulty(Faults {
+        missing_tool: Some("restart2"),
+        ..Faults::default()
+    });
+    let e = run(&lab, "boot", &mut stand).expect_err("no restart2");
+    contains_all(
+        &e,
+        &[
+            "restart2",
+            "restart_word = \"bootloader\"",
+            "nothing was written",
+        ],
+    );
+    assert!(!stand.touched(), "{}", stand.said());
+    assert_eq!(stand.sent(), 0, "{}", stand.said());
+}
+
+/// `fastboot boot` refused: the phone never left its bootloader, so a plan that restarts there sends nothing.
+#[test]
+fn a_refused_boot_leaves_a_plan_that_names_the_bootloader_there() {
+    let word = lab_word("refused-word");
+    let mut stand = faulty(Faults {
+        boot_refused: true,
+        ..Faults::default()
+    });
+    let e = run(&word, "boot", &mut stand).expect_err("no writer");
+    assert!(!stand.was_taken_back(), "{}", stand.said());
+    assert!(
+        stand.ops.contains(&"back on".to_string()),
+        "{}",
+        stand.said()
+    );
+    contains_all(&e, &["nothing was written", "left in its bootloader"]);
+    // a plan that names nothing restarts it, as before
+    let plain = lab("refused-plain");
+    let mut stand = faulty(Faults {
+        boot_refused: true,
+        ..Faults::default()
+    });
+    let e = run(&plain, "boot", &mut stand).expect_err("no writer");
+    assert!(stand.was_taken_back(), "{}", stand.said());
+    assert!(!e.contains("left in its bootloader"), "{e}");
+}
+
+#[test]
+fn the_only_word_a_plan_can_name_is_bootloader() {
+    let lab = lab("other-word");
+    lab.declare(&format!("{}{}", surya(), lab.table(9001)).replace(
+        "stall_wait = 60\n",
+        "stall_wait = 60\nrestart_word = \"recovery\"\n",
+    ));
+    let out = lab.plan();
+    assert!(!out.status.success(), "recovery was planned");
+    assert!(stderr(&out).contains("recovery"), "{}", stderr(&out));
+}
+
+#[test]
+fn the_dry_run_says_the_word_s_line_and_what_a_refused_boot_leaves() {
+    let lab = lab_word("word-dry");
+    let listed = install::commands_for(&plan(&lab), Some("boot"))
+        .expect("commands")
+        .join("\n");
+    contains_all(
+        &listed,
+        &[
+            "on the device: command -v restart2 > /dev/null",
+            WORD_LINE,
+            "a refused `fastboot boot` leaves the phone in its bootloader",
+        ],
+    );
+}

@@ -272,6 +272,20 @@ pub fn write_plan_text_for_image(
     }
     // the writer's lease, whatever the set's image is named
     let lease = i.lease.of(Some(&writer.lease))?.cloned();
+    let restart = partition_write::restart_line(partition_write.restart_word);
+    let back_on = way_back.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good: the way back is confirmed by it)")?;
+    // a device restarted into its bootloader is confirmed there, not by what its known good answers
+    let back_on = match partition_write.restart_word {
+        None => back_on,
+        Some(partition_write::RestartWord::Bootloader) => i.from_android.as_ref().map_or_else(
+            || {
+                ["fastboot", "-s", "{serial}", "getvar", "product"]
+                    .map(String::from)
+                    .to_vec()
+            },
+            |f| f.fastboot.clone(),
+        ),
+    };
     let install = Install {
         device: decl.device.codename.clone(),
         serial_env: serial_env_of(&decl.device),
@@ -296,9 +310,9 @@ pub fn write_plan_text_for_image(
             action: WayBackAction::Reboot,
             wait: back_wait,
             // image-install's own line, whatever `command` says of a boot from RAM's restart
-            command: Some(partition_write::RESTART.into()),
+            command: Some(restart.into()),
             root_command: None,
-            back_on: Some(way_back.back_on.clone().ok_or("[install.way_back] declares no back_on (the host command, as argv, that ends with status 0 once the device is on its known good: the way back is confirmed by it)")?),
+            back_on: Some(back_on),
             to_bootloader: None,
         },
     };

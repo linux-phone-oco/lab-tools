@@ -398,6 +398,10 @@ impl Device for Live {
         Ok(())
     }
 
+    fn booted(&self) -> bool {
+        self.booted
+    }
+
     fn connect(&mut self, wait_s: u32) -> Result<(), String> {
         let c = self
             .connection

@@ -880,6 +880,11 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
             i.way_back.wait
         ));
     }
+    if restarts_into_bootloader(i) {
+        out.push(
+            "a refused `fastboot boot` leaves the phone in its bootloader: no restart is sent, and it is confirmed there by the question above".to_string(),
+        );
+    }
     if let Some(w) = &i.partition_write {
         out.push(format!(
             "once the storage changed, a failure takes nothing back and sends no restart: the run holds the device in the image from memory, its lease still written, until it stops answering or the lease's hard limit; the way back is then to put on the device, partition by partition: {}",
@@ -937,6 +942,10 @@ pub struct SendLimits {
 pub trait Device {
     /// `fastboot boot FILE`: the image runs from RAM, nothing is written.
     fn boot(&mut self, file: &str) -> Result<(), String>;
+    /// Whether `boot` started its image: where it did not, the device is still in its bootloader.
+    fn booted(&self) -> bool {
+        true
+    }
     /// The root shell answers within `wait_s` seconds.
     fn connect(&mut self, wait_s: u32) -> Result<(), String>;
     /// One command in the root shell, ended within `wait_s` seconds.
@@ -1313,8 +1322,35 @@ fn taken_back(i: &Install, device: &mut dyn Device, lease: &mut Keeper, why: Str
     let lapsed = lease
         .end()
         .map_or(String::new(), |said| format!("; {said}"));
-    let (Ok(back) | Err(back)) = go_back(&i.way_back, device, Phase::InRamdisk);
+    // a refused `fastboot boot` leaves the device where a plan that restarts into its bootloader means it to end
+    let back = if restarts_into_bootloader(i) && !device.booted() {
+        left_in_bootloader(&i.way_back, device)
+    } else {
+        let (Ok(back) | Err(back)) = go_back(&i.way_back, device, Phase::InRamdisk);
+        back
+    };
     format!("{why}; nothing was written by this run{lapsed}; {back}")
+}
+
+fn restarts_into_bootloader(i: &Install) -> bool {
+    i.partition_write
+        .as_ref()
+        .is_some_and(|w| w.restart_word.is_some())
+}
+
+/// What is said where nothing is sent: the image from memory never started, and the bootloader is asked whether the
+/// device still answers there.
+fn left_in_bootloader(back: &WayBack, device: &mut dyn Device) -> String {
+    let left = "the image from memory never started: no restart is sent and the device is left in its bootloader";
+    let argv = back.back_on.as_ref().expect("read checked");
+    match device.back_on(argv, back.wait) {
+        Ok(()) => format!("{left}; `{}` answered", argv.join(" ")),
+        Err(why) => format!(
+            "{left}, but `{}` did not answer within {} s: {why}",
+            argv.join(" "),
+            back.wait
+        ),
+    }
 }
 
 /// `run_partition`, with every operation on the device written to the log file `log`, as `run_logged`.

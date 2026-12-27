@@ -575,6 +575,17 @@
           "minimum": 0,
           "default": 60
         },
+        "restart_word": {
+          "description": "Where a restart before anything is written goes. `bootloader`: the image from memory restarts by\n`restart2 --command bootloader`, looked for before anything is sent, the way back is confirmed by the\nbootloader's answer, and a refused `fastboot boot` leaves the device where it is. Not said, the plain restart\ninto whatever the storage holds.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallRestartWord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "ready_log": {
           "description": "A text the kernel log of the image from memory holds before anything is written, waited for as long as\n`[install.connection] wait` says: e.g. the line by which its watchdog petter says it guards the boot. A literal\ntext, not a shell line. Not declared, nothing is waited for.",
           "type": [
@@ -615,6 +626,16 @@
         "way_back_files",
         "writer",
         "partition"
+      ]
+    },
+    "InstallRestartWord": {
+      "description": "Where the restart of a failed check goes, by a word image-install holds the line for.",
+      "oneOf": [
+        {
+          "description": "The device's bootloader, by `restart2 --command bootloader` on the image from memory.",
+          "type": "string",
+          "const": "bootloader"
+        }
       ]
     },
     "InstallWayBackFile": {

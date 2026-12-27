@@ -63,6 +63,9 @@ const IN_USE: &str = "for u in /sys/class/block/*/uevent; do
 done
 : > /tmp/restarts
 mount --bind /tmp/restarts /proc/sysrq-trigger
+# a `restart2` that says what it was told and does not restart, as one that hangs
+printf '#!/bin/sh\\necho restart2 \"$*\" > /dev/console\\n' > /bin/restart2
+chmod +x /bin/restart2
 ";
 const AFTER_THE_NETWORK: &str = "printf '%s\\n' 'nc() {' 'case \"$*\" in' '*@SHORT_PORT@*) busybox nc \"$@\" | busybox head -c @SHORT@ ;;' '*) busybox nc \"$@\" ;;' 'esac' '}' > /etc/shrc
 echo 'lpoco-lease-petter: GUARDED: stand-in' > /dev/kmsg
@@ -209,9 +212,10 @@ impl Bench {
         // the host has no fastboot to ask: the machine already runs the image
         let tools = lab.dir.join("tools");
         fs::create_dir_all(&tools).unwrap();
-        // a script, not a link to `true`: a many-named coreutils has no program called `fastboot`
+        // nothing answers `getvar`: a machine that restarts plain is in no bootloader. A script, not a link to
+        // `true`: a many-named coreutils has no program called `fastboot`
         let fastboot = tools.join("fastboot");
-        fs::write(&fastboot, "#!/bin/sh\n").unwrap();
+        fs::write(&fastboot, "#!/bin/sh\n[ \"$3\" != getvar ]\n").unwrap();
         fs::set_permissions(&fastboot, fs::Permissions::from_mode(0o755)).unwrap();
         symlink(which("sleep"), tools.join("sleep")).unwrap();
         Bench {
@@ -511,6 +515,30 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
         ways_back(&machine),
         7,
         "a half-written phone is not restarted"
+    );
+
+    // a plan that names the bootloader: `restart2` is looked for, a check fails, the word's line runs in the shell,
+    // and where `restart2` restarts nothing the plain restart follows
+    let out = bench.run(
+        "boot",
+        &[
+            (
+                "stall_wait = 60\n",
+                "stall_wait = 60\nrestart_word = \"bootloader\"\n",
+            ),
+            (&format!("\nsize = {BOOT}"), "\nsize = 134218240"),
+            ("back_wait = 5   # seconds", "back_wait = 40   # seconds"),
+        ],
+    );
+    refused(
+        &out,
+        &["134218240", "nothing was written", "getvar product"],
+    );
+    assert_eq!(ways_back(&machine), 8, "{}", machine.console());
+    assert!(
+        machine.console().contains("restart2 --command bootloader"),
+        "{}",
+        machine.console()
     );
 
     drop(machine);

@@ -446,6 +446,9 @@ impl Stand {
             let words = self.faults.receiver_error.unwrap_or_default();
             return said(0, format!("ERR<\n{words}\n>ERR\n"));
         }
+        if line == "command -v restart2 > /dev/null" {
+            return said(i32::from(self.faults.missing_tool == Some("restart2")), "");
+        }
         if line.starts_with("( command -v ") {
             let missing = self.faults.missing_tool.filter(|t| {
                 line.contains(&format!("command -v {t} "))
@@ -618,6 +621,10 @@ impl Device for Stand {
             return Err("the bootloader refused the image".into());
         }
         Ok(())
+    }
+
+    fn booted(&self) -> bool {
+        !self.faults.boot_refused
     }
 
     fn connect(&mut self, _wait_s: u32) -> Result<(), String> {

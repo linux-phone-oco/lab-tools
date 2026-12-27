@@ -24,6 +24,29 @@ pub const WRITER: &str = "writer";
 /// The restart of the image from memory, sent only while nothing is written: image-install's own line (the kernel's
 /// sysrq), so a plan of writes runs no line of the lab's on the device.
 pub(crate) const RESTART: &str = "sync; echo b > /proc/sysrq-trigger";
+/// The same into the bootloader, where the plan says that word. `restart2` is sent off and the plain restart follows
+/// 25 s later (`bring-up`'s `WORD_WAIT_S`): the call that restarts with a word may hang.
+pub(crate) const RESTART_BOOTLOADER: &str =
+    "sync; restart2 --command bootloader & sleep 25; echo b > /proc/sysrq-trigger";
+/// What says the image from memory has the tool of `RESTART_BOOTLOADER`.
+pub(crate) const RESTART_WORD_TOOL: &str = "command -v restart2 > /dev/null";
+
+/// Where the restart of a failed check goes, by a word image-install holds the line for.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(rename = "InstallRestartWord")]
+pub enum RestartWord {
+    /// The device's bootloader, by `restart2 --command bootloader` on the image from memory.
+    Bootloader,
+}
+
+/// The one restart line of a plan of writes.
+pub(crate) fn restart_line(word: Option<RestartWord>) -> &'static str {
+    match word {
+        None => RESTART,
+        Some(RestartWord::Bootloader) => RESTART_BOOTLOADER,
+    }
+}
 /// The start of an image that is written after all the rest: what names it (a boot image's header, a filesystem's
 /// superblock and label, a partition table) is inside, its first block last of all.
 pub(crate) const HEAD: u64 = 1024 * 1024;
@@ -60,6 +83,12 @@ pub struct PartitionWrite {
     /// 16 MiB it has read. 60 where not said.
     #[serde(default = "read_stall_wait")]
     pub read_stall_wait: u32,
+    /// Where a restart before anything is written goes. `bootloader`: the image from memory restarts by
+    /// `restart2 --command bootloader`, looked for before anything is sent, the way back is confirmed by the
+    /// bootloader's answer, and a refused `fastboot boot` leaves the device where it is. Not said, the plain restart
+    /// into whatever the storage holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_word: Option<RestartWord>,
     /// A text the kernel log of the image from memory holds before anything is written, waited for as long as
     /// `[install.connection] wait` says: e.g. the line by which its watchdog petter says it guards the boot. A literal
     /// text, not a shell line. Not declared, nothing is waited for.
@@ -431,9 +460,10 @@ pub(crate) fn check_plan(i: &Install) -> Result<(), String> {
             lease.path
         ));
     }
-    if i.way_back.command.as_deref() != Some(RESTART) || i.way_back.root_command.is_some() {
+    let restart = restart_line(w.restart_word);
+    if i.way_back.command.as_deref() != Some(restart) || i.way_back.root_command.is_some() {
         return Err(format!(
-            "{AT}: the way back of a plan of writes is the restart {RESTART:?} and no other line"
+            "{AT}: the way back of a plan of writes is the restart {restart:?} and no other line"
         ));
     }
     Ok(())

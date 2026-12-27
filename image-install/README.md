@@ -234,6 +234,7 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
        wait = 300           # seconds the clearing, again what follows the send, and again a clearing anew, may take
        read_stall_wait = 60 # optional (60): seconds a long read-back may stand still; it has no total
        ready_log = "lpoco-lease-petter: GUARDED: "   # optional: in the kernel log before anything is written
+       restart_word = "bootloader"   # optional: a failed check restarts into the bootloader
        way_back_files = [   # each puts back one partition written
          { file = "/lab/way-back/boot.img", sha256 = "...", partlabel = "boot" },
          { file = "/lab/way-back/old.img", sha256 = "...", partlabel = "userdata" },
@@ -279,8 +280,20 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    `userdata`) is known only to the phone: asked out of order, the writer is booted, finds the earlier partition
    not holding its image before anything is cleared, and restarts.
 
+   **Where a failed check leaves the phone.** While nothing is written, the writer is restarted by
+   `sync; echo b > /proc/sysrq-trigger`, into whatever the storage holds, and a refused `fastboot boot` is followed
+   by `fastboot reboot`. Where that may not come back by itself - an empty `boot`, a system that hangs - a plan
+   says `restart_word = "bootloader"`: the line is
+   `sync; restart2 --command bootloader & sleep 25; echo b > /proc/sysrq-trigger` (`restart2`, the package
+   `lpoco-restart2`, in the writer; the plain restart follows where the call hangs), the way back is confirmed by
+   `fastboot getvar product` (`[install.from_android] fastboot` where declared) instead of `back_on`, and a refused
+   `fastboot boot` sends nothing: the phone is left in its bootloader, and the report and the dry run say so.
+   `restart2` can be looked for only once the writer runs: a writer without it is refused before anything is sent,
+   and that restart is then the plain one. Two cases still restart plain, into the storage: a writer whose shell
+   never answers, and one whose host is gone - its lease lapses and it restarts by itself.
+
    **A write runs no shell line of the lab's.** It takes no receiver, and its restart is image-install's own
-   (`sync; echo b > /proc/sysrq-trigger`, whatever `[install.way_back] command` says of a boot from RAM); the lease
+   (one of the two above, whatever `[install.way_back] command` says of a boot from RAM); the lease
    is a file under `/run` or `/tmp`. What a write can name is held by the types: the only input of a line that
    touches a partition is a node, made only by looking a declared partlabel up on the device; a declared partition
    comes only from a declaration or a plan, and a plan is held to its declaration where it is run. Beside the
@@ -298,7 +311,7 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    |---|---|
    | the plan is made or read | a partlabel not on `allow`, one nobody writes, a path, a slot's (`_a`, `_b`), written twice, or of a size under 1 MiB; no way back file, a written partition no file puts back and that does not say `nothing_puts_it_back`, or a root with no `ext4_label`; an archive (`root.tar.gz`); the writer's own image written anywhere; no lease, or one outside `/run` and `/tmp`; `port` one a shell listens on; `[[install.step]]` beside it |
    | before anything is booted | a plan whose declaration is not named, not there or reads differently, or that is not the plan its declaration makes now, compared whole (a plan of writes is never run unchecked, nor changed by hand - but for its image entries, which the declaration does not name: each is held to its sum, its size and what it must be); a way back file or the writer not the declared one; an image not the planned one, larger than its partition, 4 KiB or less, a `boot` that is no Android boot image, or a root not the labelled ext4; no `--partition` |
-   | before the first byte to storage | the writer not ready; a partlabel on no partition, on two, on one of another size, no block device, mounted, held, a swap or behind a loop; an earlier partition not holding its image; the lease not being written; less left before its `hard_limit` than every total of the write's lines (seven looks of 15 s, the receiver's and the send's `wait` of the connection, `send_wait`, `stall_wait`, three times `wait`: 1485 s with surya's values; the read-backs have none); a tool the write needs not there (each asked by name, and `dd` for its flags) or the node not flushed; the port taken, or the receiver not listening |
+   | before the first byte to storage | the writer not ready; with `restart_word`, no `restart2` on it; a partlabel on no partition, on two, on one of another size, no block device, mounted, held, a swap or behind a loop; an earlier partition not holding its image; the lease not being written; less left before its `hard_limit` than every total of the write's lines (seven looks of 15 s, the receiver's and the send's `wait` of the connection, `send_wait`, `stall_wait`, three times `wait`: 1485 s with surya's values; the read-backs have none); a tool the write needs not there (each asked by name, and `dd` for its flags) or the node not flushed; the port taken, or the receiver not listening |
    | each write | the bytes that arrived counted (a short write is named; a look that is slow to answer is asked again); `fsync` (the storage writes its own cache to the medium) and the kernel's copy dropped before every read-back; the sha256 of what follows the first MiB, then of the first MiB behind its first block, and only then is that block written; then the whole, and `blkid` where a label is declared |
 
    A failure of the stream's receiver or of a read-back says what the device's own tools wrote to standard error (an
