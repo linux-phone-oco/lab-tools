@@ -106,9 +106,10 @@ fn of_root_partuuid(
         })
         .and_then(|(group, _)| u32::from_str_radix(group, 16).ok())
         .ok_or_else(|| {
-            Refusal::cannot_tell(format!(
-                "root=PARTUUID={partuuid} is not the bootloader's form 0000NNNN-0000-0000-0000-000000000000"
-            ))
+            // the value is not quoted: a partition's own GUID can tell one phone from another
+            Refusal::cannot_tell(
+                "root=PARTUUID is not of the bootloader's form 0000NNNN-0000-0000-0000-000000000000",
+            )
         })?;
     let disk = root
         .and_then(|root| partitions.iter().find(|p| p.node == root.node))
