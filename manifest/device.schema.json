@@ -256,6 +256,17 @@
             }
           ]
         },
+        "target_slot": {
+          "description": "The slot the declared steps mean to write (`a` or `b`): a run refuses, before anything is written, where the\ndevice runs from it. Without it the slot written is the one the device does not run from. Never the kept slot\n(`[procedures.promote] kept_slot`).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallSlotName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "connection": {
           "description": "How the host reaches the booted image: a root shell with no login, its address and port.",
           "anyOf": [
@@ -365,6 +376,14 @@
       "enum": [
         "stay",
         "way-back"
+      ]
+    },
+    "InstallSlotName": {
+      "description": "One of a device's two slots.",
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
       ]
     },
     "InstallConnection": {

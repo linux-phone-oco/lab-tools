@@ -8,6 +8,7 @@
 
 mod common;
 
+use common::plan_schema_line;
 use common::write::{boot_image, root_image, Lab, MIB, SURYA};
 use image_install::install::{self, Device, Shell, WayBack};
 use std::process::{Command, Output};
@@ -41,6 +42,18 @@ fn root_plan(lab: &Lab) -> String {
 
 fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn the_write_plan_and_the_root_plan_name_their_schema_on_the_first_line() {
+    let lab = lab("root-schema-line");
+    for text in [lab.write_plan(), root_plan(&lab)] {
+        assert_eq!(
+            text.lines().next(),
+            Some(plan_schema_line().as_str()),
+            "{text}"
+        );
+    }
 }
 
 /// A device that records what it is told, and refuses the line or the check that holds `refuses`.

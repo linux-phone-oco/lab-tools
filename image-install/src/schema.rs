@@ -38,6 +38,14 @@ impl Kind {
     }
 }
 
+/// The first line of every plan image-install writes: the schema of what reads it, at this release's tag
+/// (ideal-agent's practice schema-from-the-types).
+pub const PLAN_HEADER: &str = concat!(
+    "#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/image-install-v",
+    env!("CARGO_PKG_VERSION"),
+    "/image-install/schema/install.schema.json\n"
+);
+
 /// The JSON Schema (draft-07) of a kind, as pretty JSON with a closing newline.
 pub fn of(kind: Kind) -> String {
     let generator = schemars::generate::SchemaSettings::draft07().into_generator();

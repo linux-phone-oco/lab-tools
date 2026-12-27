@@ -4,7 +4,7 @@
 //! declaration reads differently now: a stale way back or partition name is not run without a word.
 
 use crate::install::Install;
-use crate::{install_tables, partition_write};
+use crate::{install_tables, partition_write, slot};
 use image_set::digest::Sha256Word;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,9 +18,10 @@ use std::path::Path;
 pub struct Declaration {
     /// The declaration's file on the host, absolute, as `plan` was given it (a link is kept, and followed at the run).
     pub path: String,
-    /// The sha256 of the values image-install reads of it - `[device]`, `[boot] back_wait` and `[install]` - as JSON
-    /// with each table's keys in order: a comment, the order of keys and what others read of the file change nothing.
-    /// Not the sha256 of the file.
+    /// The sha256 of the values image-install reads of it - `[device]`, `[boot] back_wait`, `[install]` and
+    /// `[procedures.promote] kept_slot` - as JSON with each table's keys in order: a comment, the order of keys and
+    /// what others read of the file change nothing. Not the sha256 of the file.
+
     #[schemars(with = "String", regex(pattern = "^[0-9a-f]{64}$"))]
     pub values_sha256: Sha256Word,
 }
@@ -89,6 +90,7 @@ pub fn still_reads(plan_file: &str, plan: &Install) -> Result<String, String> {
         partition_write::is_as_declared(plan, &text)
             .map_err(|e| refused(format!("{path}: {e}")))?;
     }
+    slot::is_as_declared(plan, &text).map_err(|e| refused(format!("{path}: {e}")))?;
     Ok(format!(
         "declaration: {path} reads as when the plan was made"
     ))

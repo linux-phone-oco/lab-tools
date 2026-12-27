@@ -83,6 +83,9 @@ pub enum At {
 pub struct Faults {
     /// the flash ends well and the partition holds other bytes
     pub flash_writes_other_bytes: bool,
+    /// this file is made again (other bytes) when the bootloader is asked a second time for the size of boot_a:
+    /// after the host's run held it to the plan's sum and before the flash opens it
+    pub rebuilt_when_sized_again: Option<std::path::PathBuf>,
     /// Android says another slot than the bootloader
     pub android_names_the_other_slot: bool,
     /// Android's answer for its slot holds a byte that is no text
@@ -282,6 +285,11 @@ impl Stand {
                 if variable.starts_with("partition-size:") =>
             {
                 let name = &variable["partition-size:".len()..];
+                if let Some(file) = &self.faults.rebuilt_when_sized_again {
+                    if name == "boot_a" && self.count(variable) == 2 {
+                        std::fs::write(file, b"packed again").map_err(|e| e.to_string())?;
+                    }
+                }
                 match self.sizes.get(name) {
                     Some(size) => ok(&SIZE_OF_SYSTEM_A
                         .replace("system_a", name)

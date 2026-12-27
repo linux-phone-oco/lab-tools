@@ -5,8 +5,11 @@
 //! they: the command a plan is run with (`osfact install now` is `image-install run now`) and the program a refusal
 //! names. And since a plan names its declaration (item image-install-plan-names-its-declaration): a made plan has
 //! the one table `[install.declaration]` more, and a dry run of a captured plan, which has none, says in one line
-//! that it is not checked.
+//! that it is not checked. And a made plan has one line more, first: the schema it is read by.
 
+mod common;
+
+use common::plan_schema_line;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -30,8 +33,12 @@ fn walleye() -> String {
     read(&fixtures().join("walleye-present/device.toml"))
 }
 
-/// A made plan without the table that names its declaration, which is there and names the folder's device.toml.
+/// A made plan without its schema's line and without the table that names its declaration, both of which are there;
+/// the table names the folder's device.toml.
 fn without_declaration(made: &str, folder: &Path) -> String {
+    let made = made
+        .strip_prefix(&format!("{}\n", plan_schema_line()))
+        .expect("a made plan names its schema first");
     let (head, rest) = made
         .split_once("[install.declaration]\n")
         .expect("a made plan names its declaration");
@@ -219,7 +226,7 @@ fn a_device_that_says_no_install_gets_no_plan_and_one_that_half_says_it_is_refus
 }
 
 /// What a slot write's line says of the size asked before it.
-const NO_SMALLER: &str = "says a size no smaller than the image's (else nothing is written)";
+const NO_SMALLER: &str = "says a size no smaller than the image's (else this step writes nothing)";
 
 /// What a dry run answered, in the shape it was captured in.
 fn dry_run(plan: &Path) -> String {
@@ -262,6 +269,11 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
                 &format!(
                     "blockdev --setro \"$node\" || {{ echo \"PARTNAME={partition}: $node could not be set read-only: nothing is mounted\"; exit 1; }}; mount -t ext4 -o ro,noload \"$node\""
                 ),
+            )
+            // every image of a slot plan held to its partition before the first write
+            .replace(
+                "nothing is written before the two agree\n",
+                "nothing is written before the two agree\nbefore the first write every image is held to its partition's size, as the device says it where the step writes: one that does not fit writes nothing\n",
             )
             // and each slot write's partition asked its size before anything is sent to it
             .replace(

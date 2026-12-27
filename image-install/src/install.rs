@@ -20,7 +20,7 @@ use crate::declaration::Declaration;
 use crate::lease::{HandedOver, Keeper, Lease};
 use crate::partition_run::{self, Reached, Real};
 use crate::partition_write::{self, PartitionWrite};
-use crate::slot::{self, Android, SlotStep};
+use crate::slot::{self, Android, Slot, SlotStep};
 use crate::slot_start::{self, PartitionRoot, ToBootloader};
 use image_set::digest;
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,15 @@ pub struct Install {
     pub device: String,
     /// The environment variable that holds the device's serial; every fastboot call names it.
     pub serial_env: String,
+    /// The slot a plan of slot steps means to write, as the declaration's `[install] target_slot` names it: the run
+    /// refuses, before anything is written, where the device runs from it. Without it the slot written is the one the
+    /// device does not run from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_slot: Option<Slot>,
+    /// The slot never written, as the declaration's `[procedures.promote] kept_slot` says it: a run that would write
+    /// it refuses before anything is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_slot: Option<Slot>,
     /// The declaration the plan was made from: `run` refuses the plan while that file reads differently. A plan that
     /// names none (made by hand, or before a plan named one) is run unchecked, and the run says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1323,9 +1332,12 @@ fn run_slot_steps(
         .and_then(|()| image_proves_its_slot(i, device, &stand, say))
         .and_then(|()| enter_partition_root(i, device, &stand, &handed_over, say));
     if let Err(why) = done {
+        // said before the way back, which undoes the activation
+        let written = stand.said_written(i);
         let (Ok(back) | Err(back)) = slot_way_back(i, device, &mut stand, &handed_over, lease);
-        return Err(format!("{why}; {back}"));
+        return Err(format!("{why}; {written}; {back}"));
     }
+
     match i.after {
         After::Stay => {
             if let Some(said) = lease.end() {
@@ -1360,6 +1372,11 @@ fn slot_steps(
     run.read_the_slot().map_err(|why| {
         format!("before slot step 1 (read the slot the device runs from) failed: {why}")
     })?;
+    say("hold every image to its partition");
+    run.every_image_fits().map_err(|why| {
+        format!("before slot step 1 (hold every image to its partition) failed: {why}")
+    })?;
+
     for (n, s) in i.slot_step.iter().enumerate() {
         let at = format!("slot step {} ({})", n + 1, s.name());
         say(&at);

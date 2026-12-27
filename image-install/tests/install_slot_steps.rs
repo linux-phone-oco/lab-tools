@@ -286,7 +286,8 @@ fn a_phone_found_on_another_slot_than_the_one_read_is_not_written() {
     let mut phone = Stand::new(At::Android, faults);
     let why = run(&work, &mut phone).expect_err("the run went on");
     assert!(
-        why.contains("slot step 1") && why.contains("was on b at the start: nothing is written"),
+        why.contains("slot step 1")
+            && why.contains("was on b at the start: this step writes nothing"),
         "{why}"
     );
     assert!(!phone.said().contains("push") && !phone.said().contains("flash"));
@@ -348,6 +349,35 @@ fn a_flash_that_reads_back_as_other_bytes_stops_before_the_activation() {
     assert!(!phone.said().contains("set_active"), "{}", phone.said());
     assert!(why.contains("the device is back"), "{why}");
     assert_eq!((phone.active, phone.at), ('b', At::Android));
+    // the error says what the run wrote: the earlier partition is new, and the one sent is not known
+    for word in [
+        "written by this run: system_a new, boot_a not known",
+        "nothing activated",
+    ] {
+        assert!(why.contains(word), "no `{word}` in: {why}");
+    }
+}
+
+/// The image is held to the plan's sum again right before the bootloader opens it, and the refusal of this later step
+/// says what the earlier one wrote.
+#[test]
+fn a_boot_image_made_again_before_its_flash_is_not_flashed() {
+    let work = Work::new("rebuilt");
+    let faults = Faults {
+        rebuilt_when_sized_again: Some(work.file("boot.img").into()),
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    let why = run(&work, &mut phone).expect_err("another image than the plan's was flashed");
+    for word in [
+        "slot step 2",
+        "is not the plan's image",
+        "written by this run: system_a new, boot_a as before; nothing activated",
+    ] {
+        assert!(why.contains(word), "no `{word}` in: {why}");
+    }
+    assert!(!phone.said().contains("flash"), "{}", phone.said());
+    assert_eq!(phone.partitions["boot_a"], b"stock boot_a");
 }
 
 #[test]
@@ -363,6 +393,10 @@ fn an_activation_that_does_not_take_fails_and_one_that_lost_its_answer_is_set_ba
     let why = run(&work, &mut phone).expect_err("the run went on");
     assert!(
         why.contains("slot step 3") && why.contains("the bootloader's current slot is b"),
+        "{why}"
+    );
+    assert!(
+        why.contains("written by this run: system_a new, boot_a new; set_active a was sent"),
         "{why}"
     );
     assert_eq!((phone.active, phone.at), ('b', At::Android));
@@ -414,7 +448,8 @@ fn an_image_one_block_larger_than_its_partition_is_refused_before_anything_is_se
     );
     assert_eq!(phone.partitions["system_a"], b"stock system_a");
 
-    // by fastboot: nothing is flashed, and no slot is activated over what was not written
+    // by fastboot: nothing is flashed, no slot is activated over what was not written, and the earlier step's
+    // image is not written either: every size is asked before the first write
     let mut phone = Stand::new(At::Android, Faults::default());
     let (image, room) = (work.boot.len() as u64, work.boot.len() as u64 - 4096);
     phone.sizes.insert("boot_a".into(), room);
@@ -428,12 +463,25 @@ fn an_image_one_block_larger_than_its_partition_is_refused_before_anything_is_se
     ] {
         assert!(why.contains(word), "no `{word}` in: {why}");
     }
-    assert!(
-        !phone.said().contains("flash") && !phone.said().contains("set_active"),
-        "{}",
-        phone.said()
-    );
+    for sent in ["push", "flash", "set_active"] {
+        assert!(!phone.said().contains(sent), "{}", phone.said());
+    }
+    assert_eq!(phone.partitions["system_a"], b"stock system_a");
     assert_eq!(phone.partitions["boot_a"], b"stock boot_a");
+}
+
+/// The same where the later step is written from Android too: its partition is asked before the first write.
+#[test]
+fn a_later_android_dd_image_that_does_not_fit_leaves_the_earlier_partition_unwritten() {
+    let work = Work::new("later-too-large");
+    let boot_step = "to = \"boot_{other}\"\nvia = \"fastboot\"\n";
+    let text = declaration();
+    assert!(text.contains(boot_step));
+    let text = text.replace(boot_step, "to = \"boot_{other}\"\nvia = \"android-dd\"\n");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let room = work.boot.len() as u64 - 4096;
+    phone.sizes.insert("boot_a".into(), room);
+    refused_before_anything(&work, &text, &mut phone, &["slot step 2", "boot_a"]);
 }
 
 #[test]
@@ -481,4 +529,179 @@ fn a_declaration_with_steps_and_no_android_table_packs_no_steps_plan() {
         StepsPlan::NotMade(why) => assert!(why.contains("[install.android]"), "{why}"),
         StepsPlan::Plan(_) => panic!("a plan was made without [install.android]"),
     }
+}
+
+// The slot a plan means to write, and the slot that is never written: `[install] target_slot` and the
+// `[procedures.promote] kept_slot` a lab declares for lpoco-promote (its one declaration of the kept slot).
+
+/// Walleye's declaration with a named target slot, a kept slot, both or neither.
+fn declaring(target: Option<&str>, kept: Option<&str>) -> String {
+    let mut text = declaration();
+    if let Some(slot) = target {
+        let after = "after = \"way-back\"\n";
+        assert!(text.contains(after));
+        text = text.replace(after, &format!("{after}target_slot = \"{slot}\"\n"));
+    }
+    if let Some(slot) = kept {
+        text.push_str(&format!("\n[procedures.promote]\nkept_slot = \"{slot}\"\n"));
+    }
+    text
+}
+
+fn plan_of(work: &Work, declaration: &str) -> Result<install::Plan, String> {
+    match steps_plan_text(declaration, &work.packed())? {
+        StepsPlan::Plan(text) => install::read(&text),
+        StepsPlan::NotMade(why) => Err(why),
+    }
+}
+
+/// A run that must be refused before anything is pushed, flashed or activated, naming each of `words`.
+fn refused_before_anything(work: &Work, declaration: &str, phone: &mut Stand, words: &[&str]) {
+    let plan = plan_of(work, declaration).expect("the plan is made");
+    let why = install::run(&plan, phone, &mut |_| {}).expect_err("the run went on");
+    for word in words {
+        assert!(why.contains(word), "no `{word}` in: {why}");
+    }
+    assert!(why.contains("written by this run:"), "{why}");
+    assert!(!why.contains(" new"), "{why}");
+    for sent in ["push", "flash", "set_active", " of=/dev/block"] {
+        assert!(!phone.said().contains(sent), "{}", phone.said());
+    }
+    for partition in ["system_a", "system_b", "boot_a", "boot_b"] {
+        assert_eq!(
+            phone.partitions[partition],
+            format!("stock {partition}").into_bytes(),
+            "{partition}"
+        );
+    }
+}
+
+#[test]
+fn a_plan_whose_target_is_the_slot_the_phone_runs_from_writes_nothing() {
+    let work = Work::new("target-current");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    phone.active = 'a';
+    refused_before_anything(
+        &work,
+        &declaring(Some("a"), None),
+        &mut phone,
+        &[
+            "target is slot a",
+            "runs from slot a",
+            "kept slot is not declared",
+        ],
+    );
+    assert_eq!((phone.active, phone.at), ('a', At::Android));
+}
+
+#[test]
+fn a_write_that_would_land_on_the_kept_slot_writes_nothing() {
+    // no target named: the bare rerun of a plan that wrote a, once a is current, would overwrite b
+    let work = Work::new("kept");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    phone.active = 'a';
+    refused_before_anything(
+        &work,
+        &declaring(None, Some("b")),
+        &mut phone,
+        &["target is not named", "runs from slot a", "kept slot is b"],
+    );
+}
+
+#[test]
+fn a_target_or_kept_slot_is_never_written_where_the_current_slot_is_not_read() {
+    let work = Work::new("target-unread");
+    let faults = Faults {
+        android_says_no_text: true,
+        ..Faults::default()
+    };
+    let mut phone = Stand::new(At::Android, faults);
+    refused_before_anything(
+        &work,
+        &declaring(Some("a"), Some("b")),
+        &mut phone,
+        &["no text"],
+    );
+}
+
+#[test]
+fn a_target_beside_the_kept_slot_writes_the_named_slot() {
+    let work = Work::new("target-written");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let plan = plan_of(&work, &declaring(Some("a"), Some("b"))).expect("the plan is made");
+    install::run(&plan, &mut phone, &mut |_| {})
+        .unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!(phone.partitions["system_a"], work.rootfs);
+    assert_eq!(phone.partitions["boot_a"], work.boot);
+    assert_eq!(phone.partitions["system_b"], b"stock system_b");
+}
+
+#[test]
+fn a_plan_whose_target_is_the_kept_slot_is_not_made_and_not_read() {
+    let work = Work::new("target-kept");
+    let why = plan_of(&work, &declaring(Some("b"), Some("b")))
+        .err()
+        .expect("a plan that targets the kept slot was made");
+    assert!(why.contains("the kept slot"), "{why}");
+    // nor one a hand changed
+    let StepsPlan::Plan(text) =
+        steps_plan_text(&declaring(Some("a"), Some("b")), &work.packed()).expect("it is made")
+    else {
+        panic!("no plan")
+    };
+    assert!(
+        text.contains("target_slot = \"a\"") && text.contains("kept_slot = \"b\""),
+        "{text}"
+    );
+    let changed = text.replace("target_slot = \"a\"", "target_slot = \"b\"");
+    let why = install::read(&changed)
+        .err()
+        .expect("a plan that targets the kept slot was read");
+    assert!(why.contains("the kept slot"), "{why}");
+}
+
+/// The sum is of the declaration, not of the plan, which a hand can change: a plan of slot steps whose slot rules are
+/// not the declaration's is refused. The plan of the second install carries them too.
+#[test]
+fn a_plan_whose_slot_rules_were_edited_is_refused() {
+    let work = Work::new("rules-edited");
+    let declared = declaring(Some("a"), Some("b"));
+    let file = work.dir.join("device.toml");
+    std::fs::write(&file, &declared).unwrap();
+    image_install::plan::write_steps_plans(&work.dir, &file, &declared, &work.packed(), None)
+        .expect("the plan is written");
+    let text = std::fs::read_to_string(work.dir.join("install-steps.toml")).unwrap();
+    image_install::plan::check_plan("install-steps.toml", &text).expect("it reads as made");
+    for line in ["target_slot = \"a\"\n", "kept_slot = \"b\"\n"] {
+        assert!(text.contains(line), "{text}");
+        let why = image_install::plan::check_plan("install-steps.toml", &text.replace(line, ""))
+            .expect_err("a plan without a slot rule passed");
+        assert!(
+            why.contains("target_slot") && why.contains("kept_slot"),
+            "{why}"
+        );
+    }
+}
+
+/// The kept slot is the declaration's: a plan made before it was changed is made again.
+#[test]
+fn a_plan_is_refused_once_the_declaration_keeps_another_slot() {
+    let work = Work::new("kept-changed");
+    let file = work.dir.join("device.toml");
+    std::fs::write(&file, declaring(None, Some("b"))).unwrap();
+    image_install::plan::write_steps_plans(
+        &work.dir,
+        &file,
+        &declaring(None, Some("b")),
+        &work.packed(),
+        None,
+    )
+    .expect("the plan is written");
+    let plan_file = work.dir.join("install-steps.toml");
+    let text = std::fs::read_to_string(&plan_file).unwrap();
+    image_install::plan::check_plan("install-steps.toml", &text).expect("it reads as made");
+    std::fs::write(&file, declaring(None, Some("a"))).unwrap();
+    let why = image_install::plan::check_plan("install-steps.toml", &text)
+        .expect_err("a plan of another kept slot passed");
+    assert!(why.contains("reads differently"), "{why}");
 }

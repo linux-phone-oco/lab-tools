@@ -12,12 +12,13 @@ depends on no osfact and no lpoco crate (`tests/sides`, `tests/boundary.rs`); it
     image-install run now --plan DIR/install.toml [--dry-run]
     image-install schema --kind install
 
-Of the declaration it reads `[device]` (`codename`, `arch`, `serial_env`), `[boot] back_wait` and `[install]`; every
-other table is someone else's and is passed over. The set names the one device its files are for: a set for another
+Of the declaration it reads `[device]` (`codename`, `arch`, `serial_env`), `[boot] back_wait`, `[install]` and, of
+`[procedures.promote]`, its `kept_slot`; every other table is someone else's and is passed over. The set names the one device its files are for: a set for another
 device is refused. The image's name is the set's (`osfact pack --image NAME`), and `[install.lease.NAME]` is its lease.
 
 A plan names each file by its path and sha256. `run now` reads every one of them before it touches the device and
-refuses a plan that names other bytes, so make the plan again after every pack.
+refuses a plan that names other bytes, so make the plan again after every pack. A plan's first line is `#:schema`, the
+JSON Schema of what reads it at the release's tag (`schema/install.schema.json`), so an editor and a check read it.
 
 ## The declaration a plan was made from
 
@@ -28,8 +29,9 @@ it names the declaration:
     path = "/lab/device.toml"      # the file `plan --device` named, absolute
     values_sha256 = "..."          # of what image-install reads of it, not of the file's bytes
 
-The sum is of `[device]`, `[boot] back_wait` and `[install]` as JSON with each table's keys in order: a comment, the
-order of keys, another table and another key of `[boot]` change nothing. `run now`, before it touches the device, its
+The sum is of `[device]`, `[boot] back_wait`, `[install]` and `[procedures.promote] kept_slot` (where declared) as
+JSON with each table's keys in order: a comment, the order of keys, another table and another key of `[boot]` or
+`[procedures]` change nothing. `run now`, before it touches the device, its
 dry run and `check --plan` read the file again and say which of these holds:
 
 | the file | what happens |
@@ -103,11 +105,28 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    Before anything of an image is sent, the device says how large the partition is - `blockdev --getsize64` in
    Android for `android-dd`, `fastboot getvar partition-size:NAME` in the bootloader for `fastboot` - and an image
    larger than that is refused with both sizes and the partition named, nothing written to it; one as large as the
-   partition is written, and a size the device does not say refuses too; an Android sparse image is refused, as it
-   writes more than its file holds. Each step asks for its own partition as it comes: a later image that does not fit
-   is refused after the earlier ones are written (to the slot not in use, nothing activated).
+   partition is written, and a size the device does not say refuses too; an Android sparse image is refused:
+   `fastboot flash` would write what it expands to, which its file's size does not measure, and `dd` the sparse file's
+   own bytes, which are not the image. Every step's image is held to its partition before the first write - a
+   `fastboot` step's size asked while the bootloader is read for the slot, an `android-dd` step's once the device is in
+   Android - so a later image that does not fit writes nothing at all; each step asks again as it comes, and a
+   `fastboot` step holds its file to the plan's sha256 again right before the flash, which opens it anew.
+   A step that fails says what the run wrote before it, partition by partition (`new`, `as before`, or `not known`
+   where a write was sent and not read back as the image) and whether a `set_active` was sent.
    (`[install.partition_write]` holds the same by the declared size: the image is no larger than it, and the
    device's partition is exactly it.)
+   **Which slot may be written** is refused by the run, before anything is pushed or written:
+   - `[install] target_slot = "a"` (or `"b"`), where the declaration names it, is in the plan: the run is refused where
+     the device runs from that slot, so a plan made to write `a` from `b` does not write `b` when `a` runs.
+   - `[procedures.promote] kept_slot` (the declaration's, the same one lpoco-promote reads; the plan carries it as
+     `[install] kept_slot`) is never written: a run whose `{other}` is that slot is refused, and a `target_slot` equal
+     to it makes no plan and reads no plan.
+   - A current slot that cannot be read, or that the bootloader and Android name differently, refuses too.
+   The refusal names the plan's target, the slot the device runs from and the kept slot. Changing `kept_slot` in the
+   declaration makes the plan's sum differ, so the plan is made again - as is one an earlier release made from a
+   declaration with a kept slot. Where the declaration is read again, a plan of slot steps whose `target_slot` or
+   `kept_slot` is not the declaration's is refused; where it is not read (gone, or a plan that names none), the run
+   holds only what the plan itself says.
    `tests/slot_write_vm.rs` runs walleye's declared steps on a virtual machine's disk laid out as walleye's (GPT,
    partition labels, `boot_*` 32 MiB, `system_*` 2684354560 bytes): a wrong name and an image one block larger than
    `boot_a` write nothing to it, one as large is written and read back by either way, and the slot run from is byte

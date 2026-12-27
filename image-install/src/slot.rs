@@ -12,6 +12,7 @@
 //! it back from Android; an activation is the bootloader's `set_active`.
 
 use crate::install::{basename, image, Device, FromAndroid, Image, Install};
+use crate::install_tables;
 use serde::{Deserialize, Serialize};
 
 /// The block size of a write and of its read-back: an image is a whole number of these.
@@ -90,7 +91,9 @@ impl Place {
 }
 
 /// One of a device's two slots.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(rename = "InstallSlotName")]
 pub enum Slot {
     A,
     B,
@@ -376,11 +379,19 @@ pub fn check(i: &Install) -> Result<(), String> {
                 "[install.way_back.to_bootloader]",
                 i.way_back.to_bootloader.is_some(),
             ),
+            ("[install] target_slot", i.target_slot.is_some()),
+            ("[install] kept_slot", i.kept_slot.is_some()),
         ];
         return match declared.iter().find(|(_, is)| *is) {
             Some((key, _)) => Err(format!("{key} belongs to a plan with slot steps")),
             None => Ok(()),
         };
+    }
+    if let Some(slot) = i.target_slot.filter(|t| i.kept_slot == Some(*t)) {
+        return Err(format!(
+            "[install] target_slot = \"{0}\" is the kept slot ([install] kept_slot = \"{0}\"): the kept slot is never written",
+            slot.letter()
+        ));
     }
     let android = i
         .android
@@ -570,11 +581,23 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
     };
     let serial = format!("${}", i.serial_env);
     let say = |argv: Vec<String>| argv.join(" ").replace("{serial}", &serial);
-    let mut out = vec![format!(
-        "read the slot the device runs from: `{}` in the bootloader and `{}` in Android must name the same slot; {OTHER} is the other one, and nothing is written before the two agree",
-        say(argv::bootloader_slot()),
-        say(argv::android_slot()),
-    )];
+    let target = i.target_slot.map_or(String::new(), |t| {
+        format!(
+            "; the plan's target is slot {}: refused where the device runs from it",
+            t.letter()
+        )
+    });
+    let kept = i.kept_slot.map_or(String::new(), |k| {
+        format!("; slot {} is kept: refused where {OTHER} is it", k.letter())
+    });
+    let mut out = vec![
+        format!(
+            "read the slot the device runs from: `{}` in the bootloader and `{}` in Android must name the same slot; {OTHER} is the other one, and nothing is written before the two agree{target}{kept}",
+            say(argv::bootloader_slot()),
+            say(argv::android_slot()),
+        ),
+        "before the first write every image is held to its partition's size, as the device says it where the step writes: one that does not fit writes nothing".into(),
+    ];
     for s in &i.slot_step {
         match s {
             SlotStep::Write {
@@ -588,7 +611,7 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                     Way::AndroidDd => {
                         let staged = format!("{}/{}", android.stage, basename(&m.file));
                         out.push(format!(
-                            "write {name} to {} (android-dd): in Android as root, once `{}` says a size no smaller than the image's (else nothing is written), `{}`, then one dd of the staged copy to {node}",
+                            "write {name} to {} (android-dd): in Android as root, once `{}` says a size no smaller than the image's (else this step writes nothing), `{}`, then one dd of the staged copy to {node}",
                             to.said(),
                             say(argv::android_size(&node)),
                             say(argv::stage(&m.file, &staged)),
@@ -600,7 +623,7 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                     }
                     Way::Fastboot => {
                         out.push(format!(
-                            "write {name} to {} (fastboot): in the bootloader, once `{}` says a size no smaller than the image's (else nothing is written), `{}`",
+                            "write {name} to {} (fastboot): in the bootloader, once `{}` says a size no smaller than the image's (else this step writes nothing), `{}`",
                             to.said(),
                             say(argv::bootloader_size(&to.said())),
                             say(argv::flash(&to.said(), &m.file)),
@@ -693,6 +716,8 @@ pub struct Stand {
     /// Once the start from the slot written was sent (whether or not its image answered): the way back first
     /// brings the device to its bootloader.
     started: bool,
+    /// Each partition a write was sent to, and whether it was read back as the image.
+    sent: Vec<(String, bool)>,
 }
 
 impl Stand {
@@ -702,6 +727,7 @@ impl Stand {
             ran_from: None,
             set_back_to: None,
             started: false,
+            sent: Vec::new(),
         }
     }
 
@@ -724,6 +750,38 @@ impl Stand {
     pub fn written(&self) -> Option<Slot> {
         self.ran_from.map(Slot::other)
     }
+
+    /// What the run wrote of the plan's writes, said with the error of a step: a later one that was refused leaves
+    /// the earlier ones written, and whoever reads it must know which partition holds what. Asked before the way
+    /// back, which undoes the activation.
+    pub fn said_written(&self, i: &Install) -> String {
+        let Some(slot) = self.written() else {
+            return "written by this run: nothing".into();
+        };
+        let places: Vec<String> = i
+            .slot_step
+            .iter()
+            .filter_map(|s| {
+                let SlotStep::Write { to, .. } = s else {
+                    return None;
+                };
+                let partition = to.on(slot);
+                let holds = match self.sent.iter().find(|(name, _)| *name == partition) {
+                    None => "as before",
+                    Some((_, true)) => "new",
+                    Some((_, false)) => {
+                        "not known (its write was sent and not read back as the image)"
+                    }
+                };
+                Some(format!("{partition} {holds}"))
+            })
+            .collect();
+        let activation = match self.set_back_to {
+            Some(ran_from) => format!("set_active {} was sent", ran_from.other().letter()),
+            None => "nothing activated".into(),
+        };
+        format!("written by this run: {}; {activation}", places.join(", "))
+    }
 }
 
 impl Default for Stand {
@@ -739,6 +797,8 @@ pub struct Run<'a> {
     from_android: &'a FromAndroid,
     device: &'a mut dyn Device,
     stand: &'a mut Stand,
+    /// Whether the images flashed in the bootloader fit, asked while the device was there for its slot.
+    flashed_fit: Result<(), String>,
 }
 
 impl<'a> Run<'a> {
@@ -749,6 +809,7 @@ impl<'a> Run<'a> {
             install,
             device,
             stand,
+            flashed_fit: Ok(()),
         }
     }
 
@@ -820,9 +881,14 @@ impl<'a> Run<'a> {
         Slot::of_android(&self.ask(&argv::android_slot(), ASK_S)?)
     }
 
-    /// The slot the device runs from, read by its bootloader and by Android: the two must agree.
+    /// The slot the device runs from, read by its bootloader and by Android: the two must agree, and the plan's
+    /// target and the kept slot must allow the other one to be written.
     pub fn read_the_slot(&mut self) -> Result<Slot, String> {
-        let (bootloader, android) = (self.bootloader_slot()?, self.android_slot()?);
+        let bootloader = self.bootloader_slot()?;
+        // asked now, while the device is in its bootloader, so that it makes no trip there of its own for it;
+        // judged by `every_image_fits`, once the slot is agreed
+        self.flashed_fit = self.images_fit(Way::Fastboot, bootloader.other());
+        let android = self.android_slot()?;
         if bootloader != android {
             return Err(format!(
                 "the bootloader says the device is on slot {} and Android says {}: nothing is written while they disagree",
@@ -830,8 +896,48 @@ impl<'a> Run<'a> {
                 android.letter()
             ));
         }
+        may_write(self.install.target_slot, bootloader, self.install.kept_slot)?;
         self.stand.ran_from = Some(bootloader);
         Ok(bootloader)
+    }
+
+    /// Asked before the first write: the image of every write is the plan's and fits its partition, so that one
+    /// that does not leaves the places of the earlier steps unwritten too. Each step asks again where it runs.
+    pub fn every_image_fits(&mut self) -> Result<(), String> {
+        std::mem::replace(&mut self.flashed_fit, Ok(()))?;
+        let written = self
+            .stand
+            .written()
+            .ok_or("the slot the device runs from was not read: nothing is written")?;
+        self.images_fit(Way::AndroidDd, written)
+    }
+
+    /// The writes by `via`, each image held to its partition of `slot`; the device is where `via` writes.
+    fn images_fit(&mut self, via: Way, slot: Slot) -> Result<(), String> {
+        let install = self.install;
+        for (n, s) in install.slot_step.iter().enumerate() {
+            let SlotStep::Write {
+                image: name,
+                to,
+                via: by,
+            } = s
+            else {
+                continue;
+            };
+            if *by != via {
+                continue;
+            }
+            let m = image(install, name);
+            let partition = to.on(slot);
+            let node = format!("{}/{partition}", self.android.by_name);
+            whole_blocks(m, via)
+                .and_then(|blocks| {
+                    let room = self.room(via, &partition, &node)?;
+                    fits(&m.file, blocks * BLOCK, &partition, room)
+                })
+                .map_err(|why| format!("slot step {} ({}): {why}", n + 1, s.name()))?;
+        }
+        Ok(())
     }
 
     /// What the bootloader says of `slot`'s tries, asked once its activation was read back: said as it names
@@ -886,7 +992,8 @@ impl<'a> Run<'a> {
                 via,
             } => {
                 let m = image(self.install, name);
-                let blocks = whole_blocks(m)?;
+                let blocks = whole_blocks(m, *via)?;
+
                 let partition = to.on(ran_from.other());
                 let node = format!("{}/{partition}", self.android.by_name);
                 let write_wait = self.android.write_wait;
@@ -900,6 +1007,8 @@ impl<'a> Run<'a> {
                         let wrote = self
                             .ask(&argv::stage(&m.file, &staged), write_wait)
                             .and_then(|_| {
+                                // noted before it is sent: a write whose answer is lost may have written
+                                self.stand.sent.push((partition.clone(), false));
                                 self.ask(
                                     &argv::android_shell(&write_script(
                                         &node, &staged, &m.sha256, blocks,
@@ -907,6 +1016,7 @@ impl<'a> Run<'a> {
                                     write_wait,
                                 )
                             });
+
                         // the copy is taken off whether or not it was whole and the write held
                         let removed =
                             self.ask(&argv::android_shell(&format!("rm -f {staged}")), ASK_S);
@@ -917,6 +1027,9 @@ impl<'a> Run<'a> {
                         wrote
                     }
                     Way::Fastboot => {
+                        // fastboot opens the file itself: one packed again since it was read is not flashed
+                        whole_blocks(m, *via)?;
+                        self.stand.sent.push((partition.clone(), false));
                         self.ask(&argv::flash(&partition, &m.file), write_wait)?;
                         self.reach_android()?;
                         self.ask(
@@ -927,6 +1040,9 @@ impl<'a> Run<'a> {
                 };
                 let there = read_back.lines().last().unwrap_or("").trim();
                 if there == m.sha256 {
+                    if let Some((_, read)) = self.stand.sent.last_mut() {
+                        *read = true;
+                    }
                     Ok(None)
                 } else {
                     Err(format!(
@@ -990,7 +1106,7 @@ impl<'a> Run<'a> {
             Ok(())
         } else {
             Err(format!(
-                "the device is on slot {} and was on {} at the start: nothing is written",
+                "the device is on slot {} and was on {} at the start: this step writes nothing",
                 now.letter(),
                 ran_from.letter()
             ))
@@ -1035,8 +1151,51 @@ impl<'a> Run<'a> {
     }
 }
 
-/// The image's length in blocks: the file on this host is the plan's image (its sha256) and a whole number of blocks.
-fn whole_blocks(m: &Image) -> Result<u64, String> {
+/// Whether the plan may write the other slot of a device that runs from `from`: never where the plan's target is
+/// the slot it runs from, and never the kept slot - which a plan that names no target would write once the device
+/// runs from the slot it wrote before.
+fn may_write(target: Option<Slot>, from: Slot, kept: Option<Slot>) -> Result<(), String> {
+    let to = from.other();
+    let why = match (target == Some(from), kept == Some(to)) {
+        (true, _) => "the slot the device runs from is never written".into(),
+        (false, true) => format!("it would write slot {}, the kept slot", to.letter()),
+        (false, false) => return Ok(()),
+    };
+    let target = target.map_or("not named".into(), |t| format!("slot {}", t.letter()));
+    let kept = kept.map_or("not declared", Slot::letter);
+    Err(format!(
+        "the plan's target is {target}, the device runs from slot {}, the kept slot is {kept}: {why}, so nothing is written",
+        from.letter()
+    ))
+}
+
+/// Whether a plan of slot steps holds the slot rules its declaration declares now. The plan carries them to hold
+/// where no declaration is read; where one is, a plan changed by hand does not drop or move them.
+pub(crate) fn is_as_declared(plan: &Install, declaration: &str) -> Result<(), String> {
+    if plan.slot_step.is_empty() {
+        return Ok(());
+    }
+    let declared = install_tables::check(declaration)?;
+    let rules = (
+        declared.install.as_ref().and_then(|i| i.target_slot),
+        declared.kept_slot(),
+    );
+    if (plan.target_slot, plan.kept_slot) == rules {
+        return Ok(());
+    }
+    let said = |slot: Option<Slot>| slot.map_or("none", Slot::letter);
+    Err(format!(
+        "the plan's target_slot and kept_slot are {} and {}, the declaration's are {} and {}",
+        said(plan.target_slot),
+        said(plan.kept_slot),
+        said(rules.0),
+        said(rules.1)
+    ))
+}
+
+/// The image's length in blocks: the file on this host is the plan's image (its sha256), a whole number of blocks
+/// and no Android sparse image, which neither way writes as it is.
+fn whole_blocks(m: &Image, via: Way) -> Result<u64, String> {
     let file = std::path::Path::new(&m.file);
     let here = image_set::digest::sha256(file)?;
     if here != m.sha256 {
@@ -1050,7 +1209,7 @@ fn whole_blocks(m: &Image) -> Result<u64, String> {
         .len();
     if size == 0 || size % BLOCK != 0 {
         return Err(format!(
-            "{} is {size} bytes, not whole {BLOCK}-byte blocks: nothing is written",
+            "{} is {size} bytes, not whole {BLOCK}-byte blocks: it is not written",
             m.file
         ));
     }
@@ -1059,8 +1218,16 @@ fn whole_blocks(m: &Image) -> Result<u64, String> {
         .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut first))
         .map_err(|e| format!("{}: {e}", m.file))?;
     if first == SPARSE {
+        let would = match via {
+            Way::Fastboot => {
+                "`fastboot flash` writes what it expands to, which the file's size does not measure"
+            }
+            Way::AndroidDd => {
+                "`dd` would write the sparse file's own bytes, not the image it stands for"
+            }
+        };
         return Err(format!(
-            "{} is an Android sparse image: a partition would take its expanded bytes, not the file's, so nothing is written",
+            "{} is an Android sparse image: {would}, so it is not written",
             m.file
         ));
     }
@@ -1276,8 +1443,13 @@ mod tests {
             sha256: sha(&bytes),
             compression: None,
         };
-        let why = whole_blocks(&image).expect_err("a sparse image was taken");
-        assert!(why.contains("sparse") && why.contains("nothing is written"));
+        for (via, would) in [(Way::Fastboot, "expands to"), (Way::AndroidDd, "`dd`")] {
+            let why = whole_blocks(&image, via).expect_err("a sparse image was taken");
+            assert!(
+                why.contains("sparse") && why.contains(would) && why.contains("it is not written"),
+                "{why}"
+            );
+        }
     }
 
     #[test]

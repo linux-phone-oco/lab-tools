@@ -273,9 +273,13 @@ fn fill_stock(disk: &Disk) {
     }
 }
 
-/// A run of `text` from slot b, and what each partition holds after it.
-fn run(phone: &mut Phone, text: &str) -> (Result<(), String>, Vec<(&'static str, String)>) {
-    phone.active = 'b';
+/// A run of `text` on the phone as it stands on slot `on`, and what each partition holds after it.
+fn run(
+    phone: &mut Phone,
+    on: char,
+    text: &str,
+) -> (Result<(), String>, Vec<(&'static str, String)>) {
+    phone.active = on;
     phone.ops.clear();
     let plan = install::read(text).expect("the plan reads");
     let out = install::run(&plan, phone, &mut |_| {});
@@ -308,13 +312,13 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
     let larger = boot_image(3, BOOT as usize + 4096);
     let root_file = dir.file("rootfs.img", &rootfs);
     // the plan pack makes with this boot image, the boot step by `fastboot` as declared or by `android-dd`
-    let plan = |name: &str, bytes: &[u8], via: &str| {
+    let plan_of = |declared: &str, name: &str, bytes: &[u8], via: &str| {
         let images = Images {
             rootfs: (root_file.clone(), hex(&rootfs)),
             boot: (dir.file(name, bytes), hex(bytes)),
             root: ("/nowhere/root.tar.gz".into(), "1".repeat(64)),
         };
-        let text = match steps_plan_text(&declaration(), &images) {
+        let text = match steps_plan_text(declared, &images) {
             Ok(StepsPlan::Plan(text)) => text,
             other => panic!("pack made no plan of the declared steps: {other:?}"),
         };
@@ -325,6 +329,14 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
             &format!("to = \"boot_{{other}}\"\nvia = \"{via}\""),
         )
     };
+    let plan = |name: &str, bytes: &[u8], via: &str| plan_of(&declaration(), name, bytes, via);
+    // walleye's write into slot a: the target named and Android's slot b kept
+    let named = declaration().replace(
+        "after = \"way-back\"\n",
+        "after = \"way-back\"\ntarget_slot = \"a\"\n",
+    ) + "\n[procedures.promote]\nkept_slot = \"b\"\n";
+    // and one that names no target: only the kept slot holds it
+    let kept_only = declaration() + "\n[procedures.promote]\nkept_slot = \"b\"\n";
 
     let (shell, push) = (free_port(), free_port());
     let init = format!("{BOOTED}{NAMED}{NETWORK}{SHELL}");
@@ -344,11 +356,12 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
     fill_stock(&disk);
     assert_eq!(phone.sums(), stock);
 
-    // one block larger than boot_a: refused with both sizes, and not one byte of boot_a changes
+    // one block larger than boot_a: refused with both sizes, and not one byte of the disk changes - not even the
+    // root's partition, whose image comes first: every size is asked before the first write
     for via in ["fastboot", "android-dd"] {
         fill_stock(&disk);
-        let (out, after) = run(&mut phone, &plan("larger.img", &larger, via));
-        assert_eq!(changed(&stock, &after), ["system_a"], "{via}: {out:?}");
+        let (out, after) = run(&mut phone, 'b', &plan("larger.img", &larger, via));
+        assert_eq!(changed(&stock, &after), [""; 0], "{via}: {out:?}");
         let why = out.expect_err("an image larger than boot_a was written");
         for word in [
             "boot_a",
@@ -369,6 +382,7 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
         fill_stock(&disk);
         let (out, after) = run(
             &mut phone,
+            'b',
             &plan("boot.img", &boot, "fastboot").replace(from, to),
         );
         let why = out.expect_err("a wrong name was written");
@@ -376,16 +390,14 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
             why.contains(named) && why.contains("nothing is written"),
             "{why}"
         );
-        // the root is written before the boot image's step is reached
-        let root_written: &[&str] = if named == "bot_a" { &["system_a"] } else { &[] };
-        assert_eq!(changed(&stock, &after), root_written, "{why}");
+        assert_eq!(changed(&stock, &after), [""; 0], "{why}");
         assert!(!sent(&phone.ops, image), "{}", phone.ops.join("\n"));
     }
 
     // as large as boot_a: written and read back; slot b, which the phone runs from, byte for byte as it was
     for via in ["fastboot", "android-dd"] {
         fill_stock(&disk);
-        let (out, after) = run(&mut phone, &plan("boot.img", &boot, via));
+        let (out, after) = run(&mut phone, 'b', &plan("boot.img", &boot, via));
         out.unwrap_or_else(|why| panic!("by {via}: {why}\n{}", machine.console()));
         assert_eq!(changed(&stock, &after), ["boot_a", "system_a"], "{via}");
         assert!(disk.holds("boot_a", 0, boot.len()) == boot, "{via}: boot_a");
@@ -396,6 +408,36 @@ fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or
         assert_eq!(
             phone.active, 'b',
             "after = way-back sets the slot it ran from"
+        );
+    }
+
+    // the plan that wrote a, run again once a is the current slot: refused, and b - which the phone does not run
+    // from now, and holds its only way back - is byte for byte as it was, like every partition of the disk
+    for (declared, words) in [
+        (
+            &named,
+            ["target is slot a", "runs from slot a", "kept slot is b"],
+        ),
+        (
+            &kept_only,
+            ["target is not named", "runs from slot a", "kept slot is b"],
+        ),
+    ] {
+        fill_stock(&disk);
+        let text = plan_of(declared, "boot.img", &boot, "fastboot");
+        let (out, after) = run(&mut phone, 'b', &text);
+        out.unwrap_or_else(|why| panic!("the write into a: {why}\n{}", machine.console()));
+        assert_eq!(changed(&stock, &after), ["boot_a", "system_a"]);
+        let (out, again) = run(&mut phone, 'a', &text);
+        let why = out.expect_err("slot b was written from a");
+        for word in words {
+            assert!(why.contains(word), "no `{word}` in: {why}");
+        }
+        assert_eq!(changed(&after, &again), [""; 0], "{why}");
+        assert!(
+            !sent(&phone.ops, "push") && !sent(&phone.ops, "flash"),
+            "{}",
+            phone.ops.join("\n")
         );
     }
 }

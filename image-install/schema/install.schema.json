@@ -22,6 +22,28 @@
           "description": "The environment variable that holds the device's serial; every fastboot call names it.",
           "type": "string"
         },
+        "target_slot": {
+          "description": "The slot a plan of slot steps means to write, as the declaration's `[install] target_slot` names it: the run\nrefuses, before anything is written, where the device runs from it. Without it the slot written is the one the\ndevice does not run from.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallSlotName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kept_slot": {
+          "description": "The slot never written, as the declaration's `[procedures.promote] kept_slot` says it: a run that would write\nit refuses before anything is written.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InstallSlotName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "declaration": {
           "description": "The declaration the plan was made from: `run` refuses the plan while that file reads differently. A plan that\nnames none (made by hand, or before a plan named one) is run unchecked, and the run says so.",
           "anyOf": [
@@ -150,6 +172,14 @@
         "way_back"
       ]
     },
+    "InstallSlotName": {
+      "description": "One of a device's two slots.",
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ]
+    },
     "InstallDeclaration": {
       "description": "`[install.declaration]` of a plan: the declaration (device.toml) the plan was made from.",
       "type": "object",
@@ -159,7 +189,7 @@
           "type": "string"
         },
         "values_sha256": {
-          "description": "The sha256 of the values image-install reads of it - `[device]`, `[boot] back_wait` and `[install]` - as JSON\nwith each table's keys in order: a comment, the order of keys and what others read of the file change nothing.\nNot the sha256 of the file.",
+          "description": "The sha256 of the values image-install reads of it - `[device]`, `[boot] back_wait`, `[install]` and\n`[procedures.promote] kept_slot` - as JSON with each table's keys in order: a comment, the order of keys and\nwhat others read of the file change nothing. Not the sha256 of the file.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }

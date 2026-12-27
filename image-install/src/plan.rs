@@ -11,6 +11,7 @@ use crate::install::{
 use crate::install_tables::{self, DeclaredInstall, Identity, InstallTables, Root};
 use crate::lease::Lease;
 use crate::partition_write;
+use crate::schema;
 use crate::slot::{SlotStep, SlotStepText};
 use crate::slot_start::{PartitionRoot, ToBootloader};
 use image_set::{digest, ImageSet};
@@ -274,6 +275,8 @@ pub fn write_plan_text_for_image(
     let install = Install {
         device: decl.device.codename.clone(),
         serial_env: serial_env_of(&decl.device),
+        target_slot: None,
+        kept_slot: None,
         declaration: None,
         connection: Some(connection.without_started_slot()),
         root_connection: None,
@@ -299,8 +302,7 @@ pub fn write_plan_text_for_image(
             to_bootloader: None,
         },
     };
-    let text =
-        toml::to_string(&Plan { install }).map_err(|e| format!("install-write.toml: {e}"))?;
+    let text = text_of(&Plan { install }, WRITE_PLAN)?;
     install::read(&text)?; // what is written is what install now reads
     Ok(Some(text))
 }
@@ -326,9 +328,15 @@ pub fn write_steps_plans(
 fn naming(text: &str, declaration: &Declaration) -> Result<String, String> {
     let mut plan = install::read(text)?;
     plan.install.declaration = Some(declaration.clone());
-    let named = toml::to_string(&plan).map_err(|e| format!("the plan: {e}"))?;
+    let named = text_of(&plan, "the plan")?;
     install::read(&named)?; // what is written is what `run` reads
     Ok(named)
+}
+
+/// A plan's text as it is written: its schema on the first line, then its tables.
+fn text_of(plan: &Plan, file: &str) -> Result<String, String> {
+    let tables = toml::to_string(plan).map_err(|e| format!("{file}: {e}"))?;
+    Ok(format!("{}{tables}", schema::PLAN_HEADER))
 }
 
 /// install-steps.toml: the plan that writes the images to the device. Where none is made, why is said.
@@ -402,6 +410,8 @@ pub fn root_plan_text_for_image(
     let install = Install {
         device: decl.device.codename.clone(),
         serial_env: serial_env_of(&decl.device),
+        target_slot: None,
+        kept_slot: None,
         declaration: None,
         connection: Some(connection.without_started_slot()),
         root_connection: i.root_connection.clone(),
@@ -426,8 +436,7 @@ pub fn root_plan_text_for_image(
             to_bootloader: None,
         },
     };
-    let text =
-        toml::to_string(&Plan { install }).map_err(|e| format!("{PARTITION_ROOT_PLAN}: {e}"))?;
+    let text = text_of(&Plan { install }, PARTITION_ROOT_PLAN)?;
     install::read(&text)?; // what is written is what install now reads
     Ok(Some(text))
 }
@@ -487,6 +496,8 @@ pub fn plan_text_for_image(
         None => Install {
             device: decl.device.codename.clone(),
             serial_env,
+            target_slot: None,
+            kept_slot: None,
             declaration: None,
             connection: None,
             root_connection: None,
@@ -528,6 +539,8 @@ pub fn plan_text_for_image(
             Install {
                 device: decl.device.codename.clone(),
                 serial_env,
+                target_slot: None,
+                kept_slot: None,
                 declaration: None,
                 // a boot from RAM starts no slot: the line that asks a started image its slot is not its own
                 connection: Some(connection.without_started_slot()),
@@ -561,7 +574,7 @@ pub fn plan_text_for_image(
             }
         }
     };
-    let text = toml::to_string(&Plan { install }).map_err(|e| format!("install.toml: {e}"))?;
+    let text = text_of(&Plan { install }, "install.toml")?;
     install::read(&text)?; // what is written is what install now reads
     Ok(text)
 }
@@ -678,6 +691,8 @@ fn steps_plan_of(
     let install = Install {
         device: device.codename.clone(),
         serial_env: serial_env_of(device),
+        target_slot: i.target_slot,
+        kept_slot: decl.kept_slot(),
         declaration: None,
         connection: started.connection,
         root_connection: started.root_connection,
@@ -704,8 +719,7 @@ fn steps_plan_of(
             to_bootloader: started.to_bootloader,
         },
     };
-    let text =
-        toml::to_string(&Plan { install }).map_err(|e| format!("install-steps.toml: {e}"))?;
+    let text = text_of(&Plan { install }, STEPS_PLAN)?;
     install::read(&text)?; // what is written is what install now reads
     Ok(StepsPlan::Plan(text))
 }

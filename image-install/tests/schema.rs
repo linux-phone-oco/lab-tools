@@ -2,7 +2,44 @@
 //! checked byte-equal here; a fixture plan pins it in its `#:schema` header, so an editor completes the keys and marks
 //! a misspelled one.
 
+mod common;
+
+use common::phone::Work;
+use common::plan_schema_line;
+use image_install::plan::write_plan;
 use image_install::schema::Kind;
+
+/// Walleye's declaration as its lab has it, which makes all three of the plans of a boot and of the declared steps.
+const DECLARED: &str = include_str!("fixtures/walleye-present/device.toml");
+
+#[test]
+fn each_plan_it_writes_names_its_schema_on_the_first_line() {
+    let work = Work::new("schema-line");
+    let file = work.dir.join("device.toml");
+    std::fs::write(&file, DECLARED).unwrap();
+    write_plan(
+        &work.dir,
+        &file,
+        DECLARED,
+        &work.packed(),
+        Some("proven-4-lease"),
+        false,
+    )
+    .expect("the plans are written");
+    for name in [
+        "install.toml",
+        "install-steps.toml",
+        "install-steps-left-to-itself.toml",
+    ] {
+        let text =
+            std::fs::read_to_string(work.dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            text.lines().next(),
+            Some(plan_schema_line().as_str()),
+            "{name}"
+        );
+    }
+}
 
 fn committed(kind: Kind) -> String {
     let file = format!("{}/schema/{}", env!("CARGO_MANIFEST_DIR"), kind.file_name());

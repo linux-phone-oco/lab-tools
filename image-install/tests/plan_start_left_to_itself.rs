@@ -159,6 +159,20 @@ fn one_declaration_packs_the_hand_over_and_the_start_left_to_itself() {
 }
 
 #[test]
+fn the_start_left_to_itself_holds_the_same_slot_rules() {
+    let work = work("slot-rules");
+    let after = "after = \"way-back\"\n";
+    let declared = declaration(&work, BOTH)
+        .replace(after, &format!("{after}target_slot = \"a\"\n"))
+        + "\n[procedures.promote]\nkept_slot = \"b\"\n";
+    let left = made(left_to_itself_plan_text(&declared, &work.packed()));
+    assert!(
+        left.contains("target_slot = \"a\"") && left.contains("kept_slot = \"b\""),
+        "{left}"
+    );
+}
+
+#[test]
 fn a_pack_writes_the_two_plans_side_by_side() {
     let work = work("files");
     let out = work.dir.join("out");

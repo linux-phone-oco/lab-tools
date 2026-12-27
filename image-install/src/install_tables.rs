@@ -10,7 +10,7 @@ use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
 use crate::lease::Lease;
 use crate::partition_write::PartitionWrite;
 use crate::previous_form::PreviousForm;
-use crate::slot::Android;
+use crate::slot::{Android, Slot};
 use crate::slot_start::{PartitionRoot, ToBootloader};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -24,6 +24,10 @@ pub struct InstallTables {
     /// Where a run that succeeded leaves the device: `stay` (when not declared) or `way-back` (the way back is run after
     /// the good run too, and confirmed by its `back_on`).
     pub after: Option<After>,
+    /// The slot the declared steps mean to write (`a` or `b`): a run refuses, before anything is written, where the
+    /// device runs from it. Without it the slot written is the one the device does not run from. Never the kept slot
+    /// (`[procedures.promote] kept_slot`).
+    pub target_slot: Option<Slot>,
     /// How the host reaches the booted image: a root shell with no login, its address and port.
     pub connection: Option<Connection>,
     /// The root's own ssh once its init runs (an enter by switch-root ends the telnet shell).
@@ -289,13 +293,27 @@ pub struct Identity {
     pub serial_env: Option<String>,
 }
 
-/// What image-install reads of a declaration: who the device is, how long its way back waits and how an image
-/// reaches it. Every other table, and every other key of `[boot]`, is osfact's or the lab's and is not read here.
+/// What image-install reads of a declaration: who the device is, how long its way back waits, how an image
+/// reaches it and which slot is kept. Every other table, and every other key of `[boot]` and of
+/// `[procedures.promote]`, is osfact's or the lab's and is not read here.
 #[derive(Debug, Deserialize)]
 pub struct DeclaredInstall {
     pub device: Identity,
     boot: Option<BootWait>,
     pub install: Option<InstallTables>,
+    procedures: Option<Procedures>,
+}
+
+/// `[procedures]`, of which only the promote procedure's kept slot is read.
+#[derive(Debug, Deserialize)]
+struct Procedures {
+    promote: Option<Promote>,
+}
+
+/// `[procedures.promote]` is lpoco-promote's: its `kept_slot` is the one declaration of the slot never written.
+#[derive(Debug, Deserialize)]
+struct Promote {
+    kept_slot: Option<Slot>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -314,6 +332,11 @@ impl DeclaredInstall {
             .ok_or("[boot] says no back_wait (seconds the way back waits)")?)
     }
 
+    /// The slot the declaration keeps (`[procedures.promote] kept_slot`), which every plan of slot steps carries.
+    pub(crate) fn kept_slot(&self) -> Option<Slot> {
+        self.procedures.as_ref()?.promote.as_ref()?.kept_slot
+    }
+
     /// The previous forms this declaration is written in (`previous_form`): each still read, each a warning its
     /// reader gives. No form is between two releases now; the next one to be replaced is named here.
     pub fn previous_forms(&self) -> Vec<&'static PreviousForm> {
@@ -321,23 +344,36 @@ impl DeclaredInstall {
     }
 }
 
-/// The values of a declaration that `DeclaredInstall` takes - `[device]`, `[boot] back_wait` and `[install]` - as the
-/// file writes them, and nothing of the rest of it. A plan names their sum (`crate::declaration`). Refused as `check`
-/// refuses.
+/// The values of a declaration that `DeclaredInstall` takes - `[device]`, `[boot] back_wait`, `[install]` and
+/// `[procedures.promote] kept_slot` - as the file writes them, and nothing of the rest of it. A plan names their sum
+/// (`crate::declaration`). Refused as `check` refuses.
 pub(crate) fn values_read(text: &str) -> Result<toml::Table, String> {
     // every field the reader takes is kept below: a new one, of either type, stops the build here until it is
     let DeclaredInstall {
         device: _,
         boot: None | Some(BootWait { back_wait: _ }),
         install: _,
+        procedures:
+            None
+            | Some(Procedures {
+                promote: None | Some(Promote { kept_slot: _ }),
+            }),
     } = check(text)?;
     let mut file: toml::Table =
         toml::from_str(text).map_err(|e| format!("the declaration: {e}"))?;
     let back_wait = file.get("boot").and_then(|b| b.get("back_wait")).cloned();
+    let kept = file
+        .get("procedures")
+        .and_then(|p| p.get("promote")?.get("kept_slot"))
+        .cloned();
     file.retain(|key, _| key == "device" || key == "install");
+    let one = |key: &str, value: toml::Value| toml::Table::from_iter([(key.to_string(), value)]);
     if let Some(back_wait) = back_wait {
-        let boot = toml::Table::from_iter([("back_wait".to_string(), back_wait)]);
-        file.insert("boot".to_string(), boot.into());
+        file.insert("boot".to_string(), one("back_wait", back_wait).into());
+    }
+    if let Some(kept) = kept {
+        let promote = one("kept_slot", kept).into();
+        file.insert("procedures".to_string(), one("promote", promote).into());
     }
     Ok(file)
 }
