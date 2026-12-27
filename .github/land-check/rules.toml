@@ -62,6 +62,16 @@ programs = ["lpoco-lease-petter"]
 readers = ["lpoco-bringup:handover_qemu"]
 by = "bringup/tests/handover_qemu.rs builds it and boots it"
 
+[[runs]]
+programs = ["lpoco-health"]
+readers = ["lpoco-bringup:root_qemu"]
+by = "bringup/tests/root_qemu.rs builds it and runs it inside a root entered from storage"
+
+[[reads]]
+path = "health/tests/fixtures/"
+readers = ["lpoco-bringup:root_qemu"]
+by = "bringup/tests/root_qemu.rs puts the stand-ins and the captured report into the root it judges"
+
 # run whatever changed
 
 [[always]]

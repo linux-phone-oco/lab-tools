@@ -155,6 +155,49 @@ A beat that hangs is ended after 25 s (`TimeoutStartSec=`); the next one runs.
   left of its lease falls back when it wakes.
 - systemd roots only: there is no OpenRC form.
 
+## Did the default come up well from storage: `lpoco-health came-up`
+
+One judge for a start from the phone's own storage, so that no lab writes its own: a plan's check reads its exit
+status, a record keeps its one line of JSON ([`schema/came-up.schema.json`](schema/came-up.schema.json), named in the
+answer's `$schema`). It writes nothing. Run it on the phone, as root:
+
+```sh
+ssh root@PHONE lpoco-health came-up
+```
+
+| exit | `verdict` | says |
+|---|---|---|
+| 0 | `well` | every fact holds |
+| 3 | `not_well` | a fact is wrong |
+| 4 | `not_yet` | nothing is wrong yet, something has still to happen: ask again |
+| 2 | `cannot_tell` | a fact cannot be read |
+
+`refused` names each fact that does not hold, its kind and what was read. A wrong fact outweighs one that cannot be
+told, and that one an early one.
+
+| fact | holds when |
+|---|---|
+| `boot` | the kernel names this start |
+| `uptime` | /proc/uptime says how long it has run |
+| `root` | `/` is an overlay, and one ext4 filesystem is mounted `ro,noload` on a partition the kernel holds read-only: the root of lpoco-bringup's `[boot.root]` |
+| `slot` | only where the phone has `boot_a` and `boot_b`: the booted slot is told, the root is not on the other one, and qbootctl reads its flags |
+| `health` | this start's report is healthy (`lpoco-health verdict`) |
+| `up` | `lpoco-up.timer` runs, its last beat wrote, and the lease lies ahead of the uptime (the part `health/up`) |
+| `petter` | one petter line runs, it reads up.env's lease, `--lease-ahead` is past 600 s, its last kernel-log line says GUARDED, and the uptime is past `--window` |
+
+The booted slot is never qbootctl's `Current slot`: walleye's bootloader cuts slot a's command line before
+`androidboot.slot_suffix`, and qbootctl then takes the slot marked active. It is read from that word, from
+`root=PARTUUID=0000NNNN-...` (entry NNNN of the root's disk, `system_a` or `system_b`) and from the device tree; what
+answers must agree.
+
+A boot inside the petter's window is held whether or not the root writes a lease, so it is `not_yet` until the window
+is behind it. On a default boot of `--window 300` that is five minutes after the start.
+
+Shown in a virtual machine (`bringup/tests/root_qemu.rs`) on the kernel's own /proc and /sys, and on made-up phones
+(`health/tests/came_up.rs`). Not known: not yet run on a phone; no print of a phone's `qbootctl` is captured, so its
+format is read from qbootctl 0.2.2's source; what walleye's and surya's mainline kernels show in /sys/fs/ext4 and
+/proc/fs/ext4 has not been read on them.
+
 ## Reports carry no addresses
 
 A check says that an address is there, or a count, never the value - an address of any kind, a network's name, a

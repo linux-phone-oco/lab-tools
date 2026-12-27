@@ -1,0 +1,9 @@
+Current slot: _a
+SLOT _a:
+	Active      : 1
+	Successful  : 0
+	Bootable    : 1
+SLOT _b:
+	Active      : 0
+	Successful  : 1
+	Bootable    : 1

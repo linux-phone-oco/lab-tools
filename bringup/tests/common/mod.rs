@@ -133,8 +133,8 @@ pub fn folders(path: &str, made: &mut Vec<String>) -> String {
     lines
 }
 
-/// The host's libraries these programs load, copied into `folder`: their spec lines, at the paths the host has them.
-pub fn libraries(programs: &[&Path], folder: &Path, made: &mut Vec<String>) -> String {
+/// The host's libraries these programs load.
+pub fn needed(programs: &[&Path]) -> Vec<PathBuf> {
     let mut needed: Vec<PathBuf> = Vec::new();
     for program in programs {
         let ldd = Command::new("ldd").arg(program).output().unwrap();
@@ -145,8 +145,13 @@ pub fn libraries(programs: &[&Path], folder: &Path, made: &mut Vec<String>) -> S
             }
         }
     }
+    needed
+}
+
+/// The host's libraries these programs load, copied into `folder`: their spec lines, at the paths the host has them.
+pub fn libraries(programs: &[&Path], folder: &Path, made: &mut Vec<String>) -> String {
     let mut spec = String::new();
-    for (n, library) in needed.iter().enumerate() {
+    for (n, library) in needed(programs).iter().enumerate() {
         let to = library.to_str().unwrap();
         fs::copy(library, folder.join(format!("library-{n}"))).unwrap();
         spec.push_str(&folders(to, made));

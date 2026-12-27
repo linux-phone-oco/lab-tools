@@ -41,11 +41,19 @@ fn set(names: &[&'static str]) -> BTreeSet<&'static str> {
 fn health_alone_runs_health_its_program_s_readers_and_the_virtual_machine_tests() {
     let p = planned(&["health/src/main.rs"]);
     // no member depends on lpoco-health (cargo metadata); lpoco's mcp test and devlab's one_program test build
-    // and run the family's programs; osfact/tests/packaged_deb.rs asks that the health files a config names are there
+    // and run the family's programs; osfact/tests/packaged_deb.rs asks that the health files a config names are there;
+    // lpoco-bringup's root_qemu runs the program inside a root it boots
     assert_eq!(
         crates(&p),
-        set(&["lpoco", "lpoco-health", "lpoco-lab", "osfact"])
+        set(&[
+            "lpoco",
+            "lpoco-bringup",
+            "lpoco-health",
+            "lpoco-lab",
+            "osfact"
+        ])
     );
+    assert!(p.runs("lpoco-bringup", "root_qemu", true), "{p:?}");
     assert!(p.runs("osfact", "packaged_deb", true), "{p:?}");
     assert!(p.runs("lpoco-health", "lpoco-health", false), "{p:?}");
     assert!(p.runs("lpoco-health", "release", true), "{p:?}");
@@ -186,7 +194,7 @@ fn a_change_that_is_not_known_runs_the_whole() {
 fn the_statement_names_the_crates_and_why() {
     let said = planned(&["health/src/main.rs"]).statement();
     let members = Graph::read(&root()).expect("cargo metadata").members.len();
-    let counted = format!("every test of 1 of {members} crates and the named tests of 3 more");
+    let counted = format!("every test of 1 of {members} crates and the named tests of 4 more");
     assert!(said.contains(&counted), "{said}");
     assert!(
         said.contains("lpoco-health (touched health/src/main.rs)"),

@@ -1,0 +1,5 @@
+#!/bin/sh
+# A stand-in for qbootctl in tests/came_up.rs, run by a link in a made-up phone's usr/bin: it prints the file
+# qbootctl-print beside the link, and takes no argument (the dump reads, `-m` writes).
+[ $# = 0 ] || exit 64
+exec cat "${0%/*}/qbootctl-print"

@@ -19,8 +19,14 @@ const OWN: &[&str] = &[
     "text-tidy",
 ];
 /// Of those, the ones whose commits move the family (lpoco-manifest by path; osfact, image-install and image-set
-/// through it): their changelogs list them.
-const IN_CHANGELOGS: &[&str] = &["lpoco-manifest", "osfact", "image-set", "image-install"];
+/// through it; lpoco-lease-petter by lpoco-health's path): their changelogs list them.
+const IN_CHANGELOGS: &[&str] = &[
+    "lpoco-manifest",
+    "osfact",
+    "image-set",
+    "image-install",
+    "lpoco-lease-petter",
+];
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

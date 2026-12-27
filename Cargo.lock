@@ -870,9 +870,12 @@ name = "lpoco-health"
 version = "0.66.5"
 dependencies = [
  "argenv-resolve",
+ "libc",
  "lpoco-lease-petter",
  "lpoco-tone",
  "osfact 0.65.2",
+ "schema-from-types",
+ "schemars",
  "serde",
  "serde_json",
 ]
@@ -1349,6 +1352,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
 dependencies = [
  "twox-hash",
+]
+
+[[package]]
+name = "schema-from-types"
+version = "0.1.1"
+source = "git+https://github.com/grenudi/schema-from-types?tag=v0.1.1#b4932fa8b1208a2002d6209f30a88b8e3dc60c9a"
+dependencies = [
+ "schemars",
+ "serde_json",
 ]
 
 [[package]]

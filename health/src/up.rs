@@ -34,8 +34,8 @@ const SERVICE: &str = "lpoco-up.service";
 const TEST: &str = "root-says-up";
 
 /// What the phone declares: the lease's file and the well test's words.
-struct Declared {
-    lease: PathBuf,
+pub struct Declared {
+    pub lease: PathBuf,
     well: Vec<String>,
 }
 
@@ -96,7 +96,7 @@ fn at(places: &Places, path: impl AsRef<Path>) -> PathBuf {
 }
 
 /// The declaration of this root; none when the root declares no writer.
-fn declaration(places: &Places) -> Result<Option<Declared>, String> {
+pub fn declaration(places: &Places) -> Result<Option<Declared>, String> {
     match std::fs::read_to_string(at(places, DECLARATION)) {
         Ok(text) => declared(&text)
             .map(Some)
@@ -123,7 +123,7 @@ fn well(places: &Places, words: &[String]) -> Result<bool, String> {
 }
 
 /// The whole seconds of /proc/uptime: the clock the petter reads the lease by.
-fn uptime(places: &Places) -> Result<u64, String> {
+pub fn uptime(places: &Places) -> Result<u64, String> {
     let text = std::fs::read_to_string(at(places, "proc/uptime"))
         .map_err(|e| format!("/proc/uptime: {e}"))?;
     text.split_whitespace()
@@ -188,9 +188,40 @@ fn systemctl(places: &Places, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// How the writer's last beat ended, by `systemctl show`: whether it wrote, and the words for it; none while it runs,
-/// when the result and the status still read as a success.
-fn last_beat(shown: &str) -> Option<(bool, String)> {
+/// How the writer's last beat ended.
+pub enum Beat {
+    Wrote,
+    /// it found the root not well
+    Unwell,
+    NoneYet,
+    /// still running after every ask
+    Running,
+    Failed {
+        result: String,
+        status: String,
+    },
+    /// systemctl cannot say
+    Unsaid,
+}
+
+impl std::fmt::Display for Beat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Beat::Wrote => f.write_str("wrote"),
+            Beat::Unwell => f.write_str("found the root not well"),
+            Beat::NoneYet => f.write_str("none yet"),
+            Beat::Running => f.write_str("still running"),
+            Beat::Failed { result, status } => {
+                write!(f, "failed (Result {result}, status {status})")
+            }
+            Beat::Unsaid => f.write_str("systemctl cannot say how it ended"),
+        }
+    }
+}
+
+/// How the writer's last beat ended, by `systemctl show`; none while it runs, when the result and the status still
+/// read as a success.
+fn last_beat(shown: &str) -> Option<Beat> {
     let of = |key: &str| {
         shown
             .lines()
@@ -203,19 +234,20 @@ fn last_beat(shown: &str) -> Option<(bool, String)> {
         of("ExecMainExitTimestampMonotonic"),
     );
     Some(match times {
-        ("", _) | (_, "") => (false, "systemctl cannot say how it ended".into()),
-        ("0", _) => (false, "none yet".into()),
+        ("", _) | (_, "") => Beat::Unsaid,
+        ("0", _) => Beat::NoneYet,
         (_, "0") => return None,
-        _ if result == "success" && status == "0" => (true, "wrote".into()),
-        _ if result == "success" && status == UNWELL.to_string() => {
-            (false, "found the root not well".into())
-        }
-        _ => (false, format!("failed (Result {result}, status {status})")),
+        _ if result == "success" && status == "0" => Beat::Wrote,
+        _ if result == "success" && status == UNWELL.to_string() => Beat::Unwell,
+        _ => Beat::Failed {
+            result: result.to_string(),
+            status: status.to_string(),
+        },
     })
 }
 
 /// The last beat once it has ended: a running one is asked about again, a few times.
-fn ended_beat(places: &Places) -> (bool, String) {
+fn ended_beat(places: &Places) -> Beat {
     for ask in 0..ASKS {
         if ask > 0 {
             std::thread::sleep(BETWEEN_ASKS);
@@ -232,7 +264,48 @@ fn ended_beat(places: &Places) -> (bool, String) {
             return said;
         }
     }
-    (false, "still running".into())
+    Beat::Running
+}
+
+/// The writer as it stands: its timer, its last beat and the lease it keeps.
+pub struct Writer {
+    /// What `systemctl is-active` says of the timer; `not said` when it says nothing.
+    pub timer: String,
+    pub beat: Beat,
+    /// The deadline in the lease; none when the file holds no number.
+    pub deadline: Option<u64>,
+}
+
+impl Writer {
+    /// Whether the timer runs.
+    pub fn runs(&self) -> bool {
+        self.timer == "active"
+    }
+
+    /// Whether the lease lies ahead of the uptime `now`.
+    pub fn ahead(&self, now: u64) -> bool {
+        self.deadline.is_some_and(|deadline| deadline > now)
+    }
+}
+
+/// The writer of `phone`, asked now.
+pub fn writer(places: &Places, phone: &Declared) -> Writer {
+    let timer = systemctl(places, &["is-active", TIMER]);
+    let timer = if timer.is_empty() {
+        "not said".into()
+    } else {
+        timer
+    };
+    let beat = ended_beat(places);
+    // the file's own words are not repeated in a report: its number, or that it has none
+    let deadline = std::fs::read_to_string(at(places, &phone.lease))
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok());
+    Writer {
+        timer,
+        beat,
+        deadline,
+    }
 }
 
 /// The check's verdict and detail; none when this root declares no writer.
@@ -240,19 +313,18 @@ fn judge(places: &Places) -> Result<Option<(bool, String)>, String> {
     let Some(phone) = declaration(places)? else {
         return Ok(None);
     };
-    let timer = systemctl(places, &["is-active", TIMER]);
-    let (wrote, ended) = ended_beat(places);
+    let writer = writer(places, &phone);
     let now = uptime(places)?;
-    // the file's own words are not repeated in a report: its number, or that it has none
-    let deadline = std::fs::read_to_string(at(places, &phone.lease))
-        .ok()
-        .and_then(|text| text.trim().parse::<u64>().ok());
-    let ahead = deadline.is_some_and(|deadline| deadline > now);
-    let lease = deadline.map_or("no deadline".to_string(), |d| d.to_string());
-    let timer = if timer.is_empty() { "not said" } else { &timer };
+    let lease = writer
+        .deadline
+        .map_or("no deadline".to_string(), |d| d.to_string());
+    let good = writer.runs() && matches!(writer.beat, Beat::Wrote) && writer.ahead(now);
     Ok(Some((
-        timer == "active" && wrote && ahead,
-        format!("{TIMER} {timer}; the last beat: {ended}; the lease says {lease}, the uptime is {now} s"),
+        good,
+        format!(
+            "{TIMER} {}; the last beat: {}; the lease says {lease}, the uptime is {now} s",
+            writer.timer, writer.beat
+        ),
     )))
 }
 

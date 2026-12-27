@@ -1,0 +1,1 @@
+clk_ignore_unused ignore_loglevel panic=5 androidboot.hardware=walleye androidboot.dtbo_idx=3 walleye.root=system_a androidboot.verifiedbootstate=orange androidboot.keymaster=1 root=PARTUUID=00000016-0000-0000-0000-000000000000 androidboot.bootdevice=1da4000.ufshc androidboot.bootreason=reboot

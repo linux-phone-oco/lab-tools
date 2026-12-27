@@ -1,0 +1,8 @@
+proc /proc proc rw,relatime 0 0
+sys /sys sysfs rw,relatime 0 0
+dev /dev devtmpfs rw,relatime,size=219980k,nr_inodes=54995,mode=755,inode64,huge=advise 0 0
+devpts /dev/pts devpts rw,relatime,mode=600,ptmxmode=000 0 0
+none /sys/kernel/config configfs rw,relatime 0 0
+none /sys/fs/pstore pstore rw,relatime 0 0
+tmpfs /sys/class/watchdog tmpfs rw,relatime,inode64,huge=advise 0 0
+overlay / overlay rw,relatime,lowerdir=/run/root/lower,upperdir=/run/root/over/upper,workdir=/run/root/over/work,uuid=on 0 0

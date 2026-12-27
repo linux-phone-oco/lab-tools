@@ -14,6 +14,7 @@
 //!   lpoco-health suspend plan|cycle         one controlled suspend and wake, counted (--seconds N, --settle N, --before CMD, --after CMD; the way back is the manifest's)
 //!   lpoco-health brought-up                  what this root brings up, one change after another: exit 0 one at most, 3 more, 2 cannot tell
 //!   lpoco-health up [check]                  one beat of the root's own lease: written while the root is well (exit 0; 3 not well; 1 cannot tell, nothing written); check: the health check's line
+//!   lpoco-health came-up                     did this start come up well from storage: one line of JSON, exit 0 well, 3 not well, 4 not yet, 2 cannot tell
 
 use argenv_resolve::*;
 
@@ -34,6 +35,8 @@ pub enum Command {
     #[serde(rename = "brought-up")]
     BroughtUp,
     Up,
+    #[serde(rename = "came-up")]
+    CameUp,
 }
 
 impl Command {
@@ -50,6 +53,7 @@ impl Command {
         "after-boot",
         "brought-up",
         "up",
+        "came-up",
     ];
 }
 
@@ -68,6 +72,7 @@ impl FromRaw for Command {
             "after-boot" => Command::AfterBoot,
             "brought-up" => Command::BroughtUp,
             "up" => Command::Up,
+            "came-up" => Command::CameUp,
             _ => return None,
         })
     }
@@ -79,7 +84,7 @@ contract! {
         ty: Type::Enum,
         allowed: Command::TOKENS,
         arg: Some(Arg::positional(0)),
-        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read. up: exit 0 the lease written, 3 the root is not well, 1 it cannot tell; the last two write nothing.",
+        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read. up: exit 0 the lease written, 3 the root is not well, 1 it cannot tell; the last two write nothing. came-up: did this start come up well from storage (one line of JSON; exit 0 well, 3 not well, 4 not yet, 2 cannot tell; writes nothing).",
         ..Input::EMPTY
     };
 

@@ -81,6 +81,68 @@ done
 
 const BY_THE_WORD: &str = "reboot: Restarting system with command 'bootloader'";
 
+/// The petter's window and reach of the judged root: past the start of the root's PID 1 (the finder listens 30 s
+/// first) by enough to write the first lease, and short enough to be outlived.
+const JUDGED_WINDOW: u64 = 75;
+const JUDGED_AHEAD: &str = "660";
+
+/// The boot id of the captured report (health/tests/fixtures/report-surya-healthy.jsonl), rewritten to this boot's.
+const REPORTED_BOOT: &str = "f5f9f3a1-4db2-4696-a1bb-0d8216ada113";
+
+/// PID 1 of the judged root: the root writes its own lease, asks the judge at once, then again once the petter's
+/// window is behind - a petter that took no lease would have restarted the machine by then.
+fn judged_init() -> String {
+    // a few of the petter's beats past its window
+    let outlived = JUDGED_WINDOW + 5;
+    format!(
+        "#!/bin/sh
+exec > /dev/console 2>&1
+mkdir -p /var/lib/lpoco-health
+sed \"s/{REPORTED_BOOT}/$(cat /proc/sys/kernel/random/boot_id)/g\" /etc/lpoco-health/report > /var/lib/lpoco-health/latest.jsonl
+up=/usr/bin/lpoco-health
+$up up
+echo WROTE $?
+echo EARLY $($up came-up; echo \" exit $?\")
+while [ $(sed 's/\\..*//' /proc/uptime) -le {outlived} ]; do sleep 1; done
+$up up
+echo LATE $($up came-up; echo \" exit $?\")
+poweroff -f
+"
+    )
+}
+
+/// The root the judge is run in: lpoco-health and what it loads, this start's report, the writer's declaration and
+/// stand-ins for systemctl and qbootctl (health/tests/fixtures: what tests/came_up.rs runs on).
+fn judged_root(tree: &Path) {
+    let health = common::built("lpoco-health", "lpoco-health");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../health/tests/fixtures");
+    let put = |from: &Path, to: &str| {
+        let to = tree.join(to.trim_start_matches('/'));
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(from, to).unwrap();
+    };
+    put(&health, "/usr/bin/lpoco-health");
+    for library in common::needed(&[&health]) {
+        put(&library, library.to_str().unwrap());
+    }
+    for (from, to) in [
+        ("stand-in-systemctl", "/usr/bin/systemctl"),
+        ("up/show-wrote", "/usr/bin/show-lpoco-up.service"),
+        ("stand-in-qbootctl", "/usr/bin/qbootctl"),
+        ("came-up/qbootctl-print", "/usr/bin/qbootctl-print"),
+        ("surya-health.env", "/etc/lpoco-health/health.env"),
+        ("report-surya-healthy.jsonl", "/etc/lpoco-health/report"),
+    ] {
+        put(&fixtures.join(from), to);
+    }
+    fs::write(tree.join("usr/bin/state-lpoco-up.timer"), "active\n").unwrap();
+    fs::write(
+        tree.join("etc/lpoco-health/up.env"),
+        "LEASE=/run/lease\nWELL=/bin/busybox true\n",
+    )
+    .unwrap();
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Disk {
     Clean,
@@ -89,6 +151,8 @@ enum Disk {
     Dirty,
     /// a root whose PID 1 ends at once
     Exits,
+    /// the root on `system_a`, beside the boot and system partitions of two slots
+    Slots,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -221,13 +285,18 @@ fn disk(folder: &Path, busybox: &Path, kind: Disk) -> PathBuf {
         fs::create_dir_all(tree.join(d)).unwrap();
     }
     fs::copy(busybox, tree.join("bin/busybox")).unwrap();
-    for applet in ["sh", "cat", "pidof", "sync", "poweroff"] {
+    for applet in [
+        "sh", "cat", "pidof", "sync", "poweroff", "sed", "mkdir", "sleep", "rm",
+    ] {
         std::os::unix::fs::symlink("busybox", tree.join("bin").join(applet)).unwrap();
     }
-    let pid1 = if kind == Disk::Exits {
-        "#!/bin/sh\nexit 0\n"
-    } else {
-        ROOT_INIT
+    let pid1 = match kind {
+        Disk::Exits => "#!/bin/sh\nexit 0\n".to_string(),
+        Disk::Slots => {
+            judged_root(&tree);
+            judged_init()
+        }
+        _ => ROOT_INIT.to_string(),
     };
     fs::write(tree.join("sbin/init"), pid1).unwrap();
 
@@ -238,11 +307,13 @@ fn disk(folder: &Path, busybox: &Path, kind: Disk) -> PathBuf {
     } else {
         LABEL
     };
+    // the judged root holds a debug build of the judge and its libraries
+    let size = if kind == Disk::Slots { "200M" } else { "16M" };
     sh(
         folder,
         &format!(
             "chmod 755 tree/sbin/init tree/bin/busybox\n\
-             truncate -s 16M fs.img\n\
+             truncate -s {size} fs.img\n\
              mke2fs -q -t ext4 -b 1024 -L {label} -d tree fs.img"
         ),
     );
@@ -267,11 +338,23 @@ fn disk(folder: &Path, busybox: &Path, kind: Disk) -> PathBuf {
              debugfs -R \"stat <$a>\" fs.img 2>/dev/null | grep -q 'Links: 0'",
         );
     }
+    let (length, table, at) = if kind == Disk::Slots {
+        (
+            "210M",
+            "start=2048, size=2048, name=boot_a\\nstart=4096, size=409600, name=system_a\\n\
+             start=413696, size=2048, name=boot_b\\nstart=415744, size=2048, name=system_b\\n",
+            4096,
+        )
+    } else {
+        ("20M", "start=2048, size=32768, name=userdata\\n", 2048)
+    };
     sh(
         folder,
-        "truncate -s 20M disk.img\n\
-         printf 'label: gpt\\nstart=2048, size=32768, name=userdata\\n' | sfdisk -q disk.img\n\
-         dd if=fs.img of=disk.img bs=512 seek=2048 conv=notrunc status=none",
+        &format!(
+            "truncate -s {length} disk.img\n\
+             printf 'label: gpt\\n{table}' | sfdisk -q disk.img\n\
+             dd if=fs.img of=disk.img bs=512 seek={at} conv=notrunc status=none"
+        ),
     );
     folder.join("disk.img")
 }
@@ -378,8 +461,21 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
         .replace("\n[boot]\n", "\n[boot]\nfall_back = \"bootloader\"\n")
         .replace("\n[boot.gadget]\n", "\n[boot.gadget]\nshell = false\n");
     let listen = if sc.word { 90 } else { 30 };
+    let partlabel = if sc.disk == Disk::Slots {
+        "system_a"
+    } else {
+        "userdata"
+    };
+    let line = if sc.disk == Disk::Slots {
+        PETTER.replace(
+            "\"--lease-ahead\", \"120\"",
+            &format!("\"--lease-ahead\", \"{JUDGED_AHEAD}\""),
+        )
+    } else {
+        PETTER.to_string()
+    };
     let mut device = format!(
-        "{base}\n{PETTER}[boot.root]\npartlabel = \"userdata\"\next4_label = \"{LABEL}\"\npath = \"/mm\"\n\
+        "{base}\n{line}[boot.root]\npartlabel = \"{partlabel}\"\next4_label = \"{LABEL}\"\npath = \"/mm\"\n\
          command = \"/sbin/init\"\nlisten_wait = {listen}\nport = 9003\n"
     );
     if sc.word {
@@ -388,7 +484,15 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
     fs::write(dir.join("device.toml"), device).unwrap();
     lpoco(&["initramfs", "init", "--out", "init"], &dir);
     let made = fs::read_to_string(dir.join("init")).unwrap();
-    fs::write(dir.join("init"), changed(&made, sc.init)).unwrap();
+    let mut init = changed(&made, sc.init);
+    if sc.disk == Disk::Slots {
+        // the init asks a window past its own waits (more than 203 s here), more than a test machine lives to
+        // outlive: the judged root's petter gets a shorter one in the init as made
+        let window = "--window 600";
+        assert!(init.contains(window), "{init}");
+        init = init.replace(window, &format!("--window {JUDGED_WINDOW}"));
+    }
+    fs::write(dir.join("init"), init).unwrap();
     lpoco(&["initramfs", "files", "--out", "files"], &dir);
 
     fs::copy(&parts.busybox, dir.join("busybox")).unwrap();
@@ -680,4 +784,58 @@ fn the_self_test_asked_on_the_command_line_does_not_keep_the_root_from_being_ent
         },
     );
     run.entered();
+}
+
+/// `lpoco-health came-up` inside a root entered from storage, on the kernel's own /proc and /sys: the read-only
+/// lower under the overlay is told from them, the lease the root writes holds the boot past the petter's window, and
+/// the answer is not yet before that window and well after it. The bootloader and qbootctl are stand-ins.
+#[test]
+fn the_judge_of_a_storage_start_reads_this_kernel_s_own_proc_and_sys() {
+    let Some(parts) = parts() else { return };
+    let run = ends(
+        &parts,
+        &programs(),
+        Scenario {
+            append: Some(
+                "androidboot.slot_suffix=_a root=PARTUUID=00000002-0000-0000-0000-000000000000",
+            ),
+            ..Scenario::plain("judged", Disk::Slots)
+        },
+    );
+    let console = &run.seen.console;
+    let answered = |said: &str| -> (serde_json::Value, String) {
+        let line = console
+            .lines()
+            .find_map(|l| l.strip_prefix(said))
+            .unwrap_or_else(|| panic!("no {said:?}:\n{console}"));
+        let (answer, exit) = line.rsplit_once(" exit ").unwrap();
+        (
+            serde_json::from_str(answer).unwrap_or_else(|e| panic!("{e}: {answer}\n{console}")),
+            exit.to_string(),
+        )
+    };
+    assert!(run.has("WROTE 0"), "{console}");
+    let (early, exit) = answered("EARLY ");
+    assert_eq!(
+        (early["verdict"].as_str(), exit.as_str()),
+        (Some("not_yet"), "4"),
+        "{early:#}"
+    );
+    let (late, exit) = answered("LATE ");
+    assert_eq!(
+        (late["verdict"].as_str(), exit.as_str()),
+        (Some("well"), "0"),
+        "{late:#}"
+    );
+    assert_eq!(late["root"]["node"], "vda2", "{late:#}");
+    assert_eq!(late["root"]["partlabel"], "system_a", "{late:#}");
+    assert_eq!(late["slot"]["letter"], "a", "{late:#}");
+    assert_eq!(
+        late["slot"]["sources"],
+        serde_json::json!(["cmdline_slot_suffix", "root_partuuid"]),
+        "{late:#}"
+    );
+    assert_eq!(late["petter"]["window_s"], JUDGED_WINDOW, "{late:#}");
+    assert!(!run.has(BY_THE_WORD), "{console}");
+    assert!(run.unchanged, "the judge wrote to the disk:\n{console}");
 }

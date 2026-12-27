@@ -1,0 +1,5 @@
+12,412,426114,-;walleye-init: starting /stand-in/lpoco-lease-petter
+12,413,434687,-;lpoco-lease-petter: found the watchdog /dev/watchdog0: watchdog0, driver stand_in_wdt, device stand-in.watchdog, identity not known - opening it
+12,414,434725,-;lpoco-lease-petter: holding the watchdog /dev/watchdog0
+12,415,434737,-;lpoco-lease-petter: GUARDED: /dev/watchdog0 stand_in_wdt stand-in.watchdog
+12,441,31442910,-;lpoco-lease-petter: entered the root: the lease's place is there now, and in the ramdisk while it is there

@@ -14,7 +14,12 @@ serde = { version = "1", features = ["derive"] }
 tone = { package = "lpoco-tone", path = "../tone", default-features = false, features = ["wav"] }
 # the root's composition is osfact's to read: which of its unproven parts are one change (osfact::brought_up)
 osfact = { path = "../osfact" }
+# came-up reads the petter's line by the petter's own declaration and its kernel-log words
+lpoco-lease-petter = { path = "../lease-petter" }
+# the schema of came-up's answer, generated from the types that print it
+schemars = "1"
+libc = "0.2"
 
 [dev-dependencies]
-# the tests read what `up` writes by the petter's own reader and rule, the one program that takes it
-lpoco-lease-petter = { path = "../lease-petter" }
+# holds health/schema/came-up.schema.json to the types (UPDATE_SCHEMAS=1 rewrites it)
+schema-from-types = { git = "https://github.com/grenudi/schema-from-types", tag = "v0.1.1" }

@@ -1,0 +1,1 @@
+androidboot.hardware=walleye androidboot.dtbo_idx=3 androidboot.verifiedbootstate=orange androidboot.keymaster=1 root=PARTUUID=0000002b-0000-0000-0000-000000000000 androidboot.bootdevice=1da4000.ufshc androidboot.bootreason=reboot androidboot.slot_suffix=_b want_initramfs rootwait ro init=/init androidboot.force_normal_boot=1
