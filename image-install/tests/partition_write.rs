@@ -1293,12 +1293,19 @@ fn a_writer_that_is_not_ready_to_write_is_written_by_nothing() {
             &[100],
             &["lease", "was not written"],
         ),
-        // surya's hard limit 4500 s; a write may take five looks of 15 s, the receiver and the connect of 1 s each
-        // here, 300 s of send and 60 of a stall, and three times 300 (seven looks, two of them before anything changes)
+        // surya's hard limit 4500 s; a write may take seven looks of 15 s, the receiver and the connect of 1 s each
+        // here, 300 s of send and 60 of a stall, and three times 300: 1367 s. Its two read-backs of `boot`, one piece
+        // of 16 MiB each, are held 11 s a piece more
         (
             Faults::default(),
-            &[3134],
-            &["3134 s up", "4500 s", "1367 s"],
+            &[3112],
+            &[
+                "3112 s up",
+                "4500 s",
+                "a write is given 1389 s",
+                "1367 s of its lines' own limits",
+                "22 s for its two read-backs, 2 pieces of 16 MiB at 11 s each",
+            ],
         ),
         (
             Faults {
@@ -1337,8 +1344,35 @@ fn a_writer_that_is_not_ready_to_write_is_written_by_nothing() {
     }
     // one second short of the hard limit is room enough
     let mut stand = phone();
-    stand.uptimes = vec![3133];
+    stand.uptimes = vec![3111];
     run(&lab, "boot", &mut stand).expect("fits");
+}
+
+/// The lease ends under a read-back, the phone restarting by itself: in the first, the first block is not yet written
+/// and the partition holds no image; in the last, it holds the whole image, which nothing has proven.
+#[test]
+fn a_phone_that_restarts_under_a_read_back_leaves_what_the_report_says() {
+    let lab = lab_with("restart-in-read-back", short_reach);
+    let cases: [(bool, Holds, &str); 2] = [
+        (
+            true,
+            Holds::Nothing,
+            "userdata is not proven: it holds no image or part of one",
+        ),
+        (
+            false,
+            Holds::New,
+            "userdata is written whole and not proven: the write completed, the read-back did not",
+        ),
+    ];
+    for (of_the_rest, left, words) in cases {
+        let mut stand = booted(&lab);
+        stand.faults.restarts_in_read_back = Some(("/dev/sda16", of_the_rest));
+        stand.uptimes = vec![100, 4400];
+        let e = run(&lab, "userdata", &mut stand).expect_err("the phone restarted");
+        contains_all(&e, &[words, "the shell closed the connection"]);
+        assert_eq!(stand.seen["userdata"].last(), Some(&left), "{e}");
+    }
 }
 
 /// Once the storage changed nothing is undone, no restart is sent and the device is held in the writer, whatever

@@ -78,8 +78,9 @@ pub(crate) trait Doer {
     fn receive(&mut self, receiving: Receiving) -> Result<(), String>;
     /// The image on the lab machine is still the one read at the run's start: a file made again since is not sent.
     fn unchanged(&mut self, target: &Target) -> Result<(), String>;
-    /// The lease is being written and its hard limit leaves `seconds` from now.
-    fn room(&mut self, seconds: u32) -> Result<(), String>;
+    /// The lease is being written and its hard limit leaves what the write is still held to from now: `lines`, every
+    /// total limit of its lines, and the two read-backs, which have none.
+    fn room(&mut self, lines: u32, read_backs: ReadRoom) -> Result<(), String>;
     /// The lines from here to the next send, or the next such word, share one `wait`; a send starts another.
     fn phase(&mut self);
     /// What follows changes what the storage holds.
@@ -167,7 +168,7 @@ pub(crate) fn procedure(
     }
     stage(d, w, target)?;
     d.unchanged(target)?;
-    d.room(needed(w, connect_wait))?;
+    d.room(needed(w, connect_wait), ReadRoom::of(w, target))?;
     let again = d.find(target.partition)?;
     if again.0 != node.0 {
         return Err(format!(
@@ -256,7 +257,8 @@ fn first_block(d: &mut dyn Doer, target: &Target, node: &Node) -> Result<(), Str
 /// seven looks (the partition's, the tools', the first flush, the port's two, the receiver's two lines), the receiver
 /// waited for and the send's connect (`connect_wait` each), the send's declared time and one stall past it, and a
 /// `wait` for the clearing, one for what follows the send and one for clearing the first block again. The long
-/// read-backs have no total (`read_stall_wait`): over them stands only the lease's hard limit.
+/// read-backs have no total (`read_stall_wait`) and are not in it: the room they are held is `ReadRoom`'s, which
+/// takes the image's length.
 pub(crate) fn needed(w: &PartitionWrite, connect_wait: u32) -> u32 {
     [
         LOOK_S.saturating_mul(7),
@@ -267,6 +269,48 @@ pub(crate) fn needed(w: &PartitionWrite, connect_wait: u32) -> u32 {
     ]
     .into_iter()
     .fold(0, u32::saturating_add)
+}
+
+/// Seconds one piece of a read-back is held room for under the lease's hard limit: what one of 16 MiB took at the
+/// slowest read-back measured, the figure `READ_STALL_WAIT_S` is taken from (512 MiB in some 332 s on a busy host
+/// emulating the writer). The real phone read 512 MiB back in 4.0 to 4.4 s.
+const PIECE_ROOM_S: u32 = 11;
+
+/// The room the two read-backs after the room check are held under the lease's hard limit, so that the device does
+/// not restart under one into a storage half proven: what follows the first MiB, then the whole image.
+pub(crate) struct ReadRoom {
+    pieces: u64,
+    /// Seconds each piece is held: `PIECE_ROOM_S`, or `read_stall_wait` where the plan gives a piece up sooner.
+    each: u32,
+}
+
+impl ReadRoom {
+    fn of(w: &PartitionWrite, target: &Target) -> ReadRoom {
+        ReadRoom {
+            pieces: pieces(target.rest()) + pieces(target.image.length),
+            each: PIECE_ROOM_S.min(w.read_stall_wait),
+        }
+    }
+
+    fn seconds(&self) -> u32 {
+        u32::try_from(self.pieces)
+            .unwrap_or(u32::MAX)
+            .saturating_mul(self.each)
+    }
+
+    fn said(&self) -> String {
+        format!(
+            "{} s for its two read-backs, {} pieces of {PIECE_MIB} MiB at {} s each",
+            self.seconds(),
+            self.pieces,
+            self.each
+        )
+    }
+}
+
+/// The pieces a read of `length` bytes is made of.
+fn pieces(length: u64) -> u64 {
+    length.div_ceil(PIECE_MIB * HEAD)
 }
 
 /// A partition declared before the one to be written still reads as its image, read past the kernel's cache.
@@ -438,7 +482,7 @@ fn read_by_hand_line(node: &Node, length: u64) -> String {
 /// shell's echo of the line is not one. `ERRORS` holds the words of the last `dd`: one that fails ends the pieces.
 fn pieced_line(node: &Node, from: u64, length: u64) -> String {
     let Node(node) = node;
-    let pieces = length.div_ceil(PIECE_MIB * HEAD);
+    let pieces = pieces(length);
     let skip = match from {
         0 => format!("$((i*{PIECE_MIB}))"),
         from => format!("$((i*{PIECE_MIB}+{from}))"),
@@ -593,10 +637,12 @@ impl Doer for Said<'_> {
         Ok(())
     }
 
-    fn room(&mut self, seconds: u32) -> Result<(), String> {
+    fn room(&mut self, lines: u32, read_backs: ReadRoom) -> Result<(), String> {
         self.line(UPTIME);
         self.expects(format!(
-            "an uptime {seconds} s short of the lease's hard limit, the lease being written"
+            "an uptime {} s short of the lease's hard limit ({}), the lease being written",
+            lines.saturating_add(read_backs.seconds()),
+            read_backs.said()
         ));
         Ok(())
     }
@@ -985,7 +1031,7 @@ impl Doer for Real<'_> {
         Ok(())
     }
 
-    fn room(&mut self, seconds: u32) -> Result<(), String> {
+    fn room(&mut self, lines: u32, read_backs: ReadRoom) -> Result<(), String> {
         // one write of the lease that was not taken is followed by the next: waited for as long as a lease may be quiet
         let until = Instant::now() + Keeper::longest_quiet(self.limit.period);
         while let Err(why) = self.lease.holds() {
@@ -997,9 +1043,11 @@ impl Doer for Real<'_> {
         let uptime =
             uptime_of(self.device).ok_or("the image from memory did not say its uptime")?;
         let limit = u64::from(self.limit.hard_limit);
+        let seconds = lines.saturating_add(read_backs.seconds());
         if uptime.saturating_add(seconds.into()) > limit {
             return Err(format!(
-                "the image from memory is {uptime} s up and its lease holds no boot past {limit} s: a write is given {seconds} s (every total limit of its lines; its read-backs have none), so it could restart under it; start the image from memory again"
+                "the image from memory is {uptime} s up and its lease holds no boot past {limit} s: a write is given {seconds} s ({lines} s of its lines' own limits; {}), so it could restart under it; start the image from memory again",
+                read_backs.said()
             ));
         }
         self.seen = Some((uptime, Instant::now()));

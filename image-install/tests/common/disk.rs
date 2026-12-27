@@ -189,6 +189,8 @@ pub struct Faults {
     pub read_back_slow: Option<Duration>,
     /// Every read of a partition to a sum takes this long.
     pub reads_take: Option<Duration>,
+    /// The device restarts under a read-back of this node: of what follows its first MiB (true), or of the whole.
+    pub restarts_in_read_back: Option<(&'static str, bool)>,
 }
 
 /// When a device leaves.
@@ -558,6 +560,10 @@ impl Stand {
             }
             // the read of the whole, once written: not an earlier partition's
             let whole = !rest && !body;
+            if !body && self.faults.restarts_in_read_back == Some((node, rest)) {
+                self.lease.gone.store(true, Ordering::SeqCst);
+                return Err("the shell closed the connection".into());
+            }
             if whole && self.faults.read_back_unheard == Some(node) {
                 return Err("the command did not end in time".into());
             }
