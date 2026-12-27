@@ -187,6 +187,8 @@ pub struct Faults {
     pub receiver_never_ends: bool,
     /// The read-back that says another sum (`read_back_differs`) takes this long to.
     pub read_back_slow: Option<Duration>,
+    /// Every read of a partition to a sum takes this long.
+    pub reads_take: Option<Duration>,
 }
 
 /// When a device leaves.
@@ -521,12 +523,23 @@ impl Stand {
             return said(i32::from(failed), "");
         }
 
-        if line.starts_with("[ -b ") && line.ends_with("| sha256sum") {
+        if line.starts_with("[ -b ") && line.contains("| sha256sum") {
             let at = self.index_of(after(line, "[ -b "));
             let length: u64 = after(line, "head -c ").parse().unwrap();
             // what follows the first MiB, the first MiB behind its first block, or the whole
-            let rest = line.contains(" bs=1048576 skip=1 ");
+            let rest = line.contains(" skip=$((i*16+1)) ");
             let body = line.contains(" bs=4096 skip=1 count=255 ");
+            // the long reads go in pieces of 16 MiB, each said: enough of them for every byte asked
+            if !body {
+                assert!(line.contains(" bs=1048576 "), "{line}");
+                assert!(line.contains(" count=16 "), "{line}");
+                let pieces: u64 = after(line, "-lt ").parse().unwrap();
+                assert!(pieces * 16 * MIB >= length, "{pieces} pieces: {line}");
+                assert!((pieces - 1) * 16 * MIB < length, "{pieces} pieces: {line}");
+            }
+            if let Some(takes) = self.faults.reads_take {
+                std::thread::sleep(takes);
+            }
             let from = match (rest, body) {
                 (true, _) => MIB,
                 (_, true) => BLOCK,

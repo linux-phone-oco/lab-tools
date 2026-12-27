@@ -144,6 +144,8 @@ pub struct Faults {
 
 pub struct Stand {
     pub ops: Vec<String>,
+    /// Each host command run to its end, with the seconds it was waited for.
+    pub waits: Vec<(String, u32)>,
     pub at: At,
     pub active: char,
     pub partitions: BTreeMap<String, Vec<u8>>,
@@ -236,6 +238,7 @@ impl Stand {
         .collect();
         Stand {
             ops: Vec::new(),
+            waits: Vec::new(),
             at,
             active: 'b',
             partitions,
@@ -734,8 +737,9 @@ impl Device for Stand {
             _ => Err("adb does not answer".into()),
         }
     }
-    fn said(&mut self, argv: &[String], _limit_s: u32) -> Result<Shell, String> {
+    fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
         self.ops.push(argv.join(" "));
+        self.waits.push((argv.join(" "), limit_s));
         self.answer(argv)
     }
     fn once(&mut self, argv: &[String], _limit_s: u32) -> Result<(), String> {

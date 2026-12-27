@@ -671,7 +671,7 @@ fn every_read_back_follows_a_flush_of_what_was_written_and_a_failed_fsync_is_a_f
             if op.ends_with(&format!("fsync {node} && blockdev --flushbufs {node}")) {
                 flushed = true;
             }
-            if op.contains(node) && op.ends_with("| sha256sum") {
+            if op.contains(node) && op.contains("| sha256sum") {
                 assert!(
                     flushed,
                     "read back with no flush since the last write: {op}\n{}",
@@ -1665,4 +1665,85 @@ fn an_image_made_again_during_the_run_is_not_written() {
     .expect_err("refused");
     contains_all(&e, &["made again during the run", "nothing was written"]);
     assert!(!stand.touched(), "{}", stand.said());
+}
+
+/// A read-back has no total: it is held to standing still (`read_stall_wait`, 60 s where the plan does not say), says
+/// each piece it has read, and what it takes is not taken from the `wait` the other lines share.
+#[test]
+fn a_read_back_is_held_to_standing_still_and_takes_nothing_from_the_shared_wait() {
+    let lab_default = lab("read-back-moving");
+    let lab_said = lab_with("read-back-moving-said", |d| {
+        d.replace(
+            "stall_wait = 60\n",
+            "stall_wait = 60\nread_stall_wait = 90\n",
+        )
+    });
+    for (lab, still) in [(&lab_default, 60), (&lab_said, 90)] {
+        let mut stand = booted(lab);
+        stand.faults.reads_take = Some(Duration::from_millis(1100));
+        run(lab, "userdata", &mut stand).expect("userdata");
+        // boot held to its image, then userdata's rest and its whole
+        let reads: Vec<&(String, u32)> = stand
+            .waits
+            .iter()
+            .filter(|(line, _)| line.contains("| sha256sum") && !line.contains(" count=255 "))
+            .filter(|(line, _)| line.starts_with("[ -b "))
+            .collect();
+        assert_eq!(reads.len(), 2 + 3, "boot's own write reads two: {reads:#?}");
+        for (line, wait) in &reads[reads.len() - 3..] {
+            assert_eq!(*wait, still, "{line}");
+            assert!(line.contains("echo \"PIE\"\"CE\" >&3"), "{line}");
+        }
+        // the label's look comes after all of them: only the first MiB's read, which has no pieces, took from `wait`
+        let (line, left) = stand
+            .waits
+            .iter()
+            .rev()
+            .find(|(line, _)| line.starts_with("blkid "))
+            .expect("the label is looked at");
+        assert!(*left >= 298, "{left} s left for {line}");
+    }
+    lab_default.declare(&format!("{}{}", surya(), lab_default.table(9001)).replace(
+        "stall_wait = 60\n",
+        "stall_wait = 60\nread_stall_wait = 0\n",
+    ));
+    let out = lab_default.plan();
+    assert!(!out.status.success(), "read_stall_wait = 0");
+    assert!(stderr(&out).contains("read_stall_wait"), "{}", stderr(&out));
+}
+
+/// A line that passes its limit says which limit it had, that limit's whole value and what used it: what is left of a
+/// shared one is not read as a limit of its own.
+#[test]
+fn a_line_that_is_given_up_names_its_limit_whole_and_what_used_it() {
+    let lab = lab("limit-named");
+    let mut stand = faulty(Faults {
+        reads_take: Some(Duration::from_millis(2100)),
+        first_block_unheard: true,
+        ..Faults::default()
+    });
+    // past the clearing a failure holds the device until the lease's hard limit: the second look is near it
+    stand.uptimes = vec![100, 4400];
+    let e = run(&lab, "boot", &mut stand).expect_err("not heard");
+    contains_all(
+        &e,
+        &[
+            "what was left of `[install.partition_write] wait` = 300 s",
+            "count=255",
+            "2 s",
+        ],
+    );
+    assert!(!e.contains("read_stall_wait"), "{e}");
+
+    let mut stand = booted(&lab);
+    stand.faults.read_back_unheard = Some("/dev/sda16");
+    stand.uptimes = vec![100, 4400];
+    let e = run(&lab, "userdata", &mut stand).expect_err("not read back");
+    contains_all(
+        &e,
+        &[
+            "`[install.partition_write] read_stall_wait` = 60 s",
+            "a read-back has no total",
+        ],
+    );
 }

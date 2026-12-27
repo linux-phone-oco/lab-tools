@@ -29,6 +29,14 @@ pub(crate) const RESTART: &str = "sync; echo b > /proc/sysrq-trigger";
 pub(crate) const HEAD: u64 = 1024 * 1024;
 /// The block of the head that is written last.
 pub(crate) const BLOCK: u64 = 4096;
+/// Seconds a long read or write may say nothing new, where the plan does not say: more than five times what one piece
+/// of 16 MiB took at the slowest read-back measured (512 MiB in some 332 s on a busy host emulating the writer: some
+/// 11 s a piece). The real phone read 512 MiB back in 4.0 to 4.4 s.
+pub(crate) const READ_STALL_WAIT_S: u32 = 60;
+
+pub(crate) fn read_stall_wait() -> u32 {
+    READ_STALL_WAIT_S
+}
 
 /// `[install.partition_write]` of a declaration and of a plan.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, schemars::JsonSchema)]
@@ -44,9 +52,14 @@ pub struct PartitionWrite {
     pub send_wait: u32,
     /// Seconds a send may stand still before it is given up.
     pub stall_wait: u32,
-    /// Seconds the clearing of a partition may take, and again what follows the send: the flush, the start written
-    /// last and the read-backs.
+    /// Seconds the clearing of a partition may take, and again what follows the send: the flushes and the start
+    /// written last. One total for the lines of each of the two: a flush and a discard say nothing while they run.
+    /// The long read-backs are not in it (`read_stall_wait`).
     pub wait: u32,
+    /// Seconds a long read-back may stand still before it is given up: it has no total, and says each piece of
+    /// 16 MiB it has read. 60 where not said.
+    #[serde(default = "read_stall_wait")]
+    pub read_stall_wait: u32,
     /// A text the kernel log of the image from memory holds before anything is written, waited for as long as
     /// `[install.connection] wait` says: e.g. the line by which its watchdog petter says it guards the boot. A literal
     /// text, not a shell line. Not declared, nothing is waited for.
@@ -151,6 +164,7 @@ impl PartitionWrite {
             ("wait", self.wait),
             ("send_wait", self.send_wait),
             ("stall_wait", self.stall_wait),
+            ("read_stall_wait", self.read_stall_wait),
         ] {
             if seconds == 0 {
                 return Err(format!("{AT} {key} is at least 1 second"));

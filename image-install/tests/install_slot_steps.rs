@@ -178,6 +178,39 @@ fn the_run_writes_only_the_other_slot_and_reads_every_write_back() {
     assert_eq!((phone.active, phone.at), ('b', At::Android));
 }
 
+/// Neither script on the phone has a total: each says its pieces and is held to standing still (`stall_wait`, 60 s
+/// where not said). The sends say nothing while they run: `write_wait` holds each whole. A read-back under one total
+/// with the write before it would be cut on a slow or busy host.
+#[test]
+fn the_scripts_on_the_phone_are_held_to_standing_still_and_the_sends_to_write_wait() {
+    let work = Work::new("stall");
+    let mut said = Stand::new(At::Android, Faults::default());
+    run(&work, &mut said).unwrap_or_else(|e| panic!("{e}\n{}", said.said()));
+    let waited = |word: &str| -> Vec<u32> {
+        said.waits
+            .iter()
+            .filter(|(line, _)| line.contains(word))
+            .map(|(_, wait)| *wait)
+            .collect()
+    };
+    assert_eq!(waited("push "), [1800], "{:#?}", said.waits);
+    assert_eq!(waited("flash boot_a"), [1800]);
+    // the write with its read-back, and the read-back of the flash
+    assert_eq!(waited("| sha256sum"), [60, 60], "{:#?}", said.waits);
+    for (line, _) in said
+        .waits
+        .iter()
+        .filter(|(line, _)| line.contains("| sha256sum"))
+    {
+        assert!(line.contains("echo PIECE >&3"), "{line}");
+    }
+    let text = work.plan_text();
+    assert!(text.contains("stall_wait = 60\n"), "{text}");
+    let none = text.replace("stall_wait = 60\n", "stall_wait = 0\n");
+    let why = install::read(&none).err().expect("a wait of none was read");
+    assert!(why.contains("stall_wait"), "{why}");
+}
+
 #[test]
 fn a_run_started_in_the_bootloader_reads_the_slot_the_same() {
     let work = Work::new("from-bootloader");

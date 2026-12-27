@@ -350,7 +350,7 @@
       "type": "object",
       "properties": {
         "stage": {
-          "description": "The folder on the device an image is staged in before its one `dd` (the copy is removed after).",
+          "description": "The folder on the device an image is staged in before it is written (the copy is removed after).",
           "type": "string"
         },
         "by_name": {
@@ -364,10 +364,17 @@
           "minimum": 0
         },
         "write_wait": {
-          "description": "Seconds one write with its read-back may take.",
+          "description": "Seconds one send of an image may take: `adb push` of the staged copy, or `fastboot flash`. Neither says how\nfar it is while it runs, so this is a total.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "stall_wait": {
+          "description": "Seconds a script on the device that writes or reads back may stand still before it is given up: it has no\ntotal, and says each piece of 16 MiB it has done. 60 where not said.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 60
         }
       },
       "additionalProperties": false,
@@ -469,7 +476,7 @@
       "description": "How a slot step reaches the device.",
       "oneOf": [
         {
-          "description": "From Android, as root: the image staged, one `dd` to the partition.",
+          "description": "From Android, as root: the image staged, then written to the partition by `dd`.",
           "type": "string",
           "const": "android-dd"
         },
@@ -556,10 +563,17 @@
           "minimum": 0
         },
         "wait": {
-          "description": "Seconds the clearing of a partition may take, and again what follows the send: the flush, the start written\nlast and the read-backs.",
+          "description": "Seconds the clearing of a partition may take, and again what follows the send: the flushes and the start\nwritten last. One total for the lines of each of the two: a flush and a discard say nothing while they run.\nThe long read-backs are not in it (`read_stall_wait`).",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "read_stall_wait": {
+          "description": "Seconds a long read-back may stand still before it is given up: it has no total, and says each piece of\n16 MiB it has read. 60 where not said.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 60
         },
         "ready_log": {
           "description": "A text the kernel log of the image from memory holds before anything is written, waited for as long as\n`[install.connection] wait` says: e.g. the line by which its watchdog petter says it guards the boot. A literal\ntext, not a shell line. Not declared, nothing is waited for.",

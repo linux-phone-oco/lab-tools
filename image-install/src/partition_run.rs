@@ -34,6 +34,8 @@ const SAID: usize = 300;
 const LOOK_S: u32 = 15;
 /// Seconds the receiver is waited for after a send that failed: it may still be listening, and would be for ever.
 const AFTER_A_FAILED_SEND_S: u64 = 10;
+/// The pieces a long read-back says itself in, MiB (`partition_write::READ_STALL_WAIT_S` is measured against it).
+const PIECE_MIB: u64 = 16;
 
 /// The one input of a line that writes, flushes or reads a partition: the node the device named for a declared
 /// partlabel. Only a `Doer`'s `find` of this module makes one.
@@ -67,6 +69,9 @@ pub(crate) trait Doer {
     fn discard(&mut self, line: String) -> Result<(), String>;
     /// The line's answer holds this sha256.
     fn sum(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String>;
+    /// `sum` of a long read (`pieced_line`): no total holds it, only standing still, and what it takes is not taken
+    /// from the phase's `wait`.
+    fn read_back(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String>;
     /// `blkid` of the node says one ext4 filesystem of this label.
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String>;
     /// A receiver started, seen listening, fed and ended.
@@ -178,8 +183,8 @@ pub(crate) fn procedure(
     d.doing("read-back");
     if target.rest() > 0 {
         d.must(flush_line(&node))?;
-        d.sum(
-            read_rest_line(&node, target.rest()),
+        d.read_back(
+            pieced_line(&node, 1, target.rest()),
             &target.image.rest_sha256,
             "what follows the first MiB",
         )?;
@@ -198,7 +203,7 @@ pub(crate) fn procedure(
         // a failure the device said, not one unheard: a header over bytes that are not proven is not left for a
         // restart to boot
         if d.answered() {
-            // a `wait` of its own: what the read-back left of the last may be a second
+            // a `wait` of its own: what the lines before left of the last may be a second
             d.phase();
             let cleared = d
                 .must(clear_first_block_line(&node))
@@ -222,7 +227,7 @@ fn first_block(d: &mut dyn Doer, target: &Target, node: &Node) -> Result<(), Str
     let proof = format!(
         "`{} && {}` must say sha256 {} (the node is PARTNAME={}'s, {} now: another start may name it otherwise)",
         flush_line(node),
-        read_line(node, target.image.length),
+        read_by_hand_line(node, target.image.length),
         target.image.sha256,
         target.partition.partlabel(),
         node.0
@@ -233,17 +238,18 @@ fn first_block(d: &mut dyn Doer, target: &Target, node: &Node) -> Result<(), Str
     d.must(write_first_block_line(node))?;
     d.reached(Reached::Written { proof });
     d.must(flush_line(node))?;
-    d.sum(
-        read_line(node, target.image.length),
+    d.read_back(
+        pieced_line(node, 0, target.image.length),
         &target.image.sha256,
         "the whole image",
     )
 }
 
-/// The seconds one write may take at most, from the look at the device's uptime: each limit a line is held to,
-/// summed - seven looks (the partition's, the tools', the first flush, the port's two, the receiver's two lines), the
-/// receiver waited for and the send's connect (`connect_wait` each), the send's declared time and one stall past it,
-/// and a `wait` for the clearing, one for what follows the send and one for clearing the first block again.
+/// The seconds one write is given, from the look at the device's uptime: each total a line is held to, summed -
+/// seven looks (the partition's, the tools', the first flush, the port's two, the receiver's two lines), the receiver
+/// waited for and the send's connect (`connect_wait` each), the send's declared time and one stall past it, and a
+/// `wait` for the clearing, one for what follows the send and one for clearing the first block again. The long
+/// read-backs have no total (`read_stall_wait`): over them stands only the lease's hard limit.
 pub(crate) fn needed(w: &PartitionWrite, connect_wait: u32) -> u32 {
     [
         LOOK_S.saturating_mul(7),
@@ -260,8 +266,8 @@ pub(crate) fn needed(w: &PartitionWrite, connect_wait: u32) -> u32 {
 fn holds(d: &mut dyn Doer, before: &Target) -> Result<(), String> {
     let node = d.find(before.partition)?;
     d.must(flush_line(&node))?;
-    d.sum(
-        read_line(&node, before.image.length),
+    d.read_back(
+        pieced_line(&node, 0, before.image.length),
         &before.image.sha256,
         "the image",
     )
@@ -414,15 +420,24 @@ fn flush_line(node: &Node) -> String {
     format!("fsync {node} && blockdev --flushbufs {node}")
 }
 
-fn read_line(node: &Node, length: u64) -> String {
+/// The read-back a person types, where the run could not: one command, no pieces.
+fn read_by_hand_line(node: &Node, length: u64) -> String {
     let Node(node) = node;
     format!("[ -b {node} ] && head -c {length} {node} 2> {ERRORS} | sha256sum")
 }
 
-fn read_rest_line(node: &Node, length: u64) -> String {
+/// `length` bytes of the partition from its MiB `from` on, to one sum, read in pieces of `PIECE_MIB`. Each piece read
+/// is said on the shell's own output (descriptor 3, the sum's pipe taking the line's), the word in halves so the
+/// shell's echo of the line is not one. `ERRORS` holds the words of the last `dd`: one that fails ends the pieces.
+fn pieced_line(node: &Node, from: u64, length: u64) -> String {
     let Node(node) = node;
+    let pieces = length.div_ceil(PIECE_MIB * HEAD);
+    let skip = match from {
+        0 => format!("$((i*{PIECE_MIB}))"),
+        from => format!("$((i*{PIECE_MIB}+{from}))"),
+    };
     format!(
-        "[ -b {node} ] && dd if={node} bs={HEAD} skip=1 2> {ERRORS} | head -c {length} | sha256sum"
+        "[ -b {node} ] && {{ {{ i=0; while [ $i -lt {pieces} ]; do dd if={node} bs={HEAD} skip={skip} count={PIECE_MIB} 2> {ERRORS} || break; echo \"PIE\"\"CE\" >&3; i=$((i+1)); done; }} | head -c {length} | sha256sum; }} 3>&1"
     )
 }
 
@@ -531,6 +546,10 @@ impl Doer for Said<'_> {
         Ok(())
     }
 
+    fn read_back(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String> {
+        self.sum(line, sha256, of)
+    }
+
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String> {
         let Node(node) = node;
         self.line(&format!("blkid {node}"));
@@ -605,6 +624,8 @@ pub(crate) struct Real<'a> {
     pub(crate) began: bool,
     /// Until when the lines of this phase may take.
     pub(crate) until: Instant,
+    /// The lines of this phase that took a second or more of it, and how long each.
+    pub(crate) used: Vec<(String, u64)>,
     /// The uptime the device said before the write began, and when it said it.
     pub(crate) seen: Option<(u64, Instant)>,
     /// What the lines are doing, and since when.
@@ -688,16 +709,63 @@ impl Real<'_> {
         }
     }
 
-    fn held(&mut self, line: &str, wait: u32) -> Result<(), String> {
-        let said = self.line(line, wait)?;
-        if said.status == 0 {
-            Ok(())
-        } else {
-            Err(format!(
-                "`{line}` ended with status {}: {}",
+    /// A short look that must end with status 0.
+    fn held(&mut self, line: &str) -> Result<(), String> {
+        let said = self
+            .line(line, LOOK_S)
+            .map_err(|why| format!("{why} (a short look's own limit: {LOOK_S} s)"))?;
+        ended_well(line, &said)
+    }
+
+    /// One line of the phase, held to what is left of its `wait`; a failure names that limit whole, and what used it.
+    fn shared(&mut self, line: &str) -> Result<install::Shell, String> {
+        let left = self.left();
+        let started = Instant::now();
+        let said = self.line(line, left);
+        let said = said.map_err(|why| format!("{why} ({})", self.had(left)));
+        let took = started.elapsed().as_secs();
+        if took > 0 {
+            self.used.push((line.to_string(), took));
+        }
+        said
+    }
+
+    fn had(&self, left: u32) -> String {
+        let wait = self.write.wait;
+        let used: Vec<String> = self
+            .used
+            .iter()
+            .map(|(line, seconds)| format!("`{line}` {seconds} s"))
+            .collect();
+        let before = match used.is_empty() {
+            true => String::new(),
+            false => format!("; used before it: {}", used.join(", ")),
+        };
+        format!(
+            "it had {left} s, what was left of `[install.partition_write] wait` = {wait} s, which the lines of this stage share{before}"
+        )
+    }
+
+    /// The sha256 a line said is the one `of` has.
+    fn says_sum(
+        &mut self,
+        line: &str,
+        said: &install::Shell,
+        sha256: &str,
+        of: &str,
+    ) -> Result<(), String> {
+        match install::digest_in(&said.shown()) {
+            Some(there) if there == sha256 => Ok(()),
+            Some(there) => Err(format!(
+                "`{line}` says sha256 {there}, {of} has {sha256}{}",
+                self.device_words()
+            )),
+            None => Err(format!(
+                "`{line}` ended with status {} and said no sha256: {}{}",
                 said.status,
-                said.shown().trim()
-            ))
+                said.shown().trim(),
+                self.device_words()
+            )),
         }
     }
 
@@ -733,7 +801,7 @@ impl Doer for Real<'_> {
         while self.device.shell(&line, 10)?.status != 0 {
             if Instant::now() >= until {
                 return Err(format!(
-                    "the image from memory was not ready: `{line}` did not hold within {} s",
+                    "the image from memory was not ready: `{line}` did not hold within {} s (`[install.connection] wait`)",
                     self.connect_wait
                 ));
             }
@@ -748,18 +816,17 @@ impl Doer for Real<'_> {
     }
 
     fn must(&mut self, line: String) -> Result<(), String> {
-        let left = self.left();
-        self.held(&line, left)
+        let said = self.shared(&line)?;
+        ended_well(&line, &said)
     }
 
     fn quick(&mut self, line: String) -> Result<(), String> {
-        self.held(&line, LOOK_S)
+        self.held(&line)
     }
 
     fn discard(&mut self, line: String) -> Result<(), String> {
-        let left = self.left();
-        let said = self.line(&line, left).map_err(|why| {
-            format!("`{line}` did not answer within {left} s and may still be discarding: {why}")
+        let said = self.shared(&line).map_err(|why| {
+            format!("`{line}` was not answered and may still be discarding: {why}")
         })?;
         if said.status != 0 {
             (self.say)(&format!(
@@ -772,27 +839,31 @@ impl Doer for Real<'_> {
     }
 
     fn sum(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String> {
-        let left = self.left();
-        let said = self.line(&line, left)?;
-        match install::digest_in(&said.shown()) {
-            Some(there) if there == sha256 => Ok(()),
-            Some(there) => Err(format!(
-                "`{line}` says sha256 {there}, {of} has {sha256}{}",
-                self.device_words()
-            )),
-            None => Err(format!(
-                "`{line}` ended with status {} and said no sha256: {}{}",
-                said.status,
-                said.shown().trim(),
-                self.device_words()
-            )),
-        }
+        let said = self.shared(&line)?;
+        self.says_sum(&line, &said, sha256, of)
+    }
+
+    fn read_back(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String> {
+        let (lease, after) = (self.lease, gone_after(self.write, self.limit));
+        let still = self.write.read_stall_wait;
+        let started = Instant::now();
+        let said = self
+            .device
+            .shell_moving(&line, still, &mut || silent(lease, after));
+        self.answered = said.is_ok();
+        self.until += started.elapsed();
+        let said = said.map_err(|why| {
+            format!(
+                "{why} (its limit: `[install.partition_write] read_stall_wait` = {still} s without a new piece of {PIECE_MIB} MiB; a read-back has no total; it ran {} s)",
+                started.elapsed().as_secs()
+            )
+        })?;
+        self.says_sum(&line, &said, sha256, of)
     }
 
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String> {
         let Node(node) = node;
-        let left = self.left();
-        let said = self.line(&format!("blkid {node}"), left)?;
+        let said = self.shared(&format!("blkid {node}"))?;
         let shown = said.shown();
         let about: Vec<&str> = shown
             .lines()
@@ -818,13 +889,13 @@ impl Doer for Real<'_> {
                 "something already listens on port {port} of the image from memory: nothing is sent to it"
             ));
         }
-        self.held(&r.clear, LOOK_S)?;
-        self.held(&r.start, LOOK_S)?;
+        self.held(&r.clear)?;
+        self.held(&r.start)?;
         let until = Instant::now() + Duration::from_secs(self.connect_wait.into());
         while !self.listening()? {
             if Instant::now() >= until {
                 return Err(format!(
-                    "the receiver does not listen on port {port} after {} s: nothing is sent",
+                    "the receiver does not listen on port {port} after {} s (`[install.connection] wait`): nothing is sent",
                     self.connect_wait
                 ));
             }
@@ -871,8 +942,12 @@ impl Doer for Real<'_> {
             .or_else(|| match ended {
                 Some(0) => None,
                 Some(status) => Some(format!("the receiver ended with status {status}")),
+                None if send_failed.is_some() => Some(format!(
+                    "the receiver did not end within {} s, what it is waited for after a send that failed",
+                    AFTER_A_FAILED_SEND_S.min(self.write.wait.into())
+                )),
                 None => Some(format!(
-                    "the receiver did not end within {} s",
+                    "the receiver did not end within {} s of the send's end (`[install.partition_write] wait`)",
                     self.write.wait
                 )),
             });
@@ -917,7 +992,7 @@ impl Doer for Real<'_> {
         let limit = u64::from(self.limit.hard_limit);
         if uptime.saturating_add(seconds.into()) > limit {
             return Err(format!(
-                "the image from memory is {uptime} s up and its lease holds no boot past {limit} s: a write may take {seconds} s (every line's own limit), so it could restart under it; start the image from memory again"
+                "the image from memory is {uptime} s up and its lease holds no boot past {limit} s: a write is given {seconds} s (every total limit of its lines; its read-backs have none), so it could restart under it; start the image from memory again"
             ));
         }
         self.seen = Some((uptime, Instant::now()));
@@ -926,6 +1001,7 @@ impl Doer for Real<'_> {
 
     fn phase(&mut self) {
         self.until = Instant::now() + Duration::from_secs(self.write.wait.into());
+        self.used.clear();
     }
 
     fn begin(&mut self) {
@@ -942,6 +1018,16 @@ impl Doer for Real<'_> {
 
     fn answered(&self) -> bool {
         self.answered
+    }
+}
+
+fn ended_well(line: &str, said: &install::Shell) -> Result<(), String> {
+    match said.status {
+        0 => Ok(()),
+        status => Err(format!(
+            "`{line}` ended with status {status}: {}",
+            said.shown().trim()
+        )),
     }
 }
 

@@ -126,6 +126,33 @@ where
         r
     }
 
+    fn shell_moving(&mut self, command: &str, still_s: u32, gone: Gone) -> Result<Shell, String> {
+        self.note(&format!("> {command}"))?;
+        let r = self.inner.shell_moving(command, still_s, gone);
+        let r = self.after(
+            &format!("< (no {still_s} s without a word) shell"),
+            r,
+            |s| format!("status {}", s.status),
+        );
+        if let Ok(s) = &r {
+            self.note_said(&s.text)?;
+        }
+        r
+    }
+
+    fn said_moving(&mut self, argv: &[String], still_s: u32) -> Result<Shell, String> {
+        self.note(&format!(
+            "> host: {} (no {still_s} s without a word)",
+            argv.join(" ")
+        ))?;
+        let r = self.inner.said_moving(argv, still_s);
+        let r = self.after("< host", r, |s| format!("status {}", s.status));
+        if let Ok(s) = &r {
+            self.note_said(&s.text)?;
+        }
+        r
+    }
+
     fn send(&mut self, port: u16, file: &str, wait_s: u32) -> Result<u64, String> {
         self.note(&format!("> send {file} to port {port} (up to {wait_s} s)"))?;
         let r = self.inner.send(port, file, wait_s);

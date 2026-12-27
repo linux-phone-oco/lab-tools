@@ -95,13 +95,17 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    After every step succeeded the run leaves the phone where `[install] after` says: `"stay"` (the default; a real install stays, and the run says the root stays) or `"way-back"`, which needs `[install.connection]` (a way back via shell; a boot-only plan is refused) (a test run returns: the way back is sent - over the root connection after a switch-root - and confirmed by `back_on`, else the run fails naming it).
    A phone that is in Android is brought to fastboot before step 1 when `[install.from_android]` declares how (`probe`, `reboot`, `fastboot`: host commands as argv, `{serial}` the serial; `wait` seconds for fastboot after `reboot`): a phone already in fastboot is left, one in Android is sent to its bootloader and waited for, one that answers neither - or never reaches fastboot within `wait` - stops the run before any boot, naming it (nothing was booted, so no way back runs).
 2. **the declared steps**: `install-steps.toml`, beside `install.toml`, where the device declares `[[install.step]]`
-   and `[install.android]` (`stage`, `by_name`, `wait`, `write_wait`), `[install.from_android]` and the way back's
+   and `[install.android]` (`stage`, `by_name`, `wait`, `write_wait`, `stall_wait`), `[install.from_android]` and the way back's
    `back_on`. `install.toml` tries the images from RAM and writes nothing; this plan writes them
    (`[[install.slot_step]]`, `src/slot.rs`): each declared `write` of an output to `NAME_{other}` - a partition of the
-   slot the device is NOT on, the only place that parses - by `android-dd` (staged on Android, one `dd` as root) or
-   `fastboot` (`fastboot flash`), and `activate = "{other}"` (`fastboot set_active`). `{other}` is read at the run by
-   the bootloader and by Android, and nothing is written before the two agree; every write is read back from the
-   device by sha256 (a flash from Android, after a restart) and an activation by the bootloader's own current slot.
+   slot the device is NOT on, the only place that parses - by `android-dd` (staged on Android, written by `dd` as
+   root) or `fastboot` (`fastboot flash`), and `activate = "{other}"` (`fastboot set_active`). `{other}` is read at the
+   run by the bootloader and by Android, and nothing is written before the two agree; every write is read back from
+   the device by sha256 (a flash from Android, after a restart) and an activation by the bootloader's own current
+   slot.
+   `write_wait` holds each send whole (`adb push`, `fastboot flash`: neither says how far it is). A script on the
+   phone that hashes, writes or reads back has no total: it says each 16 MiB it has done and is given up once it
+   says nothing new for `stall_wait` seconds (60 where not said; the measure is under the writes below).
    Before anything of an image is sent, the device says how large the partition is - `blockdev --getsize64` in
    Android for `android-dd`, `fastboot getvar partition-size:NAME` in the bootloader for `fastboot` - and an image
    larger than that is refused with both sizes and the partition named, nothing written to it; one as large as the
@@ -228,6 +232,7 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
        send_wait = 300      # seconds one image's send may take
        stall_wait = 60      # seconds a send may stand still
        wait = 300           # seconds the clearing, again what follows the send, and again a clearing anew, may take
+       read_stall_wait = 60 # optional (60): seconds a long read-back may stand still; it has no total
        ready_log = "lpoco-lease-petter: GUARDED: "   # optional: in the kernel log before anything is written
        way_back_files = [   # each puts back one partition written
          { file = "/lab/way-back/boot.img", sha256 = "...", partlabel = "boot" },
@@ -252,8 +257,15 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
        ext4_label = "debian"   # required of a root: held on the lab machine first, said by blkid after the read-back
        # nothing_puts_it_back = true   # instead of a way back file of this partition
 
-   `wait = 300` is surya's measure: about 30 MB/s over its cable, so a 512 MiB root is some 20 s of send (how long
-   its storage takes to be read back is not measured).
+   **A limit notices something that stopped.** A long read-back (an earlier partition's, what follows the first
+   MiB, the whole) reads in pieces of 16 MiB and says each, so it has no total and `read_stall_wait` gives it up
+   once no new piece is said. A flush, a discard, a clearing, the first block's write and the short reads say
+   nothing while they run: the lines of one stage (the clearing, what follows the send, a clearing anew) share
+   one total, `wait`, which the read-backs take nothing from. A line given up says which limit it had, that limit's whole value and what had used it. Measured with
+   512 MiB: on surya (a disk in memory) the send 13.6 s, the two read-backs 4.4 s and 4.0 s, the whole step 29 s,
+   and its storage reads 512 MiB in 1.97 s; emulated, a quiet host 127, 116 and 114 s, a busy one 248, 166 and
+   some 332 s, a piece then some 11 s: 60 s is more than five times that. The one total over a read-back is the
+   lease's `hard_limit`.
 
    **At every moment a partition holds a whole image or none.** The image's first MiB is staged in the writer's RAM
    and checked there; the partition's first block is cleared by itself, then the rest of its first MiB (a write cut
@@ -286,7 +298,7 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    |---|---|
    | the plan is made or read | a partlabel not on `allow`, one nobody writes, a path, a slot's (`_a`, `_b`), written twice, or of a size under 1 MiB; no way back file, a written partition no file puts back and that does not say `nothing_puts_it_back`, or a root with no `ext4_label`; an archive (`root.tar.gz`); the writer's own image written anywhere; no lease, or one outside `/run` and `/tmp`; `port` one a shell listens on; `[[install.step]]` beside it |
    | before anything is booted | a plan whose declaration is not named, not there or reads differently, or that is not the plan its declaration makes now, compared whole (a plan of writes is never run unchecked, nor changed by hand - but for its image entries, which the declaration does not name: each is held to its sum, its size and what it must be); a way back file or the writer not the declared one; an image not the planned one, larger than its partition, 4 KiB or less, a `boot` that is no Android boot image, or a root not the labelled ext4; no `--partition` |
-   | before the first byte to storage | the writer not ready; a partlabel on no partition, on two, on one of another size, no block device, mounted, held, a swap or behind a loop; an earlier partition not holding its image; the lease not being written; less left before its `hard_limit` than every line of the write may take (seven looks of 15 s, the receiver's and the send's `wait` of the connection, `send_wait`, `stall_wait`, three times `wait`: 1485 s with surya's values); a tool the write needs not there (each asked by name, and `dd` for its flags) or the node not flushed; the port taken, or the receiver not listening |
+   | before the first byte to storage | the writer not ready; a partlabel on no partition, on two, on one of another size, no block device, mounted, held, a swap or behind a loop; an earlier partition not holding its image; the lease not being written; less left before its `hard_limit` than every total of the write's lines (seven looks of 15 s, the receiver's and the send's `wait` of the connection, `send_wait`, `stall_wait`, three times `wait`: 1485 s with surya's values; the read-backs have none); a tool the write needs not there (each asked by name, and `dd` for its flags) or the node not flushed; the port taken, or the receiver not listening |
    | each write | the bytes that arrived counted (a short write is named; a look that is slow to answer is asked again); `fsync` (the storage writes its own cache to the medium) and the kernel's copy dropped before every read-back; the sha256 of what follows the first MiB, then of the first MiB behind its first block, and only then is that block written; then the whole, and `blkid` where a label is declared |
 
    A failure of the stream's receiver or of a read-back says what the device's own tools wrote to standard error (an
@@ -303,7 +315,7 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    **A phone that left is said at once, by name** - "the phone stopped answering N s into the send of userdata":
    every wait of the write, and the send itself, gives up once the lease has not been taken for `stall_wait` (never
    less than two of the lease's `period` and the 10 s one write may take) or the shell's connection has ended,
-   rather than sitting out `send_wait` or `wait`. A command given up ends its telnet session: the next is told on
+   rather than sitting out `send_wait`, `wait` or `read_stall_wait`. A command given up ends its telnet session: the next is told on
    a new one, never typed into a shell that may still be stuck in the last (a receiver left in the background goes
    on; the machine test asks busybox so).
 

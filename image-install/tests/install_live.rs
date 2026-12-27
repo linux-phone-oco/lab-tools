@@ -189,6 +189,73 @@ fn output_that_is_no_text_is_carried_and_logged_byte_for_byte() {
     assert!(why.contains("no text (byte 1)"), "{why}");
 }
 
+/// A shell that says `pieces` progress lines 300 ms apart, and then ends its command - or says no more.
+fn progressing_shell(pieces: u32, ends: bool) -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut lines = BufReader::new(s.try_clone().unwrap()).lines();
+        lines.next().unwrap().unwrap();
+        let mark = lines.next().unwrap().unwrap();
+        for _ in 0..pieces {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            s.write_all(b"PIECE\n").unwrap();
+        }
+        if ends {
+            s.write_all(format!("__OSFACT {} 0\n", numbered(&mark)).as_bytes())
+                .unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_secs(10));
+    });
+    port
+}
+
+/// A line held to standing still has no total: one that goes on saying its progress longer than that is waited for,
+/// and one that says nothing more is given up.
+#[test]
+fn a_line_that_says_its_progress_is_given_up_only_once_it_stands_still() {
+    let mut device = live(progressing_shell(8, true));
+    device.connect(5).unwrap();
+    let said = device
+        .shell_moving("read", 1, &mut || None)
+        .expect("2.4 s of pieces, none 1 s apart");
+    assert_eq!(said.status, 0);
+
+    let mut device = live(progressing_shell(2, false));
+    device.connect(5).unwrap();
+    let started = std::time::Instant::now();
+    let why = device
+        .shell_moving("read", 1, &mut || None)
+        .expect_err("it stood still");
+    assert!(why.contains("said nothing new for 1 s"), "{why}");
+    assert_eq!(why.matches("PIECE").count(), 2, "{why}");
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
+
+/// The same of a host command (`adb shell`): held to standing still, not to a total.
+#[test]
+fn a_host_command_that_says_its_progress_is_given_up_only_once_it_stands_still() {
+    let mut device = live(0);
+    let sh = |script: &str| vec!["sh".to_string(), "-c".into(), script.into()];
+    let said = device
+        .said_moving(
+            &sh("for i in 1 2 3 4 5 6 7 8; do echo PIECE; sleep 0.3; done; echo ended"),
+            1,
+        )
+        .expect("2.4 s of pieces, none 1 s apart");
+    assert_eq!(said.status, 0);
+    assert!(said.shown().ends_with("ended\n"), "{}", said.shown());
+
+    let started = std::time::Instant::now();
+    let why = device
+        .said_moving(&sh("echo PIECE; exec sleep 30"), 1)
+        .expect_err("it stood still");
+    assert!(why.contains("said nothing new for 1 s"), "{why}");
+    assert!(why.contains("PIECE"), "{why}");
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
+
 #[test]
 fn fastboot_always_names_the_serial() {
     assert_eq!(
@@ -725,7 +792,6 @@ fn the_live_device_runs_a_host_command_with_its_serial_and_keeps_what_it_said() 
     let slow: Vec<String> = ["sleep", "5"].iter().map(|w| w.to_string()).collect();
     let why = d
         .said(&slow, 1)
-        .err()
-        .expect("a command past its limit is ended");
+        .expect_err("a command past its limit is ended");
     assert!(why.contains("did not end within 1 s"), "{why}");
 }

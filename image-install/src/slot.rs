@@ -8,13 +8,16 @@
 //!
 //! The ways are the ones a device lab proved by hand first (docs/README.md names its procedures; the dd and its
 //! read-back are lpoco-attended's `adb_write_partition`): `android-dd`
-//! stages the image on Android and writes it with one `dd` as root; `fastboot` flashes it in the bootloader and reads
+//! stages the image on Android and writes it with `dd` as root; `fastboot` flashes it in the bootloader and reads
 //! it back from Android; an activation is the bootloader's `set_active`.
 
-use crate::install::{basename, image, Device, FromAndroid, Image, Install};
+use crate::install::{basename, image, Device, FromAndroid, Image, Install, Shell};
 use crate::install_tables;
 use serde::{Deserialize, Serialize};
 
+/// The blocks of one piece a script says it has done, 16 MiB (`partition_write::READ_STALL_WAIT_S` is measured
+/// against it).
+const PIECE_BLOCKS: u64 = 16 * 1024 * 1024 / BLOCK;
 /// The block size of a write and of its read-back: an image is a whole number of these.
 const BLOCK: u64 = 4096;
 /// Seconds one question to the device (its slot, a restart sent) may take.
@@ -29,14 +32,19 @@ const NO_ROOT: &str = "cannot run as root";
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "InstallAndroid")]
 pub struct Android {
-    /// The folder on the device an image is staged in before its one `dd` (the copy is removed after).
+    /// The folder on the device an image is staged in before it is written (the copy is removed after).
     pub stage: String,
     /// The folder of the device's partitions by name (`/dev/block/by-name`).
     pub by_name: String,
     /// Seconds Android may take to answer adb after a restart.
     pub wait: u32,
-    /// Seconds one write with its read-back may take.
+    /// Seconds one send of an image may take: `adb push` of the staged copy, or `fastboot flash`. Neither says how
+    /// far it is while it runs, so this is a total.
     pub write_wait: u32,
+    /// Seconds a script on the device that writes or reads back may stand still before it is given up: it has no
+    /// total, and says each piece of 16 MiB it has done. 60 where not said.
+    #[serde(default = "crate::partition_write::read_stall_wait")]
+    pub stall_wait: u32,
 }
 
 /// A place a step writes: a partition of the slot the device is not on, `NAME_{other}`. A place of a named slot, or
@@ -196,7 +204,7 @@ pub fn flag_of(text: &str, name: &str, slot: Slot) -> Option<String> {
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Way {
-    /// From Android, as root: the image staged, one `dd` to the partition.
+    /// From Android, as root: the image staged, then written to the partition by `dd`.
     AndroidDd,
     /// In the bootloader: `fastboot flash`, `fastboot set_active`.
     Fastboot,
@@ -417,8 +425,10 @@ pub fn check(i: &Install) -> Result<(), String> {
     for (key, v) in [("stage", &android.stage), ("by_name", &android.by_name)] {
         plain_path(v).map_err(|why| format!("[install.android] {key} = {v:?}: {why}"))?;
     }
-    if android.wait == 0 || android.write_wait == 0 {
-        return Err("[install.android] wait and write_wait are at least 1 second".into());
+    if android.wait == 0 || android.write_wait == 0 || android.stall_wait == 0 {
+        return Err(
+            "[install.android] wait, write_wait and stall_wait are at least 1 second".into(),
+        );
     }
     let mut written: Vec<&Place> = Vec::new();
     for (n, s) in i.slot_step.iter().enumerate() {
@@ -556,30 +566,60 @@ mod argv {
     }
 }
 
-/// The root script of the one `dd`: it refuses a staged copy that is not the image's length or sha256 before it
-/// writes, writes, and prints the sha256 of what the partition now holds over the image's length - its last line
-/// (lpoco-attended's `write_script`, proven on a phone by its lab). The host counts the blocks: Android's shell
-/// counts in 32 bits, and a system partition is past 2 GiB.
+/// `dd` over the first `blocks` blocks in pieces of `PIECE_BLOCKS`, each said once done on descriptor 3: the script's
+/// own output, whatever a pipe takes of the line's. `dd` takes the piece's first block as `${p%:*}` and its count as
+/// `${p#*:}`, counted here: Android's shell counts in 32 bits, and a system partition is past 2 GiB.
+fn piecewise(blocks: u64, dd: &str) -> String {
+    let pieces: Vec<String> = (0..blocks.div_ceil(PIECE_BLOCKS))
+        .map(|n| {
+            let first = n * PIECE_BLOCKS;
+            format!("{first}:{}", PIECE_BLOCKS.min(blocks - first))
+        })
+        .collect();
+    format!(
+        "for p in {}; do {dd}; echo PIECE >&3; done",
+        pieces.join(" ")
+    )
+}
+
+/// The line that prints the sha256 of `source`'s first `blocks` blocks.
+fn sum_of(source: &str, blocks: u64) -> String {
+    let dd = format!("dd if={source} bs={BLOCK} skip=${{p%:*}} count=${{p#*:}} 2>/dev/null");
+    format!("{} | sha256sum | cut -d' ' -f1", piecewise(blocks, &dd))
+}
+
+/// The root script of a write: it refuses a staged copy that is not the image's length or sha256 before it writes,
+/// writes, and prints the sha256 of what the partition now holds over the image's length - its last line
+/// (lpoco-attended's `write_script`, proven on a phone by its lab, here in pieces).
 fn write_script(node: &str, staged: &str, sha256: &str, blocks: u64) -> String {
     let bytes = blocks * BLOCK;
+    let staged_sum = sum_of(staged, blocks);
+    let write = piecewise(
+        blocks,
+        &format!(
+            "dd if={staged} of={node} bs={BLOCK} skip=${{p%:*}} seek=${{p%:*}} count=${{p#*:}} conv=fsync,notrunc 2>/dev/null"
+        ),
+    );
+    let node_sum = sum_of(node, blocks);
     // `$size` bare: a `wc` that pads its count still compares equal
     format!(
-        "set -e; \
+        "set -e; exec 3>&1; \
          size=$(wc -c < {staged}); \
          [ $size = {bytes} ] || {{ echo \"the staged image is $size bytes, not the image's {bytes}\" >&2; exit 1; }}; \
-         [ \"$(sha256sum {staged} | cut -d' ' -f1)\" = {sha256} ] || {{ echo \"the staged image is not the image's sha256\" >&2; exit 1; }}; \
+         [ \"$({staged_sum})\" = {sha256} ] || {{ echo \"the staged image is not the image's sha256\" >&2; exit 1; }}; \
          [ -e {node} ] || {{ echo \"no partition node {node}\" >&2; exit 1; }}; \
-         dd if={staged} of={node} bs={BLOCK} count={blocks} conv=fsync,notrunc 2>/dev/null; \
+         {write}; \
          blockdev --flushbufs {node} 2>/dev/null || true; \
-         dd if={node} bs={BLOCK} count={blocks} 2>/dev/null | sha256sum | cut -d' ' -f1"
+         {node_sum}"
     )
 }
 
 /// The root script of a read-back alone: the sha256 of the partition's first `blocks` blocks, its last line.
 fn read_back_script(node: &str, blocks: u64) -> String {
+    let node_sum = sum_of(node, blocks);
     format!(
-        "set -e; [ -e {node} ] || {{ echo \"no partition node {node}\" >&2; exit 1; }}; \
-         dd if={node} bs={BLOCK} count={blocks} 2>/dev/null | sha256sum | cut -d' ' -f1"
+        "set -e; exec 3>&1; [ -e {node} ] || {{ echo \"no partition node {node}\" >&2; exit 1; }}; \
+         {node_sum}"
     )
 }
 
@@ -621,7 +661,7 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                     Way::AndroidDd => {
                         let staged = format!("{}/{}", android.stage, basename(&m.file));
                         out.push(format!(
-                            "write {name} to {} (android-dd): in Android as root, once `{}` says a size no smaller than the image's (else this step writes nothing), `{}`, then one dd of the staged copy to {node}",
+                            "write {name} to {} (android-dd): in Android as root, once `{}` says a size no smaller than the image's (else this step writes nothing), `{}`, then the staged copy written by dd to {node}, 16 MiB at a time",
                             to.said(),
                             say(argv::android_size(&node)),
                             say(argv::stage(&m.file, &staged)),
@@ -827,6 +867,33 @@ impl<'a> Run<'a> {
     /// it is the bytes' own or the command fails: a byte that is none is never made one.
     fn ask(&mut self, argv: &[String], limit_s: u32) -> Result<String, String> {
         let said = self.device.said(argv, limit_s)?;
+        Self::ended_well(argv, said)
+    }
+
+    /// `ask` of a root script in Android that says each piece it has done (`piecewise`): no total, given up once it
+    /// says nothing new for `stall_wait`.
+    fn ask_script(&mut self, script: &str) -> Result<String, String> {
+        let still = self.android.stall_wait;
+        let argv = argv::android_shell(script);
+        let said = self.device.said_moving(&argv, still).map_err(|why| {
+            format!(
+                "{why} (its limit: `[install.android] stall_wait` = {still} s without a new piece of 16 MiB; the script has no total)"
+            )
+        })?;
+        Self::ended_well(&argv, said)
+    }
+
+    /// `ask` of a send of an image, which says nothing of how far it is while it runs: one total.
+    fn ask_send(&mut self, argv: &[String]) -> Result<String, String> {
+        let total = self.android.write_wait;
+        self.ask(argv, total).map_err(|why| {
+            format!(
+                "{why} (its limit: `[install.android] write_wait` = {total} s, one send's total)"
+            )
+        })
+    }
+
+    fn ended_well(argv: &[String], said: Shell) -> Result<String, String> {
         if said.status == 0 {
             said.kept()
                 .map_err(|why| format!("`{}` {why}", argv.join(" ")))
@@ -1006,7 +1073,6 @@ impl<'a> Run<'a> {
 
                 let partition = to.on(ran_from.other());
                 let node = format!("{}/{partition}", self.android.by_name);
-                let write_wait = self.android.write_wait;
                 self.still_on(ran_from, via.at())?;
                 // asked before anything of the image is sent: one that does not fit writes nothing
                 let room = self.room(*via, &partition, &node)?;
@@ -1014,18 +1080,11 @@ impl<'a> Run<'a> {
                 let read_back = match via {
                     Way::AndroidDd => {
                         let staged = format!("{}/{}", self.android.stage, basename(&m.file));
-                        let wrote = self
-                            .ask(&argv::stage(&m.file, &staged), write_wait)
-                            .and_then(|_| {
-                                // noted before it is sent: a write whose answer is lost may have written
-                                self.stand.sent.push((partition.clone(), false));
-                                self.ask(
-                                    &argv::android_shell(&write_script(
-                                        &node, &staged, &m.sha256, blocks,
-                                    )),
-                                    write_wait,
-                                )
-                            });
+                        let wrote = self.ask_send(&argv::stage(&m.file, &staged)).and_then(|_| {
+                            // noted before it is sent: a write whose answer is lost may have written
+                            self.stand.sent.push((partition.clone(), false));
+                            self.ask_script(&write_script(&node, &staged, &m.sha256, blocks))
+                        });
 
                         // the copy is taken off whether or not it was whole and the write held
                         let removed =
@@ -1040,12 +1099,9 @@ impl<'a> Run<'a> {
                         // fastboot opens the file itself: one packed again since it was read is not flashed
                         whole_blocks(m, *via)?;
                         self.stand.sent.push((partition.clone(), false));
-                        self.ask(&argv::flash(&partition, &m.file), write_wait)?;
+                        self.ask_send(&argv::flash(&partition, &m.file))?;
                         self.reach_android()?;
-                        self.ask(
-                            &argv::android_shell(&read_back_script(&node, blocks)),
-                            write_wait,
-                        )?
+                        self.ask_script(&read_back_script(&node, blocks))?
                     }
                 };
                 let there = read_back.lines().last().unwrap_or("").trim();
@@ -1512,7 +1568,29 @@ mod tests {
         // the read-back alone says the same of the same blocks
         let (ok, said) = run_script(&read_back_script(&node, 2));
         assert!(ok);
-        assert_eq!(said.trim(), sha(&image));
+        assert_eq!(said.lines().last().unwrap().trim(), sha(&image));
+    }
+
+    /// A write longer than a piece is hashed, written and read back in pieces, each said as it is done: what the
+    /// host's limit on standing still counts. The node holds the same, and the sum is the last line.
+    #[test]
+    fn a_long_write_and_its_read_back_say_every_piece_they_have_done() {
+        let blocks = 2 * PIECE_BLOCKS + 1;
+        let image: Vec<u8> = (0..blocks * BLOCK).map(|i| (i % 251) as u8).collect();
+        let before = vec![7u8; ((blocks + 1) * BLOCK) as usize];
+        let (staged, node) = files("pieces", &image, Some(&before));
+        let (ok, said) = run_script(&write_script(&node, &staged, &sha(&image), blocks));
+        assert!(ok, "{said}");
+        // three pieces, each of the staged copy's sum, of the write and of the read-back
+        assert_eq!(said.matches("PIECE\n").count(), 9, "{said}");
+        assert_eq!(said.lines().last().unwrap().trim(), sha(&image));
+        let held = std::fs::read(&node).unwrap();
+        assert_eq!(held[..image.len()], image[..]);
+        assert_eq!(held[image.len()..], before[image.len()..]);
+        let (ok, said) = run_script(&read_back_script(&node, blocks));
+        assert!(ok);
+        assert_eq!(said.matches("PIECE\n").count(), 3, "{said}");
+        assert_eq!(said.lines().last().unwrap().trim(), sha(&image));
     }
 
     #[test]

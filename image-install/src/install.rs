@@ -890,6 +890,7 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
 }
 
 /// What a command said in the device's shell: its exit status and its output.
+#[derive(Debug)]
 pub struct Shell {
     pub status: i32,
     /// The bytes as they came: what a device writes need be no text. The run's log holds them as they are.
@@ -958,6 +959,15 @@ pub trait Device {
     /// `shell`, given up once `gone` says why the device is: a wait for a device that left is not sat out.
     fn shell_unless(&mut self, command: &str, wait_s: u32, _gone: Gone) -> Result<Shell, String> {
         self.shell(command, wait_s)
+    }
+    /// `shell_unless` for a line that says its progress: no total, given up once it says nothing new for `still_s`
+    /// seconds. A device that cannot watch what is said holds it to `still_s` in all.
+    fn shell_moving(&mut self, command: &str, still_s: u32, gone: Gone) -> Result<Shell, String> {
+        self.shell_unless(command, still_s, gone)
+    }
+    /// `said`, held the same way: given up once the command says nothing new for `still_s` seconds.
+    fn said_moving(&mut self, argv: &[String], still_s: u32) -> Result<Shell, String> {
+        self.said(argv, still_s)
     }
     /// Whether the shell's connection has ended: nothing more is heard over it.
     fn lost(&self) -> bool {
@@ -1237,6 +1247,7 @@ pub fn run_partition(
             say: &mut *say,
             began: false,
             until: Instant::now() + Duration::from_secs(w.wait.into()),
+            used: Vec::new(),
             seen: None,
             doing: ("checks", Instant::now()),
             reached: Reached::Nothing,

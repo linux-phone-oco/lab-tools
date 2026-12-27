@@ -143,16 +143,21 @@ fn the_plans_and_what_is_said_of_them_are_the_ones_from_before_the_cut() {
         let made = |name: &str| {
             without_declaration(&read(&dir.join(name)), &dir).replace(here, CAPTURED_FOLDER)
         };
+        // since the capture a slot plan says how long a script on the phone may stand still (its default)
+        let since = |name: &str| {
+            captured(&format!("plans/{name}.txt"))
+                .replace("write_wait = 600\n", "write_wait = 600\nstall_wait = 60\n")
+        };
         for plan in ["install", "install-steps"] {
             assert_eq!(
                 made(&format!("{plan}.toml")),
-                captured(&format!("plans/{case}-{plan}.txt")),
+                since(&format!("{case}-{plan}")),
                 "{case}: {plan}.toml"
             );
         }
         assert_eq!(
             made("install-steps-left-to-itself.toml"),
-            captured("plans/left-to-itself.txt"),
+            since("left-to-itself"),
             "{case}: the start left to itself"
         );
         assert_eq!(
@@ -277,6 +282,11 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
             .replace(
                 "nothing is written before the two agree\n",
                 "nothing is written before the two agree\nbefore the first write every image is held to its partition's size, as the device says it where the step writes: one that does not fit writes nothing\n",
+            )
+            // the one `dd` of a slot write goes in pieces since, each said
+            .replace(
+                "then one dd of the staged copy to /dev/block/by-name/system_{other}",
+                "then the staged copy written by dd to /dev/block/by-name/system_{other}, 16 MiB at a time",
             )
             // and each slot write's partition asked its size before anything is sent to it
             .replace(

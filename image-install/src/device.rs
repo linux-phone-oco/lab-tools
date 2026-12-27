@@ -6,6 +6,7 @@ use crate::install::{Connection, Device, Gone, Part, RootConnection, SendLimits,
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The end of a command's text in the shell: spelled in two quoted halves in the line sent, so the shell's echo
@@ -16,6 +17,39 @@ const MARK: &str = "__OSFACT";
 const AGAIN_S: u32 = 5;
 /// Seconds a fastboot call may take before it is killed: it waits for a device for ever otherwise.
 const FASTBOOT_S: u64 = 60;
+
+/// How long a line or a host command is waited for.
+#[derive(Clone, Copy)]
+enum Limit {
+    /// Ended within this many seconds in all.
+    Total(u32),
+    /// No total: given up once it says nothing new for this many seconds.
+    Still(u32),
+}
+
+impl Limit {
+    fn seconds(self) -> Duration {
+        match self {
+            Limit::Total(s) | Limit::Still(s) => Duration::from_secs(s.into()),
+        }
+    }
+
+    /// Since when the limit counts, after something new was said.
+    fn after_words(self, since: Instant) -> Instant {
+        match self {
+            Limit::Total(_) => since,
+            Limit::Still(_) => Instant::now(),
+        }
+    }
+
+    /// What a line that passed it did.
+    fn passed(self) -> String {
+        match self {
+            Limit::Total(s) => format!("did not end within {s} s"),
+            Limit::Still(s) => format!("said nothing new for {s} s and is given up"),
+        }
+    }
+}
 
 pub struct Live {
     serial: String,
@@ -89,6 +123,62 @@ impl Live {
                 out.status,
                 String::from_utf8_lossy(&out.stderr).trim()
             ))
+        }
+    }
+
+    /// One command in the root shell, waited for as `limit` says and given up once `gone` says why the device is.
+    fn line(&mut self, command: &str, limit: Limit, gone: Gone) -> Result<Shell, String> {
+        // a session a command was given up in is ended: this one opens another, so nothing is typed into a shell
+        // that may still be stuck in the last line
+        if self.session.is_none() && self.again {
+            self.connect((limit.seconds().as_secs() as u32).min(AGAIN_S))?;
+        }
+        let (first, second) = MARK.split_at(MARK.len() / 2);
+        // each command's mark carries its number: nothing else is ever read as its answer
+        self.asked += 1;
+        let asked = self.asked;
+        let line = format!("{command}\nprintf '\\n{first}''{second} %s %s\\n' {asked} \"$?\"\n");
+        if let Err(e) = self.stream()?.write_all(line.as_bytes()) {
+            self.end_session(true);
+            return Err(format!("the shell: {e}"));
+        }
+        let mut since = Instant::now();
+        loop {
+            let said = clean(&self.pending);
+            if let Some((status, text)) = marked(&said, asked) {
+                self.pending.clear();
+                return Ok(Shell { status, text });
+            }
+            if let Some(why) = gone() {
+                self.end_session(false);
+                return Err(format!("`{command}` was given up: {why}"));
+            }
+            if since.elapsed() >= limit.seconds() {
+                self.end_session(false);
+                return Err(format!(
+                    "`{command}` {}; its text so far: {}",
+                    limit.passed(),
+                    String::from_utf8_lossy(&said).trim()
+                ));
+            }
+            let mut buf = [0u8; 4096];
+            match self.stream()?.read(&mut buf) {
+                Ok(0) => {
+                    self.end_session(true);
+                    return Err("the shell closed the connection".into());
+                }
+                Ok(n) => {
+                    self.pending.extend_from_slice(&buf[..n]);
+                    since = limit.after_words(since);
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e) => {
+                    self.end_session(true);
+                    return Err(format!("the shell: {e}"));
+                }
+            }
         }
     }
 
@@ -275,7 +365,7 @@ impl Device for Live {
             "ssh",
             &ssh_args(&rc, command),
             Stdio::null(),
-            u64::from(wait_s),
+            Limit::Total(wait_s),
         )
     }
 
@@ -291,7 +381,7 @@ impl Device for Live {
             "ssh",
             &ssh_args(&rc, &format!("cat > {to}")),
             Stdio::from(from),
-            u64::from(wait_s),
+            Limit::Total(wait_s),
         )?;
         match sent.status {
             0 => Ok(()),
@@ -333,54 +423,11 @@ impl Device for Live {
     }
 
     fn shell_unless(&mut self, command: &str, wait_s: u32, gone: Gone) -> Result<Shell, String> {
-        // a session a command was given up in is ended: this one opens another, so nothing is typed into a shell
-        // that may still be stuck in the last line
-        if self.session.is_none() && self.again {
-            self.connect(wait_s.min(AGAIN_S))?;
-        }
-        let (first, second) = MARK.split_at(MARK.len() / 2);
-        // each command's mark carries its number: nothing else is ever read as its answer
-        self.asked += 1;
-        let asked = self.asked;
-        let line = format!("{command}\nprintf '\\n{first}''{second} %s %s\\n' {asked} \"$?\"\n");
-        if let Err(e) = self.stream()?.write_all(line.as_bytes()) {
-            self.end_session(true);
-            return Err(format!("the shell: {e}"));
-        }
-        let until = Instant::now() + Duration::from_secs(wait_s.into());
-        loop {
-            let said = clean(&self.pending);
-            if let Some((status, text)) = marked(&said, asked) {
-                self.pending.clear();
-                return Ok(Shell { status, text });
-            }
-            if let Some(why) = gone() {
-                self.end_session(false);
-                return Err(format!("`{command}` was given up: {why}"));
-            }
-            if Instant::now() >= until {
-                self.end_session(false);
-                return Err(format!(
-                    "`{command}` did not end within {wait_s} s; its text so far: {}",
-                    String::from_utf8_lossy(&said).trim()
-                ));
-            }
-            let mut buf = [0u8; 4096];
-            match self.stream()?.read(&mut buf) {
-                Ok(0) => {
-                    self.end_session(true);
-                    return Err("the shell closed the connection".into());
-                }
-                Ok(n) => self.pending.extend_from_slice(&buf[..n]),
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut => {}
-                Err(e) => {
-                    self.end_session(true);
-                    return Err(format!("the shell: {e}"));
-                }
-            }
-        }
+        self.line(command, Limit::Total(wait_s), gone)
+    }
+
+    fn shell_moving(&mut self, command: &str, still_s: u32, gone: Gone) -> Result<Shell, String> {
+        self.line(command, Limit::Still(still_s), gone)
     }
 
     fn send(&mut self, port: u16, file: &str, wait_s: u32) -> Result<u64, String> {
@@ -445,7 +492,7 @@ impl Device for Live {
                 }
                 if Instant::now() >= until {
                     return Err(format!(
-                        "sending {file} did not end within {} s: {sent} of {} bytes were handed over",
+                        "sending {file} did not end within {} s (`send_wait`, one send's total): {sent} of {} bytes were handed over",
                         limits.total_s, part.length
                     ));
                 }
@@ -461,7 +508,7 @@ impl Device for Live {
                     {
                         if moved.elapsed() >= stall {
                             return Err(format!(
-                                "sending {file} stood still for {} s: {sent} of {} bytes were handed over",
+                                "sending {file} stood still for {} s (`stall_wait`): {sent} of {} bytes were handed over",
                                 limits.stall_s, part.length
                             ));
                         }
@@ -507,7 +554,13 @@ impl Device for Live {
     fn said(&mut self, argv: &[String], limit_s: u32) -> Result<Shell, String> {
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
-        run_captured(program, args, Stdio::null(), limit_s.into())
+        run_captured(program, args, Stdio::null(), Limit::Total(limit_s))
+    }
+
+    fn said_moving(&mut self, argv: &[String], still_s: u32) -> Result<Shell, String> {
+        let argv = back_on_argv(argv, &self.serial);
+        let (program, args) = argv.split_first().ok_or("no command named")?;
+        run_captured(program, args, Stdio::null(), Limit::Still(still_s))
     }
 
     fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
@@ -574,13 +627,12 @@ pub fn ssh_args(rc: &RootConnection, command: &str) -> Vec<String> {
     v
 }
 
-/// A host command run to its end within `limit_s` seconds, reading `stdin`: its status and its text (stdout then
-/// stderr).
+/// A host command run to its end as `limit` says, reading `stdin`: its status and its text (stdout then stderr).
 fn run_captured(
     program: &str,
     args: &[String],
     stdin: Stdio,
-    limit_s: u64,
+    limit: Limit,
 ) -> Result<Shell, String> {
     let mut child = Command::new(program)
         .args(args)
@@ -591,29 +643,51 @@ fn run_captured(
         .map_err(|e| format!("{program}: {e}"))?;
     // both pipes are drained while the child runs: a child that writes more than a pipe holds would block for ever
     let drain = |mut p: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut v = Vec::new();
-            let _ = p.read_to_end(&mut v);
-            v
-        })
+        let held = Arc::new(Mutex::new(Vec::new()));
+        let into = held.clone();
+        let done = std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            loop {
+                match p.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => into.lock().expect("no panic").extend_from_slice(&buf[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+        (held, done)
     };
     let out = drain(Box::new(child.stdout.take().expect("piped")));
     let err = drain(Box::new(child.stderr.take().expect("piped")));
-    let until = Instant::now() + Duration::from_secs(limit_s);
+    let said = |held: &Mutex<Vec<u8>>| held.lock().expect("no panic").clone();
+    let length = |held: &Mutex<Vec<u8>>| held.lock().expect("no panic").len();
+    let (mut since, mut heard) = (Instant::now(), 0);
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| format!("{program}: {e}"))? {
             break s;
         }
-        if Instant::now() >= until {
+        let now = length(&out.0) + length(&err.0);
+        if now > heard {
+            (since, heard) = (limit.after_words(since), now);
+        }
+        if since.elapsed() >= limit.seconds() {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("{program} did not end within {limit_s} s"));
+            let so_far = match limit {
+                Limit::Total(_) => String::new(),
+                Limit::Still(_) => format!(
+                    "; its text so far: {}",
+                    String::from_utf8_lossy(&[said(&out.0), said(&err.0)].concat()).trim()
+                ),
+            };
+            return Err(format!("{program} {}{so_far}", limit.passed()));
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let bytes = |h: std::thread::JoinHandle<Vec<u8>>| h.join().unwrap_or_default();
+    let _ = (out.1.join(), err.1.join());
     Ok(Shell {
         status: status.code().unwrap_or(-1),
-        text: [bytes(out), bytes(err)].concat(),
+        text: [said(&out.0), said(&err.0)].concat(),
     })
 }
