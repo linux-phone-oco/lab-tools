@@ -204,12 +204,19 @@ On a phone with two boot slots one `set_active` gives one try: the slot has to b
 something judged the boot. With the part `boot/mark-when-well` the root does it itself: `lpoco-mark.timer` runs
 `lpoco-health mark-when-well` every 30 s, and it marks only when `came-up` says `well`. systemd roots only.
 
-**What it writes**: `qbootctl -m a` or `-m b`, never `-m` alone, at most once in a start. qbootctl sets the successful
-bit of the slot in the GPT entries of **every partition of that slot, in the primary and the backup table** (qbootctl
-0.2.2, `gpt-utils.h`, `g_all_ptns`). A lab's go for a phone that takes the part names this write. A slot that reads
-successful is not written. The slot counts as marked only where qbootctl succeeds and the flag reads back, and the
-read-back sees one entry: `boot_a`'s or `boot_b`'s in the primary table. qbootctl writes disk by disk, so a command
-that fails with the flag set left the write partly made (`partly_written`).
+**What it writes**: `qbootctl -m a` or `-m b`, never `-m` alone. qbootctl sets the successful bit of the slot in the
+GPT entries of **every partition of that slot, in the primary and the backup table** (qbootctl 0.2.2, `gpt-utils.h`,
+`g_all_ptns`). A lab's go for a phone that takes the part names this write. A slot that reads successful is not
+written. The slot counts as marked only where qbootctl succeeds and the flag reads back, and the read-back sees one
+entry: `boot_a`'s or `boot_b`'s in the primary table.
+
+One start asks for the write at most once: before it, a note is claimed in /run in one act, so neither the next beat
+nor a hand run beside the timer writes again. A `systemctl soft-reboot` keeps /run, which errs toward not writing.
+
+qbootctl writes disk by disk, so a slot that reads successful after a qbootctl that failed, or whose end was not seen,
+is `partly_written`. **Then read the flags from fastboot before any restart**: a restart takes the note away with
+/run, and the slot then reads `already_successful`, exit 0, and the health check passes, whatever the other partitions
+and the backup tables hold.
 
 Marked means "this start came up well by itself". Whether a new root or boot image stays is still for what compares
 and puts back (`promote/`) to say. **The part can mark the slot `promote/` is trying** before promote has compared and
@@ -238,6 +245,9 @@ line; **not** the header's addresses, page size or os_version, nor the AVB foote
 ssh root@PHONE lpoco-health mark-when-well
 ```
 
+**Run by hand this writes**, as a beat of the timer does: it marks the slot where the start is well, and restarts past
+the deadline where it is not. To look without writing: `lpoco-health came-up`, or `mark-when-well check`.
+
 One line of JSON ([`schema/mark-when-well.schema.json`](schema/mark-when-well.schema.json)), with `came-up`'s answer
 in it where the start was judged:
 
@@ -247,8 +257,8 @@ in it where the start was judged:
 | 4 | `unmarked` | no verdict of `well` yet, or the booted slot cannot be told |
 | 4 | `refused` | well, but the running image is not the slot's, or the slot is unbootable (`qbootctl -m` would undo that) |
 | 4 | `restarting` | the declared deadline passed with no verdict: one plain restart is asked for |
-| 2 | `failed` | the mark does not read back (it is not written again in this start), or the restart could not be asked for |
-| 2 | `partly_written` | qbootctl failed and the flag reads set: what else took the bit is not known |
+| 2 | `failed` | the write does not read back, or was noted already and is not asked again; the note or the restart could not be made |
+| 2 | `partly_written` | the slot reads successful and this start's write of it was not seen to be whole: qbootctl failed, or how it ended was not seen |
 
 **The deadline.** An unmarked slot that never comes up well has to be started again, so that the bootloader counts
 its tries. Nothing restarts a phone unasked: only a lab's part that declares it does.
@@ -259,15 +269,18 @@ path = "etc/lpoco-health/mark.env"
 content = "DEADLINE_S=900\n"     # seconds of uptime
 ```
 
-Past it, with no verdict of `well` (`not_yet` is none), one `systemctl reboot`. No restart where the petter's
-`--window` cannot be read (no petter runs, or petters with two lines) or where the deadline lies inside it (no start
-is judged there), where the running image is not the slot's, or where the booted slot cannot be told. Without the
-file the health report says `unmarked, no deadline`. Where the bootloader counts no tries for the slot, the phone
-restarts at every deadline until someone comes.
+Past it, with no verdict of `well` (`not_yet` is none), one `systemctl reboot`. **The deadline must lie past the end
+of the health report and past the petter's `--window`**: a healthy root that is slow and still `not_yet` at the
+deadline is restarted, in every start, and may spend its tries that way. No restart in a start where a write of the
+slot is noted (somebody looks first), where the petter's `--window` cannot be read (no petter runs, or petters with
+two lines) or the deadline lies inside it (no start is judged there), where the running image is not the slot's, or
+where the booted slot cannot be told. Without the file the health report says `unmarked, no deadline`. Where the
+bootloader counts no tries for the slot, the phone restarts at every deadline until someone comes.
 
 **The health check** `boot-slot-mark` (`lpoco-health mark-when-well check`) says the slot and whether it is marked. It
-passes on an unmarked slot, since the mark waits for a healthy report, and fails where this start's write failed, or
-where the slot or `mark.env` cannot be read. A root without the part is skipped.
+passes on an unmarked slot no write was asked for, since the mark waits for a healthy report. It fails where this
+start asked for the write and the slot does not read successful, or reads successful after a qbootctl that failed or
+whose end was not seen, and where the slot or `mark.env` cannot be read. A root without the part is skipped.
 
 ### Before the part goes on a phone
 
@@ -277,7 +290,8 @@ Each of these is seen on the phone, not assumed:
 2. from our own image started from slot a: /proc/cmdline holds the `lpoco.image=` word and `root=PARTUUID`, and a
    print by `qbootctl` alone, which writes nothing, shows the slot `Bootable 1`;
 3. one attended mark, with the other slot successful, and the flags read back from fastboot;
-4. before `DEADLINE_S` is set: that a plain reboot of an unmarked slot with one try left falls back.
+4. before `DEADLINE_S` is set: how long after its start `came-up` stays `not_yet`, measured on the phone;
+5. before `DEADLINE_S` is set: that a plain reboot of an unmarked slot with one try left falls back.
 
 ### What is not known
 
