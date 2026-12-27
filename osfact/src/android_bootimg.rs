@@ -71,7 +71,7 @@ pub fn pack(boot: &Boot, kernel: &[u8], ramdisk: &[u8]) -> Result<Vec<u8>, Strin
     let mut cmdline = Box::new([0u8; 1536]);
     cmdline[..boot.cmdline.len()].copy_from_slice(boot.cmdline.as_bytes());
     let id = v0_id(kernel, ramdisk, &[]);
-    let header = HeaderV0 {
+    let mut header = HeaderV0 {
         kernel_size: kernel.len() as u32,
         kernel_addr: addr(boot.kernel_offset, "kernel_offset")?,
         ramdisk_size: ramdisk.len() as u32,
@@ -87,6 +87,7 @@ pub fn pack(boot: &Boot, kernel: &[u8], ramdisk: &[u8]) -> Result<Vec<u8>, Strin
         hash_digest: id,
         versioned: HeaderV0Versioned::V0,
     };
+    stamp(&mut header)?;
     let page = boot.pagesize as usize;
     let mut out = Vec::new();
     Header::V0(header.clone())
@@ -102,6 +103,63 @@ pub fn pack(boot: &Boot, kernel: &[u8], ramdisk: &[u8]) -> Result<Vec<u8>, Strin
         return with_footer(out, boot);
     }
     Ok(out)
+}
+
+/// The word by which a running image is told from every other: `lpoco.image=` on the header's command line. An image
+/// asks for it by writing the word with any value (`lpoco.image=auto`); whoever packs it here puts the image's own
+/// value there, so a value copied from another image never stays. The kernel hands the line on in /proc/cmdline and
+/// knows no such parameter.
+pub const IMAGE_WORD: &str = "lpoco.image=";
+
+/// Every `lpoco.image=` word of the line given `value`; the line as it is where it has none.
+fn with_word(cmdline: &str, value: &str) -> String {
+    cmdline
+        .split(' ')
+        .map(|word| {
+            if word.starts_with(IMAGE_WORD) {
+                format!("{IMAGE_WORD}{value}")
+            } else {
+                word.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The line with the word's value taken out: what two images are compared by beside their parts.
+pub fn unstamped(cmdline: &str) -> String {
+    with_word(cmdline, "")
+}
+
+/// This image's value of the word: 16 hex digits of a SHA-256 over the header's id (kernel, ramdisk and second) and
+/// the command line with the word's value taken out. The id leaves the command line out, so the value can stand in it.
+pub fn image_word(id: &[u8; 32], cmdline: &str) -> String {
+    let digest = sha2::Sha256::new()
+        .chain_update(id)
+        .chain_update(unstamped(cmdline).as_bytes())
+        .finalize();
+    digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Puts the image's own value into the header's word, where the command line asks for one.
+pub fn stamp(header: &mut HeaderV0) -> Result<(), String> {
+    let cmdline = cmdline_of(header)?;
+    if !cmdline.split(' ').any(|word| word.starts_with(IMAGE_WORD)) {
+        return Ok(());
+    }
+    let stamped = with_word(&cmdline, &image_word(&header.hash_digest, &cmdline));
+    if stamped.len() > CMDLINE_MAX {
+        return Err(format!(
+            "the command line with its {IMAGE_WORD} value is {} bytes; the header holds {CMDLINE_MAX}",
+            stamped.len()
+        ));
+    }
+    header.cmdline.fill(0);
+    header.cmdline[..stamped.len()].copy_from_slice(stamped.as_bytes());
+    Ok(())
 }
 
 /// The image grown to the boot partition with the AVB hash footer (algorithm NONE, sha256 digest). The salt is the
@@ -175,7 +233,7 @@ pub fn read(bytes: &[u8]) -> Result<Image<'_>, String> {
 }
 
 /// The header's command line, as written: it goes into a declaration and is held against one.
-fn cmdline_of(h: &HeaderV0) -> Result<String, String> {
+pub fn cmdline_of(h: &HeaderV0) -> Result<String, String> {
     let end = h
         .cmdline
         .iter()
@@ -334,9 +392,16 @@ pub fn check(bytes: &[u8], boot: &Boot) -> Vec<Finding> {
         },
     });
     out.push(match cmdline_of(h) {
-        Ok(cmdline) => eq("cmdline", cmdline, boot.cmdline.clone(), |s| {
-            format!("{s:?}")
-        }),
+        Ok(cmdline) => {
+            // where the declaration asks for the image's word, the value is the one of the parts as they are
+            let want = if boot.cmdline.contains(IMAGE_WORD) {
+                let id = v0_id(img.kernel, img.ramdisk, img.second);
+                with_word(&boot.cmdline, &image_word(&id, &boot.cmdline))
+            } else {
+                boot.cmdline.clone()
+            };
+            eq("cmdline", cmdline, want, |s| format!("{s:?}"))
+        }
         Err(why) => Finding {
             name: "cmdline",
             verdict: Verdict::Fail(why),
@@ -417,6 +482,57 @@ impl BootFormat for AndroidBootimg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn boot(cmdline: &str) -> Boot {
+        let mut declared: Boot = toml::from_str(
+            "kernel_offset = 0x8000\nramdisk_offset = 0x1000000\ntags_offset = 0x100\npagesize = 4096\ncmdline = \"\"\n",
+        )
+        .unwrap();
+        declared.cmdline = cmdline.into();
+        declared
+    }
+
+    fn cmdline_in(image: &[u8]) -> String {
+        cmdline_of(&read(image).unwrap().header).unwrap()
+    }
+
+    #[test]
+    fn a_packed_image_that_asks_for_its_word_carries_one_of_its_own() {
+        let declared = boot("rootwait lpoco.image=auto quiet");
+        let image = pack(&declared, b"kernel", b"ramdisk").unwrap();
+        let said = cmdline_in(&image);
+        let word = said
+            .strip_prefix("rootwait lpoco.image=")
+            .and_then(|rest| rest.strip_suffix(" quiet"))
+            .unwrap_or_else(|| panic!("{said}"));
+        assert_eq!(word.len(), 16, "{said}");
+        assert_eq!(word, image_word(&v0_id(b"kernel", b"ramdisk", &[]), &said));
+        let failed: Vec<String> = check(&image, &declared)
+            .into_iter()
+            .filter(|f| matches!(f.verdict, Verdict::Fail(_)) && f.name == "cmdline")
+            .map(|f| format!("{:?}", f.verdict))
+            .collect();
+        assert_eq!(failed, Vec::<String>::new());
+
+        // another ramdisk, or another word beside it, is another image
+        let other = cmdline_in(&pack(&declared, b"kernel", b"ramdisk2").unwrap());
+        assert_ne!(other, said);
+        let worded = boot("rootwait lpoco.image=auto quiet debug");
+        let worded = cmdline_in(&pack(&worded, b"kernel", b"ramdisk").unwrap());
+        assert!(!worded.contains(word), "{worded}");
+        // a value copied from another image does not stay
+        let copied = boot(&said);
+        assert_eq!(
+            cmdline_in(&pack(&copied, b"kernel", b"ramdisk2").unwrap()),
+            other
+        );
+    }
+
+    #[test]
+    fn a_packed_image_that_asks_for_no_word_has_its_command_line_as_declared() {
+        let image = pack(&boot("rootwait  quiet"), b"kernel", b"ramdisk").unwrap();
+        assert_eq!(cmdline_in(&image), "rootwait  quiet");
+    }
 
     #[test]
     fn a_cmdline_that_is_no_text_is_refused_never_said_changed() {
