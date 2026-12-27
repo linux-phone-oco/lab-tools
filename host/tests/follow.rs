@@ -243,6 +243,15 @@ fn calls(l: &Lab) -> String {
     fs::read_to_string(l.dir.join("calls")).unwrap_or_default()
 }
 
+/// Whether the stub of this name was run: its line in the calls starts with its own path. The bare name may be part of
+/// any path there, the temp folder's among them (TMPDIR .../tmp-land).
+fn ran(l: &Lab, stub: &str) -> bool {
+    let path = l.dir.join("stubs").join(stub);
+    calls(l)
+        .lines()
+        .any(|line| line.split(' ').next() == path.to_str())
+}
+
 fn installed(l: &Lab, p: &str) -> String {
     fs::read_to_string(l.dir.join("home/.local/bin").join(p)).unwrap_or_default()
 }
@@ -371,7 +380,7 @@ fn a_newer_release_with_both_leases_free_is_installed_checked_and_its_pin_landed
         text(&o)
     );
     assert_eq!(who, "lab-host-follow");
-    assert!(c.contains("land"), "{c}");
+    assert!(ran(&l, "land"), "{c}");
     // the rest of lab.toml, its comment included, is as it was
     let toml = git(&l.dir.join("origin.git"), &["show", "main:lab.toml"]);
     assert!(toml.contains("# the family"), "{toml}");
@@ -469,7 +478,7 @@ fn a_failing_check_puts_the_previous_binaries_back_and_lands_no_pin() {
         );
     }
     assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.0\"");
-    assert!(!calls(&l).contains("land"), "{}", calls(&l));
+    assert!(!ran(&l, "land"), "{}", calls(&l));
 }
 
 #[test]
@@ -763,7 +772,7 @@ fn prepare_refuses_while_another_run_holds_the_lock_and_gives_it_back_when_done(
             text(&o)
         );
         assert!(
-            !calls(&l).contains("root"),
+            !ran(&l, "root"),
             "prepare ran root under another run's lock: {}",
             calls(&l)
         );
