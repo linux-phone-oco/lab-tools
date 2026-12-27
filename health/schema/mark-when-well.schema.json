@@ -87,6 +87,11 @@
           "description": "qbootctl or the restart was asked and did not do it.",
           "type": "string",
           "const": "failed"
+        },
+        {
+          "description": "qbootctl failed and the slot reads successful: the write is made in part.",
+          "type": "string",
+          "const": "partly_written"
         }
       ]
     },

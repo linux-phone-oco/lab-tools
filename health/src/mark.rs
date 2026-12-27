@@ -1,7 +1,8 @@
 //! `lpoco-health mark-when-well`: the booted slot marked successful, only on the judge's `well` (came_up.rs), only
 //! where the running image is the one the slot's boot partition holds (mark/image.rs), only by the slot's letter:
 //! `qbootctl -m` alone takes the slot marked active for the current one where the command line names none. Each beat
-//! of lpoco-mark.timer runs it once (part boot/mark-when-well).
+//! of lpoco-mark.timer runs it once (part boot/mark-when-well), and one start asks for the write at most once: it is
+//! `marked` only where qbootctl succeeded and the flag reads back.
 //!
 //! What it writes: qbootctl sets the successful bit of the slot in the GPT entries of every partition of that slot,
 //! primary and backup (qbootctl 0.2.2: bootctrl_impl.c `update_slot_attribute` over gpt-utils.h `g_all_ptns`).
@@ -32,6 +33,9 @@ const SCHEMA: &str = concat!(
 const DECLARATION: &str = "etc/lpoco-health/mark.env";
 /// Written once a restart is asked for: the timer beats again before the phone is down.
 const ASKED: &str = "run/lpoco-health/restart-asked";
+/// Written before the slot is, so that one start asks for the write at most once ([`written`]).
+const WRITTEN: &str = "run/lpoco-health/slot-written";
+const UNSEEN: &str = "the write was started and its end was not seen";
 const TIMER: &str = "lpoco-mark.timer";
 const TEST: &str = "boot-slot-mark";
 const QBOOTCTL: &str = "usr/bin/qbootctl";
@@ -52,6 +56,8 @@ pub enum Outcome {
     Restarting,
     /// qbootctl or the restart was asked and did not do it.
     Failed,
+    /// qbootctl failed and the slot reads successful: the write is made in part.
+    PartlyWritten,
 }
 
 impl Outcome {
@@ -60,7 +66,7 @@ impl Outcome {
         match self {
             Outcome::Marked | Outcome::AlreadySuccessful | Outcome::NoSlots => 0,
             Outcome::Unmarked | Outcome::Refused | Outcome::Restarting => 4,
-            Outcome::Failed => 2,
+            Outcome::Failed | Outcome::PartlyWritten => 2,
         }
     }
 }
@@ -122,7 +128,21 @@ fn declaration(places: &Places) -> Result<Option<u64>, String> {
     }
 }
 
-/// `qbootctl -m LETTER`, and the flag read back.
+/// Writes `text` as this start's note at `path`.
+fn note(places: &Places, path: &str, text: &str) -> std::io::Result<()> {
+    let path = places.root.join(path);
+    path.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&path, text))
+}
+
+/// What is wrong with this start's write of the slot, empty where it was seen to be whole; none where nothing was
+/// written in this start.
+fn written(places: &Places) -> Option<String> {
+    std::fs::read_to_string(places.root.join(WRITTEN)).ok()
+}
+
+/// `qbootctl -m LETTER`, once in a start, and the flag read back.
 fn mark(places: &Places, proof: CameUp) -> Answer {
     let letter = proof.letter();
     let answer = |outcome, why: Option<String>| Answer::of(outcome, Some(letter), why);
@@ -136,26 +156,60 @@ fn mark(places: &Places, proof: CameUp) -> Answer {
             Some("the slot is unbootable, which qbootctl -m would undo".into()),
         );
     }
+    // a write that did not take is not made again at the next beat: the tables are written once in a start
+    if let Some(trouble) = written(places) {
+        let trouble = match trouble.as_str() {
+            "" => "it no longer reads successful",
+            trouble => trouble,
+        };
+        return answer(
+            Outcome::Failed,
+            Some(format!(
+                "the slot was written once in this start and is not written again: {trouble}"
+            )),
+        );
+    }
+    if let Err(e) = note(places, WRITTEN, UNSEEN) {
+        return answer(
+            Outcome::Failed,
+            Some(format!(
+                "the write cannot be noted, so it is not made: /{WRITTEN}: {e}"
+            )),
+        );
+    }
+    let command = format!("qbootctl -m {}", letter.word());
     let ran = Command::new(places.root.join(QBOOTCTL))
         .args(["-m", letter.word()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .status();
-    let ran = match ran {
+    let failed = match ran {
         Ok(status) if status.success() => None,
-        Ok(status) => Some(format!("qbootctl -m {}: {status}", letter.word())),
-        Err(e) => Some(format!("qbootctl cannot be run: {e}")),
+        Ok(status) => Some(format!("{command}: {status}")),
+        Err(e) => Some(format!("{command} cannot be run: {e}")),
     };
-    match came_up::booted_slot(places) {
-        Ok(Some(slot)) if slot.successful => answer(Outcome::Marked, None),
-        read => answer(
+    // marked only where the command succeeded and the flag reads back: the read is of one entry of one table
+    let (outcome, trouble) = match (came_up::booted_slot(places), failed) {
+        (Ok(Some(slot)), None) if slot.successful => (Outcome::Marked, None),
+        (Ok(Some(slot)), Some(failed)) if slot.successful => (
+            Outcome::PartlyWritten,
+            Some(format!(
+                "{failed}, and boot_{}'s primary entry reads successful: the write is partly made, and it is not \
+                 known whether the slot's other partitions and the backup tables took the bit",
+                letter.word()
+            )),
+        ),
+        (read, failed) => (
             Outcome::Failed,
-            Some(ran.unwrap_or_else(|| match read {
+            Some(failed.unwrap_or_else(|| match read {
                 Err(e) => format!("the mark cannot be read back: {e}"),
                 Ok(_) => "the slot does not read successful after the mark".into(),
             })),
         ),
-    }
+    };
+    // the later beats of this start say what the write came to; unwritten, the note still says it was not seen
+    let _ = note(places, WRITTEN, trouble.as_deref().unwrap_or_default());
+    answer(outcome, trouble)
 }
 
 /// One plain restart, asked for once in a boot; a restart that could not be asked for is asked again.
@@ -164,11 +218,7 @@ fn restart(places: &Places, letter: Letter, why: String) -> Answer {
     if asked.exists() {
         return Answer::of(Outcome::Restarting, Some(letter), Some(why));
     }
-    let noted = asked
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&asked, ""));
-    let restarted = noted
+    let restarted = note(places, ASKED, "")
         .and_then(|()| {
             Command::new(places.root.join(SYSTEMCTL))
                 .arg("reboot")
@@ -214,7 +264,14 @@ fn wait(places: &Places, letter: Letter) -> Answer {
             "unmarked, restarts at {deadline} s of uptime without the verdict"
         )));
     }
-    if let Some(window) = came_up::petter_window(places).filter(|&window| window >= deadline) {
+    // inside the petter's window no start is judged well: a restart needs to know the window lies behind
+    let Some(window) = came_up::petter_window(places) else {
+        return declared(unmarked(
+            "no restart: the petter's window cannot be read (no petter runs, or petters with more than one line)"
+                .into(),
+        ));
+    };
+    if window >= deadline {
         return declared(unmarked(format!(
             "no restart: the deadline {deadline} s lies inside the petter's window of {window} s, where no start is judged"
         )));
@@ -238,7 +295,10 @@ fn beat(places: &Places) -> Answer {
         Ok(Some(slot)) => slot,
     };
     if slot.successful {
-        return Answer::of(Outcome::AlreadySuccessful, Some(slot.letter), None);
+        return match written(places).filter(|trouble| !trouble.is_empty()) {
+            Some(trouble) => Answer::of(Outcome::PartlyWritten, Some(slot.letter), Some(trouble)),
+            None => Answer::of(Outcome::AlreadySuccessful, Some(slot.letter), None),
+        };
     }
     let (judged, proof) = came_up::proven(places);
     let mut answer = match proof {
@@ -261,6 +321,7 @@ pub fn run(places: &Places) -> Result<i32, String> {
         Outcome::Marked => Some(("<5>", "marked the booted slot successful")),
         Outcome::Restarting => Some(("<5>", "restarting: no verdict by the deadline")),
         Outcome::Failed => Some(("<3>", "failed")),
+        Outcome::PartlyWritten => Some(("<3>", "partly written")),
         _ => None,
     };
     if let Some((level, words)) = done {
@@ -284,6 +345,17 @@ fn judge(places: &Places) -> (&'static str, String) {
         Ok(Some(slot)) => slot,
     };
     let letter = slot.letter.word();
+    if let Some(trouble) = written(places).filter(|trouble| !trouble.is_empty()) {
+        let state = if slot.successful {
+            "successful"
+        } else {
+            "unmarked"
+        };
+        return (
+            "fail",
+            format!("slot {letter}: {state}, and this start's write of it failed: {trouble}"),
+        );
+    }
     if slot.successful {
         return ("pass", format!("slot {letter}: successful"));
     }

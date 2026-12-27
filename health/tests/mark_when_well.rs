@@ -197,11 +197,55 @@ fn an_unbootable_slot_is_never_marked() {
 }
 
 #[test]
-fn a_mark_that_does_not_read_back_is_a_failure() {
+fn a_mark_that_does_not_read_back_is_a_failure_and_is_not_written_again_in_this_start() {
     let phone = unmarked("mark-not-taken");
     phone.gone("usr/bin/qbootctl-marked");
     phone.says("failed", 2);
+    let again = phone.says("failed", 2);
+    assert!(again["why"].as_str().unwrap().contains("once"), "{again:#}");
     assert_eq!(phone.ran().as_deref(), Some("-m a\n"));
+    phone.put("usr/bin/state-lpoco-mark.timer", "active\n");
+    let line = phone.runs(&["mark-when-well", "check"]).1;
+    assert!(
+        line.starts_with("fail boot-slot-mark power slot a: unmarked"),
+        "{line}"
+    );
+
+    // a command that fails and leaves the slot unmarked is a failure too
+    let refused = unmarked("mark-command-failed");
+    refused.gone("usr/bin/qbootctl-marked");
+    refused.put("usr/bin/qbootctl-exit", "1\n");
+    refused.says("failed", 2);
+    refused.says("failed", 2);
+    assert_eq!(refused.ran().as_deref(), Some("-m a\n"));
+}
+
+#[test]
+fn a_command_that_fails_with_the_flag_set_is_a_mark_partly_written_for_the_whole_start() {
+    let phone = unmarked("mark-partly");
+    phone.put("usr/bin/qbootctl-exit", "1\n");
+    for _ in 0..2 {
+        let answer = phone.says("partly_written", 2);
+        let why = answer["why"].as_str().unwrap();
+        assert!(why.contains("not known"), "{answer:#}");
+    }
+    assert_eq!(phone.ran().as_deref(), Some("-m a\n"));
+
+    phone.put("usr/bin/state-lpoco-mark.timer", "active\n");
+    let line = phone.runs(&["mark-when-well", "check"]).1;
+    assert!(
+        line.starts_with("fail boot-slot-mark power slot a: "),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_write_that_cannot_be_noted_is_not_made() {
+    let phone = unmarked("mark-unnoted");
+    // the folder of the note is a file: the note cannot be written
+    phone.put("run/lpoco-health", "");
+    phone.says("failed", 2);
+    assert_eq!(phone.ran(), None);
 }
 
 #[test]
@@ -285,6 +329,36 @@ fn nothing_restarts_without_a_deadline_before_it_or_for_another_image() {
     for phone in [undeclared, early, inside, odd, trial, well] {
         assert_eq!(phone.asked(), None, "{}", phone.root.display());
     }
+}
+
+#[test]
+fn nothing_restarts_where_the_petters_window_cannot_be_read() {
+    let unheld = unmarked("mark-deadline-no-petter");
+    unheld.gone("proc/345/cmdline");
+    unheld.put("etc/lpoco-health/mark.env", DEADLINE);
+
+    let two = unmarked("mark-deadline-two-petters");
+    two.petter(346, &[("--window", "900")]);
+    two.put("etc/lpoco-health/mark.env", DEADLINE);
+
+    for phone in [unheld, two] {
+        let answer = phone.says("unmarked", 4);
+        assert!(
+            answer["why"].as_str().unwrap().contains("window"),
+            "{answer:#}"
+        );
+        assert_eq!(phone.asked(), None, "{}", phone.root.display());
+    }
+}
+
+#[test]
+fn a_start_still_not_yet_past_the_window_and_the_deadline_is_restarted() {
+    // no report of this start at the deadline: no verdict, however it is called
+    let phone = unmarked("mark-deadline-not-yet");
+    phone.gone("var/lib/lpoco-health/latest.jsonl");
+    phone.put("etc/lpoco-health/mark.env", DEADLINE);
+    let answer = phone.says("restarting", 4);
+    assert_eq!(answer["came_up"]["verdict"], "not_yet", "{answer:#}");
 }
 
 #[test]
