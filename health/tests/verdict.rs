@@ -56,7 +56,11 @@ fn health(root: &Path, command: &str) -> (i32, String, String) {
         .env("LPOCO_HEALTH_ROOT", root)
         .env(
             "PATH",
-            format!("{}:/usr/bin:/bin", root.join("bin").display()),
+            format!(
+                "{}:{}",
+                root.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
         )
         .output()
         .unwrap();

@@ -80,7 +80,11 @@ fn run(root: &Path, script: &Path, conditions: &str) -> String {
         .env("RTC_DIR", root.join("no-rtc"))
         .env(
             "PATH",
-            format!("{}:/usr/bin:/bin", root.join("bin").display()),
+            format!(
+                "{}:{}",
+                root.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
         )
         .output()
         .unwrap();

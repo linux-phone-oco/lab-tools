@@ -9,6 +9,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+use common::which;
+
 const REPO: &str = "goreleaser/nfpm";
 const TAG: &str = "v2.49.0";
 const ASSET: &str = "nfpm_2.49.0_Linux_x86_64.tar.gz";
@@ -60,12 +63,7 @@ fn lab_of(name: &str, (repo, tag, asset, tool): (&str, &str, &str, &str), pin_ex
         ),
     );
     for p in ["cp", "tar", "gzip", "xz"] {
-        let real = ["/usr/bin", "/bin"]
-            .iter()
-            .map(|d| Path::new(d).join(p))
-            .find(|f| f.exists())
-            .unwrap();
-        std::os::unix::fs::symlink(real, stubs.join(p)).unwrap();
+        std::os::unix::fs::symlink(which(p), stubs.join(p)).unwrap();
     }
     Lab { dir, github, calls }
 }

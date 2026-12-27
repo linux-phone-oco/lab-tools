@@ -9,6 +9,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+use common::which;
+
 const REPO: &str = "linux-phone-oco/rhizoid";
 const OLD: &str = "v0.3.6";
 const NEW: &str = "v0.3.8";
@@ -21,14 +24,6 @@ struct Lab {
 fn exe(path: &Path, body: &str) {
     fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-fn which(p: &str) -> PathBuf {
-    ["/usr/bin", "/bin"]
-        .iter()
-        .map(|d| Path::new(d).join(p))
-        .find(|f| f.exists())
-        .unwrap()
 }
 
 /// A lab whose family is current (lpoco 0.2.0 is pinned, installed and the newest release) and whose

@@ -8,6 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+use common::which;
+
 const REPO: &str = "linux-phone-oco/rhizoid";
 const TAG: &str = "v0.3.6";
 const ASSET: &str = "rhizoid-x86_64-unknown-linux-gnu";
@@ -53,7 +56,7 @@ fn lab(name: &str, declared: &str) -> Lab {
             calls.display()
         ),
     );
-    std::os::unix::fs::symlink("/usr/bin/cp", stubs.join("cp")).unwrap();
+    std::os::unix::fs::symlink(which("cp"), stubs.join("cp")).unwrap();
     Lab { dir, github, calls }
 }
 

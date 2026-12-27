@@ -40,7 +40,11 @@ impl Lab {
             .env("HOME", self.dir.join("home"))
             .env(
                 "PATH",
-                format!("{}:/usr/bin:/bin", self.dir.join("stubs").display()),
+                format!(
+                    "{}:{}",
+                    self.dir.join("stubs").display(),
+                    std::env::var("PATH").unwrap()
+                ),
             )
             .env(
                 "LPOCO_LAB",

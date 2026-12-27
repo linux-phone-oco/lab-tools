@@ -8,6 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+use common::which;
+
 const FAMILY: &[&str] = &[
     "lpoco",
     "lpoco-lab",
@@ -67,14 +70,6 @@ fn lab(name: &str) -> Lab {
         release,
         calls,
     }
-}
-
-fn which(p: &str) -> PathBuf {
-    ["/usr/bin", "/bin"]
-        .iter()
-        .map(|d| Path::new(d).join(p))
-        .find(|f| f.exists())
-        .unwrap()
 }
 
 /// The release of tag NAME-v0.2.0 holds the program's file (a script that says its name) and its hash.

@@ -45,7 +45,11 @@ fn run(root: &Path) -> String {
         .env("LPOCO_HEALTH_LIB", LIB)
         .env(
             "PATH",
-            format!("{}:/usr/bin:/bin", root.join("bin").display()),
+            format!(
+                "{}:{}",
+                root.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
         )
         .output()
         .unwrap();

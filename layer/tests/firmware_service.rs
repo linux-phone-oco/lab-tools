@@ -234,7 +234,10 @@ fn run(root: &Path, partitions: &[(&str, &[&str], &str)]) -> Output {
     Command::new("sh")
         .arg(&script)
         .env("OSFACT_FW_ROOT", root)
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
         .output()
         .unwrap()
 }
@@ -283,7 +286,11 @@ fn the_service_mounts_the_partitions_so_every_link_of_the_package_reads_its_file
         .env("OSFACT_FW_ROOT", &root)
         .env(
             "PATH",
-            format!("{}:/usr/bin:/bin", root.join("bin").display()),
+            format!(
+                "{}:{}",
+                root.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
         )
         .output()
         .unwrap();

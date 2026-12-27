@@ -45,7 +45,7 @@ fn devlab(s: &Scratch, args: &[&str]) -> Output {
         .current_dir(Path::new(&s.0).join("nowhere"))
         .env_clear()
         .env("HOME", s.0.join("home"))
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", std::env::var_os("PATH").unwrap())
         .output()
         .unwrap()
 }

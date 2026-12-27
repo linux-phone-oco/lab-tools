@@ -45,12 +45,12 @@ fn keygen(file: &Path) {
     assert!(ok, "ssh-keygen");
 }
 
-fn program(places: &[&str], name: &str) -> PathBuf {
-    places
-        .iter()
-        .map(|d| Path::new(d).join(name))
-        .find(|p| p.exists())
-        .unwrap_or_else(|| panic!("no {name} in {places:?}: install OpenSSH's server and client"))
+/// The program's absolute path (sshd wants one), as PATH finds it.
+fn program(name: &str) -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("needs {name} on PATH: install OpenSSH's server and client"))
 }
 
 fn free_port() -> u16 {
@@ -72,7 +72,7 @@ impl Sshd {
             ),
         )
         .unwrap();
-        let sshd = program(&["/usr/sbin", "/usr/bin"], "sshd");
+        let sshd = program("sshd");
         let child = Command::new("timeout")
             .args(["-k", "5s", "60s"])
             .arg(sshd)
@@ -107,7 +107,7 @@ const PASSWORDS: &str = "PasswordAuthentication yes\nKbdInteractiveAuthenticatio
 /// as JSON, standard error.
 fn outside_login(s: &Scratch, port: u16, connection: &str) -> (i32, Vec<Value>, String) {
     let shim = s.0.join("bin/ssh");
-    let ssh = program(&["/usr/bin", "/bin"], "ssh");
+    let ssh = program("ssh");
     std::fs::write(
         &shim,
         format!("#!/bin/sh\nexec {} -p {port} \"$@\"\n", ssh.display()),

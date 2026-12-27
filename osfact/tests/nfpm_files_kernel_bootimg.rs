@@ -386,7 +386,10 @@ fn run_script(tag: &str, dtb_at: Option<&str>) -> (PathBuf, std::process::Output
         .arg(d.join("initrd"))
         .arg("--out")
         .arg(d.join("boot.img"))
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
         .env("OSFACT_DTB_ROOT", &root)
         .output()
         .unwrap();

@@ -9,6 +9,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+use common::which;
+
 const FAMILY: &[&str] = &[
     "lpoco",
     "lpoco-lab",
@@ -44,14 +47,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&o.stderr)
     );
     String::from_utf8_lossy(&o.stdout).trim().to_string()
-}
-
-fn which(p: &str) -> PathBuf {
-    ["/usr/bin", "/bin"]
-        .iter()
-        .map(|d| Path::new(d).join(p))
-        .find(|f| f.exists())
-        .unwrap()
 }
 
 /// A lab pinned at lpoco 0.2.0 with two phones (xiaomi-surya, google-walleye), whose lab.toml lives in a clone of a

@@ -132,7 +132,11 @@ esac"#
             .env("LPOCO_CONDITIONS", conditions)
             .env(
                 "PATH",
-                format!("{}:/usr/bin:/bin", self.0.join("bin").display()),
+                format!(
+                    "{}:{}",
+                    self.0.join("bin").display(),
+                    std::env::var("PATH").unwrap()
+                ),
             )
             .output()
             .unwrap();

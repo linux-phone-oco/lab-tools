@@ -7,6 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 
+mod common;
+use common::which;
+
 fn exe(path: PathBuf, body: &str) {
     fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -34,13 +37,9 @@ fn run(tag: &str, args: &[&str], lpoco_says: &str) -> (std::process::Output, Str
         dir.join("stubs/rustc"),
         &format!("echo {}", dir.join("libdir").display()),
     );
+    // what build.sh and the stand-ins call, and nothing else of this machine's
     for p in ["sh", "dirname", "cut", "echo"] {
-        if let Ok(o) = Command::new("which").arg(p).output() {
-            let from = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            if !from.is_empty() {
-                let _ = std::os::unix::fs::symlink(from, dir.join("stubs").join(p));
-            }
-        }
+        std::os::unix::fs::symlink(which(p), dir.join("stubs").join(p)).unwrap();
     }
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()

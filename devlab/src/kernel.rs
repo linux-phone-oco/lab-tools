@@ -559,7 +559,10 @@ mod tests {
         let out = Command::new("sh")
             .arg("-c")
             .arg(&script)
-            .env("PATH", format!("{r}/bin:/usr/bin:/bin"))
+            .env(
+                "PATH",
+                format!("{r}/bin:{}", std::env::var("PATH").unwrap()),
+            )
             .output()
             .unwrap();
         (
@@ -870,7 +873,11 @@ mod tests {
         }
         let hook = d.join("hook.sh");
         std::fs::write(&hook, TIMEOUT_HOOK).unwrap();
-        let path = format!("{}:/usr/bin:/bin", d.join("bin").display());
+        let path = format!(
+            "{}:{}",
+            d.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
         let st = Command::new("sh")
             .arg(&hook)
             .env("PATH", path)

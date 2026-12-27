@@ -20,14 +20,16 @@
 
 mod common;
 
-use common::vm::{done, free_port, host, shell_of, told, Disk, Host, Machine, BOOTED, NETWORK};
+use common::vm::{
+    done, free_port, host, shell_of, told, which, Disk, Host, Machine, BOOTED, NETWORK,
+};
 use common::write::{boot_image, pattern, Lab, BOOT, MIB, SURYA, USERDATA, WAY_BACK};
 use image_install::device::Live;
 use image_install::install::{self, Device, Gone, Part, SendLimits, Shell, WayBack};
 use image_install::slot_start;
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
@@ -207,8 +209,11 @@ impl Bench {
         // the host has no fastboot to ask: the machine already runs the image
         let tools = lab.dir.join("tools");
         fs::create_dir_all(&tools).unwrap();
-        symlink("/usr/bin/true", tools.join("fastboot")).unwrap();
-        symlink("/usr/bin/sleep", tools.join("sleep")).unwrap();
+        // a script, not a link to `true`: a many-named coreutils has no program called `fastboot`
+        let fastboot = tools.join("fastboot");
+        fs::write(&fastboot, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&fastboot, fs::Permissions::from_mode(0o755)).unwrap();
+        symlink(which("sleep"), tools.join("sleep")).unwrap();
         Bench {
             lab,
             shell,

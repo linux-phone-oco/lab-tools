@@ -98,7 +98,10 @@ fn run(what: &str, partitions: &[(&str, &str)]) -> (Output, Vec<String>, PathBuf
     let out = Command::new("sh")
         .arg(root.join("usr/libexec/p-firmware"))
         .env("OSFACT_FW_ROOT", &root)
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
         .output()
         .unwrap();
     let prefix = format!("{}", root.display());

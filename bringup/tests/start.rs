@@ -63,6 +63,18 @@ fn start_part(text: &str) -> &str {
     &text[at(text, "# [[boot.start]]")..at(text, "\nG=/sys/kernel/config/usb_gadget/g1")]
 }
 
+/// The program `name`'s absolute path on this machine, as PATH finds it: a device declares its programs by their
+/// absolute paths, and the lines the init makes of them are run here.
+fn here(name: &str) -> String {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("needs {name} on PATH"))
+        .into_os_string()
+        .into_string()
+        .unwrap()
+}
+
 /// What a POSIX shell prints for `script`, its children waited for.
 fn sh(script: &str) -> String {
     let o = Command::new("sh")
@@ -256,7 +268,8 @@ fn a_word_reaches_the_program_as_it_is_written() {
         "172.16.42.1",
         "-n",
     ];
-    let mut run = vec!["/usr/bin/printf", "[%s]\\n"];
+    let printf = here("printf");
+    let mut run = vec![printf.as_str(), "[%s]\\n"];
     run.extend(words);
     let device = with(&entry(None, &run, "nothing"));
     // at another net: the init's own address is rewritten, a word of the device is not
@@ -265,7 +278,7 @@ fn a_word_reaches_the_program_as_it_is_written() {
     let s = String::from_utf8(o.stdout).unwrap();
     let line = s
         .lines()
-        .find(|l| l.starts_with("/usr/bin/printf "))
+        .find(|l| l.starts_with(&format!("{printf} ")))
         .unwrap_or_else(|| panic!("no start line:\n{s}"));
     let said = sh(line);
     let want: String = words.iter().map(|w| format!("[{w}]\n")).collect();
@@ -299,9 +312,9 @@ fn run_module_loop(name: &str, init: &str, modules: &[&str]) -> String {
 
 #[test]
 fn a_program_after_a_module_is_started_once_that_module_is_loaded_and_not_before() {
+    let (echo, truth) = (here("echo"), here("true"));
     let device = with(
-        &(entry(Some("qcom-wdt"), &["/bin/echo", "ran"], "nothing")
-            + &entry(None, &["/bin/true"], "nothing")),
+        &(entry(Some("qcom-wdt"), &[&echo, "ran"], "nothing") + &entry(None, &[&truth], "nothing")),
     );
     let s = init("after", &device);
     // started from inside the module loop, the program still finds /proc, /sys and /dev mounted
@@ -327,9 +340,9 @@ fn a_program_after_a_module_is_started_once_that_module_is_loaded_and_not_before
             [
                 "insmod /lib/modules/first.ko",
                 &format!("insmod {file}"),
-                "starting /bin/echo",
+                &format!("starting {echo}"),
                 "insmod /lib/modules/last.ko",
-                "starting /bin/true",
+                &format!("starting {truth}"),
             ],
             "{said}"
         );

@@ -230,7 +230,10 @@ mod tests {
             let o = std::process::Command::new("sh")
                 .arg(&h)
                 .args([action, inst])
-                .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+                .env(
+                    "PATH",
+                    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+                )
                 .env("LPOCO_SHARE_STATE", dir.join("state"))
                 .output()
                 .unwrap();

@@ -67,7 +67,10 @@ impl Rig {
             .arg(env!("CARGO_BIN_EXE_lpoco-health"))
             .args(["awake", "--once"])
             .env("LPOCO_HEALTH_ROOT", &self.root)
-            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
+            .env(
+                "PATH",
+                format!("{}:{}", self.bin.display(), std::env::var("PATH").unwrap()),
+            )
             .output()
             .unwrap()
     }

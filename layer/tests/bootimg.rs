@@ -260,7 +260,10 @@ fn run_script(
         .arg("--out")
         .arg(dir.join("boot.img"))
         .args(extra)
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
         .env("OSFACT_DTB_ROOT", &root)
         .output()
         .unwrap();
@@ -432,7 +435,10 @@ fn run_hook(tag: &str, args: &[&str]) -> (String, std::process::Output) {
     let o = Command::new("sh")
         .arg(&path)
         .args(args)
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
         .output()
         .unwrap();
     (fs::read_to_string(&log).unwrap_or_default(), o)

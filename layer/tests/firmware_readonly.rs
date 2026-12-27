@@ -134,7 +134,10 @@ fn every_device_the_extractor_would_mount_is_set_read_only_and_a_failure_is_the_
         let status = Command::new("sh")
             .arg(root.join("script"))
             .env("OSFACT_FW_ROOT", &root)
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+            )
             .status()
             .unwrap();
         let said = fs::read_to_string(&calls)

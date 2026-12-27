@@ -1278,13 +1278,13 @@ fn a_script_running_while_prepare_replaces_it_finishes_with_its_old_text() {
     exe(
         &bin.join("land"),
         &format!(
-            "/bin/touch {s}\nwhile [ ! -e {d} ]; do /bin/sleep 0.05; done\necho old-finished",
+            "touch {s}\nwhile [ ! -e {d} ]; do sleep 0.05; done\necho old-finished",
             s = started.display(),
             d = done.display()
         ),
     );
     // bash reads a script as it runs (and not exec of a file just written: that can be busy)
-    let mut running = Command::new("/bin/bash")
+    let mut running = Command::new("bash")
         .arg(bin.join("land"))
         .stdout(std::process::Stdio::piped())
         .spawn()
