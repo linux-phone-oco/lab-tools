@@ -151,6 +151,7 @@ fn in_the_root(name: &'static str, what: &str) -> Scenario {
 /// Every way the petting process or the one that waits for it ends by another's hand leaves a phone that restarts
 /// by the line's choice (item lease-petter-guard). The kernel says the word it was restarted with.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn the_petter_restarts_by_the_line_however_it_ends() {
     let parts = parts("lease-petter-ends");
     let scenarios = [
@@ -376,6 +377,7 @@ fn the_petter_restarts_by_the_line_however_it_ends() {
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn the_petter_holds_the_root_by_the_lease_and_falls_back_without_it() {
     let parts = parts("lease-petter-handover");
     let scenarios = [

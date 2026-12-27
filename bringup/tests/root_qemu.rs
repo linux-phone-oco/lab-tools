@@ -561,6 +561,7 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_given() {
     let parts = parts();
     let programs = programs();
@@ -686,6 +687,7 @@ fn ends(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
 
 /// The petter is running before the first module: a load that never returns ends at its window, by the word.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_module_load_that_never_returns_ends_at_the_petters_window() {
     let parts = parts();
     let run = ends(
@@ -708,6 +710,7 @@ fn a_module_load_that_never_returns_ends_at_the_petters_window() {
 
 /// Started before the modules, the petter takes a watchdog that turns up with one of them.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_watchdog_that_turns_up_after_the_petter_started_is_taken() {
     let parts = parts();
     let run = ends(
@@ -734,6 +737,7 @@ fn a_watchdog_that_turns_up_after_the_petter_started_is_taken() {
 /// With no `panic=` on the command line and a watchdog nobody pets to a bite, the end of PID 1 still restarts: a root
 /// whose init ends at once, and an exec that does not happen.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_panic_after_the_root_is_entered_restarts_with_no_panic_on_the_command_line() {
     let parts = parts();
     let programs = programs();
@@ -760,6 +764,7 @@ fn a_panic_after_the_root_is_entered_restarts_with_no_panic_on_the_command_line(
 
 /// The self-test ends in poweroff: asked on the command line of an init with a root, it is not taken.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn the_self_test_asked_on_the_command_line_does_not_keep_the_root_from_being_entered() {
     let parts = parts();
     let run = ends(

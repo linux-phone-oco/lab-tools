@@ -137,6 +137,7 @@ fn service(folder: &Path) {
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn the_firmware_services_mounts_change_no_byte_of_a_partition_that_the_other_ways_write() {
     let parts = parts();
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("firmware-mount-qemu");

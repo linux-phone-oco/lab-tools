@@ -33,7 +33,9 @@ ON_RUNNER :=$(filter true,$(GITHUB_ACTIONS))
 # what the phones' runs leave: the lowest priority, two test binaries side by side.
 LAND_CHECK_CRATE := --manifest-path .github/land-check/Cargo.toml --target-dir $(TARGET)
 ifeq ($(ON_RUNNER),true)
-WORKSPACE_TESTS := cargo test --workspace --locked
+# the runner has no virtual machine (no kernel or static busybox for one): the tests that boot one are ignored there
+# and say so; everywhere else they run
+WORKSPACE_TESTS := RUSTFLAGS='--cfg lpoco_no_vm' cargo test --workspace --locked
 else
 WORKSPACE_TESTS := cargo build --locked $(LAND_CHECK_CRATE) && nice -n 19 ionice -c 3 $(TARGET)/debug/land-check test
 endif

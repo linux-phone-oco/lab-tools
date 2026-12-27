@@ -27,3 +27,8 @@ shlex = "2"
 flate2 = "1"
 xz2 = "0.1"
 sha2 = "0.11"
+
+# `--cfg lpoco_no_vm` (the Makefile, on CI's runner, which has no virtual machine): the tests that boot one are
+# ignored and say so
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(lpoco_no_vm)"] }

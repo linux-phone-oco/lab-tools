@@ -130,6 +130,7 @@ const BY_THE_WORD: &str = "reboot: Restarting system with command 'bootloader'";
 const DECLARED: &str = "fall_back = \"bootloader\"\n";
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn by_the_word_a_program_that_ends_with_restart_has_the_machine_restarted_with_it() {
     let parts = parts();
     let restart2 = common::built("lpoco-ffs-acm", "restart2");
@@ -156,6 +157,7 @@ fn by_the_word_a_program_that_ends_with_restart_has_the_machine_restarted_with_i
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn by_the_word_a_restart2_that_does_not_restart_is_followed_by_the_sysrq() {
     let parts = parts();
     let hangs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("restart2-hangs");
@@ -183,6 +185,7 @@ fn by_the_word_a_restart2_that_does_not_restart_is_followed_by_the_sysrq() {
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn by_the_word_the_petter_falls_back_with_it_from_the_fall_back_boot_declares() {
     let parts = parts();
     let restart2 = common::built("lpoco-ffs-acm", "restart2");
@@ -226,6 +229,7 @@ fn by_the_word_the_petter_falls_back_with_it_from_the_fall_back_boot_declares() 
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_program_runs_with_its_arguments_over_the_mounts_and_after_its_module_and_the_init_goes_on() {
     let parts = parts();
     let seen = boot(
@@ -306,6 +310,7 @@ fn restarted(parts: &Parts, tag: &str) -> Seen {
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_program_that_ends_with_restart_has_the_disks_synced_and_the_machine_reset_by_sysrq() {
     let parts = parts();
     let seen = restarted(&parts, "ended");
@@ -325,6 +330,7 @@ fn a_program_that_ends_with_restart_has_the_disks_synced_and_the_machine_reset_b
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn where_sysrq_does_not_reset_the_machine_reboot_does() {
     let parts = parts();
     // the probe puts /dev/null over the sysrq trigger before it ends: both writes are lost

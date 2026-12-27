@@ -162,6 +162,7 @@ impl Run {
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
     let parts = common::parts(&MODULES);
     let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");
@@ -400,6 +401,7 @@ tell \"killing the waiting process of $pids: $waiting\"
 kill -9 $waiting";
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn by_the_word_the_waiting_process_killed_after_the_hand_over_the_word_is_seen_each_time() {
     let parts = common::parts(&MODULES);
     let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");

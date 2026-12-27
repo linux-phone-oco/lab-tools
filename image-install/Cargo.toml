@@ -30,3 +30,8 @@ path = "src/main.rs"
 
 [dev-dependencies]
 socket2 = "0.6"
+
+# `--cfg lpoco_no_vm` (the Makefile, on CI's runner, which has no virtual machine): the tests that boot one are
+# ignored and say so
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(lpoco_no_vm)"] }

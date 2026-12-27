@@ -331,6 +331,7 @@ fn refused(out: &Output, words: &[&str]) {
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched() {
     let host = host();
     let lab = Lab::new("vm");
@@ -524,6 +525,7 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
 /// filesystem frozen so its journal is written out. A twin of it is mounted `ro,noload` alone first, and changes:
 /// what this test can see is shown before what it claims.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_written_root_is_mounted_without_a_byte_of_it_changing() {
     let host = host();
     let lab = Lab::new("vm-root");
@@ -726,6 +728,7 @@ impl Device for Killed<'_> {
 /// At every stage of each write the machine is killed, and the disk holds the old content, nothing, or the whole
 /// image - never part of one behind a good start.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn a_machine_killed_at_any_stage_leaves_a_whole_image_or_none() {
     let host = host();
     let small = 8 * MIB as u64;

@@ -300,6 +300,7 @@ fn changed(
 }
 
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or_size() {
     let host = host();
     let dir = Folder::new();

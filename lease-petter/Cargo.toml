@@ -18,3 +18,8 @@ path = "src/main.rs"
 # the command line is declared once (argenv), not parsed by hand
 argenv-resolve = "0.4"
 libc = "0.2"
+
+# `--cfg lpoco_no_vm` (the Makefile, on CI's runner, which has no virtual machine): the tests that boot one are
+# ignored and say so
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(lpoco_no_vm)"] }
