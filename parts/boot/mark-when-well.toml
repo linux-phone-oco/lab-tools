@@ -4,8 +4,10 @@
 # boot. The judge is `lpoco-health came-up` (health/src/came_up.rs), the mark `lpoco-health mark-when-well`
 # (health/src/mark.rs, health/README.md): it writes the GPT slot bits of every partition of the slot, primary and
 # backup, so a lab's go names that write. The image's command line must carry the word `lpoco.image=auto`
-# (lpoco-bringup and osfact stamp it), or nothing is marked. A restart for a slot left unmarked happens only where the
-# lab's part places /etc/lpoco-health/mark.env with DEADLINE_S. systemd roots only: no OpenRC form.
+# (osfact's packer and lpoco-bringup 0.66.7 or newer stamp it; an older `image swap` copies a control's word), or
+# nothing is marked. What a lab does and sees before it takes the part: health/README.md. A restart for a slot left
+# unmarked happens only where the lab's part places /etc/lpoco-health/mark.env with DEADLINE_S. systemd roots only: no
+# OpenRC form.
 for = "a root on a phone with two boot slots marks its own slot successful, once it came up well from storage and only then: the lpoco-health package's timer asks every 30 s"
 needs = ["boot/mark-and-restart", "health/up"]
 packages = ["lpoco-health"]
