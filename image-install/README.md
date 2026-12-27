@@ -319,8 +319,8 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    Proven on a virtual machine with disks laid out as surya's (`tests/partition_write_vm.rs`), with the write
    killed at each stage, and the mount of a written root over an ext4 with an orphan, byte for byte. It needs QEMU,
    `sfdisk`, `cpio`, `mke2fs`, `dumpe2fs`, `zstd`, the host's kernel and modules under `/usr/lib/modules` and a
-   static busybox, and says `not known yet` without them;
-   `IMAGE_INSTALL_QEMU=required` makes that a failure. Not known yet, a phone's run says them: how long each write
+   static busybox, and fails naming what is missing (CI, which has none, ignores it: `--cfg lpoco_no_vm`). Not known
+   yet, a phone's run says them: how long each write
    takes over its cable, that its busybox takes each line as the machine's did, and that its storage keeps what
    `fsync` was told (a virtual disk cannot show a lost cache).
 

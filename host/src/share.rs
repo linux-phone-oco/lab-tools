@@ -197,9 +197,10 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default();
-        let Some(other) = nets.iter().find(|n| n.as_str() != "lo") else {
-            return; // a host with no interface but lo: nothing to name a second share by
-        };
+        let other = nets
+            .iter()
+            .find(|n| n.as_str() != "lo")
+            .expect("needs a network interface beside lo to name a second share by");
         let dir = std::env::temp_dir().join(format!("lpoco-share-two-{}", std::process::id()));
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();

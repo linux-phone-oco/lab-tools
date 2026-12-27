@@ -10,8 +10,7 @@
 //!
 //! The images are made with no mount: mke2fs's `-d`, and debugfs's `journal_write` (the journal needs recovery) and
 //! `set_super_value last_orphan` (debugfs(8)); FAT by mkfs.vfat and mtools; f2fs by mkfs.f2fs and sload.f2fs. Needs
-//! those on the host beside what tests/common needs; without one it says so and is not known yet -
-//! BRINGUP_INIT_QEMU=required makes that a failure.
+//! those on the host beside what tests/common needs; without one the test fails, naming it.
 
 mod common;
 
@@ -66,14 +65,7 @@ fn sh(folder: &Path, script: &str) {
     );
 }
 
-fn there(tool: &str) -> bool {
-    Command::new("sh")
-        .args(["-c", "command -v \"$1\" > /dev/null", "sh", tool])
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-fn parts() -> Option<Parts> {
+fn parts() -> Parts {
     for tool in [
         "mke2fs",
         "debugfs",
@@ -83,15 +75,7 @@ fn parts() -> Option<Parts> {
         "mkfs.f2fs",
         "sload.f2fs",
     ] {
-        if !there(tool) {
-            let line = format!("skip firmware-mount-qemu host no {tool}: not known yet");
-            assert!(
-                std::env::var("BRINGUP_INIT_QEMU").as_deref() != Ok("required"),
-                "{line}"
-            );
-            eprintln!("{line}");
-            return None;
-        }
+        common::need(tool);
     }
     common::parts(&["virtio_blk", "virtio_pci", "ext4", "vfat", "f2fs"])
 }
@@ -154,7 +138,7 @@ fn service(folder: &Path) {
 
 #[test]
 fn the_firmware_services_mounts_change_no_byte_of_a_partition_that_the_other_ways_write() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("firmware-mount-qemu");
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();

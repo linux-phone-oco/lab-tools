@@ -2,8 +2,8 @@
 //! binary from a crate at a git commit in Nix's sandbox as a fixed-output derivation (decisions
 //! 2026-11-23-image-recipes-on-nix-fixed-output-paths and 2026-11-24-a-recipe-sha-is-proved-by-a-rebuild).
 //! The crate here is a stand-in with no dependencies and one unit test; the compiler, the std library built from
-//! source (-Zbuild-std), the cross linker and the static glibc are the real ones of the pinned nixpkgs. Where nix is
-//! absent the test says "not measured".
+//! source (-Zbuild-std), the cross linker and the static glibc are the real ones of the pinned nixpkgs. The tests'
+//! shell does not give nix: they are ignored there and run where it is (`cargo test -- --ignored`).
 //! The expected sha256 is not read back from a build of this run: it was taken once from the "hash mismatch" Nix
 //! printed for a zero sha256 (2026-11-27, bringup/src/static.nix), and a later run, in another folder with another
 //! commit, built the same bytes under it and `nix-build --check` found them again; it holds for any path and any
@@ -45,11 +45,14 @@ fn run(dir: &Path, tool: &str, args: &[&str]) -> String {
     text(&o.stdout).trim().to_string()
 }
 
-fn has_nix() -> bool {
-    Command::new("nix-store")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
+fn need_nix() {
+    assert!(
+        Command::new("nix-store")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "needs nix"
+    );
 }
 
 /// A git repo holding the stand-in crate under `crates/standin` (the crate is not at the repo's root, as
@@ -137,12 +140,10 @@ fn elf(bytes: &[u8]) -> (u16, bool) {
 }
 
 #[test]
+#[ignore = "needs nix"]
 fn a_part_is_built_static_for_aarch64_from_its_commit_held_to_its_sha256_and_served_from_the_store_after(
 ) {
-    if !has_nix() {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need_nix();
     let dir = tmp("p");
     let repo_dir = dir.join("tools");
     fs::create_dir_all(&repo_dir).unwrap();
@@ -194,11 +195,9 @@ fn a_part_is_built_static_for_aarch64_from_its_commit_held_to_its_sha256_and_ser
 }
 
 #[test]
+#[ignore = "needs nix"]
 fn a_part_whose_commit_does_not_make_the_declared_sha256_fails_naming_the_part() {
-    if !has_nix() {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need_nix();
     let dir = tmp("w");
     let repo_dir = dir.join("tools");
     fs::create_dir_all(&repo_dir).unwrap();
@@ -219,11 +218,9 @@ fn a_part_whose_commit_does_not_make_the_declared_sha256_fails_naming_the_part()
 }
 
 #[test]
+#[ignore = "needs nix"]
 fn a_part_whose_unit_test_fails_is_not_built() {
-    if !has_nix() {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need_nix();
     let dir = tmp("t");
     let repo_dir = dir.join("tools");
     fs::create_dir_all(&repo_dir).unwrap();
@@ -255,12 +252,10 @@ fn a_part_whose_unit_test_fails_is_not_built() {
 const BUSYBOX: &str = "7593d31b555f67d197296966c05f8474be4e8f073ff4e39ba72aa50476d32ad2";
 
 #[test]
+#[ignore = "needs nix"]
 fn a_part_of_a_nixpkgs_program_is_its_static_aarch64_build_held_to_its_sha256_and_proved_by_a_rebuild(
 ) {
-    if !has_nix() {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need_nix();
     let dir = tmp("n");
     forget(&dir, BUSYBOX);
     let base = fs::read_to_string(
@@ -311,11 +306,9 @@ fn a_part_of_a_nixpkgs_program_is_its_static_aarch64_build_held_to_its_sha256_an
 }
 
 #[test]
+#[ignore = "needs nix"]
 fn a_nixpkgs_part_whose_package_does_not_make_the_declared_sha256_fails_naming_the_part() {
-    if !has_nix() {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need_nix();
     let dir = tmp("nw");
     let wrong = "2".repeat(64);
     forget(&dir, &wrong);

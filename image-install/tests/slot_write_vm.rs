@@ -301,7 +301,7 @@ fn changed(
 
 #[test]
 fn walleye_s_slot_steps_write_the_other_slot_by_label_and_refuse_a_wrong_name_or_size() {
-    let Some(host) = host() else { return };
+    let host = host();
     let dir = Folder::new();
     let disk = Disk::laid_out(dir.0.join("disk.img"), &PARTITIONS);
     for (name, size) in PARTITIONS {

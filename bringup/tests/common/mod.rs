@@ -2,8 +2,7 @@
 //! tests/handover_qemu.rs: the parts the host must have, the module lines of a ramdisk's spec and the run.
 //!
 //! Needs qemu-system-x86_64, modprobe, zstd, the host's kernel with its modules and a static busybox built for the
-//! host (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one it says so and is not known yet -
-//! BRINGUP_INIT_QEMU=required makes that a failure.
+//! host (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64); without one the test fails, naming it.
 
 // each test file that shares this module uses its own part of it
 #![allow(dead_code)]
@@ -39,26 +38,20 @@ ln -s ../../.drivers/stand_in_wdt $w/.devices/stand-in.watchdog/driver
 exec /bin/lpoco-lease-petter \"$@\"
 ";
 
-/// What a run needs from the host, the modules `wanted` and what they need among it; or none (said) when a part is
-/// not there.
-pub fn parts(wanted: &[&str]) -> Option<Parts> {
-    let missing = |what: &str| -> Option<Parts> {
-        let line = format!("skip bringup-init-qemu host {what}: not known yet");
-        assert!(
-            std::env::var("BRINGUP_INIT_QEMU").as_deref() != Ok("required"),
-            "{line}"
-        );
-        eprintln!("{line}");
-        None
-    };
+/// `tool` is on PATH: a test that needs it fails without it, saying so.
+pub fn need(tool: &str) {
+    assert!(
+        std::env::var_os("PATH")
+            .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(tool).is_file())),
+        "needs {tool} on PATH"
+    );
+}
+
+/// What a run needs from the host, the modules `wanted` and what they need among it: a part that is not there fails
+/// the test, named.
+pub fn parts(wanted: &[&str]) -> Parts {
     for tool in ["qemu-system-x86_64", "modprobe", "zstd", "timeout"] {
-        if Command::new("sh")
-            .args(["-c", "command -v \"$1\" > /dev/null", "sh", tool])
-            .status()
-            .map_or(true, |s| !s.success())
-        {
-            return missing(&format!("no {tool}"));
-        }
+        need(tool);
     }
     let busybox = std::env::var_os("BUSYBOX_X86_64")
         .map(PathBuf::from)
@@ -66,9 +59,11 @@ pub fn parts(wanted: &[&str]) -> Option<Parts> {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
                 .join("Projects/walleye-build/busybox-x86_64")
         });
-    if !busybox.is_file() {
-        return missing(&format!("no {}", busybox.display()));
-    }
+    assert!(
+        busybox.is_file(),
+        "needs a static busybox for the host at {} (BUSYBOX_X86_64)",
+        busybox.display()
+    );
     let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
         .into_iter()
         .flatten()
@@ -77,9 +72,9 @@ pub fn parts(wanted: &[&str]) -> Option<Parts> {
         .filter(|d| d.join("vmlinuz").is_file())
         .collect();
     kernels.sort();
-    let Some(folder) = kernels.pop() else {
-        return missing("no host kernel under /usr/lib/modules");
-    };
+    let folder = kernels
+        .pop()
+        .expect("needs a host kernel under /usr/lib/modules");
     let version = folder.file_name().unwrap().to_string_lossy().into_owned();
     let mut modules: Vec<PathBuf> = Vec::new();
     for name in wanted {
@@ -87,9 +82,11 @@ pub fn parts(wanted: &[&str]) -> Option<Parts> {
             .args(["--set-version", &version, "--show-depends", name])
             .output()
             .unwrap();
-        if !o.status.success() {
-            return missing(&format!("no module {name} for {version}"));
-        }
+        assert!(
+            o.status.success(),
+            "needs the module {name} for {version}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
         for line in String::from_utf8_lossy(&o.stdout).lines() {
             let mut words = line.split_whitespace();
             if words.next() == Some("insmod") {
@@ -100,11 +97,11 @@ pub fn parts(wanted: &[&str]) -> Option<Parts> {
             }
         }
     }
-    Some(Parts {
+    Parts {
         kernel: folder.join("vmlinuz"),
         busybox,
         modules,
-    })
+    }
 }
 
 /// A program of this workspace, built beside this crate's programs.

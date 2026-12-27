@@ -1,8 +1,9 @@
 //! bringup-cpio-matches-gen-init-cpio: `lpoco-bringup initramfs build` writes, from a gen_init_cpio spec,
 //! the very archive the kernel's `gen_init_cpio -t 0` makes (newc, byte for byte), compressed with the codec
 //! the device names, the same bytes twice; the gadget address is a variable, and a build that leaves the old
-//! address behind fails. The oracle is gen_init_cpio (LPOCO_GEN_INIT_CPIO, else on PATH); where it is
-//! absent the byte-for-byte test says "not measured: no gen_init_cpio".
+//! address behind fails. The oracle is gen_init_cpio (LPOCO_GEN_INIT_CPIO, else on PATH), which neither the tests'
+//! shell nor a lab host has: the two tests against it are ignored and run where it is (`cargo test --
+//! --ignored`).
 
 use std::fs;
 use std::io::Read;
@@ -20,10 +21,14 @@ fn s(p: &Path) -> &str {
     p.to_str().unwrap()
 }
 
-fn gen_init_cpio() -> Option<String> {
+fn gen_init_cpio() -> String {
     let c = std::env::var("LPOCO_GEN_INIT_CPIO").unwrap_or_else(|_| "gen_init_cpio".into());
     // gen_init_cpio with no arguments prints its usage and exits 1: it runs, so it is there
-    Command::new(&c).arg("--help").output().ok().map(|_| c)
+    assert!(
+        Command::new(&c).arg("--help").output().is_ok(),
+        "needs gen_init_cpio"
+    );
+    c
 }
 
 fn build(args: &[&str]) -> Output {
@@ -83,11 +88,9 @@ fn unxz(b: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "needs gen_init_cpio"]
 fn the_archive_is_byte_for_byte_what_gen_init_cpio_makes() {
-    let Some(gen) = gen_init_cpio() else {
-        eprintln!("not measured: no gen_init_cpio");
-        return;
-    };
+    let gen = gen_init_cpio();
     let d = tmp("oracle");
     let spec = tree(&d);
     // gen_init_cpio reads paths from the spec as they are: give it the same spec with absolute paths
@@ -209,11 +212,9 @@ fn a_spec_gen_init_cpio_reads_differently_or_not_at_all_is_refused() {
 }
 
 #[test]
+#[ignore = "needs gen_init_cpio"]
 fn a_decimal_uid_is_read_as_the_oracle_reads_it() {
-    let Some(gen) = gen_init_cpio() else {
-        eprintln!("not measured: no gen_init_cpio");
-        return;
-    };
+    let gen = gen_init_cpio();
     let d = tmp("uid");
     fs::write(d.join("a"), "x").unwrap();
     let spec = d.join("s.spec");

@@ -217,8 +217,8 @@ at 7.9 s and held the boot past the 180 s window, then restarted the phone by it
 (google-walleye-lab's research `walleye-proven-4-lease-run-36-the-lease-holds-and-lapses`); runs 38 and 39 booted the
 same image. The hard limit was not reached there. What ran was walleye's build of the source this crate was moved
 from, **not this binary**, and nothing has run **on surya** yet. The tests here hold the rule, and the hand-over and
-the ends of the two processes in QEMU on the host's build where the host has QEMU: **CI skips those**, they run on the
-lab host alone (`LEASE_PETTER_HANDOVER=required` makes a skip a failure there).
+the ends of the two processes in QEMU on the host's build. **CI runs none of them** (no virtual machine there: the
+tests are ignored and say so, `--cfg lpoco_no_vm`); everywhere else they run, and fail naming what is missing.
 
 walleye's move to this crate adds `--lease`, `--watchdog` and `--watchdog-driver` to its init's line: its
 `walleye-petter` had a default for the first two and no third.

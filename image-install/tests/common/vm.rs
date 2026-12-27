@@ -4,7 +4,7 @@
 //! What a run needs from the host: qemu-system-x86_64, sfdisk, cpio, mke2fs, dumpe2fs, modprobe, zstd, the host's
 //! kernel with its modules under /usr/lib/modules and a static busybox for the host
 //! (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64), as bringup's QEMU tests (bringup/tests/common).
-//! Without one the test says so and is not known yet; IMAGE_INSTALL_QEMU=required makes that a failure.
+//! Without one the test fails, naming it.
 
 use super::write::MIB;
 use image_install::device::Live;
@@ -55,21 +55,8 @@ pub fn which(name: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("needs {name} on PATH"))
 }
 
-/// What a run needs from the host, or none (said) when a part is not there.
-pub fn host() -> Option<Host> {
-    let missing = |what: &str| -> Option<Host> {
-        let line = format!("skip image-install-qemu host {what}: not known yet");
-        assert!(
-            std::env::var("IMAGE_INSTALL_QEMU").as_deref() != Ok("required"),
-            "{line}"
-        );
-        eprintln!("{line}");
-        None
-    };
-    let on_path = |tool: &str| {
-        std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(tool).is_file()))
-    };
+/// What a run needs from the host: a part that is not there fails the test, named.
+pub fn host() -> Host {
     for tool in [
         "qemu-system-x86_64",
         "sfdisk",
@@ -79,9 +66,7 @@ pub fn host() -> Option<Host> {
         "modprobe",
         "zstd",
     ] {
-        if !on_path(tool) {
-            return missing(&format!("no {tool}"));
-        }
+        which(tool);
     }
     let busybox = std::env::var_os("BUSYBOX_X86_64")
         .map(PathBuf::from)
@@ -89,9 +74,11 @@ pub fn host() -> Option<Host> {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
                 .join("Projects/walleye-build/busybox-x86_64")
         });
-    if !busybox.is_file() {
-        return missing(&format!("no {}", busybox.display()));
-    }
+    assert!(
+        busybox.is_file(),
+        "needs a static busybox for the host at {} (BUSYBOX_X86_64)",
+        busybox.display()
+    );
     let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
         .into_iter()
         .flatten()
@@ -100,9 +87,9 @@ pub fn host() -> Option<Host> {
         .filter(|d| d.join("vmlinuz").is_file())
         .collect();
     kernels.sort();
-    let Some(folder) = kernels.pop() else {
-        return missing("no host kernel under /usr/lib/modules");
-    };
+    let folder = kernels
+        .pop()
+        .expect("needs a host kernel under /usr/lib/modules");
     let version = folder.file_name().unwrap().to_string_lossy().into_owned();
     let mut modules: Vec<PathBuf> = Vec::new();
     for name in ["virtio_pci", "virtio_blk", "virtio_net", "ext4", "loop"] {
@@ -110,9 +97,11 @@ pub fn host() -> Option<Host> {
             .args(["--set-version", &version, "--show-depends", name])
             .output()
             .unwrap();
-        if !said.status.success() {
-            return missing(&format!("no module {name} for {version}"));
-        }
+        assert!(
+            said.status.success(),
+            "needs the module {name} for {version}: {}",
+            String::from_utf8_lossy(&said.stderr)
+        );
         for line in String::from_utf8_lossy(&said.stdout).lines() {
             // a module built into the kernel is said `builtin NAME`: nothing to load
             if let Some(file) = line.strip_prefix("insmod ") {
@@ -123,11 +112,11 @@ pub fn host() -> Option<Host> {
             }
         }
     }
-    Some(Host {
+    Host {
         kernel: folder.join("vmlinuz"),
         busybox,
         modules,
-    })
+    }
 }
 
 pub fn done(command: &mut Command) {

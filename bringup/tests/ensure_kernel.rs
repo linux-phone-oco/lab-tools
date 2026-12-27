@@ -4,7 +4,8 @@
 //! (make defconfig / olddefconfig / a target, scripts/kconfig/merge_config.sh -m -O): it writes into its output
 //! what the build was given, so the test sees the fixed clock, user, host, counter, flags, config fragment and
 //! patch arrive. What the real tree gives is measured once on the lab (research image-recipes-how-it-stands,
-//! the kernel-build measurement), not here. Where nix is absent the test says "not measured".
+//! the kernel-build measurement), not here. The tests' shell does not give nix: they are ignored there and run where
+//! it is (`cargo test -- --ignored`).
 //! The expected bytes are computed here from the declared values, never read back from the build.
 
 use std::fs;
@@ -28,6 +29,16 @@ fn tmp(name: &str) -> PathBuf {
 
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
+}
+
+fn need_nix() {
+    assert!(
+        Command::new("nix-store")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "needs nix"
+    );
 }
 
 fn run(dir: &Path, tool: &str, args: &[&str]) -> String {
@@ -119,15 +130,9 @@ fn ensure(device: &Path, seed: &Path) -> Output {
 }
 
 #[test]
+#[ignore = "needs nix"]
 fn a_kernel_is_built_from_its_tag_with_the_clock_and_names_fixed_and_held_to_its_sha256() {
-    if !Command::new("nix-store")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
-    {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need_nix();
     let dir = tmp("k");
     let repo = dir.join("linux");
     fs::create_dir_all(&repo).unwrap();
@@ -218,15 +223,9 @@ fn a_kernel_is_built_from_its_tag_with_the_clock_and_names_fixed_and_held_to_its
 }
 
 #[test]
+#[ignore = "needs nix"]
 fn a_recipes_kernel_that_nothing_holds_is_built_by_the_row_that_declares_its_sha256() {
-    if !Command::new("nix-store")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
-    {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need_nix();
     let dir = tmp("r");
     let repo = dir.join("linux");
     fs::create_dir_all(&repo).unwrap();

@@ -1,8 +1,8 @@
 //! bringup-swap-s0-reproduces-control: `lpoco-bringup image swap` replaces inputs of a control image and keeps
 //! its AVB hash footer. Swapping nothing (s0) reproduces the control except the header id and the footer's
 //! digest; swapping the ramdisk changes the ramdisk, the header sizes, the id and the footer, and nothing else.
-//! The control is made here: a packed image, its id set apart, a footer by avbtool (algorithm NONE). Where
-//! avbtool is absent the test says "not measured: no avbtool".
+//! The control is made here: a packed image, its id set apart, a footer by avbtool (algorithm NONE). The tests'
+//! shell does not give avbtool: they are ignored there and run where it is (`cargo test -- --ignored`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,12 +28,14 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
-fn have_avbtool() -> bool {
-    Command::new("avbtool")
-        .arg("--help")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+fn need_avbtool() {
+    assert!(
+        Command::new("avbtool")
+            .arg("--help")
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "needs avbtool"
+    );
 }
 
 fn bringup(args: &[&str]) -> Output {
@@ -115,11 +117,9 @@ fn differing(a: &[u8], b: &[u8]) -> Vec<usize> {
 }
 
 #[test]
+#[ignore = "needs avbtool"]
 fn bringup_swap_s0_reproduces_control() {
-    if !have_avbtool() {
-        eprintln!("not measured: no avbtool");
-        return;
-    }
+    need_avbtool();
     let dir = tmp("s0");
     let device = manifest(&dir);
     let ctl = control(&dir, &device);
@@ -217,11 +217,9 @@ fn bringup_swap_s0_reproduces_control() {
 }
 
 #[test]
+#[ignore = "needs avbtool"]
 fn swap_carries_the_footers_non_default_facts_and_a_footerless_size() {
-    if !have_avbtool() {
-        eprintln!("not measured: no avbtool");
-        return;
-    }
+    need_avbtool();
     let dir = tmp("facts");
     let device = manifest(&dir);
     let plain = dir.join("plain.img");

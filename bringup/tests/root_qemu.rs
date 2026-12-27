@@ -13,8 +13,7 @@
 //! nothing holds the serial port; the same boot with the shells put back shows both.
 //!
 //! The disks are made with no mount (mke2fs's `-d`, debugfs, sfdisk). Needs those on the host beside what
-//! tests/common needs; without one it says so and is not known yet - BRINGUP_INIT_QEMU=required makes that a
-//! failure.
+//! tests/common needs; without one the test fails, naming it.
 
 mod common;
 
@@ -246,21 +245,9 @@ impl Run {
     }
 }
 
-fn parts() -> Option<Parts> {
+fn parts() -> Parts {
     for tool in ["sfdisk", "mke2fs", "debugfs", "dumpe2fs"] {
-        if Command::new("sh")
-            .args(["-c", "command -v \"$1\" > /dev/null", "sh", tool])
-            .status()
-            .map_or(true, |s| !s.success())
-        {
-            let line = format!("skip root-qemu host no {tool}: not known yet");
-            assert!(
-                std::env::var("BRINGUP_INIT_QEMU").as_deref() != Ok("required"),
-                "{line}"
-            );
-            eprintln!("{line}");
-            return None;
-        }
+        common::need(tool);
     }
     common::parts(&MODULES)
 }
@@ -575,7 +562,7 @@ fn boot(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
 
 #[test]
 fn a_root_is_entered_without_a_byte_of_its_partition_changed_or_the_word_is_given() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let programs = programs();
 
     let plain = Scenario::plain;
@@ -700,7 +687,7 @@ fn ends(parts: &Parts, programs: &Programs, sc: Scenario) -> Run {
 /// The petter is running before the first module: a load that never returns ends at its window, by the word.
 #[test]
 fn a_module_load_that_never_returns_ends_at_the_petters_window() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let run = ends(
         &parts,
         &programs(),
@@ -722,7 +709,7 @@ fn a_module_load_that_never_returns_ends_at_the_petters_window() {
 /// Started before the modules, the petter takes a watchdog that turns up with one of them.
 #[test]
 fn a_watchdog_that_turns_up_after_the_petter_started_is_taken() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let run = ends(
         &parts,
         &programs(),
@@ -748,7 +735,7 @@ fn a_watchdog_that_turns_up_after_the_petter_started_is_taken() {
 /// whose init ends at once, and an exec that does not happen.
 #[test]
 fn a_panic_after_the_root_is_entered_restarts_with_no_panic_on_the_command_line() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let programs = programs();
     for (name, disk, init) in [
         ("root-ends-at-once", Disk::Exits, Init::AsMade),
@@ -774,7 +761,7 @@ fn a_panic_after_the_root_is_entered_restarts_with_no_panic_on_the_command_line(
 /// The self-test ends in poweroff: asked on the command line of an init with a root, it is not taken.
 #[test]
 fn the_self_test_asked_on_the_command_line_does_not_keep_the_root_from_being_entered() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let run = ends(
         &parts,
         &programs(),

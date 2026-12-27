@@ -163,9 +163,7 @@ impl Run {
 
 #[test]
 fn the_init_hands_over_to_a_root_and_the_petter_lives_through_it() {
-    let Some(parts) = common::parts(&MODULES) else {
-        return;
-    };
+    let parts = common::parts(&MODULES);
     let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");
     let restart2 = common::built("lpoco-ffs-acm", "restart2");
     let refused_then_good = REFUSED
@@ -403,9 +401,7 @@ kill -9 $waiting";
 
 #[test]
 fn by_the_word_the_waiting_process_killed_after_the_hand_over_the_word_is_seen_each_time() {
-    let Some(parts) = common::parts(&MODULES) else {
-        return;
-    };
+    let parts = common::parts(&MODULES);
     let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");
     let restart2 = common::built("lpoco-ffs-acm", "restart2");
     let scenarios = WAITER_KILLED.map(|name| Scenario {

@@ -352,8 +352,8 @@ device's `device.toml` (postmarketOS deviceinfo's words: `kernel_offset`, `ramdi
     lpoco bringup image unpack IMG --out DIR
 
 `--device FILE` (or `LPOCO_DEVICE`) names the manifest; `device.toml` in the current folder otherwise. The packer
-is proven against mkbootimg by test (`bringup/tests/pack_v0.rs`; where android-tools is absent the test says
-"not measured: no mkbootimg"). Swap, initramfs and the rest are their own items.
+is proven against mkbootimg by test (`bringup/tests/pack_v0.rs`; its tests are ignored where android-tools is not
+looked for, and run where it is with `cargo test -- --ignored`). Swap, initramfs and the rest are their own items.
 
 An image that brings one root part up says so: `[images.NAME] unproven_part = "ufs"` (a part name as osfact reads
 it, `qcom/modem-userland` too; anything else is refused when the manifest is read). Its root is the device's proven
@@ -437,8 +437,9 @@ cache. A recipe is another image of the manifest with inputs swapped in, each na
 The derivation (`bringup/src/ensure.nix`) builds `lpoco-bringup` from `--source` (`LPOCO_SOURCE`; this version's release tag
 from GitHub when none) with nixpkgs pinned in `nixpkgs.nix` (the pin `shell.nix` uses too) and runs `image swap`. The AVB footer
 is osfact's own, moved from lpoco-bringup (`osfact/src/avb.rs`, held byte for byte to avbtool 1.4.0's by `bringup/tests/avb_native.rs`): the sandbox runs no avbtool
-and no Python. Proof: `bringup/tests/ensure.rs` (where nix or avbtool, which makes its control, is
-absent it says "not measured"); measured on the lab 2026-11-23 for walleye's z21 from z20 and its dtb.
+and no Python. Proof: `bringup/tests/ensure.rs` (its tests need nix, and avbtool, which makes its control: ignored
+unless asked for, run with `cargo test -- --ignored`); measured on the lab 2026-11-23 for walleye's z21 from z20 and
+its dtb.
 
 `--rebuild` proves a declared sha256 against its recipe (decision 2026-11-24-a-recipe-sha-is-proved-by-a-rebuild): it
 builds the recipe in the sandbox as a plain derivation, ignoring the store, the cache and the seed (the recipe's inputs are

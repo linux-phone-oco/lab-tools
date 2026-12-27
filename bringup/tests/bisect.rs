@@ -2,8 +2,9 @@
 //! file declares (walleye's s0, s0n, s1, s2, s3) from one control, writes DIR/boot-NAME.img for each, counts
 //! that each image differs from the control in exactly the parts it declares (and its AVB footer verifies, or is
 //! absent where declared so), and exits 1 on any miss. The kernel part may be put in an lz4 frame, as the stock
-//! kernel is. The control here is made: an lz4-framed kernel with its dtb appended, a footer by avbtool. Where
-//! avbtool or lz4 is absent the test says "not measured".
+//! kernel is. The control here is made: an lz4-framed kernel with its dtb appended, a footer by avbtool. The tests'
+//! shell does not give avbtool: those that need it are ignored there and run where it is (`cargo test --
+//! --ignored`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,12 +32,14 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
-fn have(tool: &str) -> bool {
-    Command::new(tool)
-        .arg("--help")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+fn need(tool: &str) {
+    assert!(
+        Command::new(tool)
+            .arg("--help")
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "needs {tool}"
+    );
 }
 
 fn bringup(args: &[&str]) -> Output {
@@ -108,11 +111,10 @@ fn control(dir: &Path) -> PathBuf {
 }
 
 #[test]
+#[ignore = "needs avbtool and lz4"]
 fn bringup_bisect_runs_declared_series() {
-    if !have("avbtool") || !have("lz4") {
-        eprintln!("not measured: no avbtool or lz4");
-        return;
-    }
+    need("avbtool");
+    need("lz4");
     let dir = tmp("series");
     let ctl = control(&dir);
     let ctl_bytes = fs::read(&ctl).unwrap();
@@ -237,11 +239,10 @@ fn bringup_bisect_names_a_miss() {
 }
 
 #[test]
+#[ignore = "needs avbtool and lz4"]
 fn bringup_bisect_counts_a_part_that_differs_undeclared_or_not_at_all() {
-    if !have("avbtool") || !have("lz4") {
-        eprintln!("not measured: no avbtool or lz4");
-        return;
-    }
+    need("avbtool");
+    need("lz4");
     let dir = tmp("count");
     let ctl = control(&dir);
     // a ramdisk declared but equal to the control's: a miss

@@ -58,7 +58,7 @@ impl Seen {
     }
 }
 
-fn parts() -> Option<Parts> {
+fn parts() -> Parts {
     let wanted: Vec<&str> = [LATE_FOR].into_iter().chain(GADGET_MODULES).collect();
     common::parts(&wanted)
 }
@@ -131,7 +131,7 @@ const DECLARED: &str = "fall_back = \"bootloader\"\n";
 
 #[test]
 fn by_the_word_a_program_that_ends_with_restart_has_the_machine_restarted_with_it() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let restart2 = common::built("lpoco-ffs-acm", "restart2");
     let seen = boot_with(
         &parts,
@@ -157,7 +157,7 @@ fn by_the_word_a_program_that_ends_with_restart_has_the_machine_restarted_with_i
 
 #[test]
 fn by_the_word_a_restart2_that_does_not_restart_is_followed_by_the_sysrq() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let hangs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("restart2-hangs");
     fs::write(
         &hangs,
@@ -184,7 +184,7 @@ fn by_the_word_a_restart2_that_does_not_restart_is_followed_by_the_sysrq() {
 
 #[test]
 fn by_the_word_the_petter_falls_back_with_it_from_the_fall_back_boot_declares() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let restart2 = common::built("lpoco-ffs-acm", "restart2");
     let petter = common::built("lpoco-lease-petter", "lpoco-lease-petter");
     // the line names no --fall-back; with no watchdog of that name the window ends the boot
@@ -227,7 +227,7 @@ fn by_the_word_the_petter_falls_back_with_it_from_the_fall_back_boot_declares() 
 
 #[test]
 fn a_program_runs_with_its_arguments_over_the_mounts_and_after_its_module_and_the_init_goes_on() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let seen = boot(
         &parts,
         "goes-on",
@@ -307,7 +307,7 @@ fn restarted(parts: &Parts, tag: &str) -> Seen {
 
 #[test]
 fn a_program_that_ends_with_restart_has_the_disks_synced_and_the_machine_reset_by_sysrq() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let seen = restarted(&parts, "ended");
     let console = &seen.console;
     let at = |part: &str| {
@@ -326,7 +326,7 @@ fn a_program_that_ends_with_restart_has_the_disks_synced_and_the_machine_reset_b
 
 #[test]
 fn where_sysrq_does_not_reset_the_machine_reboot_does() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     // the probe puts /dev/null over the sysrq trigger before it ends: both writes are lost
     let seen = restarted(&parts, "no-sysrq");
     let console = &seen.console;

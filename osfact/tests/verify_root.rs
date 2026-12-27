@@ -358,10 +358,7 @@ fn a_preset_line_or_a_unit_taken_away_fails_naming_the_service() {
 
 #[test]
 fn a_unit_not_enabled_in_a_root_past_its_first_boot_fails_and_passes_before_it() {
-    if !host_has_systemctl() {
-        // the cross-check is asked only where the host has systemctl; without it the passing test above says so
-        return;
-    }
+    assert!(host_has_systemctl(), "needs systemctl");
     let root = debian_root("deb-first-boot");
     fs::remove_file(root.join("etc/systemd/system/multi-user.target.wants/rmtfs.service"))
         .expect("the link the package's script made");
@@ -377,9 +374,7 @@ fn a_unit_not_enabled_in_a_root_past_its_first_boot_fails_and_passes_before_it()
 
 #[test]
 fn a_unit_no_preset_can_switch_on_fails() {
-    if !host_has_systemctl() {
-        return;
-    }
+    assert!(host_has_systemctl(), "needs systemctl");
     let root = debian_root("deb-static");
     fs::remove_file(root.join("etc/systemd/system/multi-user.target.wants/rmtfs.service"))
         .expect("the link the package's script made");
@@ -550,10 +545,7 @@ fn listing(dir: &Path) -> Vec<String> {
 // and the file 10-distribution.preset are this test's own, standing for a unit and a preset the composition does not name.
 #[test]
 fn the_build_switches_on_the_composed_units_and_no_other_in_a_root_past_its_first_boot() {
-    if !host_has_systemctl() {
-        eprintln!("skipped: the host has no systemctl");
-        return;
-    }
+    assert!(host_has_systemctl(), "needs systemctl");
     let root = debian_root("deb-switched-on-at-build");
     fs::write(
         root.join("usr/lib/systemd/system/left-off.service"),

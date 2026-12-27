@@ -1,8 +1,9 @@
 //! image-recipe-ensure-z21: `lpoco-bringup image ensure NAME` gives an image by its declared sha256 - from Nix's
 //! store, else from the file:// cache, else built from its recipe in Nix's sandbox as a fixed-output derivation
 //! (decision 2026-11-23-image-recipes-on-nix-fixed-output-paths). The recipe here is the shape of z21's: a control
-//! image (an [images] name, by sha256) with inputs swapped, each named by sha256. Where nix or avbtool is
-//! absent the test says "not measured". The expected sha256 is what `image swap` makes of the same inputs, the
+//! image (an [images] name, by sha256) with inputs swapped, each named by sha256. The tests' shell gives neither nix
+//! nor avbtool: those that need them are ignored there and run where they are (`cargo test -- --ignored`). The
+//! expected sha256 is what `image swap` makes of the same inputs, the
 //! way z21's declared sha256 was measured (research image-recipes-how-it-stands, measurement 1).
 
 use std::fs;
@@ -31,12 +32,14 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
-fn have(tool: &str, arg: &str) -> bool {
-    Command::new(tool)
-        .arg(arg)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+fn need(tool: &str, arg: &str) {
+    assert!(
+        Command::new(tool)
+            .arg(arg)
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "needs {tool}"
+    );
 }
 
 fn bringup(args: &[&str]) -> Output {
@@ -186,13 +189,12 @@ fn ensure(device: &Path, cache: &Path, seed: &Path, name: &str) -> Output {
 }
 
 #[test]
+#[ignore = "needs nix and avbtool"]
 fn an_image_is_served_by_its_sha256_from_the_store_or_the_cache_else_built_from_its_recipe_and_checked(
 ) {
     // the sandbox runs no avbtool: the footer is lpoco-bringup's own; avbtool only makes the control here
-    if !have("nix-store", "--version") || !have("avbtool", "--help") {
-        eprintln!("not measured: no nix, or no avbtool (it makes the control)");
-        return;
-    }
+    need("nix-store", "--version");
+    need("avbtool", "--help");
     let dir = tmp("z");
     let seed = dir.join("seed");
     let cache = dir.join("cache");
@@ -311,11 +313,9 @@ fn valid(path: &str) -> bool {
 /// image-ensure-in-attended: `image ensure NAME --dry-run` says where the image would come from - the store, the
 /// cache, the seed or its recipe's build - and changes nothing (a procedure's dry run asks it before a boot).
 #[test]
+#[ignore = "needs nix"]
 fn a_dry_run_says_where_the_image_would_come_from_and_puts_nothing_in_the_store() {
-    if !have("nix-store", "--version") {
-        eprintln!("not measured: no nix");
-        return;
-    }
+    need("nix-store", "--version");
     let dir = tmp("plan");
     let (seed, cache) = (dir.join("seed"), dir.join("cache"));
     fs::create_dir_all(&seed).unwrap();
@@ -414,11 +414,10 @@ fn dry_run_is_refused_by_every_verb_but_ensure() {
 /// store but is not what its recipe makes passes plain ensure (it serves by sha) and fails `--rebuild`, which
 /// builds the recipe ignoring store, cache and seed and names the image and both sha256s; the right sha256 passes.
 #[test]
+#[ignore = "needs nix and avbtool"]
 fn a_rebuild_fails_a_declared_sha256_the_recipe_does_not_make_though_plain_ensure_passes_it() {
-    if !have("nix-store", "--version") || !have("avbtool", "--help") {
-        eprintln!("not measured: no nix, or no avbtool (it makes the control)");
-        return;
-    }
+    need("nix-store", "--version");
+    need("avbtool", "--help");
     let dir = tmp("rebuild");
     let (seed, cache) = (dir.join("seed"), dir.join("cache"));
     fs::create_dir_all(&seed).unwrap();
@@ -553,11 +552,10 @@ fn a_rebuild_names_a_kernel_build_as_not_its_kind() {
 /// with no recipe - a seed, hand-built - as not proved, rather than failing on it. The chain is base (a seed) ->
 /// mid (recipe over base) -> out (recipe over mid); the expected sha256s are what `image swap` makes of each step.
 #[test]
+#[ignore = "needs nix and avbtool"]
 fn a_rebuild_proves_an_input_that_has_a_recipe_and_names_a_seed_input_as_not_proved() {
-    if !have("nix-store", "--version") || !have("avbtool", "--help") {
-        eprintln!("not measured: no nix, or no avbtool (it makes the control)");
-        return;
-    }
+    need("nix-store", "--version");
+    need("avbtool", "--help");
     let dir = tmp("rebuild-inputs");
     let (seed, cache) = (dir.join("seed"), dir.join("cache"));
     fs::create_dir_all(&seed).unwrap();

@@ -158,13 +158,13 @@ fn a_lease_with_a_blank_holder_is_skipped_not_released_and_not_listed() {
 #[test]
 fn a_lease_that_cannot_be_given_back_is_reported_beside_the_one_that_was() {
     use std::os::unix::fs::PermissionsExt;
-    if Command::new("id")
-        .arg("-u")
-        .output()
-        .is_ok_and(|o| o.stdout == b"0\n")
-    {
-        return; // root ignores a read-only folder
-    }
+    assert!(
+        !Command::new("id")
+            .arg("-u")
+            .output()
+            .is_ok_and(|o| o.stdout == b"0\n"),
+        "needs a user that is not root: root ignores a read-only folder"
+    );
     let s = Scratch::new("partial");
     s.lease("google-walleye", "walleye-keeper");
     s.lease("xiaomi-surya", "walleye-keeper");

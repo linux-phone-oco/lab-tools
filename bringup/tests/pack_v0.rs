@@ -1,6 +1,7 @@
 //! bringup-pack-matches-mkbootimg: `lpoco-bringup image pack` writes, for walleye's header facts (device.toml
 //! [boot]), the very bytes mkbootimg writes; `image check` fails a wrong ramdisk offset and passes the right one.
-//! mkbootimg (android-tools) is the oracle; where it is absent the test says "not measured: no mkbootimg".
+//! mkbootimg (android-tools) is the oracle. The tests' shell does not give it: those that need it are ignored there
+//! and run where it is (`cargo test -- --ignored`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,12 +24,14 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
-fn have_mkbootimg() -> bool {
-    Command::new("mkbootimg")
-        .arg("--help")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+fn need_mkbootimg() {
+    assert!(
+        Command::new("mkbootimg")
+            .arg("--help")
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "needs mkbootimg"
+    );
 }
 
 fn bringup(args: &[&str]) -> Output {
@@ -92,11 +95,9 @@ fn oracle(dir: &Path, os: Option<(&str, &str)>) -> PathBuf {
 }
 
 #[test]
+#[ignore = "needs mkbootimg"]
 fn bringup_pack_matches_mkbootimg() {
-    if !have_mkbootimg() {
-        eprintln!("not measured: no mkbootimg");
-        return;
-    }
+    need_mkbootimg();
     for (name, os) in [("plain", None), ("os-words", Some(("8.1.0", "2020-01")))] {
         let dir = tmp(name);
         let want = oracle(&dir, os);
@@ -141,11 +142,9 @@ fn bringup_pack_matches_mkbootimg() {
 }
 
 #[test]
+#[ignore = "needs mkbootimg"]
 fn bringup_check_fails_a_wrong_ramdisk_offset_and_passes_the_right_one() {
-    if !have_mkbootimg() {
-        eprintln!("not measured: no mkbootimg");
-        return;
-    }
+    need_mkbootimg();
     let dir = tmp("check");
     let img = oracle(&dir, None);
     let right = fixture("device.toml");
@@ -171,11 +170,9 @@ fn bringup_check_fails_a_wrong_ramdisk_offset_and_passes_the_right_one() {
 }
 
 #[test]
+#[ignore = "needs mkbootimg"]
 fn bringup_check_counts_what_the_device_expects() {
-    if !have_mkbootimg() {
-        eprintln!("not measured: no mkbootimg");
-        return;
-    }
+    need_mkbootimg();
     let dir = tmp("counts");
     let img = oracle(&dir, None);
     let o = bringup(&["image", "check", s(&img), "--device", &fx("device.toml")]);

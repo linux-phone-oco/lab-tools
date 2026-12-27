@@ -332,7 +332,7 @@ fn refused(out: &Output, words: &[&str]) {
 
 #[test]
 fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched() {
-    let Some(host) = host() else { return };
+    let host = host();
     let lab = Lab::new("vm");
     // more than the guest's memory, and what a 320 MiB filesystem holds
     let rootfs = ext4(&lab.dir, ROOTFS_MIB, 270 * MIB + 777);
@@ -525,7 +525,7 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
 /// what this test can see is shown before what it claims.
 #[test]
 fn a_written_root_is_mounted_without_a_byte_of_it_changing() {
-    let Some(host) = host() else { return };
+    let host = host();
     let lab = Lab::new("vm-root");
     let dir = lab.dir.clone();
     let size = 16 * MIB as u64;
@@ -727,7 +727,7 @@ impl Device for Killed<'_> {
 /// image - never part of one behind a good start.
 #[test]
 fn a_machine_killed_at_any_stage_leaves_a_whole_image_or_none() {
-    let Some(host) = host() else { return };
+    let host = host();
     let small = 8 * MIB as u64;
     let root_size = 64 * MIB as u64;
     let lab = Lab::new("vm-killed");

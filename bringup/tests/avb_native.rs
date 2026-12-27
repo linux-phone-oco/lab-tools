@@ -1,7 +1,7 @@
 //! image-avb-footer-in-rust: `lpoco-bringup image swap` writes the AVB hash footer itself. With no avbtool on
 //! PATH the swap succeeds and its bytes equal what the same swap gives with avbtool doing the footer (the
-//! reference: avbtool 1.4.0 add_hash_footer, algorithm NONE). The control is made here by avbtool; where avbtool
-//! is absent the test says "not measured: no avbtool".
+//! reference: avbtool 1.4.0 add_hash_footer, algorithm NONE). The control is made here by avbtool, which the tests'
+//! shell does not give: they are ignored there and run where it is (`cargo test -- --ignored`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,12 +33,14 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn have_avbtool() -> bool {
-    Command::new("avbtool")
-        .arg("--help")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+fn need_avbtool() {
+    assert!(
+        Command::new("avbtool")
+            .arg("--help")
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "needs avbtool"
+    );
 }
 
 fn avb(args: &[&str]) -> Output {
@@ -137,10 +139,7 @@ fn reference(dir: &Path, swapped: &Path, extra: &[&str]) -> Vec<u8> {
 }
 
 fn swap_equals_avbtool(name: &str, extra: &[&str]) {
-    if !have_avbtool() {
-        eprintln!("not measured: no avbtool");
-        return;
-    }
+    need_avbtool();
     let dir = tmp(name);
     let (plain, _device) = packed(&dir);
     let ctl = control(&dir, &plain, "control.img", extra);
@@ -182,11 +181,13 @@ fn swap_equals_avbtool(name: &str, extra: &[&str]) {
 }
 
 #[test]
+#[ignore = "needs avbtool"]
 fn the_default_footer_is_avbtools_byte_for_byte() {
     swap_equals_avbtool("default", &["--prop", "com.example:one"]);
 }
 
 #[test]
+#[ignore = "needs avbtool"]
 fn a_footer_with_other_facts_is_avbtools_byte_for_byte() {
     swap_equals_avbtool(
         "facts",

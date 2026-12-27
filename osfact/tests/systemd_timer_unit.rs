@@ -203,10 +203,7 @@ fn a_debian_composition_runs_the_lease_writer_by_its_timer() {
         .find(|f| f.path == initsys::PRESET_FILE)
         .expect("a preset file");
     assert_eq!(preset.content, "enable lpoco-up.timer\n");
-    if !host_has_systemctl() {
-        eprintln!("skipped: the host has no systemctl");
-        return;
-    }
+    assert!(host_has_systemctl(), "needs systemctl");
     let root = root_of_the_debs_units(&dir, &composed);
     assert_eq!(
         switch_on_as_the_build_does(&root, &composed),
@@ -260,10 +257,7 @@ fn an_openrc_composition_still_runs_the_health_suite_by_its_script() {
 
 #[test]
 fn a_root_of_the_debs_units_passes_verify_for_every_composed_service() {
-    if !host_has_systemctl() {
-        eprintln!("skipped: the host has no systemctl");
-        return;
-    }
+    assert!(host_has_systemctl(), "needs systemctl");
     let dir = scratch("verify");
     let composed = composed(&dir, debian(), PARTS);
     let root = root_of_the_debs_units(&dir, &composed);
@@ -297,10 +291,7 @@ fn a_root_of_the_debs_units_passes_verify_for_every_composed_service() {
 
 #[test]
 fn the_build_stops_on_a_service_whose_unit_has_no_install_section() {
-    if !host_has_systemctl() {
-        eprintln!("skipped: the host has no systemctl");
-        return;
-    }
+    assert!(host_has_systemctl(), "needs systemctl");
     let dir = scratch("static");
     let composed = composed(&dir, debian_naming_no_timer(&dir), PARTS);
     let root = root_of_the_debs_units(&dir, &composed);

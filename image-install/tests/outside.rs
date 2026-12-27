@@ -152,11 +152,9 @@ fn a_held_run_goes_on_in_app_slice_with_all_cpus_and_ends_as_it_would() {
 }
 
 #[test]
+#[ignore = "needs a user systemd session"]
 fn a_run_started_in_a_scope_of_agents_slice_leaves_it() {
-    if !there_is_a_user_systemd() {
-        println!("no user systemd here: no agents.slice to start in");
-        return;
-    }
+    assert!(there_is_a_user_systemd(), "needs a user systemd session");
     let dir = lab("agents-slice");
     // the slice's cpuset holds it, and it is already in a scope that has its process's name
     let scope = ["--user", "--scope", "--slice=agents.slice", "--quiet"];
