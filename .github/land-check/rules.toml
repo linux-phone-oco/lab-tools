@@ -84,6 +84,25 @@ package = "lpoco-lease-petter"
 targets = ["handover"]
 why = "boots a virtual machine"
 
+# run with their ignored tests: they are ignored for what the tests' shell does not give (avbtool, mkbootimg, nix, a
+# user systemd session), which the lab machine, where this check runs, has. CI leaves them ignored and says so.
+# bringup's initramfs is not here: its gen_init_cpio tests need a program the lab machine has not either.
+
+[[include-ignored]]
+package = "lpoco-bringup"
+targets = ["avb_native", "swap", "bisect", "pack_v0", "ensure", "ensure_kernel", "ensure_static"]
+why = "avbtool, mkbootimg and nix"
+
+[[include-ignored]]
+package = "lpoco-attended"
+targets = ["outside"]
+why = "a user systemd session"
+
+[[include-ignored]]
+package = "image-install"
+targets = ["outside"]
+why = "a user systemd session"
+
 # started first among those side by side: the longest, measured 2026-12-24 (they order, nothing is left out)
 
 [[first]]

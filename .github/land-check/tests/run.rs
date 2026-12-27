@@ -26,6 +26,7 @@ fn program(name: &str, word: &str, code: i32) -> Binary {
         integration: true,
         program,
         dir,
+        include_ignored: false,
     }
 }
 
@@ -78,6 +79,7 @@ fn built(target: &str, integration: bool) -> Binary {
         integration,
         program: PathBuf::from("/w/target/x"),
         dir: PathBuf::from("/w/vm"),
+        include_ignored: false,
     }
 }
 
@@ -126,6 +128,31 @@ fn tests_of_one_folder_are_one_job() {
             vec![built("vm", false)]
         ]
     );
+}
+
+#[test]
+fn a_test_named_to_include_ignored_is_run_with_them() {
+    let rules = Rules::parse(
+        "whole-names = []\n[[include-ignored]]\npackage = \"vm\"\ntargets = [\"slow\"]\nwhy = \"x\"\n",
+    )
+    .unwrap();
+    let p = plan(&Changed::Unknown("x".into()), &graph(), &rules);
+    let all = [built("qemu", true), built("slow", true)];
+    let (jobs, _) = choose(&all, &p, &rules).unwrap();
+    let asked: Vec<(&str, bool)> = jobs
+        .iter()
+        .flatten()
+        .map(|b| (b.target.as_str(), b.include_ignored))
+        .collect();
+    assert_eq!(asked, [("qemu", false), ("slow", true)]);
+
+    // the binary gets the flag: this one ends 0 only with it
+    let mut told = program("told", "ok", 0);
+    std::fs::write(&told.program, "#!/bin/sh\n[ \"$1\" = --include-ignored ]\n").unwrap();
+    told.include_ignored = true;
+    verdict(&run(&[vec![told.clone()]], &[], 1)).unwrap();
+    told.include_ignored = false;
+    assert!(verdict(&run(&[vec![told]], &[], 1)).is_err());
 }
 
 #[test]

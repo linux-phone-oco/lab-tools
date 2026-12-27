@@ -25,6 +25,8 @@ pub struct Binary {
     pub program: PathBuf,
     /// The package's folder: where cargo runs it.
     pub dir: PathBuf,
+    /// Its ignored tests run too (rules.toml [[include-ignored]]).
+    pub include_ignored: bool,
 }
 
 #[derive(Deserialize)]
@@ -76,6 +78,7 @@ pub fn binary(line: &str, root: &Path, graph: &Graph) -> Result<Option<Binary>, 
         target: target.name,
         program,
         dir,
+        include_ignored: false,
     }))
 }
 
@@ -175,6 +178,10 @@ pub fn choose(
         .iter()
         .filter(|b| plan.runs(&b.package, &b.target, b.integration))
         .cloned()
+        .map(|mut b| {
+            b.include_ignored = listed(&rules.include_ignored, &b);
+            b
+        })
         .partition(|b| !listed(&rules.alone, b));
     let folder = |b: &Binary| {
         rules
@@ -217,6 +224,7 @@ fn run_one(b: &Binary, said: &Mutex<()>) -> Outcome {
     let start = Instant::now();
     let ran = File::create(&kept).and_then(|out| {
         Command::new(&b.program)
+            .args(b.include_ignored.then_some("--include-ignored"))
             .current_dir(&b.dir)
             .env("CARGO_MANIFEST_DIR", &b.dir)
             .env("CARGO_PKG_NAME", &b.package)

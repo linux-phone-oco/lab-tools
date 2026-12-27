@@ -29,6 +29,10 @@ pub struct Rules {
     /// Tests that use one folder: run one after another, beside the others.
     #[serde(default)]
     pub shared: Vec<Shared>,
+    /// Tests whose ignored tests run here too: the lab machine has what the tests' shell does not give. It adds no
+    /// binary to the check, it says how one that runs is run.
+    #[serde(default)]
+    pub include_ignored: Vec<Targets>,
     /// Tests whose place is not the check of the change in hand: they run where `runs` says, and here when a
     /// path of theirs changed.
     #[serde(default)]
@@ -203,7 +207,12 @@ impl Rules {
                 n => Reader::Target(&t.package, n),
             }));
         }
-        for t in self.always.iter().chain(&self.first) {
+        for t in self
+            .always
+            .iter()
+            .chain(&self.first)
+            .chain(&self.include_ignored)
+        {
             readers.extend(t.targets.iter().map(|n| Reader::Target(&t.package, n)));
         }
         for t in &self.shared {
