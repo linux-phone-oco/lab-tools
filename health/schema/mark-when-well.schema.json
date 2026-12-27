@@ -89,7 +89,7 @@
           "const": "failed"
         },
         {
-          "description": "qbootctl failed and the slot reads successful: the write is made in part.",
+          "description": "The slot reads successful and this start's write of it was not seen to be whole: qbootctl failed, or how it\nended was not seen.",
           "type": "string",
           "const": "partly_written"
         }

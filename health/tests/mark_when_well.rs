@@ -248,6 +248,75 @@ fn a_write_that_cannot_be_noted_is_not_made() {
     assert_eq!(phone.ran(), None);
 }
 
+/// Where the root notes its one write of the slot.
+const NOTE: &str = "run/lpoco-health/slot-written";
+
+#[test]
+fn a_note_claimed_by_another_writes_nothing() {
+    // two runs at once: what stands in the way of the claim cannot be read at all, as a note not yet written
+    let phone = unmarked("mark-claimed");
+    std::fs::create_dir_all(phone.root.join("run/lpoco-health")).unwrap();
+    std::os::unix::fs::symlink("not-yet", phone.root.join(NOTE)).unwrap();
+    phone.says("failed", 2);
+    assert_eq!(phone.ran(), None);
+}
+
+#[test]
+fn a_note_that_says_nothing_claims_no_mark_and_no_second_write() {
+    let empty = unmarked("mark-note-empty");
+    empty.put(NOTE, "");
+    let unreadable = unmarked("mark-note-unreadable");
+    unreadable.put(&format!("{NOTE}/a-folder-where-the-note-is"), "");
+
+    for phone in [empty, unreadable] {
+        let answer = phone.says("failed", 2);
+        assert!(
+            answer["why"].as_str().unwrap().contains("not seen"),
+            "{answer:#}"
+        );
+        assert_eq!(phone.ran(), None, "{answer:#}");
+
+        phone.put("usr/bin/qbootctl-print", &print('a', 1, 1));
+        phone.says("partly_written", 2);
+        phone.put("usr/bin/state-lpoco-mark.timer", "active\n");
+        let line = phone.runs(&["mark-when-well", "check"]).1;
+        assert!(
+            line.starts_with("fail boot-slot-mark power slot a: successful"),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_mark_that_ended_well_and_reads_back_only_later_is_the_slots() {
+    let phone = unmarked("mark-read-back-later");
+    phone.put("usr/bin/qbootctl-marked", "not a print\n");
+    let answer = phone.says("failed", 2);
+    assert!(
+        answer["why"].as_str().unwrap().contains("read back"),
+        "{answer:#}"
+    );
+    phone.put("usr/bin/qbootctl-print", &print('a', 1, 1));
+    phone.says("already_successful", 0);
+    assert_eq!(phone.ran().as_deref(), Some("-m a\n"));
+}
+
+#[test]
+fn nothing_restarts_in_a_start_where_a_write_was_noted() {
+    let phone = unmarked("mark-deadline-after-write");
+    phone.gone("usr/bin/qbootctl-marked");
+    phone.put("etc/lpoco-health/mark.env", DEADLINE);
+    phone.says("failed", 2);
+    // a later beat is not well any more, past the deadline
+    phone.put("etc/lpoco-health/health.env", "GAPS=''\n");
+    let answer = phone.says("unmarked", 4);
+    assert!(
+        answer["why"].as_str().unwrap().contains("no restart"),
+        "{answer:#}"
+    );
+    assert_eq!(phone.asked(), None);
+}
+
 #[test]
 fn a_phone_with_no_slots_has_nothing_to_mark() {
     let phone = Phone::surya("mark-surya");
