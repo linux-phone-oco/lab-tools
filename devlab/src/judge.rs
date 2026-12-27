@@ -42,6 +42,10 @@ const COMMONS: &[(&str, &str)] = &[
         include_str!("../../parts/boot/mark-and-restart.toml"),
     ),
     (
+        "boot/mark-when-well",
+        include_str!("../../parts/boot/mark-when-well.toml"),
+    ),
+    (
         "console/readable",
         include_str!("../../parts/console/readable.toml"),
     ),

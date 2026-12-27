@@ -1,0 +1,13 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: docs item slot-mark-and-restart-by-word-packaged, its next step. On a phone with two boot slots one
+# `set_active` gives one try: the slot the root booted must be marked successful, and only after something judged the
+# boot. The judge is `lpoco-health came-up` (health/src/came_up.rs), the mark `lpoco-health mark-when-well`
+# (health/src/mark.rs, health/README.md): it writes the GPT slot bits of every partition of the slot, primary and
+# backup, so a lab's go names that write. The image's command line must carry the word `lpoco.image=auto`
+# (lpoco-bringup and osfact stamp it), or nothing is marked. A restart for a slot left unmarked happens only where the
+# lab's part places /etc/lpoco-health/mark.env with DEADLINE_S. systemd roots only: no OpenRC form.
+for = "a root on a phone with two boot slots marks its own slot successful, once it came up well from storage and only then: the lpoco-health package's timer asks every 30 s"
+needs = ["boot/mark-and-restart", "health/up"]
+packages = ["lpoco-health"]
+services = ["lpoco-mark"]
+health = ["boot-slot-mark"]

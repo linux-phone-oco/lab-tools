@@ -214,6 +214,33 @@ fn a_debian_composition_runs_the_lease_writer_by_its_timer() {
     );
 }
 
+/// A root that marks its own slot (part boot/mark-when-well) brings the writer of its lease with it, each switched on
+/// as its timer, and keeps qbootctl's own service, which marks at every boot, off.
+#[test]
+fn a_debian_composition_marks_the_slot_by_its_timer_and_never_at_boot() {
+    let dir = scratch("mark");
+    let composed = composed(&dir, debian(), &["boot/mark-when-well"]);
+    let preset = composed
+        .files
+        .iter()
+        .find(|f| f.path == initsys::PRESET_FILE)
+        .expect("a preset file");
+    assert_eq!(
+        preset.content,
+        "enable lpoco-mark.timer\nenable lpoco-up.timer\n"
+    );
+    assert_eq!(composed.services_off, ["qbootctl"]);
+    if !host_has_systemctl() {
+        eprintln!("skipped: the host has no systemctl");
+        return;
+    }
+    let root = root_of_the_debs_units(&dir, &composed);
+    assert_eq!(
+        switch_on_as_the_build_does(&root, &composed),
+        Vec::<String>::new()
+    );
+}
+
 #[test]
 fn an_openrc_composition_still_runs_the_health_suite_by_its_script() {
     let dir = scratch("alpine");
