@@ -31,5 +31,15 @@ pkgs.mkShell {
 
   VM_KERNEL = "${pkgs.linux}/bzImage";
   VM_MODULES = "${pkgs.linux.modules}/lib/modules/${pkgs.linux.modDirVersion}";
-  BUSYBOX_X86_64 = "${pkgs.pkgsStatic.busybox}/bin/busybox";
+  # the busybox the lab builds the phone's from (google-walleye-lab build/build-busybox.sh, the same tarball by its
+  # sha256), not nixpkgs' 1.37: that one's shell has no `sleep` of its own, which the generated init needs once a
+  # hand-over has emptied the ramdisk (bringup/README.md, "After a hand-over")
+  BUSYBOX_X86_64 = "${pkgs.pkgsStatic.busybox.overrideAttrs (_: {
+    version = "1.36.1";
+    src = pkgs.fetchurl {
+      url = "https://busybox.net/downloads/busybox-1.36.1.tar.bz2";
+      sha256 = "b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314";
+    };
+    patches = [ ];
+  })}/bin/busybox";
 }
