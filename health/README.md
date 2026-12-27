@@ -204,22 +204,35 @@ On a phone with two boot slots one `set_active` gives one try: the slot has to b
 something judged the boot. With the part `boot/mark-when-well` the root does it itself: `lpoco-mark.timer` runs
 `lpoco-health mark-when-well` every 30 s, and it marks only when `came-up` says `well`. systemd roots only.
 
-**What it writes**, once: `qbootctl -m a` or `-m b`, never `-m` alone. qbootctl sets the successful bit of the slot in
-the GPT entries of **every partition of that slot, in the primary and the backup table** (qbootctl 0.2.2,
-`gpt-utils.h`, `g_all_ptns`). A lab's go for a phone that takes the part names this write. A slot that reads
-successful is not written again.
+**What it writes**: `qbootctl -m a` or `-m b`, never `-m` alone, at most once in a start. qbootctl sets the successful
+bit of the slot in the GPT entries of **every partition of that slot, in the primary and the backup table** (qbootctl
+0.2.2, `gpt-utils.h`, `g_all_ptns`). A lab's go for a phone that takes the part names this write. A slot that reads
+successful is not written. The slot counts as marked only where qbootctl succeeds and the flag reads back, and the
+read-back sees one entry: `boot_a`'s or `boot_b`'s in the primary table. qbootctl writes disk by disk, so a command
+that fails with the flag set left the write partly made (`partly_written`).
 
 Marked means "this start came up well by itself". Whether a new root or boot image stays is still for what compares
-and puts back (`promote/`) to say.
+and puts back (`promote/`) to say. **The part can mark the slot `promote/` is trying** before promote has compared and
+marked it itself: in that time the bootloader's fallback by try count is gone, and a promote run that dies there
+leaves the new slot current and marked. A lab's go for a phone with both names it.
+
+"Well" rests in part on a snapshot: the health report is made once, 120 s after the start (and when someone asks),
+and only its start is checked, not its age, so a fault that comes later is not in it. The root's beat and the petter
+are read as they are now.
 
 **The image has to be the slot's own.** A kernel started from memory (`fastboot boot`) over the same root comes up as
 well, and must not vouch for a boot partition that never started. The image's command line carries the word
-`lpoco.image=auto`; lpoco-bringup and osfact's image packer put a hash of the image in its place (kernel, ramdisk,
-second and the command line). The mark is refused unless the word the kernel was started with is the word of the image
-that `boot_a` or `boot_b` holds now, computed from what is there. So:
+`lpoco.image=auto`; lpoco-bringup and osfact's image packer put a hash of the image in its place. The mark is refused
+unless the word the kernel was started with is the word of the image that `boot_a` or `boot_b` holds now, computed
+from what is there. The hash covers the kernel (with its device tree), the ramdisk, the second stage and the command
+line; **not** the header's addresses, page size or os_version, nor the AVB footer.
 
-- an image without the word, or packed by another tool that leaves `auto`, marks nothing;
-- not told apart: a start from memory of the very image the slot's partition holds.
+- an image without the word, or packed by a tool that leaves `auto`, marks nothing;
+- **stamp images only with lpoco-bringup 0.66.7 or newer.** `image swap` of 0.66.6 and older copies the control's
+  word to an image of other content, which would then pass for it: a lab moves its pin first;
+- **not told apart: a start from memory of the very image the slot's partition holds.** A lab keeps this rule: no
+  `fastboot boot` of the slot's own image while the slot is unmarked - after `set_active`, it would mark a slot that
+  never started by itself.
 
 ```sh
 ssh root@PHONE lpoco-health mark-when-well
@@ -234,7 +247,8 @@ in it where the start was judged:
 | 4 | `unmarked` | no verdict of `well` yet, or the booted slot cannot be told |
 | 4 | `refused` | well, but the running image is not the slot's, or the slot is unbootable (`qbootctl -m` would undo that) |
 | 4 | `restarting` | the declared deadline passed with no verdict: one plain restart is asked for |
-| 2 | `failed` | the mark does not read back, or the restart could not be asked for |
+| 2 | `failed` | the mark does not read back (it is not written again in this start), or the restart could not be asked for |
+| 2 | `partly_written` | qbootctl failed and the flag reads set: what else took the bit is not known |
 
 **The deadline.** An unmarked slot that never comes up well has to be started again, so that the bootloader counts
 its tries. Nothing restarts a phone unasked: only a lab's part that declares it does.
@@ -245,24 +259,46 @@ path = "etc/lpoco-health/mark.env"
 content = "DEADLINE_S=900\n"     # seconds of uptime
 ```
 
-Past it, with no verdict of `well`, one `systemctl reboot`. Not where the deadline lies inside the petter's
-`--window` (no start is judged there), not where the running image is not the slot's, and not where the booted slot
-cannot be told. Without the file the health report says `unmarked, no deadline`. Where the bootloader counts no tries
-for the slot, the phone restarts at every deadline until someone comes.
+Past it, with no verdict of `well` (`not_yet` is none), one `systemctl reboot`. No restart where the petter's
+`--window` cannot be read (no petter runs, or petters with two lines) or where the deadline lies inside it (no start
+is judged there), where the running image is not the slot's, or where the booted slot cannot be told. Without the
+file the health report says `unmarked, no deadline`. Where the bootloader counts no tries for the slot, the phone
+restarts at every deadline until someone comes.
 
 **The health check** `boot-slot-mark` (`lpoco-health mark-when-well check`) says the slot and whether it is marked. It
-passes on an unmarked slot, since the mark waits for a healthy report, and fails where the slot or `mark.env` cannot
-be read. A root without the part is skipped.
+passes on an unmarked slot, since the mark waits for a healthy report, and fails where this start's write failed, or
+where the slot or `mark.env` cannot be read. A root without the part is skipped.
 
-Tried on made-up phones only (`health/tests/mark_when_well.rs`). **Not known:**
+### Before the part goes on a phone
+
+Each of these is seen on the phone, not assumed:
+
+1. a release that stamps images (lpoco-bringup 0.66.7 or newer) with the lab's pins on it;
+2. from our own image started from slot a: /proc/cmdline holds the `lpoco.image=` word and `root=PARTUUID`, and a
+   print by `qbootctl` alone, which writes nothing, shows the slot `Bootable 1`;
+3. one attended mark, with the other slot successful, and the flags read back from fastboot;
+4. before `DEADLINE_S` is set: that a plain reboot of an unmarked slot with one try left falls back.
+
+### What is not known
+
+Tried on made-up phones only (`health/tests/mark_when_well.rs`).
 
 - nothing here has run on a phone, and no `qbootctl -m` of ours has been read back from one;
+- whether a plain `systemctl reboot` uses up a try on walleye: the deadline depends on it, and the one fallback
+  recorded (run 39) followed a watchdog reset;
 - whether walleye's bootloader falls back to the other slot after a watchdog bite, a kernel panic or a power-off of an
   unmarked slot;
 - how many tries a slot gets on walleye: 1 was measured, qbootctl's source writes 7;
 - whether a slot read unbootable starts again after a later `set_active`;
 - the command line of our own image started from slot a (the image word stands in the header's part, which the
   bootloader hands on first; it cuts the end);
+- **to measure**: whether walleye's `androidboot.boottime`, before the cut, tells a start from memory from a slot's.
+  In the few captures of google-walleye-lab a slot's start says `AVB:163` to `165` and `2BLE:270` to `327`
+  (`procedures/steps/fixtures/android-b-cmdline.txt`, `stage2-run9-new-slot-read.txt`,
+  `research/walleye-bootimage/2026-11-23/run8-telnet-debug-read.txt`), a start from memory `AVB:37` or `38` and
+  `2BLE` of 2700 and more (`rootfs-boots-run3-read.txt`, `rootfs-boots-run4-read.txt`,
+  `research/walleye-bootimage/2026-11-25-c1-run/cmdline.txt`, `2026-12-03-proven-4-run-35/install.log.txt`). It is a
+  timing, read from few starts: nothing here rests on it;
 - surya has no slots, and has not yet started a root from its own storage.
 
 ## Reports carry no addresses
