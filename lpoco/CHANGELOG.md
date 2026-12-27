@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.66.6...lpoco-v0.66.7) - 2026-12-27
+
+### Fixed
+
+- *(health)* came-up never quotes a partition's GUID
+
 ## [0.66.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.66.5...lpoco-v0.66.6) - 2026-12-27
 
 ### Added
