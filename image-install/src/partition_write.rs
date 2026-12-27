@@ -85,8 +85,8 @@ pub struct PartitionWrite {
     pub read_stall_wait: u32,
     /// Where a restart before anything is written goes. `bootloader`: the image from memory restarts by
     /// `restart2 --command bootloader`, looked for before anything is sent, the way back is confirmed by the
-    /// bootloader's answer, and a refused `fastboot boot` leaves the device where it is. Not said, the plain restart
-    /// into whatever the storage holds.
+    /// bootloader's answer, and after a failed `fastboot boot` nothing is sent. Not said, the plain restart into
+    /// whatever the storage holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_word: Option<RestartWord>,
     /// A text the kernel log of the image from memory holds before anything is written, waited for as long as

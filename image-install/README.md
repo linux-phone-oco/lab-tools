@@ -291,8 +291,9 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    says `restart_word = "bootloader"`: the line is
    `sync; restart2 --command bootloader & sleep 25; echo b > /proc/sysrq-trigger` (`restart2`, the package
    `lpoco-restart2`, in the writer; the plain restart follows where the call hangs), the way back is confirmed by
-   `fastboot getvar product` (`[install.from_android] fastboot` where declared) instead of `back_on`, and a refused
-   `fastboot boot` sends nothing: the phone is left in its bootloader, and the report and the dry run say so.
+   `fastboot getvar product` (`[install.from_android] fastboot` where declared) instead of `back_on`, and after a
+   failed `fastboot boot` nothing is sent: the report says the phone is in its bootloader only where that question
+   is answered, and else that where it is is not known.
    `restart2` can be looked for only once the writer runs: a writer without it is refused before anything is sent,
    and that restart is then the plain one. Two cases still restart plain, into the storage: a writer whose shell
    never answers, and one whose host is gone - its lease lapses and it restarts by itself.

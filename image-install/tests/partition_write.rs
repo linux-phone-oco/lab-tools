@@ -1897,9 +1897,10 @@ fn a_writer_without_restart2_is_refused_before_anything_is_sent() {
     assert_eq!(stand.sent(), 0, "{}", stand.said());
 }
 
-/// `fastboot boot` refused: the phone never left its bootloader, so a plan that restarts there sends nothing.
+/// `fastboot boot` failed: a plan that restarts into the bootloader sends nothing, and says the phone is there
+/// only where the bootloader answers - a failure of the command does not prove the image never started.
 #[test]
-fn a_refused_boot_leaves_a_plan_that_names_the_bootloader_there() {
+fn a_failed_boot_claims_the_bootloader_only_where_it_answers() {
     let word = lab_word("refused-word");
     let mut stand = faulty(Faults {
         boot_refused: true,
@@ -1912,7 +1913,30 @@ fn a_refused_boot_leaves_a_plan_that_names_the_bootloader_there() {
         "{}",
         stand.said()
     );
-    contains_all(&e, &["nothing was written", "left in its bootloader"]);
+    contains_all(
+        &e,
+        &[
+            "nothing was written",
+            "`fastboot boot` failed: no restart is sent",
+            "the phone is in its bootloader",
+        ],
+    );
+    assert!(!e.contains("never started"), "{e}");
+    let mut stand = faulty(Faults {
+        boot_refused: true,
+        bootloader_silent: true,
+        ..Faults::default()
+    });
+    let e = run(&word, "boot", &mut stand).expect_err("no writer, no answer");
+    assert!(!stand.was_taken_back(), "{}", stand.said());
+    contains_all(
+        &e,
+        &[
+            "`fastboot boot` failed: no restart is sent",
+            "where the phone is is not known",
+        ],
+    );
+    assert!(!e.contains("in its bootloader"), "{e}");
     // a plan that names nothing restarts it, as before
     let plain = lab("refused-plain");
     let mut stand = faulty(Faults {
@@ -1921,7 +1945,7 @@ fn a_refused_boot_leaves_a_plan_that_names_the_bootloader_there() {
     });
     let e = run(&plain, "boot", &mut stand).expect_err("no writer");
     assert!(stand.was_taken_back(), "{}", stand.said());
-    assert!(!e.contains("left in its bootloader"), "{e}");
+    assert!(!e.contains("in its bootloader"), "{e}");
 }
 
 #[test]
@@ -1947,7 +1971,7 @@ fn the_dry_run_says_the_word_s_line_and_what_a_refused_boot_leaves() {
         &[
             "on the device: command -v restart2 > /dev/null",
             WORD_LINE,
-            "a refused `fastboot boot` leaves the phone in its bootloader",
+            "after a failed `fastboot boot` no restart is sent",
         ],
     );
 }

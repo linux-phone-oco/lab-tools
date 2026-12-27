@@ -576,7 +576,7 @@
           "default": 60
         },
         "restart_word": {
-          "description": "Where a restart before anything is written goes. `bootloader`: the image from memory restarts by\n`restart2 --command bootloader`, looked for before anything is sent, the way back is confirmed by the\nbootloader's answer, and a refused `fastboot boot` leaves the device where it is. Not said, the plain restart\ninto whatever the storage holds.",
+          "description": "Where a restart before anything is written goes. `bootloader`: the image from memory restarts by\n`restart2 --command bootloader`, looked for before anything is sent, the way back is confirmed by the\nbootloader's answer, and after a failed `fastboot boot` nothing is sent. Not said, the plain restart into\nwhatever the storage holds.",
           "anyOf": [
             {
               "$ref": "#/definitions/InstallRestartWord"

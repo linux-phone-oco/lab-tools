@@ -882,7 +882,7 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
     }
     if restarts_into_bootloader(i) {
         out.push(
-            "a refused `fastboot boot` leaves the phone in its bootloader: no restart is sent, and it is confirmed there by the question above".to_string(),
+            "after a failed `fastboot boot` no restart is sent: the question above says whether the phone is still in its bootloader".to_string(),
         );
     }
     if let Some(w) = &i.partition_write {
@@ -1391,7 +1391,8 @@ fn taken_back(i: &Install, device: &mut dyn Device, lease: &mut Keeper, why: Str
     let lapsed = lease
         .end()
         .map_or(String::new(), |said| format!("; {said}"));
-    // a refused `fastboot boot` leaves the device where a plan that restarts into its bootloader means it to end
+    // after a failed `fastboot boot` a plan that restarts into its bootloader sends nothing: the device is most likely
+    // where such a plan means it to end
     let back = if restarts_into_bootloader(i) && !device.booted() {
         left_in_bootloader(&i.way_back, device)
     } else {
@@ -1407,16 +1408,17 @@ fn restarts_into_bootloader(i: &Install) -> bool {
         .is_some_and(|w| w.restart_word.is_some())
 }
 
-/// What is said where nothing is sent: the image from memory never started, and the bootloader is asked whether the
-/// device still answers there.
+/// What is said where nothing is sent after a failed `fastboot boot`. The command's failure does not prove that the
+/// image never started (it may have been killed, or have lost its status, after the phone jumped): only the
+/// bootloader's answer says where the phone is.
 fn left_in_bootloader(back: &WayBack, device: &mut dyn Device) -> String {
-    let left = "the image from memory never started: no restart is sent and the device is left in its bootloader";
+    let left = "`fastboot boot` failed: no restart is sent";
     let argv = back.back_on.as_ref().expect("read checked");
+    let asked = argv.join(" ");
     match device.back_on(argv, back.wait) {
-        Ok(()) => format!("{left}; `{}` answered", argv.join(" ")),
+        Ok(()) => format!("{left}; the phone is in its bootloader: `{asked}` answered"),
         Err(why) => format!(
-            "{left}, but `{}` did not answer within {} s: {why}",
-            argv.join(" "),
+            "{left}; where the phone is is not known: `{asked}` did not answer within {} s: {why}",
             back.wait
         ),
     }

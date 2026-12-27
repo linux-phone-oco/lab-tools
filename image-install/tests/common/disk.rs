@@ -183,6 +183,8 @@ pub struct Faults {
     pub first_lease_write_lost: bool,
     /// The image in memory does not start.
     pub boot_refused: bool,
+    /// The question that confirms the way back gets no answer.
+    pub bootloader_silent: bool,
     /// The stream's receiver never ends: no status and no count.
     pub receiver_never_ends: bool,
     /// The read-back that says another sum (`read_back_differs`) takes this long to.
@@ -732,7 +734,10 @@ impl Device for Stand {
 
     fn back_on(&mut self, _argv: &[String], _wait_s: u32) -> Result<(), String> {
         self.ops.push("back on".into());
-        Ok(())
+        match self.faults.bootloader_silent {
+            true => Err("no device answers".into()),
+            false => Ok(()),
+        }
     }
 
     /// The lease's connection: a second shell of the same device, which refuses the write where it is said to.
