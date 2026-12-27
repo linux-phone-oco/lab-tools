@@ -100,6 +100,19 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    `fastboot` (`fastboot flash`), and `activate = "{other}"` (`fastboot set_active`). `{other}` is read at the run by
    the bootloader and by Android, and nothing is written before the two agree; every write is read back from the
    device by sha256 (a flash from Android, after a restart) and an activation by the bootloader's own current slot.
+   Before anything of an image is sent, the device says how large the partition is - `blockdev --getsize64` in
+   Android for `android-dd`, `fastboot getvar partition-size:NAME` in the bootloader for `fastboot` - and an image
+   larger than that is refused with both sizes and the partition named, nothing written to it; one as large as the
+   partition is written, and a size the device does not say refuses too; an Android sparse image is refused, as it
+   writes more than its file holds. Each step asks for its own partition as it comes: a later image that does not fit
+   is refused after the earlier ones are written (to the slot not in use, nothing activated).
+   (`[install.partition_write]` holds the same by the declared size: the image is no larger than it, and the
+   device's partition is exactly it.)
+   `tests/slot_write_vm.rs` runs walleye's declared steps on a virtual machine's disk laid out as walleye's (GPT,
+   partition labels, `boot_*` 32 MiB, `system_*` 2684354560 bytes): a wrong name and an image one block larger than
+   `boot_a` write nothing to it, one as large is written and read back by either way, and the slot run from is byte
+   for byte untouched. Stood in there, so not shown: `adb` and `fastboot`, the bootloader's own `getvar` and `flash`,
+   and Android's toybox and mksh.
    Once an activation is read back the bootloader is asked the tries it gives the slot - `fastboot getvar
    slot-retry-count:SLOT`, `slot-unbootable:SLOT`, `slot-successful:SLOT` - and the run says them (`slot a after
    set_active: retry count 1, unbootable no, successful no`; the log holds the bootloader's own lines). They are

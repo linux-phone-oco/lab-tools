@@ -28,6 +28,17 @@ tests/install_slot_flags.rs.
   status there, never the words (the stand-in's words are its own, no phone's). No phone of ours refused one:
   not known yet.
 
+What a bootloader says of a partition's size, read by `image_install::slot` before a `fastboot flash` and by
+tests/install_slot_steps.rs.
+
+- `fastboot-partition-size-system-a.txt`, `fastboot-partition-size-unknown.txt`: what `fastboot getvar
+  partition-size:system_a` and `partition-size:vbmeta_a` (a name it does not report) printed for the Pixel 2:
+  google-walleye-lab research/google-walleye/2026-11-17/getvar-probes.txt (at 2e46a6bc), the two lines under each
+  of those headings. The stand-in puts the partition's name and its size in the first. The sizes it gives are the
+  same day's `getvar all` (getvar-all.txt there): `boot_a`, `boot_b` 0x2000000, `system_a`, `system_b` 0xA0000000.
+- What Android's `blockdev --getsize64` prints on this phone is not captured: not known yet. The stand-in and the
+  virtual machine (tests/slot_write_vm.rs, busybox's `blockdev`) print the number alone, as toybox's source does.
+
 What the image a phone started says of the slot it started from, read by the line a plan's `[install.connection]
 started_slot` runs in that image's own shell (tests/install_slot_start.rs).
 

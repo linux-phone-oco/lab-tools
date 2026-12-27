@@ -1,0 +1,2 @@
+getvar:partition-size:vbmeta_a                     FAILED (remote: 'GetVar Variable Not found')
+Finished. Total time: 0.001s

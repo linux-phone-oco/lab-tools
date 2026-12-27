@@ -13,32 +13,28 @@
 //! named `frp` for the name that is there twice and three the machine uses: `cust` mounted, `swp` as swap, `lp`
 //! behind a loop device (surya has one `frp` and a `cust`, and no `swp` or `lp`). `persist` and `dtbo` are filled
 //! first: a write that touched them would show. The root written is a real
-
 //! ext4 labelled `debian`, made as osfact makes it (`mke2fs -t ext4 -O ^has_journal -L`, its `make_image`).
+
 //!
-//! What a run needs from the host: qemu-system-x86_64, sfdisk, cpio, mke2fs, dumpe2fs, modprobe, zstd, the host's
-//! kernel with its modules under /usr/lib/modules and a static busybox for the host
-//! (~/Projects/walleye-build/busybox-x86_64, or BUSYBOX_X86_64), as bringup's QEMU tests (bringup/tests/common).
-//! Without one the test says so and is not known yet; IMAGE_INSTALL_QEMU=required makes that a failure. With /dev/kvm
-//! the three take some minutes.
+//! The machine, and what a run needs from the host: `common::vm`. With /dev/kvm the three take some minutes.
 
 mod common;
 
+use common::vm::{done, free_port, host, shell_of, told, Disk, Host, Machine, BOOTED, NETWORK};
 use common::write::{boot_image, pattern, Lab, BOOT, MIB, SURYA, USERDATA, WAY_BACK};
 use image_install::device::Live;
 use image_install::install::{self, Device, Gone, Part, SendLimits, Shell, WayBack};
 use image_install::slot_start;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
-/// The guest's memory. The root image written is larger: it can only arrive as a stream onto the partition.
-const MEMORY_MIB: usize = 256;
+/// The root image written is larger than the guest's memory: it can only arrive as a stream onto the partition.
 const ROOTFS_MIB: u64 = 320;
+
 const BOOT_BYTES: usize = 3 * MIB + 5;
 /// What the receiver takes on the port where it ends early: the first MiB whole, and part of what follows.
 const SHORT: usize = 2_000_000;
@@ -55,16 +51,7 @@ const CUST: u64 = 8 * 1024 * 1024;
 /// on, `lp` behind a loop device. Its `nc` is busybox's, but on one port, where it ends early - a receiver that dies
 /// under a write. A file lies over the kernel's sysrq trigger, so the plan's restart is run and heard without ending
 /// the machine.
-const INIT: &str = "#!/bin/busybox sh
-/bin/busybox --install -s /bin
-export PATH=/bin
-mount -t proc proc /proc
-mount -t sysfs sys /sys
-mount -t devtmpfs dev /dev
-mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
-exec > /dev/console 2>&1
-while read -r m; do insmod \"$m\" || echo \"insmod $m failed\"; done < /modules.list
-for u in /sys/class/block/*/uevent; do
+const IN_USE: &str = "for u in /sys/class/block/*/uevent; do
     d=${u%/uevent}; n=/dev/${d##*/}
     if grep -qxF PARTNAME=cust \"$u\"; then
         mkdir -p /mnt && mke2fs $n > /dev/null && mount -t ext4 $n /mnt || echo NOT-IN-USE cust
@@ -74,11 +61,8 @@ for u in /sys/class/block/*/uevent; do
 done
 : > /tmp/restarts
 mount --bind /tmp/restarts /proc/sysrq-trigger
-ifconfig lo up
-n=0
-while ! ifconfig eth0 > /dev/null 2>&1 && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done
-ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up
-printf '%s\\n' 'nc() {' 'case \"$*\" in' '*@SHORT_PORT@*) busybox nc \"$@\" | busybox head -c @SHORT@ ;;' '*) busybox nc \"$@\" ;;' 'esac' '}' > /etc/shrc
+";
+const AFTER_THE_NETWORK: &str = "printf '%s\\n' 'nc() {' 'case \"$*\" in' '*@SHORT_PORT@*) busybox nc \"$@\" | busybox head -c @SHORT@ ;;' '*) busybox nc \"$@\" ;;' 'esac' '}' > /etc/shrc
 echo 'lpoco-lease-petter: GUARDED: stand-in' > /dev/kmsg
 # the telnet shells read $ENV: a function there is taken before the shell's own nc applet
 ENV=/etc/shrc telnetd -l /bin/sh
@@ -93,132 +77,14 @@ done
 poweroff -f
 ";
 
-struct Host {
-    kernel: PathBuf,
-    busybox: PathBuf,
-    modules: Vec<PathBuf>,
-}
-
-/// What a run needs from the host, or none (said) when a part is not there.
-fn host() -> Option<Host> {
-    let missing = |what: &str| -> Option<Host> {
-        let line = format!("skip image-install-qemu host {what}: not known yet");
-        assert!(
-            std::env::var("IMAGE_INSTALL_QEMU").as_deref() != Ok("required"),
-            "{line}"
-        );
-        eprintln!("{line}");
-        None
-    };
-    let on_path = |tool: &str| {
-        std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(tool).is_file()))
-    };
-    for tool in [
-        "qemu-system-x86_64",
-        "sfdisk",
-        "cpio",
-        "mke2fs",
-        "dumpe2fs",
-        "modprobe",
-        "zstd",
-    ] {
-        if !on_path(tool) {
-            return missing(&format!("no {tool}"));
-        }
-    }
-    let busybox = std::env::var_os("BUSYBOX_X86_64")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join("Projects/walleye-build/busybox-x86_64")
-        });
-    if !busybox.is_file() {
-        return missing(&format!("no {}", busybox.display()));
-    }
-    let mut kernels: Vec<PathBuf> = fs::read_dir("/usr/lib/modules")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|d| d.path())
-        .filter(|d| d.join("vmlinuz").is_file())
-        .collect();
-    kernels.sort();
-    let Some(folder) = kernels.pop() else {
-        return missing("no host kernel under /usr/lib/modules");
-    };
-    let version = folder.file_name().unwrap().to_string_lossy().into_owned();
-    let mut modules: Vec<PathBuf> = Vec::new();
-    for name in ["virtio_pci", "virtio_blk", "virtio_net", "ext4", "loop"] {
-        let said = Command::new("modprobe")
-            .args(["--set-version", &version, "--show-depends", name])
-            .output()
-            .unwrap();
-        if !said.status.success() {
-            return missing(&format!("no module {name} for {version}"));
-        }
-        for line in String::from_utf8_lossy(&said.stdout).lines() {
-            // a module built into the kernel is said `builtin NAME`: nothing to load
-            if let Some(file) = line.strip_prefix("insmod ") {
-                let file = PathBuf::from(file.split_whitespace().next().unwrap());
-                if !modules.contains(&file) {
-                    modules.push(file);
-                }
-            }
-        }
-    }
-    Some(Host {
-        kernel: folder.join("vmlinuz"),
-        busybox,
-        modules,
-    })
-}
-
-fn done(command: &mut Command) {
-    let status = command.status().unwrap();
-    assert!(status.success(), "{command:?} ended with {status}");
-}
-
-/// The initramfs: busybox, the init above and the modules the disks and the network need.
-fn ramdisk(host: &Host, dir: &Path, short_port: u16) -> PathBuf {
-    let root = dir.join("ramdisk-root");
-    for folder in ["bin", "dev", "proc", "sys", "tmp", "run", "etc", "lib"] {
-        fs::create_dir_all(root.join(folder)).unwrap();
-    }
-    fs::copy(&host.busybox, root.join("bin/busybox")).unwrap();
-    let mut list = String::new();
-    for module in &host.modules {
-        let file = module.file_name().unwrap().to_string_lossy().into_owned();
-        let plain = file.split_once(".ko").expect("a module file").0.to_string() + ".ko";
-        done(
-            Command::new("zstd")
-                .args(["-d", "-q", "-f", "-o"])
-                .arg(root.join("lib").join(&plain))
-                .arg(module),
-        );
-        list.push_str(&format!("/lib/{plain}\n"));
-    }
-    fs::write(root.join("modules.list"), list).unwrap();
-    let init = INIT
+/// The writer's init: the machine booted, the partitions in use, the network, then the shells.
+fn init(short_port: u16) -> String {
+    let after = AFTER_THE_NETWORK
         .replace("@SHORT_PORT@", &short_port.to_string())
         .replace("@SHORT@", &SHORT.to_string());
-    fs::write(root.join("init"), init).unwrap();
-    fs::set_permissions(
-        root.join("init"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
-    let packed = dir.join("ramdisk");
-    done(
-        Command::new("sh")
-            .args(["-c", "find . | cpio -o -H newc --quiet > \"$1\"", "sh"])
-            .arg(&packed)
-            .current_dir(&root),
-    );
-    packed
+    format!("{BOOTED}{IN_USE}{NETWORK}{after}")
 }
 
-/// A root image: an ext4 of `mib` MiB labelled `debian`, holding one file of bytes no partition holds by chance.
 fn ext4(dir: &Path, mib: u64, payload: usize) -> Vec<u8> {
     let tree = dir.join("tree");
     fs::create_dir_all(&tree).unwrap();
@@ -245,88 +111,6 @@ fn ext4(dir: &Path, mib: u64, payload: usize) -> Vec<u8> {
     fs::remove_dir_all(&tree).unwrap();
     fs::remove_file(&image).unwrap();
     bytes
-}
-
-/// One disk: a sparse file with a GPT of these partitions (name, bytes).
-struct Disk {
-    file: PathBuf,
-    partitions: Vec<(String, u64, u64)>,
-}
-
-impl Disk {
-    fn laid_out(file: PathBuf, partitions: &[(&str, u64)]) -> Disk {
-        // room for each partition on a 1 MiB boundary, and for the table at both ends
-        let mib = MIB as u64;
-        let length: u64 = partitions
-            .iter()
-            .map(|(_, bytes)| bytes.div_ceil(mib) * mib)
-            .sum::<u64>()
-            + 4 * mib;
-        fs::File::create(&file).unwrap().set_len(length).unwrap();
-        let script: String = std::iter::once("label: gpt\n".to_string())
-            .chain(
-                partitions
-                    .iter()
-                    .map(|(name, bytes)| format!("name=\"{name}\", size={}\n", bytes / 512)),
-            )
-            .collect();
-        let mut sfdisk = Command::new("sfdisk")
-            .args(["--quiet", "--no-reread", "--no-tell-kernel"])
-            .arg(&file)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        sfdisk
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(script.as_bytes())
-            .unwrap();
-        assert!(sfdisk.wait().unwrap().success(), "sfdisk {script}");
-        let said = Command::new("sfdisk")
-            .arg("--json")
-            .arg(&file)
-            .output()
-            .unwrap();
-        let table: serde_json::Value = serde_json::from_slice(&said.stdout).unwrap();
-        let partitions = table["partitiontable"]["partitions"]
-            .as_array()
-            .expect("partitions")
-            .iter()
-            .map(|p| {
-                (
-                    p["name"].as_str().unwrap().to_string(),
-                    p["start"].as_u64().unwrap() * 512,
-                    p["size"].as_u64().unwrap() * 512,
-                )
-            })
-            .collect();
-        Disk { file, partitions }
-    }
-
-    fn start_of(&self, name: &str) -> u64 {
-        self.partitions
-            .iter()
-            .find(|p| p.0 == name)
-            .map(|p| p.1)
-            .unwrap_or_else(|| panic!("no partition {name}"))
-    }
-
-    fn holds(&self, name: &str, at: u64, length: usize) -> Vec<u8> {
-        let mut disk = fs::File::open(&self.file).unwrap();
-        disk.seek(SeekFrom::Start(self.start_of(name) + at))
-            .unwrap();
-        let mut bytes = vec![0; length];
-        disk.read_exact(&mut bytes).unwrap();
-        bytes
-    }
-
-    fn fill(&self, name: &str, at: u64, bytes: &[u8]) {
-        let mut disk = fs::OpenOptions::new().write(true).open(&self.file).unwrap();
-        disk.seek(SeekFrom::Start(self.start_of(name) + at))
-            .unwrap();
-        disk.write_all(bytes).unwrap();
-    }
 }
 
 /// The old system's `userdata` as far as these tests ask: a filesystem's magic at its start, a partition table of
@@ -369,93 +153,11 @@ fn judge(disk: &Disk, name: &str, old: &[u8], new: &[u8], magic: (u64, &[u8])) -
     }
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-struct Machine {
-    child: Child,
-    console: PathBuf,
-}
-
-impl Machine {
-    /// The machine started with these disks, the host's ports forwarded to its shell and to the two ports images are
-    /// sent to, and waited for until its init says it is up.
-    fn start(host: &Host, dir: &Path, disks: &[&Disk], shell: u16, images: [u16; 2]) -> Machine {
-        let console = dir.join("console.txt");
-        let _ = fs::remove_file(&console);
-        let accel = if fs::OpenOptions::new().write(true).open("/dev/kvm").is_ok() {
-            "kvm"
-        } else {
-            "tcg"
-        };
-        let mut qemu = Command::new("qemu-system-x86_64");
-        qemu.args(["-machine", &format!("accel={accel}"), "-cpu", "max"])
-            .args(["-m", &MEMORY_MIB.to_string()])
-            .args(["-display", "none", "-no-reboot", "-monitor", "none"])
-            .arg("-serial")
-            .arg(format!("file:{}", console.display()))
-            .arg("-kernel")
-            .arg(&host.kernel)
-            .arg("-initrd")
-            .arg(ramdisk(host, dir, images[1]))
-            .args(["-append", "console=ttyS0 panic=-1 quiet"])
-            .arg("-netdev")
-            .arg(format!(
-                "user,id=cable,hostfwd=tcp:127.0.0.1:{shell}-:23{}",
-                images
-                    .map(|p| format!(",hostfwd=tcp:127.0.0.1:{p}-:{p}"))
-                    .concat()
-            ))
-            .args(["-device", "virtio-net-pci,netdev=cable"]);
-        for disk in disks {
-            qemu.arg("-drive").arg(format!(
-                "file={},format=raw,if=virtio,cache=unsafe,discard=unmap",
-                disk.file.display()
-            ));
-        }
-        let child = qemu.stdin(Stdio::null()).spawn().expect("qemu starts");
-        let machine = Machine { child, console };
-        let until = Instant::now() + Duration::from_secs(180);
-        while !machine.console().contains("THE-IMAGE-IS-UP") {
-            assert!(
-                Instant::now() < until,
-                "the machine did not come up:\n{}",
-                machine.console()
-            );
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        assert!(
-            !machine.console().contains("NOT-IN-USE"),
-            "{}",
-            machine.console()
-        );
-
-        machine
-    }
-
-    fn console(&self) -> String {
-        String::from_utf8_lossy(&fs::read(&self.console).unwrap_or_default()).into_owned()
-    }
-
-    /// How often the plan's way back ran in the machine's shell: its restart writes the kernel's sysrq trigger, which
-    /// the init holds a file over and says each write of, within a second.
-    fn ways_back(&self) -> usize {
-        std::thread::sleep(Duration::from_secs(3));
-        self.console().matches("THE-WAY-BACK-RAN").count()
-    }
-}
-
-impl Drop for Machine {
-    /// The machine gone at once, as a phone that restarts: nothing of it is synced.
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
+/// How often the plan's way back ran in the machine's shell: its restart writes the kernel's sysrq trigger, which
+/// the init holds a file over and says each write of, within a second.
+fn ways_back(machine: &Machine) -> usize {
+    std::thread::sleep(Duration::from_secs(3));
+    machine.console().matches("THE-WAY-BACK-RAN").count()
 }
 
 /// The lab, its machine's ports and the declaration surya would have, turned to the machine's address.
@@ -520,9 +222,10 @@ impl Bench {
         Machine::start(
             host,
             &self.lab.dir,
+            &init(self.short),
             disks,
             self.shell,
-            [self.receiver, self.short],
+            &[self.receiver, self.short],
         )
     }
 
@@ -681,7 +384,7 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
         &out,
         &["rootfs.img", "larger than the partition named userdata"],
     );
-    assert_eq!(machine.ways_back(), 0, "nothing was booted: no way back");
+    assert_eq!(ways_back(&machine), 0, "nothing was booted: no way back");
 
     // userdata before boot holds its image: the order the plan declares
     let out = bench.run("userdata", &[]);
@@ -735,7 +438,7 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
         (Holds::Old, Holds::Old),
         "a refused run wrote"
     );
-    assert_eq!(machine.ways_back(), 7, "{}", machine.console());
+    assert_eq!(ways_back(&machine), 7, "{}", machine.console());
 
     // boot by its name, and userdata stays as it was; its words read no further than the first step, as of a pipe
     // that closed: a run holds its device's lease, and ends by what it wrote, not by who listens
@@ -775,7 +478,7 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
         );
     }
     assert_eq!(
-        machine.ways_back(),
+        ways_back(&machine),
         7,
         "a run that wrote takes nothing back"
     );
@@ -799,7 +502,7 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
     }
     assert_eq!((boot_is(), root_is()), (Holds::New, Holds::Nothing));
     assert_eq!(
-        machine.ways_back(),
+        ways_back(&machine),
         7,
         "a half-written phone is not restarted"
     );
@@ -808,24 +511,6 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
     for disk in [&sda, &sde] {
         fs::remove_file(&disk.file).unwrap();
     }
-}
-
-/// A shell of the machine, and one line run there that must end with status 0.
-fn shell_of(port: u16) -> Live {
-    let connection = install::Connection {
-        address: "127.0.0.1".into(),
-        shell_port: port,
-        wait: 60,
-        started_slot: None,
-    };
-    let mut live = Live::new("none".into(), Some(connection));
-    live.connect(60).expect("the machine's shell");
-    live
-}
-
-fn told(live: &mut Live, line: &str) {
-    let said = live.shell(line, 60).expect("answers");
-    assert_eq!(said.status, 0, "{line}: {}", said.shown());
 }
 
 /// The same machine, for the line that mounts a written root (`[install.partition_root]`,
@@ -858,7 +543,8 @@ fn a_written_root_is_mounted_without_a_byte_of_it_changing() {
         format!("d=$(grep -lxF PARTNAME={name} /sys/class/block/*/uevent); d=${{d%/uevent}}")
     };
 
-    let machine = Machine::start(&host, &dir, &[&disk], shell, [one, two]);
+    let machine = Machine::start(&host, &dir, &init(two), &[&disk], shell, &[one, two]);
+
     let mut live = shell_of(shell);
     for name in ["system_a", "system_b"] {
         told(
@@ -894,7 +580,8 @@ fn a_written_root_is_mounted_without_a_byte_of_it_changing() {
     );
     assert!(!header.contains("needs_recovery"), "{header}");
 
-    let machine = Machine::start(&host, &dir, &[&disk], shell, [one, two]);
+    let machine = Machine::start(&host, &dir, &init(two), &[&disk], shell, &[one, two]);
+
     let mut live = shell_of(shell);
     told(
         &mut live,

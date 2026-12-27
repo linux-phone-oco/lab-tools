@@ -9,36 +9,10 @@
 mod common;
 
 use common::phone::{hex, At, Faults, Stand, Work};
+use common::walleye::{declaration, FIXTURE};
 use image_install::install;
 use image_install::plan::{steps_plan_text, StepsPlan};
 use std::process::Command;
-
-const FIXTURE: &str = include_str!("fixtures/google-walleye/device.toml");
-
-/// What walleye's declaration gains for its declared steps to be carried out: google-walleye-lab device.toml
-/// [install.from_android] (as it is there) and [procedures.install-rootfs-on-the-pixel-2] stage_dir and by_name.
-const TABLES: &str = r#"
-[install.from_android]
-probe = ["adb", "-s", "{serial}", "get-state"]
-reboot = ["adb", "-s", "{serial}", "reboot", "bootloader"]
-fastboot = ["fastboot", "-s", "{serial}", "getvar", "product"]
-wait = 60
-
-[install.android]
-stage = "/data/local/tmp"
-by_name = "/dev/block/by-name"
-wait = 120
-write_wait = 1800
-"#;
-
-/// The fixture with what the steps need, and - as walleye's own device.toml says it - `after = "way-back"`: a run
-/// that went through takes the phone back to Android.
-fn declaration() -> String {
-    let (head, steps) = FIXTURE
-        .split_once("[[install.step]]")
-        .expect("the fixture declares steps");
-    format!("{head}[install]\nafter = \"way-back\"\n\n[[install.step]]{steps}{TABLES}")
-}
 
 /// The plan pack makes of the declared steps.
 trait Plans {
@@ -412,6 +386,92 @@ fn an_activation_that_does_not_take_fails_and_one_that_lost_its_answer_is_set_ba
         "the slot was not set back:\n{}",
         phone.said()
     );
+}
+
+/// The partition holds one block less than the image: the run ends before anything is sent to it, naming the
+/// partition and both sizes, and the partition is as it was.
+#[test]
+fn an_image_one_block_larger_than_its_partition_is_refused_before_anything_is_sent_to_it() {
+    let work = Work::new("too-large");
+    // by android-dd: not even the staged copy is pushed
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let (image, room) = (work.rootfs.len() as u64, work.rootfs.len() as u64 - 4096);
+    phone.sizes.insert("system_a".into(), room);
+    let why = run(&work, &mut phone).expect_err("an image larger than system_a was written");
+    for word in [
+        "slot step 1",
+        "system_a",
+        &format!("is {image} bytes"),
+        &format!("({room} bytes"),
+        "nothing is written",
+    ] {
+        assert!(why.contains(word), "no `{word}` in: {why}");
+    }
+    assert!(
+        !phone.said().contains("push") && !phone.said().contains("flash"),
+        "{}",
+        phone.said()
+    );
+    assert_eq!(phone.partitions["system_a"], b"stock system_a");
+
+    // by fastboot: nothing is flashed, and no slot is activated over what was not written
+    let mut phone = Stand::new(At::Android, Faults::default());
+    let (image, room) = (work.boot.len() as u64, work.boot.len() as u64 - 4096);
+    phone.sizes.insert("boot_a".into(), room);
+    let why = run(&work, &mut phone).expect_err("an image larger than boot_a was flashed");
+    for word in [
+        "slot step 2",
+        "boot_a",
+        &format!("is {image} bytes"),
+        &format!("({room} bytes"),
+        "nothing is written",
+    ] {
+        assert!(why.contains(word), "no `{word}` in: {why}");
+    }
+    assert!(
+        !phone.said().contains("flash") && !phone.said().contains("set_active"),
+        "{}",
+        phone.said()
+    );
+    assert_eq!(phone.partitions["boot_a"], b"stock boot_a");
+}
+
+#[test]
+fn an_image_as_large_as_its_partition_is_written() {
+    let work = Work::new("equal");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    phone
+        .sizes
+        .insert("system_a".into(), work.rootfs.len() as u64);
+    phone.sizes.insert("boot_a".into(), work.boot.len() as u64);
+    run(&work, &mut phone).unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!(phone.partitions["system_a"], work.rootfs);
+    assert_eq!(phone.partitions["boot_a"], work.boot);
+}
+
+/// A size the device does not say is no size: a partition is not written unmeasured, whichever way.
+#[test]
+fn a_partition_whose_size_is_not_said_is_not_written() {
+    let work = Work::new("unsized");
+    let mut phone = Stand::new(At::Android, Faults::default());
+    phone.sizes.remove("system_a");
+    let why = run(&work, &mut phone).expect_err("system_a was written unmeasured");
+    assert!(
+        why.contains("the size of system_a was not said") && why.contains("nothing is written"),
+        "{why}"
+    );
+    assert!(!phone.said().contains("push"), "{}", phone.said());
+
+    let mut phone = Stand::new(At::Android, Faults::default());
+    phone.sizes.remove("boot_a");
+    let why = run(&work, &mut phone).expect_err("boot_a was flashed unmeasured");
+    assert!(
+        why.contains("the size of boot_a was not said")
+            && why.contains("GetVar Variable Not found"),
+        "{why}"
+    );
+    assert!(!phone.said().contains("flash"), "{}", phone.said());
+    assert_eq!(phone.partitions["boot_a"], b"stock boot_a");
 }
 
 #[test]

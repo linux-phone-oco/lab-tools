@@ -3,4 +3,6 @@
 
 pub mod disk;
 pub mod phone;
+pub mod vm;
+pub mod walleye;
 pub mod write;

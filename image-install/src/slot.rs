@@ -3,7 +3,8 @@
 //! it runs from is its way back and is never written: a place is `NAME_{other}` and nothing else parses, and `{other}`
 //! is read at the run - twice, by the bootloader and by Android, and the two must agree before anything is written.
 //! Every write is read back from the device by sha256 and every activation by the bootloader's own answer: a step
-//! is done when the device says so, never when the command that made it ended well.
+//! is done when the device says so, never when the command that made it ended well. And before anything of an image
+//! is sent, the device says how large its partition is: a larger image writes nothing.
 //!
 //! The ways are the ones a device lab proved by hand first (docs/README.md names its procedures; the dd and its
 //! read-back are lpoco-attended's `adb_write_partition`): `android-dd`
@@ -17,6 +18,8 @@ use serde::{Deserialize, Serialize};
 const BLOCK: u64 = 4096;
 /// Seconds one question to the device (its slot, a restart sent) may take.
 const ASK_S: u32 = 15;
+/// How an Android sparse image begins: AOSP libsparse, sparse_format.h, `SPARSE_HEADER_MAGIC` 0xed26ff3a, little-endian.
+const SPARSE: [u8; 4] = 0xed26_ff3a_u32.to_le_bytes();
 /// What adbd says when it will not run as root (a production build), as lpoco-lab reads it.
 const NO_ROOT: &str = "cannot run as root";
 
@@ -191,6 +194,14 @@ impl Way {
         match self {
             Way::AndroidDd => "android-dd",
             Way::Fastboot => "fastboot",
+        }
+    }
+
+    /// Where the device is while the way writes.
+    fn at(self) -> At {
+        match self {
+            Way::AndroidDd => At::Android,
+            Way::Fastboot => At::Bootloader,
         }
     }
 }
@@ -489,6 +500,18 @@ mod argv {
     pub fn android_shell(line: &str) -> Vec<String> {
         words(&["adb", "-s", "{serial}", "shell", line])
     }
+    pub fn android_size(node: &str) -> Vec<String> {
+        android_shell(&format!("blockdev --getsize64 {node}"))
+    }
+    pub fn bootloader_size(partition: &str) -> Vec<String> {
+        words(&[
+            "fastboot",
+            "-s",
+            "{serial}",
+            "getvar",
+            &format!("partition-size:{partition}"),
+        ])
+    }
     pub fn stage(file: &str, staged: &str) -> Vec<String> {
         words(&["adb", "-s", "{serial}", "push", file, staged])
     }
@@ -512,20 +535,22 @@ mod argv {
     }
 }
 
-/// The root script of the one `dd`: it refuses a staged copy that is not whole blocks or not the image's sha256
-/// before it writes, writes, and prints the sha256 of what the partition now holds over the image's length - its
-/// last line (lpoco-attended's `write_script`, proven on a phone by its lab).
-fn write_script(node: &str, staged: &str, sha256: &str) -> String {
+/// The root script of the one `dd`: it refuses a staged copy that is not the image's length or sha256 before it
+/// writes, writes, and prints the sha256 of what the partition now holds over the image's length - its last line
+/// (lpoco-attended's `write_script`, proven on a phone by its lab). The host counts the blocks: Android's shell
+/// counts in 32 bits, and a system partition is past 2 GiB.
+fn write_script(node: &str, staged: &str, sha256: &str, blocks: u64) -> String {
+    let bytes = blocks * BLOCK;
+    // `$size` bare: a `wc` that pads its count still compares equal
     format!(
         "set -e; \
          size=$(wc -c < {staged}); \
-         [ \"$size\" -gt 0 ] && [ $((size % {BLOCK})) -eq 0 ] || {{ echo \"the staged image is $size bytes, not whole {BLOCK}-byte blocks\" >&2; exit 1; }}; \
+         [ $size = {bytes} ] || {{ echo \"the staged image is $size bytes, not the image's {bytes}\" >&2; exit 1; }}; \
          [ \"$(sha256sum {staged} | cut -d' ' -f1)\" = {sha256} ] || {{ echo \"the staged image is not the image's sha256\" >&2; exit 1; }}; \
          [ -e {node} ] || {{ echo \"no partition node {node}\" >&2; exit 1; }}; \
-         blocks=$((size / {BLOCK})); \
-         dd if={staged} of={node} bs={BLOCK} count=$blocks conv=fsync,notrunc 2>/dev/null; \
+         dd if={staged} of={node} bs={BLOCK} count={blocks} conv=fsync,notrunc 2>/dev/null; \
          blockdev --flushbufs {node} 2>/dev/null || true; \
-         dd if={node} bs={BLOCK} count=$blocks 2>/dev/null | sha256sum | cut -d' ' -f1"
+         dd if={node} bs={BLOCK} count={blocks} 2>/dev/null | sha256sum | cut -d' ' -f1"
     )
 }
 
@@ -563,8 +588,9 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                     Way::AndroidDd => {
                         let staged = format!("{}/{}", android.stage, basename(&m.file));
                         out.push(format!(
-                            "write {name} to {} (android-dd): in Android as root, `{}`, then one dd of the staged copy to {node}",
+                            "write {name} to {} (android-dd): in Android as root, once `{}` says a size no smaller than the image's (else nothing is written), `{}`, then one dd of the staged copy to {node}",
                             to.said(),
+                            say(argv::android_size(&node)),
                             say(argv::stage(&m.file, &staged)),
                         ));
                         out.push(format!(
@@ -574,8 +600,9 @@ pub fn said(i: &Install) -> Result<Vec<String>, String> {
                     }
                     Way::Fastboot => {
                         out.push(format!(
-                            "write {name} to {} (fastboot): in the bootloader, `{}`",
+                            "write {name} to {} (fastboot): in the bootloader, once `{}` says a size no smaller than the image's (else nothing is written), `{}`",
                             to.said(),
+                            say(argv::bootloader_size(&to.said())),
                             say(argv::flash(&to.said(), &m.file)),
                         ));
                         out.push(format!(
@@ -828,6 +855,22 @@ impl<'a> Run<'a> {
         )
     }
 
+    /// The bytes `partition` holds, as the device says where the step writes: the block device's own size in
+    /// Android, `partition-size` in the bootloader. A size not said refuses: nothing is written unmeasured.
+    fn room(&mut self, via: Way, partition: &str, node: &str) -> Result<u64, String> {
+        let room = match via {
+            Way::AndroidDd => self
+                .ask(&argv::android_size(node), ASK_S)
+                .and_then(|said| size_of_android(&said)),
+            Way::Fastboot => self
+                .ask(&argv::bootloader_size(partition), ASK_S)
+                .and_then(|said| size_of_bootloader(&said, partition)),
+        };
+        room.map_err(|why| {
+            format!("the size of {partition} was not said, so nothing is written to it: {why}")
+        })
+    }
+
     /// One slot step, carried out and read back; Ok with what the device said that the run says on (a slot's
     /// flags after its activation). The slot read at the start is read again where the step runs, and a device
     /// found on another slot is not written.
@@ -847,15 +890,20 @@ impl<'a> Run<'a> {
                 let partition = to.on(ran_from.other());
                 let node = format!("{}/{partition}", self.android.by_name);
                 let write_wait = self.android.write_wait;
+                self.still_on(ran_from, via.at())?;
+                // asked before anything of the image is sent: one that does not fit writes nothing
+                let room = self.room(*via, &partition, &node)?;
+                fits(&m.file, blocks * BLOCK, &partition, room)?;
                 let read_back = match via {
                     Way::AndroidDd => {
-                        self.still_on(ran_from, At::Android)?;
                         let staged = format!("{}/{}", self.android.stage, basename(&m.file));
                         let wrote = self
                             .ask(&argv::stage(&m.file, &staged), write_wait)
                             .and_then(|_| {
                                 self.ask(
-                                    &argv::android_shell(&write_script(&node, &staged, &m.sha256)),
+                                    &argv::android_shell(&write_script(
+                                        &node, &staged, &m.sha256, blocks,
+                                    )),
                                     write_wait,
                                 )
                             });
@@ -869,7 +917,6 @@ impl<'a> Run<'a> {
                         wrote
                     }
                     Way::Fastboot => {
-                        self.still_on(ran_from, At::Bootloader)?;
                         self.ask(&argv::flash(&partition, &m.file), write_wait)?;
                         self.reach_android()?;
                         self.ask(
@@ -1007,12 +1054,83 @@ fn whole_blocks(m: &Image) -> Result<u64, String> {
             m.file
         ));
     }
+    let mut first = [0; 4];
+    std::fs::File::open(file)
+        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut first))
+        .map_err(|e| format!("{}: {e}", m.file))?;
+    if first == SPARSE {
+        return Err(format!(
+            "{} is an Android sparse image: a partition would take its expanded bytes, not the file's, so nothing is written",
+            m.file
+        ));
+    }
     Ok(size / BLOCK)
+}
+
+/// The size in what Android's `blockdev --getsize64` said: the bytes, and nothing else.
+fn size_of_android(text: &str) -> Result<u64, String> {
+    text.trim()
+        .parse()
+        .map_err(|_| format!("Android said {:?}, which is no size", text.trim()))
+}
+
+/// The size in what `fastboot getvar partition-size:NAME` said of `partition`: the line `partition-size:NAME: 0xHEX`
+/// (AOSP fastboot's own form; a bootloader pads it with spaces). Anything else is a doubt.
+fn size_of_bootloader(text: &str, partition: &str) -> Result<u64, String> {
+    let key = format!("partition-size:{partition}:");
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix(&key))
+        .and_then(|v| v.trim().strip_prefix("0x"))
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+        .ok_or_else(|| {
+            format!(
+                "the bootloader named no size of {partition}: {:?}",
+                text.trim()
+            )
+        })
+}
+
+/// Whether an image of `bytes` goes into `partition`, which holds `room`: one as large as the partition does.
+/// Asked of both ways of writing, so both refuse alike.
+fn fits(file: &str, bytes: u64, partition: &str, room: u64) -> Result<(), String> {
+    if bytes <= room {
+        return Ok(());
+    }
+    Err(format!(
+        "{file} is {bytes} bytes, larger than the partition {partition} ({room} bytes, as the device says): nothing is written to it"
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SIZE_OF_SYSTEM_A: &str =
+        include_str!("../tests/fixtures/slot/fastboot-partition-size-system-a.txt");
+    const SIZE_NOT_REPORTED: &str =
+        include_str!("../tests/fixtures/slot/fastboot-partition-size-unknown.txt");
+
+    #[test]
+    fn a_partitions_size_is_read_from_what_a_phone_said_and_nothing_else() {
+        // the phone's own line, two spaces before the number: tests/fixtures/slot/SOURCES.md
+        assert_eq!(
+            size_of_bootloader(SIZE_OF_SYSTEM_A, "system_a"),
+            Ok(0xA000_0000)
+        );
+        // another partition's line, a name not reported, no number, a number that is not hex
+        for doubt in [
+            SIZE_OF_SYSTEM_A,
+            SIZE_NOT_REPORTED,
+            "partition-size:system_b: ",
+            "partition-size:system_b: 33554432",
+        ] {
+            assert!(size_of_bootloader(doubt, "system_b").is_err(), "{doubt:?}");
+        }
+        assert_eq!(size_of_android("33554432\n"), Ok(33554432));
+        for doubt in ["", "blockdev: not found", "33554432 bytes"] {
+            assert!(size_of_android(doubt).is_err(), "{doubt:?}");
+        }
+    }
 
     // what a phone said: tests/fixtures/slot/SOURCES.md
     const BOOTLOADER_ON_B: &str = include_str!("../tests/fixtures/slot/fastboot-slots-on-b.txt");
@@ -1107,7 +1225,10 @@ mod tests {
         // the node is longer than the image, as a partition is: what follows the image stays
         let before = vec![7u8; 3 * BLOCK as usize];
         let (staged, node) = files("good", &image, Some(&before));
-        let (ok, said) = run_script(&write_script(&node, &staged, &sha(&image)));
+        let script = write_script(&node, &staged, &sha(&image), 2);
+        // no sum in the device's shell: it counts in 32 bits
+        assert!(!script.contains("$(("), "{script}");
+        let (ok, said) = run_script(&script);
         assert!(ok, "{said}");
         assert_eq!(said.lines().last().unwrap().trim(), sha(&image));
         let held = std::fs::read(&node).unwrap();
@@ -1125,22 +1246,38 @@ mod tests {
         let stock = vec![9u8; BLOCK as usize];
         // another sha256 than the image's
         let (staged, node) = files("sha", &image, Some(&stock));
-        let (ok, _) = run_script(&write_script(&node, &staged, &sha(b"another image")));
+        let (ok, _) = run_script(&write_script(&node, &staged, &sha(b"another image"), 1));
         assert!(!ok);
         assert_eq!(std::fs::read(&node).unwrap(), stock);
-        // not whole blocks
+        // another length than the image's
         let short = vec![1u8; BLOCK as usize - 1];
         let (staged, node) = files("blocks", &short, Some(&stock));
-        let (ok, _) = run_script(&write_script(&node, &staged, &sha(&short)));
+        let (ok, _) = run_script(&write_script(&node, &staged, &sha(&short), 1));
         assert!(!ok);
         assert_eq!(std::fs::read(&node).unwrap(), stock);
         // no node: nothing is made in its place
         let (staged, node) = files("node", &image, None);
-        let (ok, _) = run_script(&write_script(&node, &staged, &sha(&image)));
+        let (ok, _) = run_script(&write_script(&node, &staged, &sha(&image), 1));
         assert!(!ok);
         assert!(!std::path::Path::new(&node).exists());
         let (ok, _) = run_script(&read_back_script(&node, 1));
         assert!(!ok);
+    }
+
+    /// A sparse image's file is smaller than what it writes, so its length measures nothing.
+    #[test]
+    fn a_sparse_image_is_not_written() {
+        let mut bytes = vec![0; BLOCK as usize];
+        bytes[..4].copy_from_slice(&[0x3a, 0xff, 0x26, 0xed]);
+        let (staged, _) = files("sparse", &bytes, None);
+        let image = Image {
+            name: "rootfs".into(),
+            file: staged,
+            sha256: sha(&bytes),
+            compression: None,
+        };
+        let why = whole_blocks(&image).expect_err("a sparse image was taken");
+        assert!(why.contains("sparse") && why.contains("nothing is written"));
     }
 
     #[test]

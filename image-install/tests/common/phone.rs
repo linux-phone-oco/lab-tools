@@ -11,15 +11,23 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const BOOTLOADER_ON_B: &str = include_str!("../fixtures/slot/fastboot-slots-on-b.txt");
+pub const BOOTLOADER_ON_B: &str = include_str!("../fixtures/slot/fastboot-slots-on-b.txt");
 /// The slots' flags a phone printed after `set_active a` (SOURCES.md): slot a current, one try, not successful.
 pub const BOOTLOADER_AFTER_SET_ACTIVE_A: &str =
     include_str!("../fixtures/slot/fastboot-slots-after-set-active-a.txt");
-const ANDROID_ON_B: &str = include_str!("../fixtures/slot/android-slot-suffix-on-b.txt");
+pub const ANDROID_ON_B: &str = include_str!("../fixtures/slot/android-slot-suffix-on-b.txt");
 /// The command line of an image on the phone's slot b (SOURCES.md): the text the image's shell is asked of.
 const IMAGE_CMDLINE_ON_B: &str = include_str!("../fixtures/slot/started-image-cmdline-on-b.txt");
 /// The word of that command line that names its slot.
 const SLOT_WORD_ON_B: &str = "androidboot.slot_suffix=_b";
+/// What the bootloader said of one partition's size, and of a name it does not report (SOURCES.md).
+pub const SIZE_OF_SYSTEM_A: &str =
+    include_str!("../fixtures/slot/fastboot-partition-size-system-a.txt");
+pub const SIZE_NOT_REPORTED: &str =
+    include_str!("../fixtures/slot/fastboot-partition-size-unknown.txt");
+/// The phone's partition sizes, as its bootloader reported them (SOURCES.md).
+const BOOT_SIZE: u64 = 0x200_0000;
+const SYSTEM_SIZE: u64 = 0xA000_0000;
 
 pub fn hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -121,6 +129,8 @@ pub struct Stand {
     pub at: At,
     pub active: char,
     pub partitions: BTreeMap<String, Vec<u8>>,
+    /// each partition's size, as both Android and the bootloader say it
+    pub sizes: BTreeMap<String, u64>,
     pub staged: BTreeMap<String, Vec<u8>>,
     pub faults: Faults,
     pub set_actives: u32,
@@ -197,11 +207,21 @@ impl Stand {
             .into_iter()
             .map(|p| (p.to_string(), format!("stock {p}").into_bytes()))
             .collect();
+        let sizes = [
+            ("system_a", SYSTEM_SIZE),
+            ("system_b", SYSTEM_SIZE),
+            ("boot_a", BOOT_SIZE),
+            ("boot_b", BOOT_SIZE),
+        ]
+        .into_iter()
+        .map(|(p, size)| (p.to_string(), size))
+        .collect();
         Stand {
             ops: Vec::new(),
             at,
             active: 'b',
             partitions,
+            sizes,
             staged: BTreeMap::new(),
             faults,
             set_actives: 0,
@@ -257,6 +277,17 @@ impl Stand {
             }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "product"]) => {
                 ok("product: walleye")
+            }
+            (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", variable])
+                if variable.starts_with("partition-size:") =>
+            {
+                let name = &variable["partition-size:".len()..];
+                match self.sizes.get(name) {
+                    Some(size) => ok(&SIZE_OF_SYSTEM_A
+                        .replace("system_a", name)
+                        .replace("0xA0000000", &format!("0x{size:X}"))),
+                    None => failed(SIZE_NOT_REPORTED.replace("vbmeta_a", name)),
+                }
             }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "flash", partition, file]) => {
                 let mut bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
@@ -340,6 +371,16 @@ impl Stand {
         if let Some(staged) = line.strip_prefix("rm -f ") {
             self.staged.remove(staged);
             return say(String::new());
+        }
+        if let Some(partition) = line.strip_prefix("blockdev --getsize64 /dev/block/by-name/") {
+            return match self.sizes.get(partition) {
+                Some(size) => say(format!("{size}\n")),
+                // the stand-in's own words: image-install reads the status, and says them on
+                None => Ok(Shell {
+                    status: 1,
+                    text: format!("blockdev: no /dev/block/by-name/{partition}").into(),
+                }),
+            };
         }
         let word_after = |key: &str| {
             line.split_whitespace()

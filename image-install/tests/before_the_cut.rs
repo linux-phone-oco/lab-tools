@@ -218,6 +218,9 @@ fn a_device_that_says_no_install_gets_no_plan_and_one_that_half_says_it_is_refus
     assert!(!dir.join("install.toml").exists());
 }
 
+/// What a slot write's line says of the size asked before it.
+const NO_SMALLER: &str = "says a size no smaller than the image's (else nothing is written)";
+
 /// What a dry run answered, in the shape it was captured in.
 fn dry_run(plan: &Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_image-install"))
@@ -258,6 +261,19 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
                 "mount -o ro \"$node\"",
                 &format!(
                     "blockdev --setro \"$node\" || {{ echo \"PARTNAME={partition}: $node could not be set read-only: nothing is mounted\"; exit 1; }}; mount -t ext4 -o ro,noload \"$node\""
+                ),
+            )
+            // and each slot write's partition asked its size before anything is sent to it
+            .replace(
+                "in Android as root, `adb",
+                &format!(
+                    "in Android as root, once `adb -s $WALLEYE_SERIAL shell blockdev --getsize64 /dev/block/by-name/system_{{other}}` {NO_SMALLER}, `adb"
+                ),
+            )
+            .replace(
+                "in the bootloader, `fastboot -s $WALLEYE_SERIAL flash",
+                &format!(
+                    "in the bootloader, once `fastboot -s $WALLEYE_SERIAL getvar partition-size:boot_{{other}}` {NO_SMALLER}, `fastboot -s $WALLEYE_SERIAL flash"
                 ),
             );
         let said = dry_run(&plan);
