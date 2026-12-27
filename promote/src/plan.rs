@@ -135,6 +135,8 @@ fn slot_writes(i: &Install) -> Result<Vec<Write>, String> {
     if i.partition_write.is_some() || i.slot_step.is_empty() {
         return Err("the plan writes no slot: [procedures.promote] writes names a slot's partitions, so the plan is install-steps.toml".into());
     }
+    // image-install runs no plan without it: said here, before the phone is restarted
+    image_install::slot::target_of(i).map_err(|e| format!("the plan: {e}"))?;
     i.slot_step
         .iter()
         .map(|step| match step {

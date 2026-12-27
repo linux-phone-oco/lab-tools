@@ -477,7 +477,7 @@ fn put_back(p: &Promote, slots: &Slots) -> Step {
         }
         if !activated {
             leave_for_the_kept_system(p, &slots)?;
-            say!("nothing to put back: slot {written} was never made active, and holds what the write left of it");
+            say!("nothing to put back: slot {written} was never made active; what image-install wrote to it, if anything, is in its words above");
             return Ok(());
         }
         // where it does not come, the word to the bootloader below says so

@@ -188,6 +188,19 @@ fn a_plan_that_writes_an_unnamed_partition_or_activates_is_refused_before_the_ph
     assert!(lab.untouched(), "{:?}", lab.calls());
 }
 
+/// image-install runs no such plan: the procedure says so when it reads it, not at the write, after it has restarted
+/// the phone.
+#[test]
+fn a_plan_that_names_no_target_slot_is_refused_before_the_phone_is_touched() {
+    let lab = lab("no-target");
+    let declaration = lab.declaration(Kind::Slots);
+    assert!(declaration.contains("target_slot = \"a\"\n"));
+    lab.plan_of(&declaration.replace("target_slot = \"a\"\n", ""));
+    lab.records();
+    lab.run().assert_failed_saying("names no target_slot");
+    assert!(lab.untouched(), "{:?}", lab.calls());
+}
+
 #[test]
 fn a_missing_or_stale_virtual_machine_run_and_one_reader_are_refused_by_name() {
     let mut lab = lab("records");
@@ -372,6 +385,13 @@ fn a_write_that_fails_leaves_the_kept_slot_current_and_nothing_more_is_written()
     lab.faults(json!({"write_dies_in": "boot"}));
     let run = lab.run();
     run.assert_failed_saying("nothing to put back");
+    // what was written is image-install's to say: the procedure does not know it
+    assert!(
+        run.said
+            .contains("what image-install wrote to it, if anything, is in its words above"),
+        "{}",
+        run.said
+    );
     assert_eq!(lab.changes(), [WRITE], "{}", run.said);
     assert_eq!(lab.phone()["current"], "b");
     lab.rows_hold();
