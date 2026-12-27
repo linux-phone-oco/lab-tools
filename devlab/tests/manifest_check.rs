@@ -119,6 +119,15 @@ fn a_missing_file_fails_naming_it() {
 
 const ROOT: &str = "[install.root]\nport = 9001\nreceive = \"nc -l -p 9001\"\nto = \"/tmp/root.tar.gz\"\nwait = 60\npath = \"/mm\"\nsize_mib = 400\ncommand = \"/sbin/init\"\n";
 
+/// The slot a lab's plan of slot steps writes, which image-install runs none without.
+#[test]
+fn a_named_target_slot_is_read() {
+    let s = Scratch::new("target-slot");
+    let f = s.file(&format!("{CONNECTED}[install]\ntarget_slot = \"a\"\n"));
+    let (code, out, err) = with_device(&s, &f);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
 #[test]
 fn an_osfact_table_osfact_reads_passes() {
     let s = Scratch::new("osfact-ok");

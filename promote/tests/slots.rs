@@ -27,6 +27,15 @@ fn put_back(lab: &Lab) {
     assert_eq!(phone["successful"]["b"], true, "{phone}");
 }
 
+/// The lab's declared target slot is in the plan, which the procedure reads with image-install's own reader.
+#[test]
+fn a_plan_that_names_its_target_slot_is_read() {
+    let lab = lab("target");
+    let plan = std::fs::read_to_string(lab.plan_file()).unwrap();
+    assert!(plan.contains("target_slot = \"a\""), "{plan}");
+    lab.run().assert_passed();
+}
+
 #[test]
 fn the_first_default_is_written_started_once_from_storage_and_only_then_marked() {
     let lab = lab("first");

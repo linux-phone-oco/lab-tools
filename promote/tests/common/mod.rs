@@ -324,7 +324,7 @@ impl Lab {
         let fastboot = "[\"fastboot\", \"-s\", \"{serial}\", \"getvar\", \"product\"]";
         match kind {
             Kind::Slots => format!(
-                "{head}[install]\nafter = \"stay\"\n\
+                "{head}[install]\nafter = \"stay\"\ntarget_slot = \"a\"\n\
                  [install.android]\nstage = \"/data/local/tmp\"\nby_name = \"/dev/block/by-name\"\nwait = 60\nwrite_wait = 60\n\
                  [install.from_android]\nprobe = [\"adb\", \"-s\", \"{{serial}}\", \"get-state\"]\n\
                  reboot = [\"adb\", \"-s\", \"{{serial}}\", \"reboot\", \"bootloader\"]\n\

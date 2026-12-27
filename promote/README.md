@@ -114,7 +114,7 @@ device.toml's folder, `~/` the home.
 | `image_install` | the pinned program, a path to a file named `image-install`; `image-install` on the PATH where absent |
 | `writes` | every partition written: `boot_{other} system_{other}`, or `boot userdata` |
 | `product` | what `fastboot getvar product` answers |
-| `kept_slot` | slots: the slot never written |
+| `kept_slot` | slots: the slot never written; the declaration names the other one as `[install] target_slot`, without which image-install runs no slot plan |
 | `root` | the `[connections.NAME]` of the written root |
 | `to_bootloader` | the written root's line that restarts it into its bootloader: one program and plain arguments |
 | `mark` | slots: the written root's line that marks its slot: one program and plain arguments |

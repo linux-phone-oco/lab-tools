@@ -127,6 +127,18 @@ fn the_generated_schema_refuses_an_unknown_key_of_the_install_tables() {
     }
 }
 
+/// `[install] target_slot` by every way a declaration is read through this crate: `Manifest::parse`, which every
+/// lpoco program reads it with (lpoco-lab's commands, bring-up, the attended runs, layer, host), image-install's own
+/// check of the table, and the schema an editor holds it to.
+#[test]
+fn a_named_target_slot_is_read() {
+    let text = format!("{FIXTURE}\n[install]\ntarget_slot = \"a\"\n");
+    Manifest::parse(&text).expect("the manifest reader keeps the table");
+    image_install::install_tables::check(&text).expect("image-install reads the key");
+    let s: serde_json::Value = serde_json::from_str(&schema()).expect("JSON");
+    assert!(s["definitions"]["InstallTables"]["properties"]["target_slot"].is_object());
+}
+
 /// The keys of [device] that osfact reads (its fixture osfact/tests/fixtures/google-walleye/device.toml): the
 /// manifest reader accepts each, whatever osfact's types are.
 #[test]
