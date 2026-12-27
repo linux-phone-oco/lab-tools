@@ -62,6 +62,8 @@ pub fn swap(control: &[u8], inputs: &Inputs) -> Result<(Vec<u8>, Vec<String>), S
         h.cmdline = Box::new([0u8; 1536]);
         h.cmdline[..c.len()].copy_from_slice(c.as_bytes());
     }
+    // the new image's own word, over the control's where the line came from it
+    osfact::android_bootimg::stamp(&mut h)?;
     let page = h.page_size as usize;
     let mut out = Vec::new();
     Header::V0(h)

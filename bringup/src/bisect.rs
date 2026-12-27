@@ -113,9 +113,12 @@ fn split(blob: &[u8]) -> (&[u8], &[u8]) {
     }
 }
 
-fn cmdline(img: &image::Image) -> Vec<u8> {
+/// The image's command line without the value of its own word, which follows its parts
+/// (osfact::android_bootimg::IMAGE_WORD).
+fn cmdline(img: &image::Image) -> String {
     let c = &img.header.cmdline[..];
-    c[..c.iter().position(|&b| b == 0).unwrap_or(c.len())].to_vec()
+    let end = c.iter().position(|&b| b == 0).unwrap_or(c.len());
+    osfact::android_bootimg::unstamped(&String::from_utf8_lossy(&c[..end]))
 }
 
 /// The image without its AVB footer and padding; an error when the footer claims more than the file holds.
