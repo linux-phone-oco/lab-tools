@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.18](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.17...lpoco-manifest-v0.71.18) - 2026-12-28
+
+### Added
+
+- *(image-install)* reckon the read-back room from the device's declared piece time
+- *(image-install)* let a plan of writes restart a failed check into the bootloader
+
+### Fixed
+
+- *(image-install)* say that fastboot boot failed, not that the image never started
+- *(image-install)* count only a finished piece as a long line's progress, and say how far it is
+- *(image-install)* give up a read-back only once it stands still
+
 ## [0.71.17](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.16...lpoco-manifest-v0.71.17) - 2026-12-28
 
 ### Other
