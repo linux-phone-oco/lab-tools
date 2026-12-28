@@ -83,6 +83,19 @@ fn scenarios() -> Vec<Scenario> {
             earlier_default,
             no_battery,
         ),
+        one("root-only", Kind::RootOnly, as_it_stands, healthy),
+        one(
+            "root-only-unhealthy",
+            Kind::RootOnly,
+            as_it_stands,
+            unhealthy,
+        ),
+        one(
+            "root-only-battery",
+            Kind::RootOnly,
+            as_it_stands,
+            no_battery,
+        ),
     ]
 }
 
@@ -575,7 +588,7 @@ fn passes(lab: &Lab, scenario: &Scenario) -> Vec<String> {
 
 fn jobs_of(scenarios: &[Scenario]) -> Vec<Job> {
     let mut reached: BTreeMap<(usize, String), usize> = BTreeMap::new();
-    let plans = [Kind::Slots, Kind::Partitions];
+    let plans = [Kind::Slots, Kind::Partitions, Kind::RootOnly];
     for (n, scenario) in scenarios.iter().enumerate() {
         let lab = Lab::new(&format!("walk-{}", scenario.name), scenario.kind);
         let kind = plans.iter().position(|k| *k == scenario.kind).unwrap();

@@ -114,6 +114,38 @@ fn before_any_write_the_log_says_a_restart_brings_the_phone_back() {
     );
 }
 
+#[test]
+fn a_write_of_the_root_alone_keeps_the_boot_partition_and_holds_it_by_its_sum() {
+    let lab = Lab::new("root-alone", Kind::RootOnly);
+    let run = lab.run();
+    run.assert_passed();
+    let written: Vec<String> = lab
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("image-install run now") && !c.contains("--dry-run"))
+        .collect();
+    assert!(
+        written.len() == 1 && written[0].ends_with("--partition userdata"),
+        "{written:?}"
+    );
+    assert_eq!(lab.phone()["partitions"]["userdata"], "candidate");
+    assert!(
+        run.said
+            .contains("after the write of the root: the plan's boot image"),
+        "{}",
+        run.said
+    );
+    lab.rows_hold();
+}
+
+#[test]
+fn a_boot_partition_that_is_not_the_kept_one_after_the_write_of_the_root_is_said() {
+    let lab = Lab::new("root-alone-boot-changed", Kind::RootOnly);
+    lab.faults(json!({"boot_changes": true}));
+    lab.run()
+        .assert_failed_saying("the boot partition is not the kept one");
+}
+
 /// The way back's file with `change` made to its text.
 fn way_back_changed(lab: &Lab, change: impl FnOnce(String) -> String) {
     lab.way_back(2);

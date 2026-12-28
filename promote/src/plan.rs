@@ -209,7 +209,7 @@ fn partition_writes(d: &Declared, i: &Install) -> Result<(Vec<Write>, Vec<PutBac
         })
         .collect();
     let images: Vec<&str> = writes.iter().map(|w| w.image.as_str()).collect();
-    if images != [BOOT, ROOTFS] {
+    if images != [BOOT, ROOTFS] && images != [ROOTFS] {
         return Err("the plan writes the boot image first and then the root, or the root alone with the boot partition kept, one partition each: surya-lab procedures/first-write.md has why".into());
     }
     // the root may be said to have nothing that puts it back; the boot partition may not: without it nothing starts
