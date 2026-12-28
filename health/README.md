@@ -360,10 +360,15 @@ all hooks, so it covers only the kernel's end of the shutdown: the services' sto
 ours are behind it. **The least taken, 10 s, rests on one measurement**: walleye's device shutdown with its modem's,
 3.7 s from the call to the reset (google-walleye-lab, research `proven-8-run-79`). That is one restart of one phone on
 one kernel with nothing hung, so it is no measured worst case: how slow a healthy shutdown gets is not known, on
-walleye or elsewhere. A bound that is too short shows as `ARMED ... bound=N`, then `FIRED` and `sysrq: Resetting` in a serial log where a clean restart
-says `reboot: Restarting system`. The hook's armed and fired lines are written at an error's priority, so a kernel
-started `quiet` still prints them. **A root with an exitrd** (`/run/initramfs/shutdown`) is not bounded:
-systemd-shutdown changes into it after the hooks, where what they left may be killed; the health check fails there.
+walleye or elsewhere. A bound that is too short shows as `ARMED ... bound=N`, then `FIRED` and `sysrq: Resetting` in a
+serial log where a clean restart says `reboot: Restarting system`. The hook's armed and fired lines are written at an
+error's priority, so a kernel started `quiet` still prints them.
+
+**A root with an exitrd** (`/run/initramfs/shutdown`) is not bounded: the hook arms nothing there and says `UNBOUNDED`,
+and the health check fails. systemd-shutdown changes into the exitrd after the hooks, for a teardown of its own: where
+that outlasted the bound, `b` would cut it in its writes, and whether what a hook left lives through the change is not
+known. So arming would buy nothing to rely on. Neither walleye nor surya has one today, as their labs say; a phone that
+gets one needs this decided anew.
 
 ### The watchdog leg
 
@@ -452,7 +457,8 @@ counts the one before it, and who reads the reports adds them.
 The check `shutdown-bound` says whether the next shutdown is bounded: it fails where the hook is not executable or is
 missing, where there is no `/proc/sysrq-trigger`, where the bound's file is missing or refused, under an exitrd, on the
 wrong order with the watchdog, and at the start that first finds an earlier shutdown said `UNBOUNDED`. A root that takes
-only the watchdog leg is skipped on this line and the count's.
+only the watchdog leg is skipped on this line and the count's. Where the pstore's records or the count kept of them
+cannot be read, both lines fail, `not known`: what was not read is never a pass.
 
 ### Shown, and not known
 
@@ -475,6 +481,9 @@ Not known, only a phone can show it:
 - walleye: whether a `qcom_wdt` bite resets it at all, so it takes the watchdog leg only after a trial shows that;
 - surya: a hang inside `device_shutdown` itself, and a hung poweroff (the watchdog leg does nothing there);
 - both: which watchdog is `/dev/watchdog0` where a PMIC watchdog is there too.
+
+Not covered: in a privileged container whose own PID 1 is systemd-shutdown, the verb's check passes and the trigger is
+the host kernel's.
 
 ### Before the part goes on a phone
 
