@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.4.0...image-install-v0.4.1) - 2026-12-28
+
+### Other
+
+- boot the virtual machines on a kernel the environment names
+- ignore the virtual-machine tests on the runner, which has none
+- fail or ignore with the reason instead of skipping
+- find programs on PATH, not at fixed places
+
 ## [0.4.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.3.0...image-install-v0.4.0) - 2026-12-27
 
 ### Added

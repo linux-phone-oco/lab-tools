@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.66.8...lpoco-ffs-acm-v0.66.9) - 2026-12-28
+
+### Other
+
+- find programs on PATH, not at fixed places
+- the tests main has since brought follow the same rule
+- stand for a phone's kernel where the host's keeps parts as modules
+- boot the virtual machines on a kernel the environment names
+- ignore the virtual-machine tests on the runner, which has none
+- fail or ignore with the reason instead of skipping
+- the programs a stand-in calls are found on PATH too
+
 ## [0.66.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.66.7...lpoco-ffs-acm-v0.66.8) - 2026-12-28
 
 ### Added

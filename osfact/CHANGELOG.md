@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.4](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.3...osfact-v0.65.4) - 2026-12-28
+
+### Other
+
+- the tests main has since brought follow the same rule
+- fail or ignore with the reason instead of skipping
+- find programs on PATH, not at fixed places
+
 ## [0.65.3](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.2...osfact-v0.65.3) - 2026-12-28
 
 ### Added

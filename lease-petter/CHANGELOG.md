@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lease-petter-v0.4.1...lpoco-lease-petter-v0.4.2) - 2026-12-28
+
+### Other
+
+- stand for a phone's kernel where the host's keeps parts as modules
+- boot the virtual machines on a kernel the environment names
+- ignore the virtual-machine tests on the runner, which has none
+- fail or ignore with the reason instead of skipping
+
 ## [0.4.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lease-petter-v0.4.0...lpoco-lease-petter-v0.4.1) - 2026-12-25
 
 ### Added

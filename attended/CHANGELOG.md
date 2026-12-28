@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.64](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.63...lpoco-attended-v0.47.64) - 2026-12-28
+
+### Other
+
+- the programs a stand-in calls are found on PATH too
+- fail or ignore with the reason instead of skipping
+
 ## [0.47.63](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.62...lpoco-attended-v0.47.63) - 2026-12-26
 
 ### Other
