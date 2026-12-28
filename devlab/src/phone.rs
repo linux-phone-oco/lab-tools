@@ -22,7 +22,12 @@ pub struct Phone {
     rooted: Arc<OnceLock<Result<(), RootFail>>>,
 }
 
-const SSH_OPTS: [&str; 8] = [
+/// What every login of the door's is made with. No user's ssh config is read (`-F`): what is named here is what
+/// logs in, and the guard's stanza there (`devlab guard ssh-config`), which refuses other logins to a phone, does
+/// not stand in the door's own way.
+const SSH_OPTS: [&str; 10] = [
+    "-F",
+    "/dev/null",
     "-o",
     "StrictHostKeyChecking=no",
     "-o",
@@ -1091,6 +1096,14 @@ mod tests {
             "the old boot, still shutting down"
         );
         assert!(!rebooted(Some("a"), None), "no answer yet");
+    }
+
+    /// The stanza `devlab guard ssh-config` prints refuses an ssh to a phone that reads the user's ssh config, so
+    /// the door's own reads none.
+    #[test]
+    fn the_doors_ssh_reads_no_users_ssh_config() {
+        let a = ssh_args("user@172.16.42.1", "true");
+        assert!(a.windows(2).any(|w| w == ["-F", "/dev/null"]), "{a:?}");
     }
 
     #[test]

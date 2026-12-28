@@ -57,11 +57,11 @@ fn answer(logged_in: bool, said: &str) -> Answer {
 }
 
 /// One ssh to `target` with `options` before the lab's own (ssh takes the first word of an option): what it came to,
-/// and all it wrote on standard error. The user's ssh configuration and agent are left out, so that only what is
-/// named here can log in.
+/// and all it wrote on standard error. The user's ssh configuration (ssh_args) and agent are left out, so that only
+/// what is named here can log in.
 fn ssh(target: &str, options: &[&str]) -> Result<(Answer, String)> {
     let out = Command::new("ssh")
-        .args(["-F", "/dev/null", "-o", "BatchMode=yes"])
+        .args(["-o", "BatchMode=yes"])
         .args(["-o", "IdentityAgent=none"])
         .args(options)
         .args(ssh_args(target, "true"))
