@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.6](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.5...osfact-v0.65.6) - 2026-12-28
+
+### Other
+
+- *(osfact)* hold what mark-and-restart resolves to, and the restart word
+
 ## [0.65.5](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.4...osfact-v0.65.5) - 2026-12-28
 
 ### Added
