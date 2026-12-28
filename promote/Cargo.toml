@@ -9,7 +9,14 @@ license = "0BSD"
 [lib]
 name = "lpoco_promote"
 
+# the table asked without a phone: `lpoco-promote table`
+[[bin]]
+name = "lpoco-promote"
+path = "src/main.rs"
+
 [dependencies]
+# the command line is declared once (argenv), not parsed by hand
+argenv-resolve = "0.4"
 # the runner: named steps, way backs, the dry run and the log
 lpoco-attended = { path = "../attended" }
 # the plan is read by the tool that writes it, never from its file's text

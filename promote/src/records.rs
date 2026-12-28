@@ -355,5 +355,10 @@ mod tests {
             include_str!("../schema/way-back.schema.json"),
             draft07().into_root_schema_for::<WayBack>(),
         );
+        held(
+            "table.schema.json",
+            include_str!("../schema/table.schema.json"),
+            draft07().into_root_schema_for::<crate::table::Table>(),
+        );
     }
 }

@@ -14,11 +14,29 @@ procedure asks `lpoco-health verdict` (healthy, 0 fail) and `lpoco lab judge com
 candidate's start from memory passes, but for those `expected` names; after it the default is **written, not yet
 proven from storage**.
 
-## The moments of the write
+## The table
 
-For every moment it says, as data: what is on the phone now, what it starts if it dies there, how we get back in, what
-is said about it and what that rests on. The dry run lists all of them; a run logs each (`row` lines) as it enters it;
-the tests hold each logged row to what a stand-in phone then held and to what its modelled bootloader would start.
+Every step that changes the phone has a row, and a step cannot run without one: each call that changes the phone
+takes a token that only entering a row gives (`src/entered.rs`, `src/rows.rs`); that it is the right row, the tests
+on the stand-in check. The reads take none, and a check of `checks` runs what the lab wrote. A row says, for the
+start, the middle and the end of the step: where the phone is now, what a restart would start, the way back where
+the run was killed there, and where that was shown. It also says how the run ends after Ctrl-C or a hang-up.
+
+    lpoco-promote table [--device FILE]          # in words; --device: that lab's plan, its slots and words
+    lpoco-promote table --json [--device FILE]   # the same, of schema/table.schema.json
+
+The plans: two slots; no slots, the boot partition and the root's; no slots, the root's alone (`kept_boot`).
+
+**Shown.** A cell is shown on the phone, from memory on the phone, or in a virtual machine. `by the stand-in`,
+`inferred`, `by design` and `not known` are not shown. A lab gives a cell its evidence in `evidence`, pointing at a
+record's id; it is the lab's word, printed as it is and not looked up. No plan passes a cell whose way back is not
+known, whatever its evidence: the gate refuses, naming the step and moment.
+
+The dry run lists the rows of the declared plan; a run logs each (`row` lines) as it enters it. `tests/walk.rs` stops a
+run on a stand-in phone at the start, middle and end of every row of every plan and ends it there by Ctrl-C, by a
+hang-up, by `kill -9` and, for a write, by a lost cable: the phone must hold what the row's cell says, and the cell's
+way back must bring it back. The stand-in is a program: it shows that the procedure and the table agree, not what a
+phone's bootloader does.
 
 ## The gate, before anything on the phone
 
@@ -57,15 +75,19 @@ told apart by the lane the lab declares and the serial its device.toml reaches, 
 ## The steps
 
 A phone **with slots** (`writes` names `NAME_{other}`): the kept slot made current if our default runs (its two named
-writes); image-install writes the other slot from the kept system and reads it back; `set_active`, its tries read back;
-one start from storage by the bootloader; the verdict and the comparison; `mark`, read back as `slot-successful`; a
-start again. A failure after `set_active` puts back: `set_active` of the kept slot and `mark_kept`, both read back.
+writes); image-install writes the other slot from the kept system and reads it back; `set_active`, its tries read back,
+refused where the slot is still marked successful; one start from storage by the bootloader; the verdict and the
+comparison; `mark`, read back as `slot-successful`; a start again. A failure after the write began puts back in two
+parts: `set_active` of the kept slot and `mark_kept`, both read back; then the **previous composition** is written back
+to the other slot from the pack `previous_plan` names, started once, marked and started again. Without that pack, its
+sums right, nothing is written.
 
 A phone **without slots**: image-install writes the boot partition; the written image from memory comes to the
 bootloader; image-install writes the root; its writer's lease lapses and the phone starts from storage; the verdict and
-the comparison. A failure after a write began says each partition's way-back file, its sum and the `put_back` command,
-leaves the phone in its bootloader, by the word where the root runs, and says what the storage holds. Nothing is written
-back by the procedure.
+the comparison. A plan of the root alone keeps the boot partition: its sum, read by the root the phone runs, must be
+the plan's boot image before the write and after the start. A failure after a write began says each partition's
+way-back file, its sum and the `put_back` command, leaves the phone in its bootloader, by the word where the root runs,
+and says what the storage holds. Nothing is written back by the procedure.
 
 Where the kept system does not come up, or cannot be given its mark, the procedure says so and **DO NOT RESTART**: each
 restart spends a try. So too where a system does not come up after a way back's restart.
@@ -93,9 +115,12 @@ A write that began is finished and read back, or its way back runs.
   is not taken for that system's failure.
 - **A hang.** `root_wait`, `verdict_wait` and `fastboot_wait` are seconds by the clock: an ask that hangs is cut at
   the wait's end. What image-install left holding its output after it ended is not waited for.
-- **`kill -9`, the power.** Nothing runs. Before the first write the commands that put the phone back are written to
-  the log and synced to the disk, the file and its folder; where that fails, nothing is written to the phone. Read the
-  last `put-back` lines of the log, with `{serial}` as device.toml's `[fastboot] serial`.
+- **`kill -9`.** The run takes no way back, but **a write under way runs on**: image-install has a process group of
+  its own. The way back begins only once it has ended: `pgrep -af 'image-install run now'` names nothing. Before the
+  first write the commands that put the phone back are written to the log and synced to the disk, the file and its
+  folder; where that fails, nothing is written to the phone. Read the last `put-back` lines of the log, with `{serial}`
+  as device.toml's `[fastboot] serial`, and the row of the last step the log entered.
+- **The power, the cable.** A write is left part done: the row's middle says what the phone holds and the way back.
 - **`--stage`.** A run of one stage shows no kind of run (`shown` refuses), so its log is no proof for the gate.
 
 ## `[procedures.promote]`
@@ -112,7 +137,10 @@ device.toml's folder, `~/` the home.
 | `join_differs` | the ramdisk files that may differ between the two (`header` for the header facts) |
 | `plan` | the plan of the write: `install-steps.toml` (slots) or `install-write.toml`, kept apart from a lab's other plans |
 | `image_install` | the pinned program, a path to a file named `image-install`; `image-install` on the PATH where absent |
-| `writes` | every partition written: `boot_{other} system_{other}`, or `boot userdata` |
+| `writes` | every partition written: `boot_{other} system_{other}`, `boot userdata`, or `userdata` alone |
+| `kept_boot` | a write of the root alone: the boot partition kept, whose sum is read before and after; its image is the plan's `[images.word]` or the candidate's |
+| `previous_plan` | slots: image-install's plan that writes the previous composition back to the written slot after a failed write |
+| `evidence` | cells shown, words apart: `STEP/moment=kind:pointer`, a moment `start`, `middle` or `end`, a kind `phone`, `memory`, `vm`, `inferred` or `design`, the pointer a record's id (`tad q row --id ID`), never a run's folder |
 | `product` | what `fastboot getvar product` answers |
 | `kept_slot` | slots: the slot never written; the declaration names the other one as `[install] target_slot`, without which image-install runs no slot plan |
 | `root` | the `[connections.NAME]` of the written root |

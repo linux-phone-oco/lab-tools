@@ -972,6 +972,7 @@ dependencies = [
 name = "lpoco-promote"
 version = "0.1.18"
 dependencies = [
+ "argenv-resolve",
  "chrono",
  "flate2",
  "image-install 0.6.0",

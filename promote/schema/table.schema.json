@@ -1,0 +1,594 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Table",
+  "description": "The answer of `lpoco-promote table --json`.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "lane": {
+      "description": "`[procedures.promote] lane` of the device.toml the table was asked for",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "plans": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PlanTable"
+      }
+    },
+    "ways": {
+      "description": "what each way back a cell names is",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/WayWords"
+      }
+    }
+  },
+  "required": [
+    "$schema",
+    "plans",
+    "ways"
+  ],
+  "definitions": {
+    "PlanTable": {
+      "description": "The rows of one plan of writing.",
+      "type": "object",
+      "properties": {
+        "plan": {
+          "$ref": "#/definitions/Plan"
+        },
+        "kept": {
+          "description": "with slots: the letter of the slot that stays",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "written": {
+          "description": "with slots: the letter of the slot that is written",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Row"
+          }
+        }
+      },
+      "required": [
+        "plan",
+        "rows"
+      ]
+    },
+    "Plan": {
+      "description": "The three phones the table has rows for.",
+      "oneOf": [
+        {
+          "description": "a slot written while the phone keeps the other",
+          "type": "string",
+          "const": "slots"
+        },
+        {
+          "description": "no slots: the boot partition and the root's",
+          "type": "string",
+          "const": "boot-and-root"
+        },
+        {
+          "description": "no slots: the root's partition alone, the boot partition kept",
+          "type": "string",
+          "const": "root-only"
+        }
+      ]
+    },
+    "Row": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/definitions/Change"
+        },
+        "does": {
+          "description": "the call, or what happens",
+          "type": "string"
+        },
+        "cells": {
+          "description": "start, middle, end",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Cell"
+          }
+        },
+        "ctrl_c": {
+          "$ref": "#/definitions/Ends"
+        },
+        "note": {
+          "description": "what else is known of this step",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "change",
+        "does",
+        "cells",
+        "ctrl_c"
+      ]
+    },
+    "Change": {
+      "description": "A step of a run that changes the phone, or starts it. One variant for each place of the procedure that does it.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "kept-start",
+            "kept-mark",
+            "kept-to-bootloader",
+            "kept-restart",
+            "written-to-bootloader",
+            "written-active",
+            "written-start",
+            "written-mark",
+            "marked-to-bootloader",
+            "marked-restart",
+            "back-active",
+            "back-start",
+            "back-mark",
+            "back-kept-to-bootloader",
+            "back-restart",
+            "previous-to-bootloader",
+            "previous-active",
+            "previous-start",
+            "previous-mark",
+            "previous-marked-to-bootloader",
+            "previous-restart",
+            "write-boot",
+            "boot-to-bootloader",
+            "from-memory",
+            "memory-to-bootloader",
+            "write-root",
+            "unhealthy-to-bootloader"
+          ]
+        },
+        {
+          "description": "a system is told to go to the bootloader",
+          "type": "string",
+          "const": "to-bootloader"
+        },
+        {
+          "description": "with slots, before the write: the kept slot made current",
+          "type": "string",
+          "const": "kept-active"
+        },
+        {
+          "description": "with slots, nothing written: the slot the run found current, started again",
+          "type": "string",
+          "const": "found-restart"
+        },
+        {
+          "description": "with slots: the other slot written",
+          "type": "string",
+          "const": "write"
+        },
+        {
+          "description": "with slots, after a failure: the kept slot again",
+          "type": "string",
+          "const": "back-to-bootloader"
+        },
+        {
+          "description": "with slots, after a failure: the composition the written slot held before, from its pack",
+          "type": "string",
+          "const": "previous-write"
+        },
+        {
+          "description": "without slots: a phone this run sent to its bootloader, with nothing written, started again",
+          "type": "string",
+          "const": "restart-unwritten"
+        },
+        {
+          "description": "reads only: the kept boot partition's sum before the write of the root",
+          "type": "string",
+          "const": "boot-sum-before"
+        },
+        {
+          "description": "nothing is sent: the writer's lease lapses and the bootloader starts what stands on the storage",
+          "type": "string",
+          "const": "start-written"
+        },
+        {
+          "description": "reads only: the kept boot partition's sum after the write",
+          "type": "string",
+          "const": "boot-sum-after"
+        }
+      ]
+    },
+    "Cell": {
+      "description": "What holds at one moment of one step.",
+      "type": "object",
+      "properties": {
+        "moment": {
+          "$ref": "#/definitions/Moment"
+        },
+        "at": {
+          "$ref": "#/definitions/At"
+        },
+        "target": {
+          "description": "the written slot, or the boot partition",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Content"
+            }
+          ]
+        },
+        "root": {
+          "description": "the root's partition, of a phone without slots",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "current": {
+          "description": "with slots",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Current"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "restart": {
+          "description": "what a restart would start",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Starts"
+            }
+          ]
+        },
+        "back": {
+          "description": "the way back where the run was killed here",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Way"
+            }
+          ]
+        },
+        "wait_for_writer": {
+          "description": "the write tool runs on where the run was killed here: the way back begins when it has ended",
+          "type": "boolean"
+        },
+        "shown": {
+          "$ref": "#/definitions/Shown"
+        }
+      },
+      "required": [
+        "moment",
+        "at",
+        "target",
+        "restart",
+        "back",
+        "wait_for_writer",
+        "shown"
+      ]
+    },
+    "Moment": {
+      "description": "Where a step can die.",
+      "oneOf": [
+        {
+          "description": "before anything of the step reached the phone",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "while it is being done",
+          "type": "string",
+          "const": "middle"
+        },
+        {
+          "description": "done, and the next step not begun",
+          "type": "string",
+          "const": "end"
+        }
+      ]
+    },
+    "At": {
+      "description": "Where the phone is.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "bootloader"
+          ]
+        },
+        {
+          "description": "the kept slot's system, or what the phone ran before the first write",
+          "type": "string",
+          "const": "system"
+        },
+        {
+          "description": "a root of ours",
+          "type": "string",
+          "const": "root"
+        },
+        {
+          "description": "the image from memory came to the bootloader, or entered a root of ours that stands",
+          "type": "string",
+          "const": "bootloader-or-root"
+        },
+        {
+          "description": "in a system that answers: the kept slot's, or a root of ours",
+          "type": "string",
+          "const": "answering"
+        },
+        {
+          "description": "between a restart's two ends",
+          "type": "string",
+          "const": "starting"
+        },
+        {
+          "description": "held by the write tool in its own image from memory, which leaves it when its lease lapses",
+          "type": "string",
+          "const": "writer"
+        },
+        {
+          "description": "as the run found it",
+          "type": "string",
+          "const": "as-found"
+        }
+      ]
+    },
+    "Content": {
+      "description": "What a written slot or partition holds.",
+      "oneOf": [
+        {
+          "description": "what it held before this run",
+          "type": "string",
+          "const": "before"
+        },
+        {
+          "description": "written in part: not whole",
+          "type": "string",
+          "const": "partial"
+        },
+        {
+          "description": "the candidate's image",
+          "type": "string",
+          "const": "candidate"
+        },
+        {
+          "description": "the candidate's, whole or in part: what a way back finds",
+          "type": "string",
+          "const": "touched"
+        },
+        {
+          "description": "the composition it held before, written back from its pack",
+          "type": "string",
+          "const": "previous"
+        }
+      ]
+    },
+    "Current": {
+      "description": "With slots: which slot is current, and its mark.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "kept-unmarked",
+            "written-marked"
+          ]
+        },
+        {
+          "description": "as the run found it",
+          "type": "string",
+          "const": "as-found"
+        },
+        {
+          "description": "the kept slot, marked successful",
+          "type": "string",
+          "const": "kept"
+        },
+        {
+          "description": "the kept slot, its mark on it or not yet",
+          "type": "string",
+          "const": "kept-either-mark"
+        },
+        {
+          "description": "the written slot, not marked: the bootloader counts its starts",
+          "type": "string",
+          "const": "written"
+        },
+        {
+          "description": "the written slot, told to be marked: the bootloader has not said it yet",
+          "type": "string",
+          "const": "written-mark-unread"
+        },
+        {
+          "description": "being changed: the one or the other",
+          "type": "string",
+          "const": "either"
+        }
+      ]
+    },
+    "Starts": {
+      "description": "What a restart starts from a moment.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "kept",
+            "written-for-good"
+          ]
+        },
+        {
+          "description": "what it started before this run",
+          "type": "string",
+          "const": "before"
+        },
+        {
+          "description": "the kept slot, not yet marked, for the tries it has left, then the other",
+          "type": "string",
+          "const": "kept-while-tries"
+        },
+        {
+          "description": "the written slot for the tries it has left, then the kept slot",
+          "type": "string",
+          "const": "written"
+        },
+        {
+          "description": "the written slot: for good where its mark took, else for its tries and then the kept slot",
+          "type": "string",
+          "const": "written-if-marked"
+        },
+        {
+          "description": "the one being made current, or the other",
+          "type": "string",
+          "const": "either"
+        },
+        {
+          "description": "the written boot image: with no whole root of ours it goes to the bootloader by its word",
+          "type": "string",
+          "const": "written-boot"
+        },
+        {
+          "description": "the written or kept boot image with the written root",
+          "type": "string",
+          "const": "new-root"
+        },
+        {
+          "description": "the kept boot image with a root that is not whole or not there: the bootloader, by its word",
+          "type": "string",
+          "const": "kept-boot-no-root"
+        },
+        {
+          "description": "a boot partition with no whole image: what the bootloader does is the lab's `no_valid_boot`",
+          "type": "string",
+          "const": "no-valid-boot"
+        }
+      ]
+    },
+    "Way": {
+      "description": "How the phone comes home where the run was killed.",
+      "oneOf": [
+        {
+          "description": "nothing to do: the phone is as it was, or as it is to be",
+          "type": "string",
+          "const": "nothing"
+        },
+        {
+          "description": "a plain restart from the bootloader",
+          "type": "string",
+          "const": "restart"
+        },
+        {
+          "description": "with slots: the kept slot made current and marked",
+          "type": "string",
+          "const": "kept"
+        },
+        {
+          "description": "with slots: the kept slot, then the previous composition written back to the other from its pack",
+          "type": "string",
+          "const": "kept-then-previous"
+        },
+        {
+          "description": "without slots: the lab's put-back command, from the bootloader",
+          "type": "string",
+          "const": "put-back"
+        },
+        {
+          "description": "no way back is known",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "Shown": {
+      "description": "Where a cell was shown, and the pointer the lab gives for it (a record's id, a document).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/Kind"
+        },
+        "pointer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "Kind": {
+      "description": "Where a cell was shown. Only a phone, the phone from memory and a virtual machine are \"shown\": the stand-in shows\nthe procedure, not the phone.",
+      "type": "string",
+      "enum": [
+        "phone",
+        "memory",
+        "vm",
+        "stand-in",
+        "inferred",
+        "design",
+        "not-known"
+      ]
+    },
+    "Ends": {
+      "description": "Where Ctrl-C or a closing terminal during the step leaves the phone, by the run's own way backs.",
+      "oneOf": [
+        {
+          "description": "as the run found it",
+          "type": "string",
+          "const": "as-found"
+        },
+        {
+          "description": "with slots: on the kept slot, marked",
+          "type": "string",
+          "const": "kept"
+        },
+        {
+          "description": "with slots: the previous composition on the written slot, current and marked",
+          "type": "string",
+          "const": "previous"
+        },
+        {
+          "description": "in the bootloader, the storage holding what was written",
+          "type": "string",
+          "const": "bootloader"
+        }
+      ]
+    },
+    "WayWords": {
+      "description": "One way back, as a cell names it.",
+      "type": "object",
+      "properties": {
+        "way": {
+          "$ref": "#/definitions/Way"
+        },
+        "name": {
+          "description": "as the print names it",
+          "type": "string"
+        },
+        "said": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "way",
+        "name",
+        "said"
+      ]
+    }
+  }
+}

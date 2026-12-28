@@ -146,6 +146,22 @@ fn a_boot_partition_that_is_not_the_kept_one_after_the_write_of_the_root_is_said
         .assert_failed_saying("the boot partition is not the kept one");
 }
 
+/// The table asked with a lab's device.toml is that lab's plan, with its commands and the evidence it declares.
+#[test]
+fn a_labs_table_names_its_own_commands_and_the_evidence_it_declares() {
+    let mut lab = lab("table-of-the-lab");
+    lab.set("evidence", "write-root/end=vm:a-record");
+    lab.declare();
+    let text = lpoco_promote::table::answer(Some(&lab.file("device.toml")), false)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains("in a virtual machine (a-record)"), "{text}");
+    assert!(text.contains("procedures/put-back.rs"), "{text}");
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let named = format!("devlab --device {}", lab.file("device.toml").display());
+    assert!(words.contains(&named), "{words}");
+    assert!(!text.contains("== two slots"), "{text}");
+}
+
 /// The way back's file with `change` made to its text.
 fn way_back_changed(lab: &Lab, change: impl FnOnce(String) -> String) {
     lab.way_back(2);

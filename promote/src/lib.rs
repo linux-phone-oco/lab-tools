@@ -26,6 +26,7 @@ pub mod rows;
 mod run_log;
 mod slots;
 mod sum;
+pub mod table;
 mod way_back;
 
 pub use run_log::{puts_back, shown};
