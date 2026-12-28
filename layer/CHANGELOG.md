@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.67.3...lpoco-layer-v0.67.4) - 2026-12-28
+
+### Added
+
+- *(hang-shutdown)* a test module that makes the kernel's device shutdown hang, built per kernel
+
+### Fixed
+
+- *(host)* no rule file, and no root step, for a device whose gadgets ask no rule
+
+### Other
+
+- *(health)* seen on surya, the watchdog ends a hung restart and a hung poweroff
+
 ## [0.67.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-layer-v0.67.2...lpoco-layer-v0.67.3) - 2026-12-28
 
 ### Added
