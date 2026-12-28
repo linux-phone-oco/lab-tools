@@ -107,7 +107,8 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
         print_stale_pieces(&st.home, d);
         if d.host.watch {
             let status = WatchStatus::read(&watch_status::path(&st.home, &d.codename));
-            let (lines, fails) = watch_status::check_lines(&d.codename, status);
+            let (lines, fails) =
+                watch_status::check_lines(&d.codename, status, watch_status::At::now());
             lines.iter().for_each(|l| println!("{l}"));
             bad += i32::from(fails);
         }

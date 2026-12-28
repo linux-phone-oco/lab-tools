@@ -1,13 +1,16 @@
 //! Gathering: every report the phone keeps that the lab machine does not have yet, brought into devlab's state
 //! (reports.rs), and every run not yet filed, filed into the tables of the device's own base (the lab repository, when it
 //! has a devicebase.toml: test_results, a row per test, and test_runs, a row per run with its counts), else of
-//! linux-phone-oco/docs. Nothing is retyped: the rows are the report's lines. No report goes into a lab's repository;
-//! a lab that still keeps some under tests/results keeps them as they are.
+//! linux-phone-oco/docs, under the system that wrote it (which_system.rs). Nothing is retyped: the rows are the
+//! report's lines. No report goes into a lab's repository; a lab that still keeps some under tests/results keeps
+//! them as they are.
 
+use crate::device::Device;
 use crate::phone::Phone;
-use crate::reports;
+use crate::{reports, which_system};
 use anyhow::{bail, Context, Result};
-use lpoco_host::watch_status::Waiting;
+use lpoco_host::watch_status::{System, Waiting};
+use lpoco_manifest::OwnSystem;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -18,8 +21,8 @@ use std::process::Command;
 /// from them, a failure in one of the phone's known gaps counted apart). devlab says only the run, the
 /// report and the gaps (its manifest's [health] gaps); tad writes each as a literal of its type and
 /// keeps the rows only if every rule of the tables holds. How a run is filed is the picture's to say.
-pub fn filing(run: &str, report: &Path, gaps: &[String]) -> Vec<String> {
-    vec![
+pub fn filing(run: &str, report: &Path, gaps: &[String], system: Option<System>) -> Vec<String> {
+    let mut args = vec![
         "record".into(),
         "test-run".into(),
         "--run".into(),
@@ -28,7 +31,25 @@ pub fn filing(run: &str, report: &Path, gaps: &[String]) -> Vec<String> {
         report.to_string_lossy().into_owned(),
         "--gaps".into(),
         gaps.join(","),
-    ]
+    ];
+    if let Some(system) = system {
+        args.extend(["--system".into(), system.word().into()]);
+    }
+    args
+}
+
+/// Whether the picture's test-run record takes `--system`, as tad lists its parameters: a record written before
+/// reports said their system has no way to hold it.
+fn takes_system(docs: &Path) -> Result<bool> {
+    let listed = tad(docs, &["statements"])?;
+    Ok(listed.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("test-run ")
+            .is_some_and(|rest| {
+                let parameters = rest.split("  - ").next().unwrap_or_default();
+                parameters.contains("--system ")
+            })
+    }))
 }
 
 fn filed(docs: &Path) -> BTreeSet<String> {
@@ -40,7 +61,7 @@ fn filed(docs: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-fn tad(docs: &Path, args: &[&str]) -> Result<()> {
+fn tad(docs: &Path, args: &[&str]) -> Result<String> {
     let out = Command::new("tad")
         .args(args)
         .current_dir(docs)
@@ -50,6 +71,23 @@ fn tad(docs: &Path, args: &[&str]) -> Result<()> {
         bail!(
             "tad {} refused: {}{}",
             args.first().unwrap_or(&""),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The picture makes again what follows from its tables, by its own target (what `land` runs after a rebase).
+fn regen(docs: &Path) -> Result<()> {
+    let out = Command::new("make")
+        .arg("land-regen")
+        .current_dir(docs)
+        .output()
+        .context("running make")?;
+    if !out.status.success() {
+        bail!(
+            "make land-regen refused: {}{}",
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
@@ -103,14 +141,34 @@ fn run_name(report: &Path) -> String {
         .into_owned()
 }
 
-/// Files every run in `results` that the picture's database does not hold yet, through tad; then its
-/// pages are rendered again, as its checks ask. The runs filed.
-pub fn file(results: &Path, docs: &Path, gaps: &[String]) -> Result<Vec<String>> {
+/// Files the reports in `results` that the picture's database does not hold yet, through tad, each under the system
+/// it was judged to be of when it was brought;then what the picture derives from them is made again. Where the picture's record cannot
+/// name a system, only the phone's own is filed - a candidate's health filed unnamed would read as the phone's - and
+/// the rest wait, counted in `waiting`. The runs filed.
+pub fn file(
+    results: &Path,
+    docs: &Path,
+    gaps: &[String],
+    own: Option<&OwnSystem>,
+    waiting: &mut Waiting,
+) -> Result<Vec<String>> {
+    let reports = pending(results, docs)?;
+    waiting.unfiled = reports.len() as u32;
+    waiting.base_cannot_name = 0;
+    if reports.is_empty() {
+        return Ok(Vec::new());
+    }
+    let named = takes_system(docs)?;
     let mut done = Vec::new();
-    for p in pending(results, docs)? {
+    for p in reports {
         let run = run_name(&p);
+        let system = which_system::of_kept(&p, own)?;
         let p = p.canonicalize()?;
-        let args = filing(&run, &p, gaps);
+        if !named && system != System::Own {
+            waiting.base_cannot_name += 1;
+            continue;
+        }
+        let args = filing(&run, &p, gaps, named.then_some(system));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         tad(docs, &args).with_context(|| format!("filing {run}"))?;
         done.push(run);
@@ -120,10 +178,19 @@ pub fn file(results: &Path, docs: &Path, gaps: &[String]) -> Result<Vec<String>>
         for rule in derivations(docs) {
             tad(docs, &["record", &rule]).with_context(|| format!("deriving by {rule}"))?;
         }
-        tad(docs, &["canon"])?;
-        tad(docs, &["render"])?;
+        regen(docs)?;
     }
     Ok(done)
+}
+
+/// What the lab at `dir` declares as the phone's own system, as it is there now; where no manifest is there, as the
+/// device was read.
+fn own_system(dir: &Path, device: &Device) -> Result<Option<OwnSystem>> {
+    let manifest = dir.join(crate::device::MANIFEST);
+    if !manifest.is_file() {
+        return Ok(device.own_system.clone());
+    }
+    Ok(Device::load(Some(&manifest), dir)?.0.own_system)
 }
 
 /// Where the runs are filed: the device's own base, or docs' database.
@@ -159,7 +226,7 @@ pub struct Gathered {
 /// base, docs otherwise - each through `land`. `waiting` is left at what the records do not hold, whether it went
 /// through or not.
 pub fn gather(
-    device: &crate::device::Device,
+    device: &Device,
     here: &Path,
     docs: Option<PathBuf>,
     land: bool,
@@ -185,10 +252,12 @@ pub fn gather(
     };
     let kept = reports::dir(device);
     std::fs::create_dir_all(&kept)?;
+    let own = own_system(&lab_dir, device)?;
     let (mut said, brought) = match Phone::find(device) {
         // what a lab that has not moved its reports still holds in git keeps its name
         Ok(p) => {
-            let brought = reports::fetch(&p, &kept, &lab_dir.join("tests/results"))?;
+            let in_git = lab_dir.join("tests/results");
+            let brought = reports::fetch(&p, &kept, &in_git, own.as_ref())?;
             (
                 format!("brought from the phone: {}", brought.len()),
                 brought,
@@ -199,19 +268,34 @@ pub fn gather(
             Vec::new(),
         ),
     };
-    waiting.unfiled = pending(&kept, &picture_dir)?.len() as u32;
-    let filed = file(&kept, &picture_dir, &device.health.gaps.components())?;
     // the base files a run by its name and holds no boot id: a report whose name is filed already is kept, not filed,
     // though it may be another start's - so it is said
-    let unfiled: Vec<&str> = brought
+    let new: Vec<String> = pending(&kept, &picture_dir)?
+        .iter()
+        .map(|p| run_name(p))
+        .collect();
+    let taken: Vec<&str> = brought
         .iter()
         .filter_map(|name| name.strip_suffix(".jsonl"))
-        .filter(|run| !filed.iter().any(|f| f == run))
+        .filter(|run| !new.iter().any(|n| n == run))
         .collect();
-    if !unfiled.is_empty() {
+    if !taken.is_empty() {
         said += &format!(
             "; not filed, their run is filed already: {}",
-            unfiled.join(" ")
+            taken.join(" ")
+        );
+    }
+    let filed = file(
+        &kept,
+        &picture_dir,
+        &device.health.gaps.components(),
+        own.as_ref(),
+        waiting,
+    )?;
+    if waiting.base_cannot_name > 0 {
+        said += &format!(
+            "; {} wait: the record test-run takes no --system",
+            waiting.base_cannot_name
         );
     }
     let into = match &target {
@@ -416,11 +500,11 @@ mod tests {
 
     #[test]
     fn a_run_is_filed_by_the_pictures_own_record() {
-        let a = filing(
-            "20261117-010000",
-            Path::new("/r/it's.jsonl"),
-            &["camera-rear".to_string(), "o'gap".to_string()],
-        );
+        let gaps = ["camera-rear".to_string(), "o'gap".to_string()];
+        let report = Path::new("/r/it's.jsonl");
+        let named = filing("20261117-010000", report, &gaps, Some(System::NotKnown));
+        assert_eq!(named[8..], ["--system", "not_known"]);
+        let a = filing("20261117-010000", report, &gaps, None);
         assert_eq!(
             a,
             [

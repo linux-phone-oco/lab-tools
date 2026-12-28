@@ -214,6 +214,13 @@ pub fn status_at(dir: &Path, lapse: Duration) -> String {
     }
 }
 
+/// Who works on the phone now: the holder of a live lease, the host's follow left out (it never drives a phone).
+pub fn held_by(device: &Device) -> Option<String> {
+    holder(&lease(device))
+        .filter(|(who, age)| *age < LAPSE && who != lpoco_host::follow::LEASE_HOLDER)
+        .map(|(who, _)| who)
+}
+
 pub fn take(device: &Device, name: &str) -> Result<String> {
     take_at(&lease(device), name, LAPSE)
 }

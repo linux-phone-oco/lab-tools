@@ -435,11 +435,21 @@ pub fn of_boot(report: &str, boot: &str) -> bool {
         .any(|v| v["boot"] == boot)
 }
 
-/// The report of the boot the phone is in: the one its timer writes after every boot. Waits for it
+/// Whether the health suite is on the phone. The phone says yes or no in words: a connection that dropped is an
+/// error, never "no".
+fn on_the_phone(phone: &Phone) -> Result<bool> {
+    let (ran, said) = phone.sh("command -v lpoco-health >/dev/null && echo yes || echo no\n")?;
+    match (ran, said.trim()) {
+        (true, "yes") => Ok(true),
+        (true, "no") => Ok(false),
+        _ => bail!("the phone did not say whether the suite is on it"),
+    }
+}
+
+/// The report of the boot the phone is in:the one its timer writes after every boot. Waits for it
 /// (the timer runs 120 s after boot; six minutes at most); None where the suite is not on the phone.
 pub fn of_this_boot(phone: &Phone) -> Result<Option<Ran>> {
-    let (has, _) = phone.sh("command -v lpoco-health >/dev/null\n")?;
-    if !has {
+    if !on_the_phone(phone)? {
         return Ok(None);
     }
     let boot = phone.boot_id().context("reading the boot id")?;
@@ -493,8 +503,7 @@ pub fn after_change(phone: &Phone, rebooted: bool) -> Result<(bool, String)> {
     let ran = if rebooted {
         of_this_boot(phone)?
     } else {
-        let (has, _) = phone.sh("command -v lpoco-health >/dev/null\n")?;
-        if has {
+        if on_the_phone(phone)? {
             Some(run(phone)?)
         } else {
             None

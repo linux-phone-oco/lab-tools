@@ -95,6 +95,17 @@ pub enum System {
     NotKnown,
 }
 
+impl System {
+    /// As it is written, in the status and in the lab's records.
+    pub fn word(self) -> &'static str {
+        match self {
+            System::Own => "own",
+            System::Candidate => "candidate",
+            System::NotKnown => "not_known",
+        }
+    }
+}
+
 /// Whether this device is watched at all.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -164,15 +175,15 @@ pub struct Waiting {
     pub base_cannot_name: u32,
 }
 
-/// A message not sent while somebody works on the phone.
+/// A message that is still to be sent: held while somebody works on the phone, or not taken by the server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Held {
     pub since: At,
     /// The start it is about.
     pub boot_id: String,
-    /// Who holds the phone's lease.
-    pub holder: String,
+    /// Who holds the phone's lease; null where the server did not take the message.
+    pub holder: Option<String>,
 }
 
 /// Everything the watcher of one device knows.
@@ -265,10 +276,15 @@ impl WatchStatus {
     }
 }
 
-/// `check`'s lines on the watcher of `codename`, and whether one of them fails.
+/// How long a watcher may not have looked before what it last said is no longer taken: it looks each minute, and a
+/// gathering with its landings can keep it for more than an hour.
+const STALE_AFTER: u64 = 2 * 60 * 60;
+
+/// `check`'s lines on the watcher of `codename` as it is `now`, and whether one of them fails.
 pub fn check_lines(
     codename: &str,
     read: Result<Option<WatchStatus>, String>,
+    now: At,
 ) -> (Vec<String>, bool) {
     let line = |words: String| format!("watch {codename}: {}", words.replace('\n', " "));
     let one = |words: String| (vec![line(words)], false);
@@ -281,8 +297,15 @@ pub fn check_lines(
         return one(format!("not measured, not watching: {why}"));
     }
     let mut fails = false;
+    let filed = status.filing.filed_at.map_or_else(
+        || "nothing filed yet".to_string(),
+        |at| format!("filed {}", String::from(at)),
+    );
+    let stopped = status
+        .seen_at
+        .filter(|seen| now.0.saturating_sub(seen.0) > STALE_AFTER);
     let mut lines = vec![line(
-        match (&status.filing.failed, status.filing.filed_at) {
+        match (&status.filing.failed, stopped) {
             (Some(failed), _) if failed.times >= FAILING_FROM => {
                 fails = true;
                 format!(
@@ -292,15 +315,20 @@ pub fn check_lines(
                     failed.said
                 )
             }
-            (Some(failed), _) => format!(
+            (_, Some(seen)) => format!(
+                "not measured, its watcher has not looked since {}, is it running? ({filed})",
+                String::from(seen)
+            ),
+            (Some(failed), None) => format!(
                 "not measured, filing failed since {} ({} {}), not filed: {}",
                 String::from(failed.since),
                 failed.times,
                 if failed.times == 1 { "try" } else { "tries" },
                 failed.said
             ),
-            (None, Some(at)) => format!("ok, filed {}", String::from(at)),
-            (None, None) => "ok, nothing filed yet".to_string(),
+            // what cannot be named is never filed, however often it is tried
+            (None, None) if status.waiting.base_cannot_name > 0 => format!("not measured, {filed}"),
+            (None, None) => format!("ok, {filed}"),
         } + &waiting_words(&status.waiting),
     )];
     // nobody is pinged about such a start, so it is said here; a lab that declares no own system knows every one is
@@ -378,14 +406,36 @@ mod tests {
             base_cannot_name: 2,
         };
         assert_eq!(
-            check_lines("xiaomi-surya", Ok(Some(status))),
+            check_lines("xiaomi-surya", Ok(Some(status.clone())), At(1_798_448_880)),
             (
                 vec![
-                    "watch xiaomi-surya: ok, nothing filed yet; 3 reports wait to be filed (2 the lab's test-run record cannot name)"
+                    "watch xiaomi-surya: not measured, nothing filed yet; 3 reports wait to be filed (2 the lab's test-run record cannot name)"
                         .to_string()
                 ],
                 false
             )
+        );
+        // those that can be named are only not filed yet
+        status.waiting.base_cannot_name = 0;
+        assert_eq!(
+            check_lines("xiaomi-surya", Ok(Some(status)), At(1_798_448_880)).0,
+            ["watch xiaomi-surya: ok, nothing filed yet; 3 reports wait to be filed"]
+        );
+    }
+
+    #[test]
+    fn a_watcher_that_has_not_looked_for_two_hours_is_not_taken_at_its_word() {
+        let mut status = WatchStatus::new("xiaomi-surya");
+        status.filing.filed_at = Some(At(1_798_448_880));
+        status.seen_at = Some(At(1_798_448_880));
+        let at = |later| check_lines("xiaomi-surya", Ok(Some(status.clone())), At(later)).0;
+        assert_eq!(
+            at(1_798_448_880 + STALE_AFTER),
+            ["watch xiaomi-surya: ok, filed 2026-12-28T09:08:00Z"]
+        );
+        assert_eq!(
+            at(1_798_448_880 + STALE_AFTER + 1),
+            ["watch xiaomi-surya: not measured, its watcher has not looked since 2026-12-28T09:08:00Z, is it running? (filed 2026-12-28T09:08:00Z)"]
         );
     }
 

@@ -6,7 +6,9 @@
 
 use crate::device::Device;
 use crate::phone::Phone;
+use crate::which_system;
 use anyhow::{Context, Result};
+use lpoco_manifest::OwnSystem;
 use std::path::{Path, PathBuf};
 
 const ON_PHONE: &str = "/var/lib/lpoco-health";
@@ -132,8 +134,14 @@ fn point_at(into: &Path, name: &str) -> Result<()> {
         .with_context(|| format!("pointing {} at {name}", link.display()))
 }
 
-/// Brings every report the phone has and `into` lacks; the names they are kept under.
-pub fn fetch(phone: &Phone, into: &Path, in_git: &Path) -> Result<Vec<String>> {
+/// Brings every report the phone has and `into` lacks, each judged as it is brought against `own`, what the lab
+/// declares now as the phone's own system (which_system.rs); the names they are kept under.
+pub fn fetch(
+    phone: &Phone,
+    into: &Path,
+    in_git: &Path,
+    own: Option<&OwnSystem>,
+) -> Result<Vec<String>> {
     std::fs::create_dir_all(into)?;
     let (reports, latest) = on_phone(phone)?;
     let (mut kept, in_git) = (held_in(into), held_in(in_git));
@@ -151,6 +159,7 @@ pub fn fetch(phone: &Phone, into: &Path, in_git: &Path) -> Result<Vec<String>> {
             continue;
         }
         keep(into, &here, &bytes)?;
+        which_system::of_kept(&into.join(&here), own)?;
         brought.push(here.clone());
         kept.push(Held {
             name: here,

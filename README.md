@@ -598,14 +598,47 @@ The NetworkManager directory is root-only, so the lab user cannot read an existi
 A gadget's `usb_id = "18d1:4ee0"` (vendor:product, four hex digits each) is what the phone shows on the host's USB bus when that gadget is up; `host` does nothing with it, the attended procedures (`wait_for_gadget`) read it.
 A device that wants its health watched says `watch = true` in its `[host]` (`devlab-watch@NAME-lab` user unit, enabled and restarted by prepare);
 without it no watcher is enabled for it, and an instance already enabled for a device that does not ask is named in the plan and left running.
+A lab whose phone has no login is not watched.
+
+**What the watcher does with a boot** (`lpoco lab watch`). It reads that boot's report, brings it to the lab machine at once, and judges which system wrote it
+(health/README.md, "What a report was written on"):
+
+- **the phone's own** - the lab declares `[own_system]`, the report shows every value declared there, and its root is on storage. Only this one is told of (the journal and the author's ntfy topic): once when it turns unhealthy or fails another way, once when it is well again.
+- **a candidate** - its root is in memory, or it shows another value than a declared one. It belongs to the run that started it: nobody is told.
+- **not known** - the report does not say enough (an older lpoco-health, a root with no set composed on it), or the lab declares no `[own_system]`. Nobody is told; `lpoco host check` says it, with its health, where the lab declares an own system and the last boot was such a one.
+
+A message about the own system is held while a keeper holds the phone's lease, and sent when the lease ends - only if the phone is still in that boot and its
+newest report still says so. A message the ntfy server does not take is tried again in the same way. What a report was judged to be, when it was first brought,
+is kept beside the reports (~/.local/state/devlab/DEVICE/judged): a candidate promoted later never renames a start that has been. `[own_system]` is read from the
+lab's main, so write the new system there before it is put on the phone.
+
+    [own_system]                 # in device.toml; without it no boot is the phone's own
+    composition_sha256 = "..."   # sha256sum /usr/share/osfact/composition on the phone's own root
+    packages_sha256 = "..."      # sha256sum /usr/share/osfact/packages, the same
+    kernel_release = "..."       # uname -r
+    kernel_version = "..."       # uname -v
+    kernel_build_id = "..."      # a report's kernel_build_id (readelf -n vmlinux): two builds of one release can carry one `uname -v`
+
+**What "own" does not cover.** It says this set, this kernel and a root on storage, not how the phone was started. An image started from memory with the very same
+kernel build, entering the own root on storage (walleye's S5 shape), is judged own: the health is that composition's, but a fault of that start's ramdisk or command
+line would be told of as the phone's. Each report carries the command line's sum as a fact; it cannot be declared, since a bootloader adds its boot reason and
+timings to the line, which so differs between two starts of one system. A mark the own system's init leaves for the report is the open way to close this.
+
+**Filing.** Fifteen minutes after the last new boot, every report the records lack is filed through tad, `make land-regen` makes again what follows from them, and
+`land` lands it. A lab whose `records/test-run.sql` takes `--system string?` gets every report with `own`, `candidate` or `not_known`; one whose record does not gets
+the own system's reports alone, and the rest wait on the lab machine, counted. A try
+that fails is made again after 15 minutes, twice as late each time up to 6 hours; from the third in a row `lpoco host check` fails. `check` says "not measured",
+not "ok", where reports wait that the record cannot name, or the watcher has not looked for two hours.
+`lpoco lab watch status [--json]` says what the watcher last saw and filed and what it could not (host/schema/watch-status.schema.json).
 
     lpoco host [plan]        a diff per file and the exact root commands; changes nothing
     lpoco host prepare now   write /etc/udev/rules.d/70-lpoco-CODENAME.rules and /etc/modules-load.d/lpoco.conf,
                              reload and trigger udev, modprobe, install the tools - only where they differ
     lpoco host check         the lab user opens each declared node that is present; each tool is at its pin; the phone share is started and stopped
                              by the lab user with no password (the polkit rule's own test), its interfaces found from the device's address;
-                             for each device that says `watch = true`, what its watcher could not do (`devlab watch status`): filing that
-                             failed three times in a row fails (never held against a release by `follow`), a last boot of a system not known is said
+                             for each device that says `watch = true`, what its watcher could not do (`lpoco lab watch status`): filing that
+                             failed three times in a row fails (never held against a release by `follow`); a last boot of a system not known, reports the
+                             record cannot name and a watcher that has stopped looking are said, and fail nothing
     lpoco host revoke now    removes /etc/sudoers.d/lab-agent, the standing grant: refuses unless check passes, the share was measured and the
                              root prefix does not name lab-agent; `prepare now` ends with the same share check
     lpoco host follow [now]  a family release newer than lab.toml's pin: with no keeper lease held on any phone, install it (release assets, hash checked), run its own

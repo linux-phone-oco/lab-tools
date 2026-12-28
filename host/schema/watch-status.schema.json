@@ -338,7 +338,7 @@
       ]
     },
     "Held": {
-      "description": "A message not sent while somebody works on the phone.",
+      "description": "A message that is still to be sent: held while somebody works on the phone, or not taken by the server.",
       "type": "object",
       "properties": {
         "since": {
@@ -349,15 +349,17 @@
           "type": "string"
         },
         "holder": {
-          "description": "Who holds the phone's lease.",
-          "type": "string"
+          "description": "Who holds the phone's lease; null where the server did not take the message.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
       "required": [
         "since",
-        "boot_id",
-        "holder"
+        "boot_id"
       ]
     }
   }
