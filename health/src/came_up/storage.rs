@@ -96,6 +96,12 @@ fn kind_at_root(places: &Places) -> Result<String, Refusal> {
         .ok_or_else(|| Refusal::cannot_tell("/proc/mounts names nothing at /"))
 }
 
+/// Whether `/` is held in memory: a tmpfs, or what the kernel unpacked its initramfs into.
+pub fn in_memory(places: &Places) -> Result<bool, Refusal> {
+    let kind = kind_at_root(places)?;
+    Ok(matches!(kind.as_str(), "tmpfs" | "rootfs" | "ramfs"))
+}
+
 /// The one ext4 filesystem mounted read-only with its journal left as it is.
 fn lower(places: &Places) -> Result<String, Refusal> {
     let mounted: Vec<String> = names(places, "sys/fs/ext4")

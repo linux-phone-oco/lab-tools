@@ -1,0 +1,206 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Row",
+  "description": "One line of a report: the run's facts and one test's finding (health/schema/report.schema.json).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    },
+    "device": {
+      "type": "string"
+    },
+    "boot": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string"
+    },
+    "kernel": {
+      "description": "The kernel's release (`uname -r`).",
+      "type": "string"
+    },
+    "shell": {
+      "type": "string"
+    },
+    "booted": {
+      "type": "string"
+    },
+    "kernel_version": {
+      "description": "/proc/sys/kernel/version, the build number and stamp (`uname -v`); `kernel` is the release.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "kernel_build_id": {
+      "description": "The GNU build id of the running kernel (/sys/kernel/notes): which build, where release and stamp repeat.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cmdline_sha256": {
+      "description": "sha256 of /proc/cmdline. A sum only: a command line can carry the phone's serial number.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "set_sums": {
+      "description": "The set the root was made as; null where either of its two files is not there.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/SetSums"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "root": {
+      "$ref": "#/definitions/StandsOn"
+    },
+    "layer": {
+      "type": "string"
+    },
+    "component": {
+      "type": "string"
+    },
+    "test": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "$schema",
+    "run",
+    "device",
+    "boot",
+    "at",
+    "kernel",
+    "shell",
+    "booted",
+    "root",
+    "layer",
+    "component",
+    "test",
+    "outcome",
+    "detail"
+  ],
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "clock": {
+          "type": "string",
+          "const": "measured"
+        },
+        "clock_source": {
+          "type": "string"
+        },
+        "clock_set_at": {
+          "description": "YYYY-MM-DDTHH:MM:SSZ",
+          "type": "string"
+        }
+      },
+      "required": [
+        "clock",
+        "clock_source",
+        "clock_set_at"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "clock": {
+          "type": "string",
+          "const": "floor"
+        }
+      },
+      "required": [
+        "clock"
+      ]
+    }
+  ],
+  "definitions": {
+    "SetSums": {
+      "description": "The set a root was made as: the sums of the two files osfact writes into it.",
+      "type": "object",
+      "properties": {
+        "composition_sha256": {
+          "description": "sha256 of /usr/share/osfact/composition: the kernel's tag and the parts.",
+          "type": "string"
+        },
+        "packages_sha256": {
+          "description": "sha256 of /usr/share/osfact/packages: each package and its version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "composition_sha256",
+        "packages_sha256"
+      ]
+    },
+    "StandsOn": {
+      "description": "What `/` stands on.",
+      "oneOf": [
+        {
+          "description": "The overlay over a partition held read-only, as `came-up` judges it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "storage"
+            },
+            "partition": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "partition"
+          ]
+        },
+        {
+          "description": "A filesystem held in memory.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "memory"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Neither is shown; `why` says what was read.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "not_known"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "why"
+          ]
+        }
+      ]
+    }
+  }
+}

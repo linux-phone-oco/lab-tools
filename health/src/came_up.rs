@@ -249,6 +249,16 @@ pub fn proven(places: &Places) -> (Answer, Option<CameUp>) {
     (answer, proof)
 }
 
+/// The root on storage as the judge reads it, or why this root is not one: for a report's facts.
+pub fn root_on_storage(places: &Places) -> Result<storage::Root, String> {
+    storage::root(places, &storage::partitions(places)).map_err(|refusal| refusal.why)
+}
+
+/// Whether the root is held in memory.
+pub fn root_in_memory(places: &Places) -> Result<bool, String> {
+    storage::in_memory(places).map_err(|refusal| refusal.why)
+}
+
 /// The booted slot and its flags, asked without judging the start; none where the phone has no slots.
 pub fn booted_slot(places: &Places) -> Result<Option<slot::Slot>, String> {
     let partitions = storage::partitions(places);

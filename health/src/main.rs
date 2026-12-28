@@ -41,12 +41,14 @@ mod restart_word;
 mod shutdown_bound;
 mod suspend;
 mod switches;
+mod system;
 mod tone;
 mod trace;
 mod up;
 
 use argenv_resolve::{InputResolveExt, OnProblems};
 use places::Places;
+use schemars::JsonSchema;
 use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -60,7 +62,7 @@ const CHECK_SECS: u64 = 120;
 const KEEP_RUNS: usize = 60;
 
 /// One test's finding, as a check said it.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize, JsonSchema)]
 struct Finding {
     layer: String,
     component: String,
@@ -339,30 +341,45 @@ fn verdict(findings: &[Finding], gaps: &[String], evidence: &str) -> (String, bo
     }
 }
 
+/// A report line's schema, at the release that writes it (health/schema/report.schema.json, held by a test).
+const SCHEMA: &str = concat!(
+    "https://raw.githubusercontent.com/linux-phone-oco/lab-tools/lpoco-health-v",
+    env!("CARGO_PKG_VERSION"),
+    "/health/schema/report.schema.json"
+);
+
 /// What every line of one run's report carries beside its finding.
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize, JsonSchema)]
 struct Facts {
+    #[serde(rename = "$schema")]
+    schema: &'static str,
     run: String,
     device: String,
     boot: String,
     at: String,
+    /// The kernel's release (`uname -r`).
     kernel: String,
     shell: String,
     booted: &'static str,
     /// What `at` rests on.
     #[serde(flatten)]
     clock: clock::Clock,
+    /// What the report was written on.
+    #[serde(flatten)]
+    system: system::System,
 }
 
-fn row(f: &Finding, facts: &Value) -> Value {
-    let mut r = facts.clone();
-    let o = r.as_object_mut().expect("facts are an object");
-    o.insert("layer".into(), json!(f.layer));
-    o.insert("component".into(), json!(f.component));
-    o.insert("test".into(), json!(f.test));
-    o.insert("outcome".into(), json!(f.outcome));
-    o.insert("detail".into(), json!(f.detail));
-    r
+/// One line of a report: the run's facts and one test's finding (health/schema/report.schema.json).
+#[derive(serde::Serialize, JsonSchema)]
+struct Row<'a> {
+    #[serde(flatten)]
+    facts: &'a Facts,
+    #[serde(flatten)]
+    finding: &'a Finding,
+}
+
+fn row(finding: &Finding, facts: &Facts) -> Value {
+    json!(Row { facts, finding })
 }
 
 fn keep_evidence(dir: &Path) {
@@ -723,16 +740,18 @@ fn run(places: &Places) {
     let (run, at) = stamps(secs);
     let shell = shell_running();
     let booted = booted_layer(&read("/proc/cmdline"), &shell);
-    let facts = json!(Facts {
+    let facts = Facts {
+        schema: SCHEMA,
         run: run.clone(),
         device,
         boot: read(&places.boot_id),
         at,
-        kernel: read("/proc/sys/kernel/osrelease"),
+        kernel: read(places.root.join("proc/sys/kernel/osrelease")),
         shell,
         booted: booted.as_str(),
         clock,
-    });
+        system: system::read(places),
+    };
 
     let found = conditions(places);
     let mut findings = Vec::new();
@@ -916,8 +935,36 @@ mod tests {
     }
 
     #[test]
+    fn the_report_has_the_committed_schema() {
+        schema_from_types::hold::<super::Row<'static>>("schema/report.schema.json");
+    }
+
+    #[test]
+    fn a_report_line_names_its_schema_at_this_release() {
+        assert_eq!(
+            SCHEMA,
+            schema_from_types::raw_url(
+                "linux-phone-oco/lab-tools",
+                &format!("lpoco-health-v{}", env!("CARGO_PKG_VERSION")),
+                "health/schema/report.schema.json",
+            )
+        );
+    }
+
+    #[test]
     fn every_row_carries_its_run() {
-        let facts = json!({"run": "r", "device": "d"});
+        let facts = Facts {
+            schema: SCHEMA,
+            run: "r".into(),
+            device: "d".into(),
+            boot: String::new(),
+            at: String::new(),
+            kernel: String::new(),
+            shell: String::new(),
+            booted: "unknown",
+            clock: clock::Clock::Floor,
+            system: system::read(&Places::under("/nowhere")),
+        };
         let f = parse_line(
             "shell",
             "fail default-output audio-speaker the default output is dummy",

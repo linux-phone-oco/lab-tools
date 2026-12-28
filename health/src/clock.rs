@@ -4,6 +4,7 @@
 //! What is read, and the mark's form for whoever sets a clock: health/README.md, "What a report's clock rests
 //! on" - the mark first, then systemd-timesyncd's own file.
 
+use schemars::JsonSchema;
 use serde::Serialize;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -15,7 +16,7 @@ const MARK: &str = "run/clock-measured";
 const TIMESYNC: &str = "run/systemd/timesync/synchronized";
 
 /// Every report line's `clock`, and for a measured one `clock_source` and `clock_set_at`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "clock", rename_all = "lowercase")]
 pub enum Clock {
     Measured {

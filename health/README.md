@@ -58,6 +58,25 @@ date -u -s @SECONDS && echo 'the lab machine' > /run/clock-measured
 Without a mark, `/run/systemd/timesync/synchronized` counts (the mark is said before it). A time from a source
 that leaves neither - the kernel's own RTC, another time daemon - reads `floor`.
 
+## What a report was written on
+
+A report is one JSON line per test ([`schema/report.schema.json`](schema/report.schema.json), named in each line's
+`$schema`). Every line says what it was written on, so that whoever reads it later can say whose report it is:
+
+| field | value |
+|---|---|
+| `kernel` | the running kernel's release (`uname -r`) |
+| `kernel_version` | `/proc/sys/kernel/version`: the build number and stamp (`uname -v`) |
+| `kernel_build_id` | the GNU build id in `/sys/kernel/notes`: it tells two builds apart where release and stamp are the same, as they are for two builds of one day with a fixed `KBUILD_BUILD_TIMESTAMP` |
+| `set_sums` | `composition_sha256` and `packages_sha256`, the sha256 of `/usr/share/osfact/composition` and `/usr/share/osfact/packages`: which set the root was made as; `null` where either file is not there |
+| `root` | `{"kind": "storage", "partition": …}`: the overlay over a partition held read-only, as `came-up` judges it; `{"kind": "memory"}`: `/` is a tmpfs or the initramfs; `{"kind": "not_known", "why": …}`: neither is shown |
+| `cmdline_sha256` | the sha256 of `/proc/cmdline`. A sum, never the text, which can carry the serial number |
+
+The sums say what the root was made as; a package installed on it since does not change them.
+
+`cmdline_sha256` is a fact to read, not one a lab can declare: a bootloader puts words into the command line that
+differ at every start (walleye's carries `androidboot.boottime=` timings and the `androidboot.bootreason`).
+
 ## The arm64 .debs on a release
 
 For a phone's Debian (trixie) root, an `lpoco-health-vX.Y.Z` release carries these (releases made before the assets

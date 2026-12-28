@@ -1,0 +1,15 @@
+kernel int/surya/proven/fd78d17954a8/3
+part console/readable 20261224-072656
+part core 20261223-210618
+part health/awake 20261223-210618
+part health/suite 20261223-210618
+part hung-restart-ends 20261224-231728
+part kernel 20261223-210618
+part lab/health 20261223-210618
+part lab/usb-access 20261225-075917
+part lab/words-to-the-kernel-log 20261223-210618
+part no-storage 20261223-210618
+part stays-as-built 20261224-021928
+part touch 20261224-123511
+part up unproven
+part way-back 20261223-210618
