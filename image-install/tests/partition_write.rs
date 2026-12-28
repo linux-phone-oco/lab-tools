@@ -2109,6 +2109,27 @@ fn a_declared_read_back_time_is_what_the_room_is_reckoned_from() {
     );
 }
 
+/// The default for a phone nobody has measured is never more than a piece may stand still: a plan that gives one up
+/// after 5 s reckons none at 11, and says that is where the 5 are from.
+#[test]
+fn a_stall_wait_under_the_default_is_the_time_a_piece_is_reckoned_at() {
+    let lab = lab_with("short-stall", |declaration| {
+        declaration.replace(
+            "stall_wait = 60\nwait = 300\n",
+            "stall_wait = 60\nwait = 300\nread_stall_wait = 5\n",
+        )
+    });
+    lab.write_plan();
+    let listed = stdout(&image_install(
+        &["run", "now", "--dry-run", "--partition", "boot"],
+        &lab.file("install-write.toml"),
+    ));
+    contains_all(
+        &listed,
+        &["10 s for its two read-backs, 2 pieces of 16 MiB at 5 s each - `read_stall_wait`: `[install.partition_write] read_back_piece_ms` is not declared)"],
+    );
+}
+
 /// A time for a piece that says nothing, or that a piece may not stand still for, is refused by name. Not said, the
 /// plan does not hold the key.
 #[test]
