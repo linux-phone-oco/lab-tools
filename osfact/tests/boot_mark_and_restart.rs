@@ -1,6 +1,7 @@
 //! Item slot-mark-and-restart-by-word-packaged: the commons part `boot/mark-and-restart` brings the slot-marking tool
 //! (qbootctl, the distribution's own) and the restart by a word (restart2, ours) into a Debian and an Alpine root,
 //! keeps off the service that would mark a slot at every boot, and `osfact verify` says whether a root holds them.
+//! `boot/restart-word` names the restart by a word alone, for a phone without slots.
 //!
 //! Where each expected value comes from (a check names its source):
 //! the package `qbootctl`: Debian trixie 0.2.2-1 with arm64 (api.ftp-master.debian.org/madison, read 2026-12-27) and
@@ -18,8 +19,11 @@
 
 mod common;
 
+use osfact::brought_up::NEEDS_PATH;
+use osfact::compose::PackageNames;
 use osfact::composition::{self, Composed};
 use osfact::initsys::for_init;
+use osfact::pack::COMPOSITION_PATH;
 use osfact::root_tree::RootTree;
 use osfact::verify::{self, Outcome, TEST_PACKAGE, TEST_SERVICE_OFF};
 use std::fs;
@@ -27,6 +31,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const PART: &str = "boot/mark-and-restart";
+/// The part that names the restart word alone.
+const WORD: &str = "boot/restart-word";
 
 fn lab_tools() -> PathBuf {
     common::manifest().join("..")
@@ -44,18 +50,20 @@ fn scratch(test: &str) -> PathBuf {
     dir
 }
 
-/// What a lab that names the part gets: `osfact compose` of a device with no other part, into a shipped distribution,
-/// with lab-tools as its commons.
-fn composed(distribution: &str, test: &str) -> Composed {
+/// What a lab that names these parts gets: `osfact compose` of a device with no other part, into a shipped
+/// distribution, with lab-tools as its commons. The kernel tag makes the pack's two files of the root part of it.
+fn composed_of(parts: &[&str], distribution: &str, test: &str) -> Composed {
     let dir = scratch(&format!("{test}-{distribution}-device"));
     let device = dir.join("device.toml");
     fs::write(
         &device,
-        "[device]\ncodename = \"lab-phone\"\narch = \"aarch64\"\n",
+        "[device]\ncodename = \"lab-phone\"\narch = \"aarch64\"\n\
+         [layer]\nname = \"lab-phone\"\n[layer.kernel]\ntree = \"stand-in\"\ntag = \"v7.3\"\n",
     )
     .expect("device.toml");
     let out = Command::new(env!("CARGO_BIN_EXE_osfact"))
-        .args(["compose", "--format", "json", "--with", PART])
+        .args(["compose", "--format", "json"])
+        .args(parts.iter().flat_map(|part| ["--with", part]))
         .arg("--device")
         .arg(&device)
         .arg("--distro")
@@ -70,6 +78,76 @@ fn composed(distribution: &str, test: &str) -> Composed {
         String::from_utf8_lossy(&out.stderr)
     );
     composition::read(&String::from_utf8(out.stdout).expect("JSON is UTF-8")).expect("reads")
+}
+
+fn composed(distribution: &str, test: &str) -> Composed {
+    composed_of(&[PART], distribution, test)
+}
+
+/// `bare` with what one commons part that needs no other, and places no file and no service, adds to it: the part's
+/// entry, its packages after the base's, its health checks, the services it keeps off and its line in each of the two
+/// files the pack writes into the root.
+fn with_part(
+    bare: &Composed,
+    name: &str,
+    packages: &[(&str, &[&str])],
+    health: &[&str],
+    services_off: &[&str],
+) -> Composed {
+    let owned = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    let mut with = bare.clone();
+    with.parts.push(composition::Part {
+        name: name.to_string(),
+        origin: "commons".to_string(),
+        proven: None,
+        needs: Vec::new(),
+        packages: packages
+            .iter()
+            .map(|(neutral, names)| PackageNames {
+                neutral: neutral.to_string(),
+                names: owned(names),
+            })
+            .collect(),
+        services: Vec::new(),
+        files: Vec::new(),
+        health: owned(health),
+    });
+    for (_, names) in packages {
+        with.packages.extend(owned(names));
+    }
+    with.health.extend(owned(health));
+    with.services_off.extend(owned(services_off));
+    for (path, line) in [
+        (COMPOSITION_PATH, format!("part {name} unproven\n")),
+        (NEEDS_PATH, format!("{name}\n")),
+    ] {
+        let file = with.files.iter_mut().find(|f| f.path == path);
+        file.expect("the pack's file").content.push_str(&line);
+    }
+    with
+}
+
+/// Images are made of what this part resolves to: it is held whole, order and all, as main composed it at 9a4df476,
+/// before the restart word could be named alone.
+#[test]
+fn what_the_part_resolves_to_is_held_whole() {
+    for (distribution, qbootctl) in [
+        ("debian", &["qbootctl"][..]),
+        ("alpine", &["qbootctl", "qbootctl-openrc"][..]),
+    ] {
+        let bare = composed_of(&[], distribution, "bare");
+        let expected = with_part(
+            &bare,
+            PART,
+            &[
+                ("qbootctl", qbootctl),
+                ("lpoco-restart2", &["lpoco-restart2"]),
+            ],
+            &[],
+            &["qbootctl"],
+        );
+        assert_eq!(composed(distribution, "whole"), expected, "{distribution}");
+    }
 }
 
 /// The packages the part adds in a distribution, by that distribution's names.
@@ -98,6 +176,41 @@ fn the_part_brings_both_programs_and_switches_no_mark_on() {
             "{distribution}: {:?}",
             composed.services
         );
+    }
+}
+
+#[test]
+fn the_restart_word_is_named_alone_without_the_slot_tool() {
+    for distribution in ["debian", "alpine"] {
+        let bare = composed_of(&[], distribution, "word-bare");
+        let expected = with_part(
+            &bare,
+            WORD,
+            &[("lpoco-restart2", &["lpoco-restart2"])],
+            &["restart-word"],
+            &[],
+        );
+        let word = composed_of(&[WORD], distribution, "word");
+        assert_eq!(word, expected, "{distribution}");
+    }
+}
+
+/// `lpoco-restart2` stands in both parts' files; this holds the two to each other, and a root composed with both takes
+/// it once.
+#[test]
+fn what_the_restart_word_installs_is_what_mark_and_restart_brings_too() {
+    let packages = |part: &str| {
+        let file = format!("parts/{part}.toml");
+        osfact::part::read(&read(&file)).expect("a part").packages
+    };
+    let brought_by_both = packages(PART);
+    for package in packages(WORD) {
+        assert!(brought_by_both.contains(&package), "{package}");
+    }
+    for distribution in ["debian", "alpine"] {
+        let both = composed_of(&[PART, WORD], distribution, "both");
+        let held = both.packages.iter().filter(|p| *p == "lpoco-restart2");
+        assert_eq!(held.count(), 1, "{distribution}: {:?}", both.packages);
     }
 }
 
