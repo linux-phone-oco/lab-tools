@@ -283,6 +283,8 @@ fn every_dry_run_lists_what_it_listed_before_the_cut() {
                 "then one dd of the staged copy to /dev/block/by-name/system_{other}",
                 "then the staged copy written by dd to /dev/block/by-name/system_{other}, 16 MiB at a time",
             )
+            // the probe's time is said since: 5 s where the declaration says no probe_wait
+            .replace("ends with status 0 (in Android)", "ends with status 0 within 5 s (in Android)")
             // and each slot write's partition asked its size before anything is sent to it
             .replace(
                 "in Android as root, `adb",

@@ -214,6 +214,15 @@ where
         self.after("< host", r, |()| "ended with status 0".into())
     }
 
+    fn host_tries(&mut self, argv: &[String], wait_s: u32, try_s: u32) -> Result<(), String> {
+        self.note(&format!(
+            "> host: {} (up to {wait_s} s, a try up to {try_s} s)",
+            argv.join(" ")
+        ))?;
+        let r = self.inner.host_tries(argv, wait_s, try_s);
+        self.after("< host", r, |()| "ended with status 0".into())
+    }
+
     fn once(&mut self, argv: &[String], limit_s: u32) -> Result<(), String> {
         self.note(&format!(
             "> host once: {} (up to {limit_s} s)",

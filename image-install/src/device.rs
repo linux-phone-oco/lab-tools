@@ -255,8 +255,9 @@ impl Live {
     }
 }
 
-/// Seconds one try of the way back's `back_on` command may take before it is killed (adb waits for ever otherwise).
-const TRY_S: u64 = 10;
+/// Seconds one try of a host command that is tried again (the way back's `back_on`, a wait for the phone) may take
+/// before it is killed (adb waits for ever otherwise), where none is declared for it.
+const TRY_S: u32 = 10;
 
 /// The `back_on` command's words with `{serial}` replaced by the device's serial: argv, never a shell line.
 pub fn back_on_argv(argv: &[String], serial: &str) -> Vec<String> {
@@ -643,6 +644,10 @@ impl Device for Live {
     }
 
     fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
+        self.host_tries(argv, wait_s, TRY_S)
+    }
+
+    fn host_tries(&mut self, argv: &[String], wait_s: u32, try_s: u32) -> Result<(), String> {
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
         let until = Instant::now() + Duration::from_secs(wait_s.into());
@@ -651,7 +656,7 @@ impl Device for Live {
                 .saturating_duration_since(Instant::now())
                 .as_secs()
                 .max(1);
-            let why = match try_once(program, args, TRY_S.min(left)) {
+            let why = match try_once(program, args, u64::from(try_s).min(left)) {
                 Ok(()) => return Ok(()),
                 Err(why) => why,
             };

@@ -660,13 +660,15 @@ fn ended_well(argv: &[String], said: Shell) -> Result<String, String> {
 
 /// Android answering (`probe`, within `wait` seconds) with adbd as root: the one way a partition is reached from it.
 pub(crate) fn root_in_android(
-    probe: &[String],
+    from: &FromAndroid,
     wait: u32,
     device: &mut dyn Device,
 ) -> Result<(), String> {
-    device
-        .host(probe, wait)
-        .map_err(|e| format!("Android did not answer adb within {wait} s: {e}"))?;
+    match from.probe_wait {
+        Some(try_s) => device.host_tries(&from.probe, wait, try_s),
+        None => device.host(&from.probe, wait),
+    }
+    .map_err(|e| format!("Android did not answer adb within {wait} s: {e}"))?;
     // adbd restarts as root and is waited for (lpoco-lab's adb_root does the same); one that is root already
     // says so and stays, and one that will not be root says so with status 0
     let said = asked(device, &argv::android_root(), ASK_S)?;
@@ -995,7 +997,7 @@ impl<'a> Run<'a> {
             self.ask(&argv::leave_bootloader(), ASK_S)?;
         }
         self.stand.at = None;
-        root_in_android(&self.from_android.probe, self.android.wait, self.device)?;
+        root_in_android(self.from_android, self.android.wait, self.device)?;
         self.stand.at = Some(At::Android);
         Ok(())
     }
@@ -1733,10 +1735,13 @@ mod tests {
         ))
         .expect("the plan reads");
         let lines = crate::install::commands_for(&plan, None).expect("a dry run");
-        assert_eq!(
-            lines.join("\n") + "\n",
-            include_str!("../tests/fixtures/before-the-probe/slot-plan-dry-run.txt")
-        );
+        // what differs on purpose since: the probe's time is said
+        let then = include_str!("../tests/fixtures/before-the-probe/slot-plan-dry-run.txt")
+            .replace(
+                "ends with status 0 (in Android)",
+                "ends with status 0 within 5 s (in Android)",
+            );
+        assert_eq!(lines.join("\n") + "\n", then);
     }
 
     #[test]

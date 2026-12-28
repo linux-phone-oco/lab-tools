@@ -497,6 +497,16 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "probe_wait": {
+          "description": "Seconds one run of `probe` may take before it is ended, 1 to 120; 5 where not said, and in a wait for the\nsystem to answer 10.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 1,
+          "maximum": 120
         }
       },
       "additionalProperties": false,

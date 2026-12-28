@@ -130,6 +130,29 @@ pub struct FromAndroid {
     pub fastboot: Vec<String>,
     /// Seconds the phone may take to answer in fastboot after `reboot`.
     pub wait: u32,
+    /// Seconds one run of `probe` may take before it is ended, 1 to 120; 5 where not said, and in a wait for the
+    /// system to answer 10.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "probe_wait_in_range"
+    )]
+    #[schemars(range(min = 1, max = PROBE_WAIT_MOST_S))]
+    pub probe_wait: Option<u32>,
+}
+
+/// The longest one run of the probe can be declared to take.
+const PROBE_WAIT_MOST_S: u32 = 120;
+
+/// Out of its range the time is refused by every reader: of a plan, of a declaration's check, of the probe.
+fn probe_wait_in_range<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let s = u32::deserialize(d)?;
+    match (1..=PROBE_WAIT_MOST_S).contains(&s) {
+        true => Ok(Some(s)),
+        false => Err(serde::de::Error::custom(format!(
+            "probe_wait is 1 to {PROBE_WAIT_MOST_S} seconds, not {s}"
+        ))),
+    }
 }
 
 impl FromAndroid {
@@ -766,8 +789,9 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
 
     if let Some(f) = &i.from_android {
         out.push(format!(
-            "bring the phone to fastboot: if `{}` ends with status 0 (in Android) run `{}`, then wait for `{}` (until status 0, {} s); a phone already in fastboot is left",
+            "bring the phone to fastboot: if `{}` ends with status 0 within {} s (in Android) run `{}`, then wait for `{}` (until status 0, {} s); a phone already in fastboot is left",
             f.probe.join(" "),
+            f.probe_wait.unwrap_or(LOOK_S),
             f.reboot.join(" "),
             f.fastboot.join(" "),
             f.wait
@@ -1069,6 +1093,10 @@ pub trait Device {
     fn host(&mut self, _argv: &[String], _wait_s: u32) -> Result<(), String> {
         Err("this device runs no host commands".into())
     }
+    /// `host`, each try given `try_s` seconds: the time a declaration says its command takes.
+    fn host_tries(&mut self, argv: &[String], wait_s: u32, _try_s: u32) -> Result<(), String> {
+        self.host(argv, wait_s)
+    }
     /// A host command, as argv (`{serial}` the device's serial), run once to its end within `limit_s` seconds: its
     /// status and what it said (standard output, then standard error).
     fn said(&mut self, _argv: &[String], _limit_s: u32) -> Result<Shell, String> {
@@ -1163,17 +1191,20 @@ fn word_unconfirmed(back: &WayBack) -> &'static str {
     }
 }
 
+/// Seconds one look at where the phone is (fastboot or the probe answering) may take, where no other is declared.
+const LOOK_S: u32 = 5;
+
 /// A phone that answers fastboot is left; one that answers adb is sent to its bootloader and waited for; one that
 /// answers neither stops the run, naming both. Nothing was booted yet, so there is no way back to run.
-/// Seconds one look at where the phone is (fastboot or adb answering) may take.
-const PROBE_S: u32 = 5;
-
 pub(crate) fn reach_fastboot(f: &FromAndroid, device: &mut dyn Device) -> Result<(), String> {
     let said = |argv: &[String]| argv.join(" ");
-    if device.once(&f.fastboot, PROBE_S).is_ok() {
+    if device.once(&f.fastboot, LOOK_S).is_ok() {
         return Ok(());
     }
-    if device.once(&f.probe, PROBE_S).is_err() {
+    if device
+        .once(&f.probe, f.probe_wait.unwrap_or(LOOK_S))
+        .is_err()
+    {
         return Err(format!(
             "the phone answers neither fastboot (`{}`) nor adb (`{}`): put it in Android or in its bootloader",
             said(&f.fastboot),

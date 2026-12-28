@@ -831,13 +831,17 @@ impl Probe {
         let shell = |line: &str| say(argv::android_shell(line));
         let input = Input::made();
         let folder = &self.folder;
+        let a_try = self
+            .from_android
+            .probe_wait
+            .map_or(String::new(), |s| format!(", a try up to {s} s"));
         let mut out = vec![
             format!(
                 "probe of {}: the write's own script on files in {} that the probe makes and removes; no partition is named",
                 self.device, folder.path
             ),
             format!(
-                "Android reached as a write reaches it: `{}` (waited {} s), `{}` (adbd restarts as root and stays so), `{}`, `{}` says 0",
+                "Android reached as a write reaches it: `{}` (waited {} s{a_try}), `{}` (adbd restarts as root and stays so), `{}`, `{}` says 0",
                 say(self.from_android.probe.clone()),
                 self.android.wait,
                 say(argv::android_root()),
@@ -885,7 +889,7 @@ impl Probe {
     pub fn run(&self, device: &mut dyn Device) -> Result<Answer, String> {
         let input = Input::made();
         let host = HostFiles::made()?;
-        slot::root_in_android(&self.from_android.probe, self.android.wait, device)?;
+        slot::root_in_android(&self.from_android, self.android.wait, device)?;
         self.stage_holds_files(device)?;
         self.folder_made(device)?;
         let cases = self
