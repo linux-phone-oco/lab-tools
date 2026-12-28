@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 const BOUND: Duration = Duration::from_secs(120);
 
 /// The put-back commands of a phone with slots, as the log holds them, and how to reach the bootloader for them.
-const SLOTS_BACK: [&str; 3] = [
+const SLOTS_BACK: [&str; 4] = [
     "fastboot set-active now b",
     "adb -s {serial} shell bootctl mark-boot-successful",
+    "previous/install-steps.toml",
     "by hand: hold volume down",
 ];
 /// And of one without.
@@ -90,7 +91,7 @@ fn says_what_puts_it_back(lab: &Lab) {
     let log = log(lab);
     let back: &[&str] = match lab.kind {
         Kind::Slots => &SLOTS_BACK,
-        Kind::Partitions => &PARTITIONS_BACK,
+        Kind::Partitions | Kind::RootOnly => &PARTITIONS_BACK,
     };
     for command in back {
         assert!(log.contains(command), "no {command:?} in:\n{log}");
@@ -127,15 +128,17 @@ fn closed_at(lab: &Lab, row: &str, call: Option<&str>, both: bool, more: &Value)
 type Rows = &'static [(&'static str, Option<&'static str>)];
 
 const SLOT_ROWS: Rows = &[
-    ("S0", None),
-    ("S1", None),
-    ("S2", None),
-    ("S3", None),
-    // S4 has no call: closed at the last read of S3, before the line of the tries and the row of S4
-    ("S3", Some("getvar slot-successful:a")),
-    ("S5", None),
-    ("S6", None),
-    ("S7", None),
+    ("to-bootloader", None),
+    ("kept-restart", None),
+    ("write", None),
+    ("written-to-bootloader", None),
+    ("written-active", None),
+    // the last read after set_active, before the line of the tries and the next row
+    ("written-active", Some("getvar slot-successful:a")),
+    ("written-start", None),
+    ("written-mark", None),
+    ("marked-to-bootloader", None),
+    ("marked-restart", None),
 ];
 
 #[test]
@@ -155,18 +158,23 @@ fn a_run_of_a_phone_with_slots_goes_on_to_its_end_whatever_row_its_output_is_clo
 
 #[test]
 fn a_run_of_a_phone_with_slots_still_puts_back_whatever_row_its_output_is_closed_at() {
-    // the reaching of the kept slot, the write, the put-back and its two writes, and what follows it
-    let rows: [(&str, Option<&str>, Value); 6] = [
-        ("S0a", None, json!({"unhealthy": true})),
-        ("S1", None, json!({"unhealthy": true})),
-        ("S5", Some("phone root"), json!({"unhealthy": true})),
-        ("S8", None, json!({"unhealthy": true})),
-        ("S9", None, json!({"unhealthy": true})),
-        ("S1", None, json!({"write_dies_in": "boot"})),
+    // the reaching of the kept slot, the write, the way back's steps, and what follows it
+    let rows: [(&str, Option<&str>, Value); 7] = [
+        ("kept-active", None, json!({"unhealthy": true})),
+        ("write", None, json!({"unhealthy": true})),
+        (
+            "written-start",
+            Some("phone root"),
+            json!({"unhealthy": true}),
+        ),
+        ("back-active", None, json!({"unhealthy": true})),
+        ("previous-write", None, json!({"unhealthy": true})),
+        ("previous-start", None, json!({"unhealthy": true})),
+        ("write", None, json!({"write_dies_in": "boot"})),
     ];
     for (n, (row, call, more)) in rows.iter().enumerate() {
         let lab = lab(&format!("closed-back-{n}"), Kind::Slots);
-        if *row == "S0a" {
+        if *row == "kept-active" {
             lab.set_phone(|p| {
                 p["at"] = json!("root");
                 p["current"] = json!("a");
@@ -180,17 +188,18 @@ fn a_run_of_a_phone_with_slots_still_puts_back_whatever_row_its_output_is_closed
         assert!(!log.contains("PANIC"), "{log}");
         assert!(!log.contains("FAIL way back"), "{row}: {log}");
         let phone = lab.phone();
-        assert_eq!(phone["current"], "b", "{row}: {phone}\n{log}");
-        assert_eq!(phone["successful"]["b"], true, "{row}: {phone}\n{log}");
+        assert_eq!(phone["current"], "a", "{row}: {phone}\n{log}");
+        assert_eq!(phone["successful"]["a"], true, "{row}: {phone}\n{log}");
+        assert_eq!(phone["partitions"]["system_a"], "previous", "{row}\n{log}");
         says_what_puts_it_back(&lab);
     }
 }
 
 #[test]
 fn a_run_of_a_phone_without_slots_ends_as_it_would_whatever_row_its_output_is_closed_at() {
-    for row in ["P0", "P1", "P2", "P3", "P4", "P5"] {
+    for row in ["write-boot", "from-memory", "write-root", "start-written"] {
         let lab = lab(&format!("closed-parts-{row}"), Kind::Partitions);
-        let call = (row == "P0").then_some("fastboot state");
+        let call = None;
         let code = closed_at(&lab, row, call, false, &json!({}));
         let log = log(&lab);
         assert_eq!(code, Some(0), "closed at {row}:\n{log}");
@@ -203,11 +212,11 @@ fn a_run_of_a_phone_without_slots_ends_as_it_would_whatever_row_its_output_is_cl
 fn a_run_of_a_phone_without_slots_still_rests_in_its_bootloader_whatever_row_its_output_is_closed_at(
 ) {
     for (row, more) in [
-        ("P1", json!({"write_dies_in": "boot"})),
-        ("P3", json!({"write_dies_in": "userdata"})),
+        ("write-boot", json!({"write_dies_in": "boot"})),
+        ("write-root", json!({"write_dies_in": "userdata"})),
         // the last row before the start from storage is judged, and the row of the way back
-        ("P4", json!({"unhealthy": true})),
-        ("P6", json!({"unhealthy": true})),
+        ("start-written", json!({"unhealthy": true})),
+        ("unhealthy-to-bootloader", json!({"unhealthy": true})),
     ] {
         let lab = lab(&format!("closed-parts-back-{row}"), Kind::Partitions);
         let code = closed_at(&lab, row, None, true, &more);
@@ -246,14 +255,17 @@ fn a_signal_mid_write_does_not_cut_the_write_and_the_way_back_runs_when_it_ends(
         let phone = lab.phone();
         match kind {
             Kind::Slots => {
+                // the candidate's write went to its end, and then the previous composition's over it
+                let wrote = std::fs::read_to_string(lab.stand("wrote")).unwrap_or_default();
+                assert_eq!(wrote.lines().count(), 2, "{signal}: a write was cut\n{log}");
                 assert_eq!(
-                    phone["partitions"]["boot_a"], "candidate",
-                    "{signal}: the write was cut\n{log}"
+                    phone["partitions"]["boot_a"], "previous",
+                    "the way back ran: {log}"
                 );
-                assert_eq!(phone["current"], "b", "{log}");
-                assert_eq!(phone["at"], "android", "the way back ran: {log}");
+                assert_eq!(phone["current"], "a", "{log}");
+                assert_eq!(phone["successful"]["a"], true, "{log}");
             }
-            Kind::Partitions => {
+            Kind::Partitions | Kind::RootOnly => {
                 assert_eq!(
                     phone["partitions"]["boot"], "candidate",
                     "{signal}: the write was cut\n{log}"
@@ -320,7 +332,12 @@ fn a_signal_while_the_kept_slot_is_kept_ends_with_it_marked_and_current() {
             p["successful"]["a"] = json!(true);
             p["successful"]["b"] = json!(false);
         });
-        let at = json!({"moment": "S0a", "call": call});
+        let row = if call == "get-state" {
+            "kept-start"
+        } else {
+            "kept-mark"
+        };
+        let at = json!({"moment": row, "call": call});
         let (code, said) = signalled_at(&lab, at, more, signal);
         let log = log(&lab);
         assert_eq!(code, Some(exit), "{call} {signal}:\n{log}");
@@ -338,16 +355,17 @@ fn a_signal_while_the_kept_slot_is_kept_ends_with_it_marked_and_current() {
 }
 
 #[test]
-fn a_signal_while_the_written_slot_is_still_starting_ends_with_the_kept_slot_put_back() {
+fn a_signal_while_the_written_slot_is_still_starting_ends_with_the_previous_composition_back() {
     let lab = lab("written-starting", Kind::Slots);
-    let at = json!({"moment": "S5", "call": "phone root"});
+    let at = json!({"moment": "written-start", "call": "phone root"});
     let (code, _) = signalled_at(&lab, at, json!({"root_boot_asks": 2}), "INT");
     let log = log(&lab);
     assert_eq!(code, Some(130), "{log}");
     let phone = lab.phone();
-    assert_eq!(phone["current"], "b", "{phone}\n{log}");
+    assert_eq!(phone["current"], "a", "{phone}\n{log}");
+    assert_eq!(phone["partitions"]["system_a"], "previous", "{log}");
     assert_eq!(phone["successful"]["b"], true, "{phone}\n{log}");
-    assert_eq!(phone["at"], "android", "{phone}\n{log}");
+    assert_eq!(phone["at"], "root", "{phone}\n{log}");
     assert!(!log.contains("FAIL way back"), "{log}");
 }
 
@@ -367,7 +385,7 @@ fn a_signal_that_cuts_the_read_of_the_kept_slots_mark_writes_nothing() {
 fn a_signal_while_the_marked_kept_system_is_waited_for_is_not_recorded_as_its_failure() {
     // the restart itself cut: the phone is still in its bootloader, and the way back starts it
     let lab = lab("cut-restart", Kind::Slots);
-    let at = json!({"moment": "S0", "call": "fastboot reboot now"});
+    let at = json!({"moment": "kept-restart", "call": "fastboot reboot now"});
     let (code, said) = signalled_at(&lab, at, json!({}), "INT");
     let log = log(&lab);
     assert_eq!(code, Some(130), "{log}");
@@ -426,14 +444,19 @@ fn a_root_call_that_hangs_is_waited_for_by_the_clock() {
     let lab = lab("root-hangs", Kind::Slots);
     faults(
         &lab,
-        json!({"hold_at": {"moment": "S5", "call": "phone root"}}),
+        json!({"hold_at": {"moment": "written-start", "call": "phone root"}}),
     );
     let began = Instant::now();
     let run = lab.run_with(&[]);
     assert_eq!(run.code, 1, "{}", run.said);
     assert!(run.said.contains("did not come within 4 s"), "{}", run.said);
     assert!(began.elapsed() < Duration::from_secs(40), "{}", run.said);
-    assert_eq!(lab.phone()["current"], "b", "{}", run.said);
+    assert_eq!(
+        lab.phone()["partitions"]["system_a"],
+        "previous",
+        "{}",
+        run.said
+    );
 }
 
 #[test]

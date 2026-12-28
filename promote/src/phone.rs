@@ -3,6 +3,7 @@
 //! for the kept slot's system. Each answers in its own words, which are said and logged.
 
 use crate::declared::{Declared, Slot};
+use crate::entered::Entered;
 use crate::sum::Sha256;
 use lpoco_attended::{
     host, record, retry, say, say_err, signalled, terminal_err, terminal_out, RunInfo,
@@ -128,8 +129,9 @@ impl Phone {
     }
 
     /// A program run on this machine; its words whatever its status, the serial taken out of them. `limit` none: the
-    /// tool bounds itself.
-    pub fn program(
+    /// tool bounds itself. Private: what reaches the phone to change it goes through a named call that takes the
+    /// table's token ([`Entered`]).
+    fn program(
         &self,
         argv: &[String],
         stdin: &str,
@@ -196,12 +198,60 @@ impl Phone {
         argv
     }
 
-    pub fn lab(&self, words: &[&str]) -> Result<String, String> {
+    fn lab(&self, words: &[&str]) -> Result<String, String> {
         self.done(&self.lab_argv(words), "", Some(ASK))
     }
 
-    pub fn lab_said(&self, words: &[&str]) -> Result<Said, String> {
-        self.program(&self.lab_argv(words), "", Some(ASK))
+    /// What the judge says of an image it accepted (`lpoco lab judge accepted NAME`): a read of this machine.
+    pub fn judge_accepted(&self, name: &str) -> Result<String, String> {
+        self.lab(&["judge", "accepted", name])
+    }
+
+    /// Two health reports held to each other by the judge (`lpoco lab judge compare ...`): a read of this machine.
+    pub fn judge_compare(&self, words: &[&str]) -> Result<Said, String> {
+        let mut all = vec!["judge", "compare"];
+        all.extend_from_slice(words);
+        self.program(&self.lab_argv(&all), "", Some(ASK))
+    }
+
+    /// `debugfs` asked of an image file of this machine.
+    pub fn debugfs_stat(&self, place: &str, image: &std::path::Path) -> Result<Said, String> {
+        let argv = [
+            "debugfs".to_string(),
+            "-R".into(),
+            format!("stat {place}"),
+            image.display().to_string(),
+        ];
+        self.program(&argv, "", None)
+    }
+
+    /// The plan's own question of the system the phone runs (`[install.from_android] probe`): whether it answers.
+    pub fn probe(&self, argv: &[String]) -> Result<bool, String> {
+        Ok(self.program(argv, "", self.one_ask())?.status == Some(0))
+    }
+
+    /// The plan's own command that sends that system to its bootloader.
+    pub fn send_system_to_bootloader(&self, _: &Entered, argv: &[String]) -> Result<(), String> {
+        let said = self.program(argv, "", self.one_ask())?;
+        if said.status != Some(0) {
+            return Err(format!("`{}` failed: {}", argv.join(" "), said.both()));
+        }
+        Ok(())
+    }
+
+    /// The declared command that marks the kept slot successful: whether it was taken.
+    pub fn mark_kept(&self, _: &Entered, argv: &[String]) -> Result<bool, String> {
+        Ok(self.program(argv, "", self.one_ask())?.status == Some(0))
+    }
+
+    /// The written root marks its slot successful, by the declared line.
+    pub fn mark_written(&self, _: &Entered, line: &str) -> Result<(), String> {
+        self.root_read(&format!("{line}\n")).map(drop)
+    }
+
+    /// The bootloader starts an image from its memory, writing nothing: what it said.
+    pub fn boot_from_memory(&self, _: &Entered, image: &str) -> Result<String, String> {
+        self.lab(&["fastboot", "boot", "now", image])
     }
 
     /// Whether the phone answers in its bootloader now (`lpoco lab fastboot state`).
@@ -248,7 +298,7 @@ impl Phone {
         Ok(())
     }
 
-    pub fn set_active(&self, slot: Slot) -> Result<(), String> {
+    pub fn set_active(&self, _: &Entered, slot: Slot) -> Result<(), String> {
         say!(
             "{}",
             self.lab(&["fastboot", "set-active", "now", slot.letter()])?
@@ -266,7 +316,7 @@ impl Phone {
     }
 
     /// Leaves the bootloader to what it starts.
-    pub fn restart_from_fastboot(&self) -> Result<(), String> {
+    pub fn restart_from_fastboot(&self, _: &Entered) -> Result<(), String> {
         self.lab(&["fastboot", "reboot", "now"]).map(drop)
     }
 
@@ -303,9 +353,10 @@ impl Phone {
         Ok(())
     }
 
-    /// A script on the written root, over the connection the lab declares for it: its standard output. A dry run
-    /// reaches no phone: an export logs the script (a `script` line) and gets nothing back.
-    pub fn root_sh(&self, script: &str) -> Result<String, String> {
+    /// A script that reads, on the root the phone runs, over the connection the lab declares for it: its standard
+    /// output. A line that changes the phone goes through [`Phone::mark_written`] or [`Phone::root_to_fastboot`]. A
+    /// dry run reaches no phone: an export logs the script (a `script` line) and gets nothing back.
+    pub fn root_read(&self, script: &str) -> Result<String, String> {
         if self.run.dry {
             return lpoco_attended::phone_on(&self.d.table.root).root(script);
         }
@@ -314,7 +365,24 @@ impl Phone {
     }
 
     pub fn root_answers(&self) -> bool {
-        self.root_sh("true\n").is_ok()
+        self.root_read("true\n").is_ok()
+    }
+
+    /// The sha256 of the first `length` bytes of a partition, read by the root the phone runs.
+    pub fn partition_sum(&self, partition: &str, length: u64) -> Result<String, String> {
+        // the name is one the plan writes or keeps: image-install's own reader took it, so it is a plain word
+        let script = format!(
+            "p=/dev/disk/by-partlabel/{partition}; [ -e \"$p\" ] || p=/dev/block/by-name/{partition}; echo \"sum=$(head -c {length} \"$p\" | sha256sum | cut -c 1-64)\"\n"
+        );
+        let said = self.root_read(&script)?;
+        said.split_whitespace()
+            .find_map(|w| w.strip_prefix("sum="))
+            .filter(|sum| sum.len() == 64)
+            .map(str::to_string)
+            .ok_or(format!(
+                "the sum of {partition} was not read: {:?}",
+                said.trim()
+            ))
     }
 
     /// Wait up to `seconds` by the clock for `what`, looking every two: an ask that hangs is cut at the wait's end.
@@ -366,9 +434,9 @@ impl Phone {
     }
 
     /// The written root is told to go to its bootloader by the word, and seen there.
-    pub fn root_to_fastboot(&self) -> Result<(), String> {
+    pub fn root_to_fastboot(&self, _: &Entered) -> Result<(), String> {
         // the answer is lost with the restart it asks for: what counts is the bootloader's own
-        let _ = self.root_sh(&format!("{}\n", self.d.table.to_bootloader));
+        let _ = self.root_read(&format!("{}\n", self.d.table.to_bootloader));
         self.wait_for_fastboot()
     }
 
@@ -385,7 +453,27 @@ impl Phone {
     /// write fails it holds the phone and says how to repair it while it holds, so nothing of it may wait for its
     /// end. It is never cut: it runs in a process group of its own, so neither Ctrl-C nor a closing terminal reaches
     /// it, and a write ends by image-install's own waits.
-    pub fn image_install(&self, plan: &crate::plan::Plan, more: &[&str]) -> Result<(), String> {
+    pub fn image_install(
+        &self,
+        _: &Entered,
+        plan: &crate::plan::Plan,
+        more: &[&str],
+    ) -> Result<(), String> {
+        self.writer_runs(plan, more)
+    }
+
+    /// The write tool's lines for a plan, said by its own dry run: nothing of the phone is touched.
+    pub fn image_install_dry_run(
+        &self,
+        plan: &crate::plan::Plan,
+        more: &[&str],
+    ) -> Result<(), String> {
+        let mut more = more.to_vec();
+        more.push("--dry-run");
+        self.writer_runs(plan, &more)
+    }
+
+    fn writer_runs(&self, plan: &crate::plan::Plan, more: &[&str]) -> Result<(), String> {
         if let Some(signal) = signalled() {
             return Err(format!("stopped by {signal}: no write is begun"));
         }

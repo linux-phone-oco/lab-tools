@@ -136,7 +136,7 @@ pub fn pass(p: &Phone, checks: &[Check]) -> Result<Vec<String>, String> {
     checks
         .iter()
         .map(|check| {
-            let said = p.root_sh(&check.script()).map_err(|e| {
+            let said = p.root_read(&check.script()).map_err(|e| {
                 format!(
                     "check {} could not be measured: the phone does not answer over connection {:?}, or has no {}: {e}; nothing is written",
                     check.name, p.d.table.root, check.partition

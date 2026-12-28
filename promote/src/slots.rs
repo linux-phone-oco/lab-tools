@@ -1,9 +1,11 @@
 //! The write on a phone with slots: the slot the phone is not on written by image-install and read back, made
 //! active, started once by the bootloader from storage, judged, and only then marked successful. The kept slot is
-//! never written; the put-back makes it active and marks it, two named writes.
+//! never written. After a failure the kept slot is made current and marked, and then the composition the written slot
+//! held before is written back to it from its pack and started: the phone does not end on the kept system for good.
+//! Every change takes its row of the table ([`crate::rows`]).
 
 use crate::declared::{Slot, Slots};
-use crate::rows::{SlotMoment, Table};
+use crate::rows::Change;
 use crate::{health, Promote};
 use lpoco_attended::{group, run_group, say, signalled, Kind, Step};
 
@@ -14,6 +16,31 @@ const STARTED: &str = "started from storage";
 const HEALTHY: &str = "healthy from storage";
 const COMPARED: &str = "as from memory";
 const MARKED: &str = "marked successful";
+
+/// The table's steps of making the kept slot current again: before the write, or after a failure.
+struct Keep {
+    send: Change,
+    active: Change,
+    start: Change,
+    mark: Change,
+    bootloader: Change,
+}
+
+const BEFORE_THE_WRITE: Keep = Keep {
+    send: Change::ToBootloader,
+    active: Change::KeptActive,
+    start: Change::KeptStart,
+    mark: Change::KeptMark,
+    bootloader: Change::KeptToBootloader,
+};
+
+const AFTER_A_FAILURE: Keep = Keep {
+    send: Change::BackToBootloader,
+    active: Change::BackActive,
+    start: Change::BackStart,
+    mark: Change::BackMark,
+    bootloader: Change::BackKeptToBootloader,
+};
 
 pub fn run(p: &Promote, slots: &Slots) {
     run_group(
@@ -26,7 +53,7 @@ pub fn run(p: &Promote, slots: &Slots) {
             [
                 write(p, slots),
                 make_active(p, slots),
-                start_from_storage(p, slots),
+                start_from_storage(p),
                 healthy(p),
                 compared(p),
                 mark(p, slots),
@@ -37,11 +64,6 @@ pub fn run(p: &Promote, slots: &Slots) {
     run_group(group("the default holds", [holds(p)]).settling());
 }
 
-fn enter(p: &Promote, slots: &Slots, moment: SlotMoment) {
-    let row = Table::of(&p.phone.d).slot(slots, moment);
-    p.enter(row);
-}
-
 /// Whether the kept slot's system (or the written slot's Android) answers by the plan's own probe.
 fn android_answers(p: &Promote) -> Result<bool, String> {
     let (probe, _) = p
@@ -50,11 +72,11 @@ fn android_answers(p: &Promote) -> Result<bool, String> {
         .android
         .clone()
         .ok_or("the plan says no from_android")?;
-    Ok(p.phone.program(&probe, "", p.phone.one_ask())?.status == Some(0))
+    p.phone.probe(&probe)
 }
 
-/// The phone brought to its bootloader, from the kept slot's system or from the written root.
-fn to_the_bootloader(p: &Promote) -> Result<(), String> {
+/// The phone brought to its bootloader, from the kept slot's system or from the written root: the step `change`.
+fn to_the_bootloader(p: &Promote, change: Change) -> Result<(), String> {
     if p.phone.in_fastboot()? {
         return Ok(());
     }
@@ -65,15 +87,14 @@ fn to_the_bootloader(p: &Promote) -> Result<(), String> {
             .android
             .clone()
             .ok_or("the plan says no from_android")?;
+        let entered = p.change(change)?;
         return p.sent_to_the_bootloader(|| {
-            let said = p.phone.program(&reboot, "", p.phone.one_ask())?;
-            if said.status != Some(0) {
-                return Err(format!("`{}` failed: {}", reboot.join(" "), said.both()));
-            }
+            p.phone.send_system_to_bootloader(&entered, &reboot)?;
             wait_for_the_bootloader(p)
         });
     } else if p.phone.root_answers() {
-        return p.sent_to_the_bootloader(|| p.phone.root_to_fastboot());
+        let entered = p.change(change)?;
+        return p.sent_to_the_bootloader(|| p.phone.root_to_fastboot(&entered));
     }
     wait_for_the_bootloader(p)
 }
@@ -86,12 +107,21 @@ fn wait_for_the_bootloader(p: &Promote) -> Result<(), String> {
 }
 
 /// The kept slot's system, started from the bootloader and waited for.
-fn start_the_kept_system(p: &Promote) -> Result<(), String> {
-    p.phone.restart_from_fastboot()?;
+fn start_the_kept_system(p: &Promote, change: Change) -> Result<(), String> {
+    let entered = p.change(change)?;
+    p.phone.restart_from_fastboot(&entered)?;
     p.phone
         .wait(p.phone.d.table.root_wait, "the kept slot's system", || {
             android_answers(p)
         })
+}
+
+/// The command of this machine that makes `slot` current with the phone in its bootloader: it names the phone, so it
+/// cannot reach another one.
+fn make_active_by_hand(p: &Promote, slot: &str) -> String {
+    p.phone
+        .lab_argv(&["fastboot", "set-active", "now", slot])
+        .join(" ")
 }
 
 /// What is said of a kept slot whose system did not come up, or that could not be given its mark: the phone is not
@@ -105,8 +135,9 @@ fn do_not_restart(p: &Promote, slots: &Slots, where_it_is: &str, why: &str) -> S
         );
     }
     let mark = slots.mark_kept.words().join(" ");
+    let active = make_active_by_hand(p, kept);
     format!(
-        "slot {kept} is current and NOT marked: {why}. {where_it_is}: DO NOT RESTART IT as it is - each restart spends a try; `fastboot set_active {kept}` gives it one again, then, its system up, `{mark}` marks it. HANDS: {}",
+        "slot {kept} is current and NOT marked: {why}. {where_it_is}: DO NOT RESTART IT as it is - each restart spends a try; `{active}` gives it one again, then, its system up, `{mark}` marks it. HANDS: {}",
         p.phone.d.table.hands
     )
 }
@@ -128,30 +159,55 @@ fn did_not_come_up(p: &Promote, slot: Slot, why: &str) -> String {
     )
 }
 
-/// What puts the phone back on its kept slot, as commands somebody can type where this run is gone.
-fn what_puts_it_back(p: &Promote, slots: &Slots) -> Vec<String> {
+/// The command of this machine that writes the previous composition back, where this run is gone.
+fn writes_the_previous(p: &Promote) -> Result<String, String> {
+    let passed = p.passed()?;
+    let previous = passed
+        .previous
+        .as_ref()
+        .ok_or("no previous composition is declared (previous_plan)")?;
+    Ok(format!(
+        "{} run now --plan {} (with {} set to the phone's serial)",
+        p.phone
+            .d
+            .table
+            .image_install
+            .as_deref()
+            .unwrap_or("image-install"),
+        previous.file.display(),
+        previous.serial_env
+    ))
+}
+
+/// What puts the phone back, as commands somebody can type where this run is gone.
+fn what_puts_it_back(p: &Promote, slots: &Slots) -> Result<Vec<String>, String> {
     let kept = slots.kept.letter();
+    let written = slots.kept.other().letter();
     let lab = |words: &[&str]| p.phone.lab_argv(words).join(" ");
     let lines = [
+        "where the run was killed, first see that image-install has ended: `pgrep -af 'image-install run now'` names nothing".to_string(),
         format!("to put the phone back on slot {kept} where a run ended without saying how ({{serial}} is [fastboot] serial of device.toml):"),
         format!("  with the phone in its bootloader: {}", lab(&["fastboot", "set-active", "now", kept])),
         format!("  then: {}", lab(&["fastboot", "reboot", "now"])),
         format!("  then, the kept system up: {}", slots.mark_kept.words().join(" ")),
+        format!("then, to write what slot {written} held before back to it, the kept system up: {}", writes_the_previous(p)?),
+        format!("  then, with the phone in its bootloader: {}", lab(&["fastboot", "set-active", "now", written])),
+        format!("  then: {}; and its root up: `{}` on it", lab(&["fastboot", "reboot", "now"]), slots.mark),
         format!("  to reach the bootloader by hand: {}", p.phone.d.table.hands),
     ];
-    lines.iter().map(|l| p.phone.mask(l)).collect()
+    Ok(lines.iter().map(|l| p.phone.mask(l)).collect())
 }
 
 /// The two named writes that make the kept slot the default again: it is made active, and marked successful by its
 /// own system; both read back from the bootloader, the phone left in it. The mark is asked again while the system
 /// is still coming up. A signal that ends this leaves it owed: the way back does it again.
-fn keep(p: &Promote, slots: &Slots) -> Result<(), String> {
+fn keep(p: &Promote, slots: &Slots, steps: &Keep) -> Result<(), String> {
     // a read the signal cut is why one gets here with a marked slot: no write is begun after a signal
     if let Some(signal) = signalled() {
         return Err(format!("stopped by {signal}: the kept slot is not touched"));
     }
     p.state.borrow_mut().keeping = true;
-    let kept = make_kept_and_mark(p, slots);
+    let kept = make_kept_and_mark(p, slots, steps);
     if kept.is_ok() || signalled().is_none() {
         p.state.borrow_mut().keeping = false;
     }
@@ -170,10 +226,11 @@ fn wait_for_the_phone(p: &Promote) -> Result<(), String> {
 
 /// Where a signal ended [`keep`]: the phone is on its way to the bootloader, the kept system still starting, or up.
 /// Waited for, brought to its bootloader, and kept again.
-fn keep_again(p: &Promote, slots: &Slots) -> Result<(), String> {
+fn keep_again(p: &Promote, slots: &Slots, steps: &Keep) -> Result<(), String> {
     await_the_bootloader(p)
         .and_then(|()| wait_for_the_phone(p))
-        .and_then(|()| to_the_bootloader(p))
+        // the kept slot is current now, marked or not: the row of the word sent from it, not of the run's first word
+        .and_then(|()| to_the_bootloader(p, steps.bootloader))
         .map_err(|e| {
             do_not_restart(
                 p,
@@ -182,7 +239,7 @@ fn keep_again(p: &Promote, slots: &Slots) -> Result<(), String> {
                 &e,
             )
         })?;
-    keep(p, slots)
+    keep(p, slots, steps)
 }
 
 /// The word to the bootloader was sent from the kept slot's system or from a root of ours.
@@ -190,9 +247,10 @@ fn await_the_bootloader(p: &Promote) -> Result<(), String> {
     p.await_the_bootloader(|| Ok(android_answers(p)? || p.phone.root_answers()))
 }
 
-fn make_kept_and_mark(p: &Promote, slots: &Slots) -> Result<(), String> {
-    p.phone.set_active(slots.kept)?;
-    start_the_kept_system(p).map_err(|e| {
+fn make_kept_and_mark(p: &Promote, slots: &Slots, steps: &Keep) -> Result<(), String> {
+    let entered = p.change(steps.active)?;
+    p.phone.set_active(&entered, slots.kept)?;
+    start_the_kept_system(p, steps.start).map_err(|e| {
         do_not_restart(
             p,
             slots,
@@ -201,13 +259,14 @@ fn make_kept_and_mark(p: &Promote, slots: &Slots) -> Result<(), String> {
         )
     })?;
     let mark = p.phone.d.argv(slots.mark_kept.words());
+    let entered = p.change(steps.mark)?;
     let marked = p
         .phone
         .wait(p.phone.d.table.root_wait, "the kept slot's mark", || {
-            Ok(p.phone.program(&mark, "", p.phone.one_ask())?.status == Some(0))
+            p.phone.mark_kept(&entered, &mark)
         });
     let marked_why = marked.err().map_or(String::new(), |e| format!(" ({e})"));
-    to_the_bootloader(p).map_err(|e| {
+    to_the_bootloader(p, steps.bootloader).map_err(|e| {
         do_not_restart(
             p,
             slots,
@@ -233,8 +292,8 @@ fn on_the_kept_slot(p: &Promote, slots: &Slots) -> Step {
     );
     p.step(Kind::Do, &name, move |p| {
         p.passed()?;
-        p.put_down(&what_puts_it_back(p, &slots))?;
-        to_the_bootloader(p)?;
+        p.put_down(&what_puts_it_back(p, &slots)?)?;
+        to_the_bootloader(p, BEFORE_THE_WRITE.send)?;
         // read before anything can refuse, so that a phone sent here from our own default can be started again
         let current = p.phone.current_slot()?;
         p.state.borrow_mut().found = Some(current);
@@ -242,12 +301,10 @@ fn on_the_kept_slot(p: &Promote, slots: &Slots) -> Step {
         p.phone.battery_is_enough()?;
         // our own default runs, or an earlier run left the kept slot unmarked
         if current != slots.kept || p.phone.slot_is_good(slots.kept).is_err() {
-            enter(p, &slots, SlotMoment::ReachingKept);
-            keep(p, &slots)?;
+            keep(p, &slots, &BEFORE_THE_WRITE)?;
         }
         p.phone.slot_is_good(slots.kept)?;
-        enter(p, &slots, SlotMoment::Untouched);
-        start_the_kept_system(p)
+        start_the_kept_system(p, Change::KeptRestart)
             .map_err(|e| did_not_come_up(p, slots.kept, &format!("{e}; nothing was written")))?;
         p.did(KEPT);
         Ok(())
@@ -257,7 +314,7 @@ fn on_the_kept_slot(p: &Promote, slots: &Slots) -> Step {
 /// The bootloader left for a system, where it holds the phone and the current slot is marked successful and is the
 /// kept one, or the one this run found it on (our own default), and that system waited for; else said why the phone
 /// stays.
-fn leave_for_the_kept_system(p: &Promote, slots: &Slots) -> Result<(), String> {
+fn leave_for_the_kept_system(p: &Promote, slots: &Slots, change: Change) -> Result<(), String> {
     await_the_bootloader(p)?;
     if !p.phone.in_fastboot()? {
         return Ok(());
@@ -277,11 +334,12 @@ fn leave_for_the_kept_system(p: &Promote, slots: &Slots) -> Result<(), String> {
         return Ok(());
     }
     if current == slots.kept {
-        start_the_kept_system(p)
+        start_the_kept_system(p, change)
     } else {
         // our own default, as the phone was found
+        let entered = p.change(Change::FoundRestart)?;
         p.phone
-            .restart_from_fastboot()
+            .restart_from_fastboot(&entered)
             .and_then(|()| p.phone.wait_for_root())
     }
     .map_err(|e| did_not_come_up(p, current, &e))
@@ -300,11 +358,11 @@ fn as_it_was_found(p: &Promote, slots: &Slots) -> Step {
             }
             let keeping = p.state.borrow().keeping;
             if keeping {
-                keep_again(p, &slots)?;
+                keep_again(p, &slots, &BEFORE_THE_WRITE)?;
             }
             let sent = p.state.borrow().sent_to_bootloader;
             if sent {
-                leave_for_the_kept_system(p, &slots)?;
+                leave_for_the_kept_system(p, &slots, Change::KeptRestart)?;
             }
             Ok(())
         },
@@ -312,7 +370,6 @@ fn as_it_was_found(p: &Promote, slots: &Slots) -> Step {
 }
 
 fn write(p: &Promote, slots: &Slots) -> Step {
-    let slots = slots.clone();
     let name = format!(
         "image-install writes slot {} and reads it back",
         slots.kept.other().letter()
@@ -320,13 +377,30 @@ fn write(p: &Promote, slots: &Slots) -> Step {
     p.step(Kind::Do, &name, move |p| {
         let passed = p.passed()?;
         p.after(KEPT)?;
-        enter(p, &slots, SlotMoment::Writing);
+        let entered = p.change(Change::Write)?;
         p.state.borrow_mut().write_sent = true;
-        p.phone.image_install(&passed.plan, &[])?;
-        enter(p, &slots, SlotMoment::Written);
+        p.phone.image_install(&entered, &passed.plan, &[])?;
         p.did(WRITTEN);
         Ok(())
     })
+}
+
+/// `slot` made current from the bootloader, the tries it is then given, and that it is not marked: a marked one
+/// would be started for good, with no way to the kept slot.
+fn activate(p: &Promote, slots: &Slots, change: Change) -> Result<u32, String> {
+    let written = slots.kept.other();
+    p.phone.is_this_phone()?;
+    p.phone.battery_is_enough()?;
+    if p.phone.current_slot()? != slots.kept {
+        return Err(format!(
+            "the current slot is not {}: the phone is not where the write left it",
+            slots.kept.letter()
+        ));
+    }
+    let entered = p.change(change)?;
+    p.state.borrow_mut().activation_sent = true;
+    p.phone.set_active(&entered, written)?;
+    tries_of(p, written)
 }
 
 fn make_active(p: &Promote, slots: &Slots) -> Step {
@@ -339,27 +413,14 @@ fn make_active(p: &Promote, slots: &Slots) -> Step {
     p.step(Kind::Do, &name, move |p| {
         p.passed()?;
         p.after(WRITTEN)?;
-        to_the_bootloader(p)?;
-        p.phone.is_this_phone()?;
-        p.phone.battery_is_enough()?;
-        if p.phone.current_slot()? != slots.kept {
-            return Err(format!(
-                "the current slot is not {}: the phone is not where the write left it",
-                slots.kept.letter()
-            ));
-        }
-        enter(p, &slots, SlotMoment::Activating);
-        p.state.borrow_mut().activation_sent = true;
-        p.phone.set_active(written)?;
-        let tries = tries_of(p, written)?;
-        p.state.borrow_mut().tries = Some(tries);
-        enter(p, &slots, SlotMoment::Active { tries: Some(tries) });
+        to_the_bootloader(p, Change::WrittenToBootloader)?;
+        activate(p, &slots, Change::WrittenActive)?;
         p.did(ACTIVE);
         Ok(())
     })
 }
 
-/// The tries the bootloader gives the slot now active; a slot with none, or given up, is not started.
+/// The tries the bootloader gives the slot now active; a slot with none, given up, or marked, is not started.
 fn tries_of(p: &Promote, slot: Slot) -> Result<u32, String> {
     let letter = slot.letter();
     let said = p.phone.slot_flag("slot-retry-count", slot)?;
@@ -373,19 +434,27 @@ fn tries_of(p: &Promote, slot: Slot) -> Result<u32, String> {
             "slot {letter} after set_active: {tries} tries, unbootable {unbootable}: the bootloader would not start it"
         ));
     }
+    if successful != "no" {
+        return Err(format!(
+            "slot {letter} after set_active: successful {successful}: its start would not be counted, and nothing would bring the phone to the other slot"
+        ));
+    }
     say!("  slot {letter} after set_active: retry count {tries}, unbootable {unbootable}, successful {successful}");
     Ok(tries)
 }
 
-fn start_from_storage(p: &Promote, slots: &Slots) -> Step {
-    let slots = slots.clone();
+/// One counted start of the slot made current, waited for on its root.
+fn start_once(p: &Promote, change: Change) -> Result<(), String> {
+    let entered = p.change(change)?;
+    p.phone.restart_from_fastboot(&entered)?;
+    p.phone.wait_for_root()
+}
+
+fn start_from_storage(p: &Promote) -> Step {
     let name = "one start from storage, by the bootloader: the written root answers";
     p.step(Kind::Do, name, move |p| {
         p.after(ACTIVE)?;
-        let tries = p.state.borrow().tries;
-        enter(p, &slots, SlotMoment::Started { tries });
-        p.phone.restart_from_fastboot()?;
-        p.phone.wait_for_root()?;
+        start_once(p, Change::WrittenStart)?;
         p.did(STARTED);
         Ok(())
     })
@@ -418,6 +487,32 @@ fn compared(p: &Promote) -> Step {
     )
 }
 
+/// The table's steps of marking the slot a root runs from, and starting it again.
+struct Mark {
+    mark: Change,
+    bootloader: Change,
+    restart: Change,
+}
+
+/// The root that runs marks its slot, the mark read back from the bootloader, and the slot started again.
+fn mark_and_start(p: &Promote, slots: &Slots, steps: Mark) -> Result<(), String> {
+    let written = slots.kept.other();
+    let entered = p.change(steps.mark)?;
+    p.phone.mark_written(&entered, &slots.mark)?;
+    let entered = p.change(steps.bootloader)?;
+    p.phone.root_to_fastboot(&entered)?;
+    let marked = p.phone.slot_flag("slot-successful", written)?;
+    if marked != "yes" {
+        return Err(format!(
+            "slot-successful:{} is {marked} after `{}`: the slot is not marked",
+            written.letter(),
+            slots.mark
+        ));
+    }
+    let entered = p.change(steps.restart)?;
+    p.phone.restart_from_fastboot(&entered)
+}
+
 fn mark(p: &Promote, slots: &Slots) -> Step {
     let slots = slots.clone();
     let written = slots.kept.other();
@@ -427,20 +522,15 @@ fn mark(p: &Promote, slots: &Slots) -> Step {
     );
     p.step(Kind::Do, &name, move |p| {
         p.after(COMPARED)?;
-        let tries = p.state.borrow().tries;
-        enter(p, &slots, SlotMoment::Marking { tries });
-        p.phone.root_sh(&format!("{}\n", slots.mark))?;
-        p.phone.root_to_fastboot()?;
-        let marked = p.phone.slot_flag("slot-successful", written)?;
-        if marked != "yes" {
-            return Err(format!(
-                "slot-successful:{} is {marked} after `{}`: the slot is not marked",
-                written.letter(),
-                slots.mark
-            ));
-        }
-        enter(p, &slots, SlotMoment::Marked);
-        p.phone.restart_from_fastboot()?;
+        mark_and_start(
+            p,
+            &slots,
+            Mark {
+                mark: Change::WrittenMark,
+                bootloader: Change::MarkedToBootloader,
+                restart: Change::MarkedRestart,
+            },
+        )?;
         p.did(MARKED);
         Ok(())
     })
@@ -455,39 +545,74 @@ fn holds(p: &Promote) -> Step {
     })
 }
 
-/// After a failure: where nothing was written by this run, nothing; where the slot written was never made active,
-/// the phone goes back to its kept system; else the kept slot is made active and marked.
+/// The composition the written slot held before this run, written back from its pack, started once, judged and
+/// marked: the phone's own system again, and the kept one behind it.
+fn the_previous_again(p: &Promote, slots: &Slots) -> Result<(), String> {
+    let passed = p.passed()?;
+    let previous = passed
+        .previous
+        .as_ref()
+        .ok_or("no previous composition is declared (previous_plan)")?;
+    if !android_answers(p)? {
+        return Err("the kept system does not answer".into());
+    }
+    let entered = p.change(Change::PreviousWrite)?;
+    p.phone.image_install(&entered, previous, &[])?;
+    to_the_bootloader(p, Change::PreviousToBootloader)?;
+    activate(p, slots, Change::PreviousActive)?;
+    start_once(p, Change::PreviousStart)?;
+    health::verdict(p)?;
+    mark_and_start(
+        p,
+        slots,
+        Mark {
+            mark: Change::PreviousMark,
+            bootloader: Change::PreviousMarkedToBootloader,
+            restart: Change::PreviousRestart,
+        },
+    )?;
+    p.phone.wait_for_root()
+}
+
+/// The kept slot made current and marked again where the written one was made active, and its system up: what a
+/// write of the previous composition begins from.
+fn on_the_kept_again(p: &Promote, slots: &Slots) -> Result<(), String> {
+    let activated = p.state.borrow().activation_sent;
+    if !activated {
+        return leave_for_the_kept_system(p, slots, Change::BackRestart);
+    }
+    // where it does not come, the word to the bootloader below says so
+    let _ = wait_for_the_phone(p);
+    to_the_bootloader(p, AFTER_A_FAILURE.send)?;
+    keep(p, slots, &AFTER_A_FAILURE)?;
+    start_the_kept_system(p, Change::BackRestart).map_err(|e| did_not_come_up(p, slots.kept, &e))
+}
+
+/// After a failure: where nothing was written by this run, nothing; else the kept slot again, and then the previous
+/// composition on the written one.
 fn put_back(p: &Promote, slots: &Slots) -> Step {
     let slots = slots.clone();
     let name = format!(
-        "put back: set_active {} and its mark, where the written slot was made active",
-        slots.kept.letter()
+        "put back: slot {} again, then the previous composition written back to slot {}",
+        slots.kept.letter(),
+        slots.kept.other().letter()
     );
     p.step(Kind::Do, &name, move |p| {
         p.say_where_it_stopped();
-        let (written_sent, activated) = {
-            let s = p.state.borrow();
-            (s.write_sent, s.activation_sent)
-        };
         let kept = slots.kept.letter();
         let written = slots.kept.other().letter();
-        if !written_sent {
+        if !p.state.borrow().write_sent {
             say!("nothing was changed by this run: the phone is left as it is");
             return Ok(());
         }
-        if !activated {
-            leave_for_the_kept_system(p, &slots)?;
-            say!("nothing to put back: slot {written} was never made active; what image-install wrote to it, if anything, is in its words above");
-            return Ok(());
-        }
-        // where it does not come, the word to the bootloader below says so
-        let _ = wait_for_the_phone(p);
-        to_the_bootloader(p)?;
-        enter(p, &slots, SlotMoment::PuttingBack);
-        keep(p, &slots)?;
-        enter(p, &slots, SlotMoment::PutBack);
-        start_the_kept_system(p).map_err(|e| did_not_come_up(p, slots.kept, &e))?;
-        say!("put back: slot {kept} is current and marked successful; slot {written} holds the candidate and is not started");
+        on_the_kept_again(p, &slots)?;
+        the_previous_again(p, &slots).map_err(|why| {
+            let active = make_active_by_hand(p, kept);
+            format!(
+                "what slot {written} held before was NOT written back: {why}. The phone is where this stopped, and slot {kept} is never written: `{active}` brings its system back. What writes slot {written} back is in the log (`put-back`)"
+            )
+        })?;
+        say!("put back: the previous composition is on slot {written}, started and marked");
         Ok(())
     })
 }

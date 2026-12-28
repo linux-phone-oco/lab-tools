@@ -39,8 +39,10 @@ fn the_boot_partition_its_image_from_memory_and_the_root_are_written_in_that_ord
         run.said
     );
     lab.rows_hold();
-    let ids: Vec<String> = lab.rows().into_iter().map(|r| r.id).collect();
-    assert_eq!(ids, ["P0", "P1", "P2", "P3", "P4", "P5"]);
+    assert_eq!(
+        lab.row_ids(),
+        ["write-boot", "from-memory", "write-root", "start-written"]
+    );
     let lost = run.said.split("LOST FOR GOOD").nth(1).unwrap();
     assert!(
         lost.contains("what userdata holds now: restorable only from"),
@@ -70,7 +72,7 @@ fn a_write_cut_in_the_root_leaves_the_phone_in_its_bootloader() {
     let lab = lab("cut");
     lab.faults(json!({"write_dies_in": "userdata"}));
     let run = lab.run();
-    run.assert_failed_saying("moment P3");
+    run.assert_failed_saying("the run stopped at this step:\nwrite-root:");
     assert_eq!(lab.phone()["at"], "fastboot");
     lab.rows_hold();
 }

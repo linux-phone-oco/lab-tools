@@ -19,6 +19,8 @@ pub struct Passed {
     pub plan: Plan,
     /// the report of the candidate's start from memory, which the start from storage is held to, and its sum
     pub memory_report: (PathBuf, Sha256),
+    /// with slots: the pack that writes the previous composition back
+    pub previous: Option<Plan>,
     pub said: Vec<String>,
 }
 
@@ -37,7 +39,7 @@ struct Accepted {
 
 fn accepted(p: &Phone, name: &str) -> Result<Accepted, String> {
     let said = p
-        .lab(&["judge", "accepted", name])
+        .judge_accepted(name)
         .map_err(|e| format!("the judge did not accept {name}: {e}"))?;
     serde_json::from_str(said.trim()).map_err(|e| {
         format!("the judge's answer about {name} is not its declared shape: {e}: {said}")
@@ -59,16 +61,15 @@ pub fn pass(p: &Phone) -> Result<Passed, String> {
         p.d.writes.join(", "),
         plan.sha256
     )];
-    for image in [&plan.boot, &plan.rootfs] {
-        let is = Sha256::of_file(&image.file)?;
-        if is.as_str() != image.sha256 {
-            return Err(format!(
-                "{} has sha256 {is}, and the plan writes {}: it changed since the plan was made",
-                image.file.display(),
-                image.sha256
-            ));
+    the_images_are_the_plans(&plan)?;
+    let previous = the_previous(p, &plan)?;
+    // a step that cannot be passed refuses here, before anything is changed
+    crate::rows::passes(&crate::rows::rows(p.d.plan_kind(), &p.d.lab_says())).map_err(|e| {
+        match (&p.d.shape, &previous) {
+            (Shape::Slots(_), None) => format!("{e} (the write of a slot destroys the composition it holds: [procedures.promote] previous_plan names the pack that writes it back)"),
+            _ => e,
         }
-    }
+    })?;
     let report = the_candidate(p, &plan, &mut said)?;
     let memory_report = (report.clone(), Sha256::of_file(&report)?);
     // after a write by name the writer still holds the phone for its lease's reach: the start from storage follows
@@ -101,6 +102,11 @@ pub fn pass(p: &Phone) -> Result<Passed, String> {
     ];
     said.push(the_records(p, &write, &mut evidence)?);
     said.extend(the_way_back(p, &plan, &mut evidence)?);
+    // with slots the way back also writes: the readers read what it would write
+    if let Some(previous) = &previous {
+        evidence
+            .extend([&previous.file, &previous.boot.file, &previous.rootfs.file].map(Clone::clone));
+    }
     said.push(the_root_holds_its_programs(p, &plan)?);
     said.extend(records::read_by_two(
         p.d.table.read_by.as_ref().map(|f| p.d.path(f)).as_deref(),
@@ -121,8 +127,49 @@ pub fn pass(p: &Phone) -> Result<Passed, String> {
     Ok(Passed {
         plan,
         memory_report,
+        previous,
         said,
     })
+}
+
+fn the_images_are_the_plans(plan: &Plan) -> Result<(), String> {
+    for image in [&plan.boot, &plan.rootfs] {
+        let is = Sha256::of_file(&image.file)?;
+        if is.as_str() != image.sha256 {
+            return Err(format!(
+                "{} has sha256 {is}, and the plan writes {}: it changed since the plan was made",
+                image.file.display(),
+                image.sha256
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// With slots: the pack of the previous composition is there, writes the same partitions, and its images are the
+/// ones it was made with, and not the candidate's own. Where it is declared and is not so, nothing is written.
+fn the_previous(p: &Phone, candidate: &Plan) -> Result<Option<Plan>, String> {
+    let Some(named) = &p.d.table.previous_plan else {
+        return Ok(None);
+    };
+    plan::read_at(&p.d, p.d.path(named))
+        .and_then(|previous| {
+            if previous.device != p.d.codename {
+                return Err(format!(
+                    "it is for the device {:?}, another phone's plan",
+                    previous.device
+                ));
+            }
+            if previous.boot.sha256 == candidate.boot.sha256
+                && previous.rootfs.sha256 == candidate.rootfs.sha256
+            {
+                return Err("it writes the very images of this candidate: it brings nothing back".into());
+            }
+            the_images_are_the_plans(&previous).map(|()| Some(previous))
+        })
+        .map_err(|e| {
+            format!("[procedures.promote] previous_plan, which writes the previous composition back where this write fails: {e}; nothing is written")
+        })
 }
 
 /// The judge accepted this candidate, held to the declared N, and the plan writes what it accepted.
@@ -332,19 +379,14 @@ fn the_root_holds_its_programs(p: &Phone, plan: &Plan) -> Result<String, String>
         } else {
             PATH.iter().map(|d| format!("{d}/{program}")).collect()
         };
-        let there = places.iter().find_map(|place| {
-            let argv = [
-                "debugfs".to_string(),
-                "-R".into(),
-                format!("stat {place}"),
-                plan.rootfs.file.display().to_string(),
-            ];
-            match p.program(&argv, "", None) {
-                Ok(said) if said.stdout.contains("Inode:") => Some(Ok(place.clone())),
-                Ok(_) => None,
-                Err(e) => Some(Err(e)),
-            }
-        });
+        let there =
+            places
+                .iter()
+                .find_map(|place| match p.debugfs_stat(place, &plan.rootfs.file) {
+                    Ok(said) if said.stdout.contains("Inode:") => Some(Ok(place.clone())),
+                    Ok(_) => None,
+                    Err(e) => Some(Err(e)),
+                });
         match there {
             Some(place) => found.push(place?),
             None => {

@@ -8,6 +8,7 @@ use common::{Kind, Lab};
 use serde_json::json;
 
 const WRITE: &str = "image-install run now --plan set/install-steps.toml";
+const PREVIOUS: &str = "image-install run now --plan previous/install-steps.toml";
 const ACTIVATE: &str = "devlab --device device.toml fastboot set-active now a";
 const KEEP: &str = "devlab --device device.toml fastboot set-active now b";
 const MARK_KEPT: &str = "adb -s SERIAL0001 shell bootctl mark-boot-successful";
@@ -16,15 +17,20 @@ fn lab(name: &str) -> Lab {
     Lab::new(name, Kind::Slots)
 }
 
+/// The kept slot again, marked, then the previous composition written back to the other, started and marked.
 fn put_back(lab: &Lab) {
     let changes = lab.changes();
     assert!(
-        changes.ends_with(&[KEEP.to_string(), MARK_KEPT.to_string()]),
-        "the put-back's two writes, last: {changes:?}"
+        changes.ends_with(&[PREVIOUS.to_string(), ACTIVATE.to_string()])
+            && changes.contains(&MARK_KEPT.to_string()),
+        "the kept slot, then the previous composition: {changes:?}"
     );
     let phone = lab.phone();
-    assert_eq!(phone["current"], "b", "{phone}");
-    assert_eq!(phone["successful"]["b"], true, "{phone}");
+    assert_eq!(phone["current"], "a", "{phone}");
+    assert_eq!(phone["successful"]["a"], true, "{phone}");
+    assert_eq!(phone["partitions"]["system_a"], "previous", "{phone}");
+    assert_eq!(phone["partitions"]["boot_a"], "previous", "{phone}");
+    assert_eq!(phone["partitions"]["boot_b"], "android", "{phone}");
 }
 
 /// The lab's declared target slot is in the plan, which the procedure reads with image-install's own reader.
@@ -58,8 +64,20 @@ fn the_first_default_is_written_started_once_from_storage_and_only_then_marked()
         "the kept slot is never written"
     );
     lab.rows_hold();
-    let ids: Vec<String> = lab.rows().into_iter().map(|r| r.id).collect();
-    assert_eq!(ids, ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7"]);
+    assert_eq!(
+        lab.row_ids(),
+        [
+            "to-bootloader",
+            "kept-restart",
+            "write",
+            "written-to-bootloader",
+            "written-active",
+            "written-start",
+            "written-mark",
+            "marked-to-bootloader",
+            "marked-restart",
+        ]
+    );
     assert!(
         run.said.contains("[procedures.promote] default = \"cand\""),
         "{}",
@@ -101,7 +119,17 @@ fn a_candidate_is_held_to_the_declared_n_and_from_our_own_default_the_kept_syste
         run.said
     );
     lab.rows_hold();
-    assert_eq!(lab.rows()[0].id, "S0a");
+    assert_eq!(
+        &lab.row_ids()[..6],
+        [
+            "to-bootloader",
+            "kept-active",
+            "kept-start",
+            "kept-mark",
+            "kept-to-bootloader",
+            "kept-restart"
+        ]
+    );
 }
 
 #[test]
@@ -111,11 +139,11 @@ fn the_dry_run_lists_every_moment_the_plans_lines_and_what_is_lost_and_touches_n
     let run = lab.run_with(&["--dry-run"]);
     run.assert_passed();
     for words in [
-        "moment S0:",
-        "moment S7:",
-        "moment S9:",
-        "if it dies here:",
-        "rests on:",
+        "kept-active:",
+        "written-start:",
+        "previous-restart:",
+        "killed:  way back KEPT+PREVIOUS",
+        "once the write tool has ended",
         "LOST FOR GOOD",
         "what system_a holds now",
         "what boot_a holds now",
@@ -124,7 +152,9 @@ fn the_dry_run_lists_every_moment_the_plans_lines_and_what_is_lost_and_touches_n
     }
     assert!(run.said.contains("dry run of"), "{}", run.said);
     assert!(
-        run.said.contains("put back: set_active b and its mark"),
+        run.said.contains(
+            "put back: slot b again, then the previous composition written back to slot a"
+        ),
         "{}",
         run.said
     );
@@ -292,7 +322,7 @@ fn a_start_from_storage_that_is_unhealthy_or_loses_a_check_is_put_back() {
         let run = lab.run();
         run.assert_failed_saying(words);
         assert!(
-            run.said.contains("the run stopped at this moment"),
+            run.said.contains("the run stopped at this step"),
             "{}",
             run.said
         );
@@ -363,38 +393,93 @@ fn a_boot_image_the_bootloader_refuses_ends_on_the_kept_slot_and_is_put_back() {
 }
 
 #[test]
-fn the_row_says_as_many_starts_as_the_bootloader_gave() {
+fn a_slot_given_more_tries_than_one_is_still_one_the_rows_hold_for() {
     for tries in [1, 3] {
         let lab = lab(&format!("tries-{tries}"));
         lab.faults(json!({"tries": tries}));
-        lab.run().assert_passed();
-        lab.rows_hold();
-        let row = lab.rows().into_iter().find(|r| r.id == "S4").unwrap();
+        let run = lab.run();
+        run.assert_passed();
         assert!(
-            row.starts_said
-                .starts_with(&format!("slot a, {tries} start(s), then slot b")),
+            run.said.contains(&format!("retry count {tries}")),
             "{}",
-            row.starts_said
+            run.said
         );
+        lab.rows_hold();
     }
 }
 
 #[test]
-fn a_write_that_fails_leaves_the_kept_slot_current_and_nothing_more_is_written() {
-    let lab = lab("write-fails");
-    lab.faults(json!({"write_dies_in": "boot"}));
+fn a_slot_the_bootloader_leaves_marked_after_set_active_is_not_started() {
+    let lab = lab("keeps-mark");
+    // slot a was marked by an earlier run, and set_active does not take the mark
+    lab.set_phone(|p| p["successful"]["a"] = json!(true));
+    lab.faults(json!({"set_active_keeps_the_mark": true}));
     let run = lab.run();
-    run.assert_failed_saying("nothing to put back");
-    // what was written is image-install's to say: the procedure does not know it
+    run.assert_failed_saying("its start would not be counted");
     assert!(
-        run.said
-            .contains("what image-install wrote to it, if anything, is in its words above"),
+        !lab.row_ids().contains(&"written-start".to_string()),
         "{}",
         run.said
     );
-    assert_eq!(lab.changes(), [WRITE], "{}", run.said);
-    assert_eq!(lab.phone()["current"], "b");
+}
+
+#[test]
+fn a_write_that_fails_has_the_previous_composition_written_back() {
+    let lab = lab("write-fails");
+    lab.faults(json!({"write_dies_in": "boot"}));
+    let run = lab.run();
+    run.assert_failed_saying("the write of boot_a failed");
+    assert_eq!(lab.changes(), [WRITE, PREVIOUS, ACTIVATE], "{}", run.said);
+    let phone = lab.phone();
+    assert_eq!(phone["partitions"]["boot_a"], "previous", "{phone}");
+    assert_eq!(phone["current"], "a");
     lab.rows_hold();
+}
+
+#[test]
+fn without_the_pack_that_writes_the_previous_composition_back_nothing_is_written() {
+    let refused = |lab: &Lab, words: &str| {
+        let run = lab.run();
+        run.assert_failed_saying(words);
+        assert!(lab.untouched(), "{:?}", lab.calls());
+    };
+    let mut none = lab("no-previous");
+    none.unset("previous_plan");
+    refused(
+        &none,
+        "no way back from it is known: nothing is written (the write of a slot destroys",
+    );
+    let changed = lab("previous-changed");
+    changed.write("previous/boot.img", "another image");
+    refused(
+        &changed,
+        "previous_plan, which writes the previous composition back",
+    );
+}
+
+#[test]
+fn a_previous_pack_that_is_the_candidate_brings_nothing_back_and_nothing_is_written() {
+    let lab = lab("previous-is-the-candidate");
+    std::fs::copy(lab.file("set/boot.img"), lab.file("previous/boot.img")).unwrap();
+    lab.previous_plan_made();
+    lab.read_again();
+    lab.run()
+        .assert_failed_saying("writes the very images of this candidate");
+    assert!(lab.untouched(), "{:?}", lab.calls());
+}
+
+#[test]
+fn the_readers_read_the_pack_that_writes_the_previous_composition_back() {
+    let lab = lab("previous-read");
+    let run = lab.run();
+    run.assert_passed();
+    for file in ["install-steps.toml", "boot.img", "rootfs.img"] {
+        let read = format!(
+            "the evidence read: {}",
+            lab.file(&format!("previous/{file}")).display()
+        );
+        assert!(run.said.contains(&read), "{read}:\n{}", run.said);
+    }
 }
 
 #[test]
@@ -426,9 +511,8 @@ fn the_kept_slots_mark_is_asked_again_while_its_system_comes_up() {
     let lab = lab("mark-late");
     lab.faults(json!({"unhealthy": true, "mark_refused_times": 1}));
     lab.run().assert_failed_saying("UNHEALTHY");
-    let phone = lab.phone();
-    assert_eq!(phone["current"], "b", "{phone}");
-    assert_eq!(phone["successful"]["b"], true, "{phone}");
+    put_back(&lab);
+    assert_eq!(lab.phone()["successful"]["b"], true);
 }
 
 #[test]

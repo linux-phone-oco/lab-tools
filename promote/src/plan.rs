@@ -60,7 +60,11 @@ pub struct PutBack {
 /// The plan's file, read and held to what the lab declares: it writes exactly the declared writes, leaves the phone
 /// where the procedure takes over, and keeps its way home.
 pub fn read(d: &Declared) -> Result<Plan, String> {
-    let file = d.path(&d.table.plan);
+    read_at(d, d.path(&d.table.plan))
+}
+
+/// Any plan of this phone held the same way: the write's own, and with slots the previous composition's.
+pub fn read_at(d: &Declared, file: PathBuf) -> Result<Plan, String> {
     let text = std::fs::read_to_string(&file)
         .map_err(|e| format!("cannot read the plan {}: {e}", file.display()))?;
     let install = image_install::install::read(&text)?.install;
@@ -116,9 +120,15 @@ pub fn read(d: &Declared) -> Result<Plan, String> {
             "the plan says no [install.from_android]: the kept slot's system is asked by it".into(),
         );
     }
+    // a write of the root alone lists no boot image: the one that stays on the boot partition is the lab's
+    let boot = if writes.iter().any(|w| w.image == BOOT) || matches!(d.shape, Shape::Slots(_)) {
+        image(BOOT)?
+    } else {
+        kept_boot(d)?
+    };
     Ok(Plan {
         sha256: crate::sum::of_file(&file)?,
-        boot: image(BOOT)?,
+        boot,
         rootfs: image(ROOTFS)?,
         writes,
         android,
@@ -127,6 +137,20 @@ pub fn read(d: &Declared) -> Result<Plan, String> {
         writer_reach,
         way_back,
         file,
+    })
+}
+
+/// The boot image a write of the root alone keeps: the written one where the lab names it (`word`), else the
+/// candidate's own.
+fn kept_boot(d: &Declared) -> Result<Image, String> {
+    let name = d.table.word.as_ref().unwrap_or(&d.table.candidate);
+    let image = d.image(name)?;
+    let sha256 = image.sha256.ok_or(format!(
+        "device.toml declares no [images.{name}] sha256: the kept boot partition is held to it"
+    ))?;
+    Ok(Image {
+        file: image.path,
+        sha256,
     })
 }
 
@@ -184,14 +208,15 @@ fn partition_writes(d: &Declared, i: &Install) -> Result<(Vec<Write>, Vec<PutBac
                 .map(|(_, file, _)| file.clone()),
         })
         .collect();
-    if writes.first().map(|w| w.image.as_str()) != Some(BOOT)
-        || writes.iter().filter(|w| w.image == ROOTFS).count() != 1
-        || writes.len() != 2
-    {
-        return Err("the plan writes the boot image first and then the root, one partition each: surya-lab procedures/first-write.md has why".into());
+    let images: Vec<&str> = writes.iter().map(|w| w.image.as_str()).collect();
+    if images != [BOOT, ROOTFS] {
+        return Err("the plan writes the boot image first and then the root, or the root alone with the boot partition kept, one partition each: surya-lab procedures/first-write.md has why".into());
     }
     // the root may be said to have nothing that puts it back; the boot partition may not: without it nothing starts
-    if let Some(boot) = writes.first().filter(|w| w.put_back_by.is_none()) {
+    if let Some(boot) = writes
+        .first()
+        .filter(|w| w.image == BOOT && w.put_back_by.is_none())
+    {
         return Err(format!(
             "the plan puts nothing back on {}, which takes the boot image: a phone without slots is written only where its boot partition has a way back",
             boot.to

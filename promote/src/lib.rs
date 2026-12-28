@@ -14,6 +14,7 @@
 mod checks;
 mod declared;
 mod disk;
+mod entered;
 mod gate;
 mod health;
 mod join;
@@ -30,12 +31,13 @@ mod way_back;
 pub use run_log::{puts_back, shown};
 
 use declared::{Declared, Shape};
+use entered::Entered;
 use gate::Passed;
 use lpoco_attended::{
     procedure, record, record_synced, run_info, run_step, say, say_err, signalled, Kind, Step,
 };
 use phone::Phone;
-use rows::{Row, Table};
+use rows::{Change, Row};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -64,8 +66,6 @@ struct Promote {
 struct State {
     passed: Option<Rc<Passed>>,
     done: BTreeSet<&'static str>,
-    /// the tries the bootloader gave the written slot, read back after set_active
-    tries: Option<u32>,
     /// set_active to the written slot was sent
     activation_sent: bool,
     /// a write to storage was begun
@@ -204,23 +204,28 @@ impl Promote {
         }
     }
 
-    /// The run enters a moment: its row is said and logged before anything of it is done.
-    fn enter(&self, row: Row) {
-        say!("{}", row.lines());
-        let json = serde_json::to_string(&row).expect("a row is plain data");
-        record("row", &row.id, &json);
+    /// The run takes a step of the table: its row is said and logged before anything of it is done, and the token
+    /// for its call is given.
+    fn change(&self, change: Change) -> Result<Entered, String> {
+        let d = &self.phone.d;
+        let row = rows::row(d.plan_kind(), change, &d.lab_says());
+        let token = entered::enter(&row, &d.names(), |said| self.phone.mask(said))?;
         self.state.borrow_mut().moment = Some(row);
+        Ok(token)
     }
 
-    /// What a way back says first: the moment the run stopped in.
+    /// What a way back says first: the step the run stopped in.
     fn say_where_it_stopped(&self) {
         match &self.state.borrow().moment {
-            Some(row) => say!("the run stopped at this moment:\n{}", row.lines()),
+            Some(row) => say!(
+                "the run stopped at this step:\n{}",
+                self.phone.mask(&self.phone.d.names().row(row))
+            ),
             None => say!("the run stopped before anything was changed"),
         }
     }
 
-    /// Every moment of this phone's write, what is lost for good, and - where the plan is on this machine - every
+    /// The table of this phone's write, what is lost for good, and - where the plan is on this machine - every
     /// line the write tool would send. Said before anything, in a dry run and in a run.
     fn say_every_moment(&self) {
         let d = &self.phone.d;
@@ -237,8 +242,9 @@ impl Promote {
             d.table.lane,
             d.writes.join(", ")
         );
-        for row in Table::of(d).all() {
-            say!("{}", row.lines());
+        let names = d.names();
+        for row in rows::rows(d.plan_kind(), &d.lab_says()) {
+            say!("{}", self.phone.mask(&names.row(&row)));
         }
         self.say_the_plan();
     }
@@ -268,15 +274,28 @@ impl Promote {
             return;
         }
         let each: Vec<Vec<&str>> = match d.shape {
-            Shape::Slots(_) => vec![vec!["--dry-run"]],
+            Shape::Slots(_) => vec![Vec::new()],
             Shape::Partitions => plan
                 .writes
                 .iter()
-                .map(|w| vec!["--partition", w.to.as_str(), "--dry-run"])
+                .map(|w| vec!["--partition", w.to.as_str()])
                 .collect(),
         };
-        for more in each {
-            if let Err(e) = self.phone.image_install(&plan, &more) {
+        // where the write fails, the previous composition is written back by its own plan
+        let previous = d.table.previous_plan.as_ref().map(|file| {
+            plan::read_at(d, d.path(file)).unwrap_or_else(|e| {
+                cannot_start(
+                    self.phone
+                        .mask(&format!("the previous_plan is refused: {e}")),
+                )
+            })
+        });
+        let lines = each
+            .iter()
+            .map(|more| (&plan, more.as_slice()))
+            .chain(previous.iter().map(|previous| (previous, [].as_slice())));
+        for (plan, more) in lines {
+            if let Err(e) = self.phone.image_install_dry_run(plan, more) {
                 cannot_start(e);
             }
         }
@@ -288,9 +307,13 @@ impl Promote {
         match &d.shape {
             Shape::Slots(slots) => {
                 let written = slots.kept.other().letter();
+                let back = match &d.table.previous_plan {
+                    Some(plan) => format!("written back from {plan} only where this write fails"),
+                    None => "nothing in this procedure puts it back".into(),
+                };
                 for write in &d.writes {
                     say!(
-                        "  what {} holds now: nothing in this procedure puts it back",
+                        "  what {} holds now: {back}",
                         write.replace("{other}", written)
                     );
                 }

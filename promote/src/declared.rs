@@ -4,6 +4,7 @@
 //! anything.
 
 use crate::checks::Check;
+use crate::rows::{self, Evidence};
 use image_install::partlabel::Partlabel;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -47,6 +48,13 @@ pub struct Table {
     pub shown_killed_petter: Option<String>,
     pub read_by: Option<String>,
     pub way_back: Option<String>,
+    /// with slots: the plan of the pack that writes the previous composition back to the written slot
+    pub previous_plan: Option<String>,
+    /// without slots, where the plan writes the root alone: the boot partition it keeps
+    pub kept_boot: Option<String>,
+    /// words apart, `STEP/MOMENT=KIND:POINTER`: what the lab has shown of the table's cells
+    #[serde(default)]
+    pub evidence: String,
 }
 
 /// A slot of a phone that has two.
@@ -168,6 +176,7 @@ pub struct Declared {
     pub codename: String,
     pub checks: Vec<Check>,
     pub battery_floor_mv: Option<u32>,
+    pub evidence: Vec<Evidence>,
     images_dir: PathBuf,
     images: toml::value::Table,
 }
@@ -175,6 +184,7 @@ pub struct Declared {
 /// `[images.NAME]`, as far as the procedure needs it.
 pub struct Image {
     pub path: PathBuf,
+    pub sha256: Option<String>,
 }
 
 /// Words apart, as a `[procedures.NAME]` value says a list.
@@ -250,7 +260,12 @@ impl Declared {
                 return Err(format!("[procedures.promote] {key} is at least 1 second"));
             }
         }
+        let evidence = words(&table.evidence)
+            .iter()
+            .map(|said| Evidence::parse(said))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Declared {
+            evidence,
             battery_floor_mv: table_of("health")
                 .and_then(|h| h.get("battery_floor_mv"))
                 .and_then(toml::Value::as_integer)
@@ -265,6 +280,47 @@ impl Declared {
             images_dir,
             images,
         })
+    }
+
+    /// Without slots: the boot partition, the first one written or the one a write of the root alone keeps.
+    pub fn boot_partition(&self) -> &str {
+        match &self.table.kept_boot {
+            Some(kept) => kept,
+            None => self.writes.first().map_or("", String::as_str),
+        }
+    }
+
+    /// Which of the table's three phones this one is.
+    pub fn plan_kind(&self) -> rows::Plan {
+        match self.shape {
+            Shape::Slots(_) => rows::Plan::Slots,
+            Shape::Partitions if self.writes.len() == 1 => rows::Plan::RootOnly,
+            Shape::Partitions => rows::Plan::BootAndRoot,
+        }
+    }
+
+    /// What the table takes from this declaration.
+    pub fn lab_says(&self) -> rows::Lab {
+        rows::Lab {
+            previous: self.table.previous_plan.is_some(),
+            evidence: self.evidence.clone(),
+        }
+    }
+
+    /// The words the table is printed with for this phone.
+    pub fn names(&self) -> rows::Names {
+        let mut names = rows::Names {
+            hands: self.table.hands.clone(),
+            ..Default::default()
+        };
+        if let Shape::Slots(slots) = &self.shape {
+            names.kept = slots.kept.letter().to_string();
+            names.written = slots.kept.other().letter().to_string();
+        }
+        if let Some(said) = &self.table.no_valid_boot {
+            names.no_valid_boot = said.clone();
+        }
+        names
     }
 
     /// A path of the table: `~/` is the home, a relative one is from the device.toml's folder.
@@ -282,6 +338,12 @@ impl Declared {
             .ok_or(format!("device.toml declares no [images.{name}] path"))?;
         Ok(Image {
             path: expand(path, &self.images_dir),
+            sha256: self
+                .images
+                .get(name)
+                .and_then(|i| i.get("sha256"))
+                .and_then(toml::Value::as_str)
+                .map(str::to_string),
         })
     }
 
@@ -347,6 +409,7 @@ fn shape(t: &Table) -> Result<(Shape, Vec<String>), String> {
         ("kept_slot", t.kept_slot.is_some()),
         ("mark", t.mark.is_some()),
         ("mark_kept", t.mark_kept.is_some()),
+        ("previous_plan", t.previous_plan.is_some()),
     ];
     if slots == 0 {
         if let Some((key, _)) = slot_keys.iter().find(|(_, is)| *is) {
@@ -359,7 +422,22 @@ fn shape(t: &Table) -> Result<(Shape, Vec<String>), String> {
                 "{AT} put_back names no command: a phone without slots is written only where the command that puts its partitions back is declared"
             ));
         }
+        match (&t.kept_boot, writes.len()) {
+            (None, 1) => return Err(format!(
+                "{AT} kept_boot names no partition: a write of the root alone keeps the boot partition and reads its sum before and after"
+            )),
+            (Some(kept), 1) if !writes.contains(kept) => {
+                Partlabel::parse(kept).map_err(|e| format!("{AT} kept_boot {kept:?}: {e}"))?;
+            }
+            (Some(_), _) => return Err(format!(
+                "{AT} kept_boot is declared where writes names one partition, the root's, and not the boot partition itself"
+            )),
+            (None, _) => {}
+        }
         return Ok((Shape::Partitions, writes));
+    }
+    if t.kept_boot.is_some() {
+        return Err(format!("{AT} kept_boot is a phone's without slots"));
     }
     if t.put_back.is_some() {
         return Err(format!(

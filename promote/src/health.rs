@@ -23,7 +23,7 @@ struct Compared {
 pub fn the_root_has_its_programs(p: &Promote) -> Result<(), String> {
     for program in p.phone.d.root_programs()? {
         p.phone
-            .root_sh(&format!("command -v {program}\n"))
+            .root_read(&format!("command -v {program}\n"))
             .map_err(|e| format!("the written root has no {program}: {e}"))?;
     }
     Ok(())
@@ -39,7 +39,7 @@ pub fn verdict(p: &Promote) -> Result<(), String> {
         || {
             let said = p
                 .phone
-                .root_sh("lpoco-health verdict; echo \"verdict=$?\"\n")?;
+                .root_read("lpoco-health verdict; echo \"verdict=$?\"\n")?;
             let why = match said.lines().rev().find_map(|l| l.strip_prefix("verdict=")) {
                 Some("0") => return Ok(true),
                 Some("4") => return Ok(false),
@@ -56,9 +56,9 @@ pub fn verdict(p: &Promote) -> Result<(), String> {
 /// The report of this start, kept beside the log, held to the memory start's by the judge.
 pub fn as_from_memory(p: &Promote) -> Result<(), String> {
     let passed = p.passed()?;
-    let boot = p.phone.root_sh("cat /proc/sys/kernel/random/boot_id\n")?;
+    let boot = p.phone.root_read("cat /proc/sys/kernel/random/boot_id\n")?;
     let boot = boot.trim();
-    let report = p.phone.root_sh(&format!("cat {LATEST}\n"))?;
+    let report = p.phone.root_read(&format!("cat {LATEST}\n"))?;
     let of_this_start = report.lines().all(|line| {
         serde_json::from_str::<serde_json::Value>(line)
             .is_ok_and(|v| v["boot"].as_str() == Some(boot))
@@ -89,13 +89,13 @@ pub fn as_from_memory(p: &Promote) -> Result<(), String> {
     let expected = crate::declared::words(&p.phone.d.table.expected).join(" ");
     // a check that passes while what it counted fell is told only by its words: those the lab names stay the same
     let same = crate::declared::words(&p.phone.d.table.same).join(" ");
-    let mut words = vec!["judge", "compare", memory.as_str(), after.as_str()];
+    let mut words = vec![memory.as_str(), after.as_str()];
     for (flag, ids) in [("--expected", &expected), ("--same", &same)] {
         if !ids.is_empty() {
             words.extend([flag, ids.as_str()]);
         }
     }
-    let said = p.phone.lab_said(&words)?;
+    let said = p.phone.judge_compare(&words)?;
     let compared: Compared = serde_json::from_str(said.stdout.trim()).map_err(|e| {
         format!(
             "the judge did not compare the reports: {e}: {}",

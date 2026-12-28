@@ -6,7 +6,7 @@
 #![allow(dead_code)]
 
 use image_install::plan::Images;
-use lpoco_promote::rows::{Holds, Row, Starts};
+use lpoco_promote::rows::{At, Cell, Content, Current, Row, Starts};
 use serde_json::{json, Value};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -150,10 +150,13 @@ fn root_image(dir: &Path, programs: &[&str]) -> Vec<u8> {
     std::fs::read(image).unwrap()
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Slots,
+    /// no slots: the boot partition and the root's written
     Partitions,
+    /// no slots: the root's partition alone, the boot partition kept
+    RootOnly,
 }
 
 /// A report's lines of these checks, all passing.
@@ -242,22 +245,35 @@ impl Lab {
     }
 
     /// The stand-in phone as it stands before the run.
-    fn stand_phone(&self) {
+    pub fn stand_phone(&self) {
         let slots = self.kind == Kind::Slots;
         let phone = json!({
-            "at": if slots { "android" } else { "fastboot" },
+            "at": match self.kind {
+                Kind::Slots => "android",
+                Kind::Partitions => "fastboot",
+                // a root answers: the kept boot partition's sum is read by it
+                Kind::RootOnly => "root",
+            },
             "slots": slots,
             "current": "b",
             "tries": {"a": 0, "b": 1},
             "successful": {"a": false, "b": true},
             "unbootable": {"a": false, "b": false},
-            "partitions": if slots {
-                json!({"boot_a": "before", "system_a": "before", "boot_b": "android", "system_b": "android"})
-            } else {
-                json!({"boot": "before", "userdata": "before"})
+            "old_root": self.kind == Kind::RootOnly,
+            "partitions": match self.kind {
+                Kind::Slots => {
+                    json!({"boot_a": "before", "system_a": "before", "boot_b": "android", "system_b": "android"})
+                }
+                Kind::Partitions => json!({"boot": "before", "userdata": "before"}),
+                // the kept boot partition holds a boot image of ours
+                Kind::RootOnly => json!({"boot": "candidate", "userdata": "before"}),
             },
         });
         std::fs::write(self.stand("phone.json"), phone.to_string()).unwrap();
+        // the kept boot partition's bytes, which the root reads
+        if self.kind == Kind::RootOnly && self.file("set/boot.img").is_file() {
+            std::fs::copy(self.file("set/boot.img"), self.stand("parts/boot")).unwrap();
+        }
         self.faults(json!({}));
     }
 
@@ -282,19 +298,25 @@ impl Lab {
     fn make(&mut self, kind: Kind) {
         let programs: &[&str] = match kind {
             Kind::Slots => &["lpoco-health", "qbootctl", "restart2"],
-            Kind::Partitions => &["lpoco-health", "restart2"],
+            Kind::Partitions | Kind::RootOnly => &["lpoco-health", "restart2"],
         };
         root_image(&self.dir.join("lab/set"), programs);
         let sibling = boot_image("kernel", &SIBLING);
         let written = match kind {
             Kind::Slots => sibling.clone(),
-            Kind::Partitions => boot_image("kernel", &WRITTEN),
+            Kind::Partitions | Kind::RootOnly => boot_image("kernel", &WRITTEN),
         };
         self.write("set/boot.img", &written);
         self.write("set/root.tar.gz", "the root");
         self.write("images/cand.img", &sibling);
         self.write("images/word.img", &written);
+        if kind == Kind::RootOnly {
+            std::fs::copy(self.file("set/boot.img"), self.stand("parts/boot")).unwrap();
+        }
         self.plan(kind);
+        if kind == Kind::Slots {
+            self.previous_pack();
+        }
         self.write(
             "memory.jsonl",
             report(&["boot-warnings", "composed-base", "root-fills-its-partition"]),
@@ -305,9 +327,44 @@ impl Lab {
         self.records();
     }
 
+    /// The pack of the composition slot a holds before the run, which writes it back.
+    fn previous_pack(&self) {
+        std::fs::create_dir_all(self.file("previous")).unwrap();
+        std::fs::copy(
+            self.file("set/rootfs.img"),
+            self.file("previous/rootfs.img"),
+        )
+        .unwrap();
+        self.write(
+            "previous/boot.img",
+            boot_image("the previous kernel", &SIBLING),
+        );
+        self.write("previous/root.tar.gz", "the previous root");
+        self.previous_plan_made();
+    }
+
+    /// The plan of the previous pack, of its files as they are now.
+    pub fn previous_plan_made(&self) {
+        let text = self.declaration(Kind::Slots);
+        let file = self.write("previous/plan-device.toml", &text);
+        image_install::plan::write_plan(
+            &self.file("previous"),
+            &file,
+            &text,
+            &self.images_of("previous"),
+            None,
+            false,
+        )
+        .unwrap();
+    }
+
     fn images(&self) -> Images {
+        self.images_of("set")
+    }
+
+    fn images_of(&self, folder: &str) -> Images {
         let measured = |name: &str| {
-            let file = self.file(&format!("set/{name}"));
+            let file = self.file(&format!("{folder}/{name}"));
             let sum = sha256(&std::fs::read(&file).unwrap());
             (file.display().to_string(), sum)
         };
@@ -333,10 +390,18 @@ impl Lab {
                  [[install.step]]\nwrite = \"rootfs\"\nto = \"system_{{other}}\"\nvia = \"android-dd\"\n\
                  [[install.step]]\nwrite = \"boot\"\nto = \"boot_{{other}}\"\nvia = \"fastboot\"\n"
             ),
-            Kind::Partitions => {
-                let way_back: String = ["u-boot.img", "old.img"]
+            Kind::Partitions | Kind::RootOnly => {
+                let root_only = kind == Kind::RootOnly;
+                let labels: &[(&str, &str)] = if root_only {
+                    &[("old.img", "userdata")]
+                } else {
+                    &[("u-boot.img", "boot"), ("old.img", "userdata")]
+                };
+                if root_only {
+                    self.write("u-boot.img", "the way back's u-boot.img");
+                }
+                let way_back: String = labels
                     .iter()
-                    .zip(["boot", "userdata"])
                     .map(|(name, label)| {
                         let file = self.write(name, format!("the way back's {name}"));
                         format!(
@@ -352,12 +417,18 @@ impl Lab {
                      [install.root]\nport = 9001\nreceive = \"nc -l -p 9001\"\nto = \"/tmp/root.tar.gz\"\nwait = 180\npath = \"/mm\"\nsize_mib = 1024\ncommand = \"/sbin/init\"\n\
                      [install.way_back]\ncommand = \"sync; echo b > /proc/sysrq-trigger\"\nback_on = {fastboot}\n\
                      [install.lease.writer]\npath = \"/run/surya/lease\"\nreach = 13\nperiod = 1\nhard_limit = 4500\n\
-                     [install.partition_write]\nallow = [\"boot\", \"userdata\"]\nport = 9004\nsend_wait = 300\nstall_wait = 60\nwait = 300\n\
+                     [install.partition_write]\nallow = [{allow}]\nport = 9004\nsend_wait = 300\nstall_wait = 60\nwait = 300\n\
                      way_back_files = [{way_back}]\n\
                      [install.partition_write.writer]\nfile = {writer:?}\nsha256 = \"{}\"\nlease = \"writer\"\n\
-                     [[install.partition_write.partition]]\nwrite = \"boot\"\npartlabel = \"boot\"\nsize = 134217728\n\
+                     {boot}\
                      [[install.partition_write.partition]]\nwrite = \"rootfs\"\npartlabel = \"userdata\"\nsize = 1073741824\ndiscard = true\next4_label = \"debian\"\n",
-                    sha256(&std::fs::read(&writer).unwrap())
+                    sha256(&std::fs::read(&writer).unwrap()),
+                    allow = if root_only { "\"userdata\"" } else { "\"boot\", \"userdata\"" },
+                    boot = if root_only {
+                        ""
+                    } else {
+                        "[[install.partition_write.partition]]\nwrite = \"boot\"\npartlabel = \"boot\"\nsize = 134217728\n"
+                    },
                 )
             }
         }
@@ -371,7 +442,7 @@ impl Lab {
     pub fn plan_of(&self, declaration: &str) {
         let file = self.write("set/plan-device.toml", declaration);
         // the set's image name is the one whose lease the writer reads
-        let name = (self.kind == Kind::Partitions).then_some("writer");
+        let name = (self.kind != Kind::Slots).then_some("writer");
         image_install::plan::write_plan(
             &self.file("set"),
             &file,
@@ -386,7 +457,7 @@ impl Lab {
     pub fn plan_file(&self) -> PathBuf {
         self.file(match self.kind {
             Kind::Slots => "set/install-steps.toml",
-            Kind::Partitions => "set/install-write.toml",
+            Kind::Partitions | Kind::RootOnly => "set/install-write.toml",
         })
     }
 
@@ -394,6 +465,7 @@ impl Lab {
         let (writes, plan) = match kind {
             Kind::Slots => ("boot_{other} system_{other}", "set/install-steps.toml"),
             Kind::Partitions => ("boot userdata", "set/install-write.toml"),
+            Kind::RootOnly => ("userdata", "set/install-write.toml"),
         };
         for (key, value) in [
             ("lane", LANE),
@@ -418,7 +490,7 @@ impl Lab {
         // without slots the waits are past the writer's lease reach (13 s) and the word's seconds
         let (root_wait, fastboot_wait) = match kind {
             Kind::Slots => ("4", "4"),
-            Kind::Partitions => ("18", "18"),
+            Kind::Partitions | Kind::RootOnly => ("18", "18"),
         };
         for (key, seconds) in [
             ("root_wait", root_wait),
@@ -435,8 +507,12 @@ impl Lab {
                     "mark_kept",
                     "adb -s {serial} shell bootctl mark-boot-successful",
                 );
+                self.set("previous_plan", "previous/install-steps.toml");
             }
-            Kind::Partitions => {
+            Kind::Partitions | Kind::RootOnly => {
+                if kind == Kind::RootOnly {
+                    self.set("kept_boot", "boot");
+                }
                 self.set("word", "word");
                 self.set("join_differs", "init");
                 self.set("shown_lapse", "research/lapse.toml");
@@ -498,7 +574,7 @@ impl Lab {
             "root_sha256": sum("set/rootfs.img"), "against": against,
             "report": self.file("memory.jsonl"),
         }});
-        if kind == Kind::Partitions {
+        if kind != Kind::Slots {
             all["word"] = json!({
                 "composition": "word", "kind": "word", "sha256": sum("images/word.img"),
                 "root_sha256": null, "against": null, "within": 4, "report": null,
@@ -596,6 +672,15 @@ impl Lab {
             files.push(format!("research/{name}.toml"));
             files.push(format!("vm/{name}.log"));
         }
+        // a write of the root alone keeps the lab's own boot image: the plan's boot is that file
+        if self.kind == Kind::RootOnly {
+            files.push("images/word.img".into());
+        }
+        if self.kind == Kind::Slots {
+            files.extend(
+                ["install-steps.toml", "boot.img", "rootfs.img"].map(|f| format!("previous/{f}")),
+            );
+        }
         files.retain(|f| self.file(f).is_file());
         files
     }
@@ -643,12 +728,20 @@ impl Lab {
             "research/pixel.md",
             format!("read on the Pixel 2 on {day}: {sum}\n"),
         );
-        self.put_back_dry_run("boot:u-boot.img userdata:old.img");
-        let held = format!(
-            "\"{}\", \"{}\"",
-            self.sum("u-boot.img"),
-            self.sum("old.img")
-        );
+        // a write of the root alone is put back by the root alone
+        let (puts, held) = if self.kind == Kind::RootOnly {
+            ("userdata:old.img", format!("\"{}\"", self.sum("old.img")))
+        } else {
+            (
+                "boot:u-boot.img userdata:old.img",
+                format!(
+                    "\"{}\", \"{}\"",
+                    self.sum("u-boot.img"),
+                    self.sum("old.img")
+                ),
+            )
+        };
+        self.put_back_dry_run(puts);
         let mut text =
             format!("lane = \"{LANE}\"\n[[file]]\nsha256 = \"{sum}\"\nholds = [{held}]\n");
         let all = [
@@ -673,12 +766,11 @@ impl Lab {
     /// What a run of this lab starts from: an empty log, what each partition held as it began, nothing written down.
     pub fn prepare(&self) {
         let _ = std::fs::remove_file(self.dir.join("run.log"));
-        // what each partition held as this run began: a row's "as before" is measured against it
-        std::fs::write(
-            self.stand("start.json"),
-            self.phone()["partitions"].to_string(),
-        )
-        .unwrap();
+        // the phone as this run began: a cell's "as before" and "as found" are measured against it
+        let mut began = self.phone();
+        let current = began["current"].as_str().unwrap_or("").to_string();
+        began["marked"] = began["successful"][&current].clone();
+        std::fs::write(self.stand("start.json"), began.to_string()).unwrap();
         for left in [
             "calls",
             "trace.jsonl",
@@ -690,6 +782,7 @@ impl Lab {
             "wrote",
             "holding",
             "go-on",
+            "armed",
             "child-pid",
         ] {
             let _ = std::fs::remove_file(self.stand(left));
@@ -782,7 +875,7 @@ impl Lab {
 
     pub fn rows(&self) -> Vec<Row> {
         std::fs::read_to_string(self.dir.join("run.log"))
-            .unwrap()
+            .unwrap_or_default()
             .lines()
             .filter_map(|l| {
                 let (_, rest) = l.split_once(' ')?;
@@ -793,116 +886,272 @@ impl Lab {
             .collect()
     }
 
-    /// Every row the run logged, held to what the stand-in phone then really held after each call made in it, and
-    /// to what its bootloader would have started had it died there.
+    /// The row ids the run logged, in order.
+    pub fn row_ids(&self) -> Vec<String> {
+        self.rows().iter().map(Row::id).collect()
+    }
+
+    /// The phone's partitions and its flags as the run began.
+    pub fn start(&self) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(self.stand("start.json")).unwrap()).unwrap()
+    }
+
+    pub fn trace(&self) -> Vec<Value> {
+        self.lines("trace.jsonl")
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// Every call that changes the phone was made under a row of that change, and what the phone held after each
+    /// call of a row is what one of the row's three moments says.
     pub fn rows_hold(&self) {
         let rows = self.rows();
-        let start: Value =
-            serde_json::from_str(&std::fs::read_to_string(self.stand("start.json")).unwrap())
-                .unwrap();
+        let start = self.start();
         let mut held = 0;
-        for line in self.lines("trace.jsonl") {
-            let snap: Value = serde_json::from_str(&line).unwrap();
+        for snap in self.trace() {
+            let after = snap["after"].as_str().unwrap_or("");
+            if let Some(may) = may_change(after) {
+                let moment = snap["moment"].as_str().unwrap_or("no row");
+                assert!(
+                    may.contains(&moment),
+                    "{after} changes the phone under {moment}"
+                );
+            }
             let Some(id) = snap["moment"].as_str() else {
                 continue;
             };
+            // a phone whose cable is gone is nowhere a cell names: what it holds is checked once it is reached again
+            if snap["at"] == "gone" {
+                continue;
+            }
             let row = rows
                 .iter()
                 .rev()
-                .find(|r| r.id == id)
+                .find(|r| r.id() == id)
                 .expect("the moment's row was logged");
-            if let Err(why) = holds(row, &snap, self.kind, &start) {
-                panic!("moment {id} does not hold: {why}\n{}\n{line}", row.lines());
-            }
+            let why: Vec<String> = row
+                .cells
+                .iter()
+                .filter_map(|c| holds(c, &snap, self.kind, &start).err())
+                .collect();
+            assert!(why.len() < 3, "step {id} does not hold: {why:?}\n{snap}");
             held += 1;
         }
-        assert!(held > 0, "no call was made under a moment");
+        assert!(held > 0, "no call was made under a row");
     }
 }
 
-/// One row against one snapshot of the stand-in phone.
-fn holds(row: &Row, snap: &Value, kind: Kind, start: &Value) -> Result<(), String> {
-    for (partition, wanted) in &row.now {
-        let is = snap["partitions"][partition].as_str().unwrap_or("");
-        let before = start[partition].as_str().unwrap_or("");
-        let ok = match wanted {
-            Holds::Before => is == before,
-            Holds::WholeOrNothing => {
-                is == before || ["partial", "candidate", "refused"].contains(&is)
-            }
-            Holds::Candidate => ["candidate", "refused"].contains(&is),
-        };
-        if !ok {
-            return Err(format!("{partition} holds {is}, the row says {wanted:?}"));
-        }
+/// The rows a call that changes the phone may be made under: `None` where the call changes nothing.
+pub fn may_change(call: &str) -> Option<&'static [&'static str]> {
+    if let Some(script) = call.strip_prefix("root: ") {
+        return may_change_root(script);
     }
-    let written = "a";
-    let refused = snap["partitions"]["boot_a"] == "refused";
-    // a slot the bootloader gave up is a phone that has already done what the row says it does when it dies
+    let has = |word: &str| call.contains(word);
+    if call.starts_with("image-install run now") && !has("--dry-run") {
+        Some(&["write", "previous-write", "write-boot", "write-root"])
+    } else if has("fastboot set-active") {
+        Some(&[
+            "kept-active",
+            "written-active",
+            "back-active",
+            "previous-active",
+        ])
+    } else if has("fastboot reboot now") {
+        Some(&[
+            "kept-start",
+            "kept-restart",
+            "found-restart",
+            "written-start",
+            "marked-restart",
+            "back-start",
+            "back-restart",
+            "previous-start",
+            "previous-restart",
+            "restart-unwritten",
+        ])
+    } else if has("fastboot boot now") {
+        Some(&["from-memory"])
+    } else if has("mark-boot-successful") {
+        Some(&["kept-mark", "back-mark"])
+    } else if has("reboot bootloader") {
+        Some(&[
+            "to-bootloader",
+            "kept-to-bootloader",
+            "written-to-bootloader",
+            "back-to-bootloader",
+            "back-kept-to-bootloader",
+            "previous-to-bootloader",
+        ])
+    } else {
+        None
+    }
+}
+
+/// The rows a line sent to the written root may be sent under, where it changes the phone.
+fn may_change_root(script: &str) -> Option<&'static [&'static str]> {
+    match script {
+        "restart2 --command bootloader" => Some(&[
+            "to-bootloader",
+            "marked-to-bootloader",
+            "previous-marked-to-bootloader",
+            "back-to-bootloader",
+            "boot-to-bootloader",
+            "memory-to-bootloader",
+            "unhealthy-to-bootloader",
+        ]),
+        "qbootctl -m" => Some(&["written-mark", "previous-mark"]),
+        _ => None,
+    }
+}
+
+/// What a slot or partition holds, against what a cell says of it.
+fn content_holds(want: Content, names: &[&str], snap: &Value, start: &Value) -> Result<(), String> {
+    let is: Vec<&str> = names
+        .iter()
+        .map(|n| snap["partitions"][n].as_str().unwrap_or(""))
+        .collect();
+    let before = |i: usize| start["partitions"][names[i]].as_str().unwrap_or("");
+    let written = ["partial", "candidate", "refused"];
+    let ok = match want {
+        Content::Before => is.iter().enumerate().all(|(i, is)| *is == before(i)),
+        // some of it reached: one of them in part, or one written and another not yet
+        Content::Partial => {
+            let each = is
+                .iter()
+                .enumerate()
+                .all(|(i, is)| *is == before(i) || written.contains(is) || *is == "previous");
+            let untouched = is.iter().enumerate().all(|(i, is)| *is == before(i));
+            let whole = |w: &str| is.iter().all(|is| *is == w);
+            each && (is.contains(&"partial")
+                || !(untouched || whole("candidate") || whole("previous")))
+        }
+        Content::Candidate => is.iter().all(|is| *is == "candidate" || *is == "refused"),
+        Content::Touched => is
+            .iter()
+            .enumerate()
+            .all(|(i, is)| *is == before(i) || written.contains(is)),
+        Content::Previous => is.iter().all(|is| *is == "previous"),
+    };
+    ok.then_some(())
+        .ok_or(format!("{names:?} hold {is:?}, the cell says {want:?}"))
+}
+
+/// One cell against one snapshot of the stand-in phone, and against the phone as the run began (`start`).
+pub fn holds(cell: &Cell, snap: &Value, kind: Kind, start: &Value) -> Result<(), String> {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let (at, began_at) = (text(&snap["at"]), text(&start["at"]));
+    let at_holds = match cell.at {
+        At::Bootloader | At::Writer => at == "fastboot",
+        At::System if kind == Kind::Slots => at == "android",
+        At::System => at == "old" || at == "root",
+        At::Root => at == "root",
+        At::BootloaderOrRoot => at == "fastboot" || at == "root" || at == "old",
+        At::Answering => at == "android" || at == "root",
+        At::Starting => true,
+        At::AsFound => at == began_at,
+    };
+    if !at_holds {
+        return Err(format!("the phone is at {at}, the cell says {:?}", cell.at));
+    }
+    if kind == Kind::Slots {
+        content_holds(cell.target, &["system_a", "boot_a"], snap, start)?;
+        holds_slots(cell, snap, start)
+    } else {
+        content_holds(cell.target, &["boot"], snap, start)?;
+        if let Some(root) = cell.root {
+            content_holds(root, &["userdata"], snap, start)?;
+        }
+        holds_starts(cell, snap, start)
+    }
+}
+
+fn holds_slots(cell: &Cell, snap: &Value, start: &Value) -> Result<(), String> {
+    let current = snap["current"].as_str().unwrap_or("");
+    let marked = snap["marked"] == json!(true);
+    // a slot the bootloader gave up is a phone that has already done what the cell says a restart does
     let given_up = snap["given_up"]
         .as_array()
-        .is_some_and(|g| g.iter().any(|s| s == written));
-    if let Some((slot, marked)) = &row.current {
-        if !given_up {
-            if snap["current"] != json!(slot) {
-                return Err(format!("the current slot is {}", snap["current"]));
+        .is_some_and(|g| g.iter().any(|s| s == "a"));
+    let want = cell
+        .current
+        .ok_or("a cell of a phone with slots names no current slot")?;
+    let current_holds = given_up
+        || match want {
+            Current::AsFound => {
+                snap["current"] == start["current"] && snap["marked"] == start["marked"]
             }
-            if marked.is_some_and(|m| snap["marked"] != json!(m)) {
-                return Err(format!("the current slot's mark is {}", snap["marked"]));
-            }
-        }
-    }
-    if kind == Kind::Partitions {
-        let starts = snap["if_it_died"]["starts"].as_str().unwrap_or("");
-        let (boot, root) = (
-            snap["partitions"]["boot"].as_str().unwrap_or(""),
-            snap["partitions"]["userdata"].as_str().unwrap_or(""),
-        );
-        // what the written boot image comes to, by what userdata holds
-        let written = |old_root: bool| match root {
-            "candidate" => "root",
-            "before" if old_root => "root",
-            _ => "fastboot",
+            Current::Kept => current == "b" && marked,
+            Current::KeptUnmarked => current == "b" && !marked,
+            Current::KeptEitherMark => current == "b",
+            Current::Written => current == "a" && !marked,
+            Current::WrittenMarkUnread => current == "a",
+            Current::WrittenMarked => current == "a" && marked,
+            Current::Either => true,
         };
-        let ok = match row.if_it_dies_here {
-            // the old system, or the earlier default of ours
-            Starts::Before => starts == "old" || starts == "root",
-            Starts::BootBeingWritten { old_root } => match boot {
-                "before" => starts == "old" || starts == "root",
-                "candidate" => starts == written(old_root),
-                _ => starts == "fastboot",
-            },
-            Starts::WrittenBoot { old_root } => starts == written(old_root),
-            Starts::NewDefault => starts == "root",
-            _ => false,
-        };
-        return ok.then_some(()).ok_or(format!(
-            "it would start {starts}, the row says {:?}",
-            row.if_it_dies_here
+    if !current_holds {
+        return Err(format!(
+            "the current slot is {current}, marked {marked}, the cell says {want:?}"
         ));
     }
     let starts: Vec<&str> = snap["if_it_died"]["slots"]
         .as_array()
-        .unwrap()
+        .ok_or("no starts")?
         .iter()
-        .map(|s| s.as_str().unwrap())
+        .filter_map(Value::as_str)
         .collect();
-    let of_written = starts.iter().take_while(|s| **s == written).count();
-    let kept_after = starts[of_written..].iter().all(|s| *s == "b");
-    let ok = match row.if_it_dies_here {
-        Starts::KeptSlot => of_written == 0 && kept_after,
-        Starts::WrittenSlot { at_least, at_most } => {
-            kept_after
-                && (refused || given_up || of_written >= at_least.unwrap_or(0) as usize)
-                && of_written <= at_most.map_or(starts.len(), |n| n as usize)
+    let of_written = starts.iter().take_while(|s| **s == "a").count();
+    let then_kept = starts[of_written..].iter().all(|s| *s == "b");
+    let began = start["current"].as_str().unwrap_or("");
+    let ok = match cell.restart {
+        Starts::Before => starts.iter().all(|s| *s == began),
+        Starts::Kept => starts.iter().all(|s| *s == "b"),
+        // the kept slot while it has a try, else at once the other; where neither slot is marked, then the
+        // bootloader (`-`)
+        Starts::KeptWhileTries => {
+            ["b", "a", "-", "ba", "b-", "a-", "ba-"].contains(&changes(&starts).as_str())
         }
-        Starts::WrittenSlotForGood => of_written == starts.len(),
-        // the one made current for its tries, then the other for good (or fastboot): one change at most
-        Starts::EitherSlot => starts.windows(2).filter(|w| w[0] != w[1]).count() <= 1,
+        Starts::Written => of_written < starts.len() && then_kept,
+        Starts::WrittenForGood => of_written == starts.len(),
+        Starts::WrittenIfMarked => then_kept,
+        // the one made current for its tries, then the other; neither marked, then the bootloader
+        Starts::Either => changes(&starts).len() <= 3,
         _ => false,
     };
     ok.then_some(()).ok_or(format!(
-        "it would start {starts:?}, the row says {:?}",
-        row.if_it_dies_here
+        "it would start {starts:?}, the cell says {:?}",
+        cell.restart
+    ))
+}
+
+/// The slots in the order restarts would start them, each said once where it repeats.
+fn changes(starts: &[&str]) -> String {
+    let mut out: Vec<&str> = starts.to_vec();
+    out.dedup();
+    out.concat()
+}
+
+fn holds_starts(cell: &Cell, snap: &Value, start: &Value) -> Result<(), String> {
+    let starts = snap["if_it_died"]["starts"].as_str().unwrap_or("");
+    let root = snap["partitions"]["userdata"].as_str().unwrap_or("");
+    let old_root = start["old_root"] == json!(true);
+    let ok = match cell.restart {
+        // the old system, or the earlier default of ours
+        Starts::Before => starts == "old" || starts == "root",
+        Starts::WrittenBoot => {
+            starts
+                == match root {
+                    "candidate" => "root",
+                    "before" if old_root => "root",
+                    _ => "fastboot",
+                }
+        }
+        Starts::NewRoot => starts == "root",
+        Starts::KeptBootNoRoot | Starts::NoValidBoot => starts == "fastboot",
+        _ => false,
+    };
+    ok.then_some(()).ok_or(format!(
+        "it would start {starts}, the cell says {:?}",
+        cell.restart
     ))
 }
