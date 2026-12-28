@@ -1,0 +1,11 @@
+[package]
+name = "lpoco-hang-shutdown"
+# a test instrument with a version of its own: it depends on no lpoco crate (release-plz.toml)
+version = "0.1.0"
+edition = "2021"
+description = "lpoco-hang-shutdown: builds the kernel module that makes a device's shutdown never return, for one kernel given by its source, config and System.map"
+license = "0BSD"
+
+[dependencies]
+argenv-resolve = "0.4"
+sha2 = "0.11"

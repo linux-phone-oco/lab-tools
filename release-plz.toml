@@ -167,3 +167,11 @@ name = "text-tidy"
 changelog_include = []
 git_tag_name = "text-tidy-v{{ version }}"
 git_release_enable = true
+
+# lpoco-hang-shutdown: the module a lab hangs a device's shutdown with, built by the program that carries its source; a
+# version of its own, it depends on no lpoco crate
+[[package]]
+name = "lpoco-hang-shutdown"
+changelog_include = []
+git_tag_name = "lpoco-hang-shutdown-v{{ version }}"
+git_release_enable = true
