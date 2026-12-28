@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: 0BSD
 /*
  * A test fault, never part of a system: a platform device whose .shutdown, when
  * armed, never returns, so device_shutdown() hangs. It shows whether a bound on
