@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.66.7...lpoco-tone-v0.66.8) - 2026-12-28
+
+### Added
+
+- *(health)* mark-when-well, the booted slot marked only after came-up says well
+- *(bringup)* a swapped image carries its own image word
+- *(parts)* boot/mark-when-well, a root that marks its own slot
+- *(osfact)* a boot image says which image it is, in the word lpoco.image=
+
+### Fixed
+
+- *(health)* the slot's write is claimed in one act and its note trusted only whole
+- *(health)* the slot is written once a start and marked only when whole
+
+### Other
+
+- *(health)* partly_written, the deadline's floor and the hand run that writes
+- *(health)* images are stamped from lpoco-bringup 0.66.8
+- *(health)* what a lab keeps and sees around the slot mark
+
 ## [0.66.7](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-tone-v0.66.6...lpoco-tone-v0.66.7) - 2026-12-27
 
 ### Fixed
