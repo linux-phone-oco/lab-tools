@@ -9,13 +9,22 @@ use crate::phone::{nonce, telnet_pass, Phone, Shell, Shelled, Unreached, Way};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 /// What the command line asked of the door.
 pub struct Asked<'a> {
     pub device: Option<&'a Path>,
     pub connection: Option<&'a str>,
     pub login: Shell,
+    /// `--within SECONDS`, as said
+    pub within: Option<&'a str>,
 }
+
+/// Held by whoever ends the door: the run of the verb, or its bound.
+static ENDING: Mutex<()> = Mutex::new(());
+/// The command's status, once the session has said it.
+static SAID: Mutex<Option<u32>> = Mutex::new(None);
 
 /// An ending that is the door's own, with what it says of it.
 #[derive(Debug)]
@@ -33,7 +42,36 @@ fn ended(ending: Ending, said: impl std::fmt::Display) -> Ended {
 
 /// The door, from the script to the exit.
 pub fn run(asked: &Asked) -> ! {
-    let status = match through(asked) {
+    let outcome = bound(asked.within).and_then(|()| through(asked));
+    let _ending = ENDING.lock();
+    leave(outcome)
+}
+
+/// `--within`: the whole verb is over in that time, or the door ends it.
+fn bound(within: Option<&str>) -> Result<(), Ended> {
+    let Some(said) = within else {
+        return Ok(());
+    };
+    let seconds: u64 = said.parse().ok().filter(|s| *s >= 1).ok_or_else(|| {
+        ended(
+            Ending::DoorFailed,
+            format!("--within takes whole seconds, 1 or more: {said}"),
+        )
+    })?;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(seconds));
+        let _ending = ENDING.lock();
+        end_programs();
+        // a command that ended keeps its status, though something it left behind holds the session open
+        let status = *SAID.lock().unwrap_or_else(PoisonError::into_inner);
+        leave(status.ok_or_else(|| ended(Ending::Timeout, format!("--within {seconds} passed"))))
+    });
+    Ok(())
+}
+
+/// The exit, and the door's ending on standard error where it is one.
+fn leave(outcome: Result<u32, Ended>) -> ! {
+    let status = match outcome {
         Ok(own) => {
             let status = exit_for(own);
             if status == Ending::ReservedStatus.number() {
@@ -156,8 +194,11 @@ fn carried(mut command: Command, stdin: Vec<u8>, mut marks: Marks) -> Result<u32
             Ok(0) => break,
             Ok(n) => {
                 if let Err(end) = pass_on(&marks.take(&piece[..n])) {
-                    end_program(child.id());
+                    end_programs();
                     return Err(end);
+                }
+                if marks.status.is_some() {
+                    *SAID.lock().unwrap_or_else(PoisonError::into_inner) = marks.status;
                 }
             }
             Err(e) => return Err(failed("reading", e)),
@@ -168,9 +209,10 @@ fn carried(mut command: Command, stdin: Vec<u8>, mut marks: Marks) -> Result<u32
     session_end(marks.begun, marks.status, &program, code)
 }
 
-/// Ends the program that carries a session: by a signal sshpass passes on to its ssh.
-fn end_program(pid: u32) {
-    let _ = Command::new("kill").arg(pid.to_string()).status();
+/// Ends what the door started (ssh, sshpass, adb): by a signal that sshpass passes on to its ssh.
+fn end_programs() {
+    let us = std::process::id().to_string();
+    let _ = Command::new("pkill").args(["-TERM", "-P", &us]).status();
 }
 
 /// What a session over ssh or adb came to, from what the phone's shells said and how the program ended. A

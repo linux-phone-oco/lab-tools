@@ -95,7 +95,7 @@ has a number of its own, said on standard error too:
 ```
   240  no-phone         nothing answers, or the session ended before the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
-  242  timeout          a telnet shell stayed silent
+  242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
@@ -106,6 +106,12 @@ it. Nothing that ends before the script began is `cut`. The door sends one line 
 prints a mark that the script began) and one after it (the phone prints the command's status), each with a
 nonce of the run, and takes both marks out of standard output; a line number in an error of the phone's shell
 is so one higher. Over telnet a script that ends the shell itself (`exit`) reads as `cut`.
+
+`--within SECONDS` bounds the whole verb from its start: finding the phone, waiting for another change, the
+script. At the bound the door ends its session and exits 242, the lines read until then already out. Ending the
+session does not end the command on the phone, which may go on, as after a dropped ssh (`timeout` in the script
+bounds it there). A command that had ended while something it left behind held the session open keeps its own
+status. (`timeout` around the whole `lpoco lab` command says 124, which is also a number a command can say.)
 
 A command that says nothing for minutes is not cut: over ssh the door asks the phone's sshd after 5 s of
 silence and gives up after 6 unanswered asks (about 30 s), and sshd answers them whatever the command does.

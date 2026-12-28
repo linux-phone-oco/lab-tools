@@ -133,8 +133,8 @@ cmd_enums! {
 
     pub enum PhoneCmd {
         Find,
-        Sh,
-        Root,
+        Sh { within: Option<String> },
+        Root { within: Option<String> },
         Put { local: String, remote: String },
         Reboot,
     }

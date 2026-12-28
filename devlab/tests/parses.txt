@@ -1,6 +1,6 @@
 phone find => Phone { action: Find }
-phone sh => Phone { action: Sh }
-phone root => Phone { action: Root }
+phone sh => Phone { action: Sh { within: None } }
+phone root => Phone { action: Root { within: None } }
 phone put a1 a2 => Phone { action: Put { local: "a1", remote: "a2" } }
 phone reboot => Phone { action: Reboot }
 phone outside-login --connection root => OutsideLogin

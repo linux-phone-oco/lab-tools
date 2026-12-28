@@ -149,13 +149,14 @@ Run the commands on standard input as the user; their output is passed on as it 
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   240  no-phone         nothing answers, or the session ended before the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
-  242  timeout          a telnet shell stayed silent
+  242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
@@ -174,13 +175,14 @@ Run the commands on standard input as the user; their output is passed on as it 
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   240  no-phone         nothing answers, or the session ended before the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
-  242  timeout          a telnet shell stayed silent
+  242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
@@ -199,13 +201,14 @@ Run the commands on standard input as root; their output is passed on as it come
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   240  no-phone         nothing answers, or the session ended before the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
-  242  timeout          a telnet shell stayed silent
+  242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
@@ -224,13 +227,14 @@ Run the commands on standard input as root; their output is passed on as it come
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   240  no-phone         nothing answers, or the session ended before the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
-  242  timeout          a telnet shell stayed silent
+  242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
@@ -591,7 +595,7 @@ Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
 
 Options:
-  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 --- stderr
@@ -607,7 +611,7 @@ Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
 
 Options:
-  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 --- stderr
@@ -2375,7 +2379,7 @@ Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
 
 Options:
-  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 
@@ -2394,7 +2398,7 @@ Arguments:
   COMPOSITION                The composition judged: the name of its [images.NAME] (proven-5).
 
 Options:
-  --within <SECONDS>         The seconds after the boot within which the phone must be in fastboot again (1 to 180).
+  --within <SECONDS>         Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 

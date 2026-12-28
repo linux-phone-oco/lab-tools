@@ -241,9 +241,9 @@ contract! {
     WITHIN: String, Command = Input {
         key: "within",
         ty: Type::String,
-        subcommands: &[Command::Judge],
+        subcommands: &[Command::Judge, Command::Phone],
         arg: Some(Arg { value_name: "SECONDS", ..Arg::long("within") }),
-        summary: "The seconds after the boot within which the phone must be in fastboot again (1 to 180).",
+        summary: "Seconds. judge word: after the boot, within which the phone must be in fastboot again (1 to 180). phone sh and root: from the start, within which the whole verb is over (1 or more), or it exits 242.",
         ..Input::EMPTY
     };
 
@@ -694,10 +694,12 @@ pub const TREE: &[Node] = &[
         &["phone", "sh"],
         "Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
         &[],
-        &[C::CONNECTION.key],
-        |_| {
+        &[C::CONNECTION.key, C::WITHIN.key],
+        |g| {
             Ok(Cmd::Phone {
-                action: PhoneCmd::Sh,
+                action: PhoneCmd::Sh {
+                    within: g.opt(&C::WITHIN),
+                },
             })
         },
     ),
@@ -705,10 +707,12 @@ pub const TREE: &[Node] = &[
         &["phone", "root"],
         "Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
         &[],
-        &[C::CONNECTION.key],
-        |_| {
+        &[C::CONNECTION.key, C::WITHIN.key],
+        |g| {
             Ok(Cmd::Phone {
-                action: PhoneCmd::Root,
+                action: PhoneCmd::Root {
+                    within: g.opt(&C::WITHIN),
+                },
             })
         },
     ),

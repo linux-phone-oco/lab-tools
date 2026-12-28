@@ -228,20 +228,21 @@ fn main() -> Result<()> {
         return Ok(());
     }
     // the door: its exit is the command's status, so every ending of its own is its own number (door.rs)
-    let login = match cli.cmd {
+    let door = match &cli.cmd {
         Cmd::Phone {
-            action: PhoneCmd::Sh,
-        } => Some(phone::Shell::User),
+            action: PhoneCmd::Sh { within },
+        } => Some((phone::Shell::User, within)),
         Cmd::Phone {
-            action: PhoneCmd::Root,
-        } => Some(phone::Shell::Root),
+            action: PhoneCmd::Root { within },
+        } => Some((phone::Shell::Root, within)),
         _ => None,
     };
-    if let Some(login) = login {
+    if let Some((login, within)) = door {
         door::run(&door::Asked {
             device: cli.device.as_deref(),
             connection: cli.connection.as_deref(),
             login,
+            within: within.as_deref(),
         });
     }
     let (dev, file) = load_device(cli.device.as_deref(), cli.connection.as_deref())?;
@@ -534,7 +535,7 @@ fn main() -> Result<()> {
             let p = phone::Phone::find(&dev)?;
             match action {
                 PhoneCmd::Find => println!("{}", p.target),
-                PhoneCmd::Sh | PhoneCmd::Root => unreachable!("answered by the door"),
+                PhoneCmd::Sh { .. } | PhoneCmd::Root { .. } => unreachable!("answered by the door"),
                 PhoneCmd::Put { local, remote } => p.put(&local, &remote)?,
                 PhoneCmd::Reboot => {
                     let back = phone::reboot(&dev, &p)?;

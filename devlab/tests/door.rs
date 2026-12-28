@@ -13,6 +13,7 @@ use common::{
     Scratch,
 };
 use door_status::Ending;
+use std::time::{Duration, Instant};
 
 /// The script's first line, then a wait for the test's word, then the second: a door that keeps the output for
 /// the end gives the test no first line, and the script no word.
@@ -313,6 +314,92 @@ fn a_command_silent_for_a_while_is_not_cut() {
     assert_eq!(
         (ended.code, ended.out.as_slice()),
         (0, &b"after\n"[..]),
+        "{}",
+        ended.err
+    );
+}
+
+/// The bound passes while the script sleeps with its output closed; what was said before is already read.
+#[test]
+fn within_ends_a_command_that_takes_longer_with_its_lines_already_out() {
+    let port = serve_a_shell();
+    let s = Scratch::new("within");
+    s.stand_ins();
+    for manifest in [key_device(&s), adb_device(), telnet_device(port)] {
+        let script = "echo started\nexec >/dev/null 2>&1\nsleep 10\n";
+        let began = Instant::now();
+        let mut door = Door::start(&s, &manifest, &["phone", "sh", "--within", "2"], script);
+        assert_eq!(door.line(), "started\n", "{manifest}: {}", door.said());
+        let ended = door.end();
+        is(&ended, Ending::Timeout);
+        assert!(began.elapsed() < Duration::from_secs(8), "{manifest}");
+    }
+}
+
+#[test]
+fn within_bounds_the_reaching_of_the_phone_too() {
+    let s = Scratch::new("within-reach");
+    s.stand_in(
+        "adb",
+        "[ \"$3\" = wait-for-device ] && exec sleep 10 >/dev/null 2>&1\nexit 0",
+    );
+    let root = adb_device().replace("user = \"shell\"", "user = \"root\"");
+    let began = Instant::now();
+    let ended = run(&s, &root, &["phone", "root", "--within", "1"], "true\n");
+    is(&ended, Ending::Timeout);
+    assert!(began.elapsed() < Duration::from_secs(8));
+}
+
+#[test]
+fn a_command_that_ended_keeps_its_status_though_the_session_stays_open_past_the_bound() {
+    let s = Scratch::new("within-said");
+    s.stand_ins();
+    s.stand_in(
+        "ssh",
+        "for last; do :; done\n[ \"$last\" = true ] && exit 0\nsh -c \"$last\"\nexec sleep 10 2>/dev/null",
+    );
+    let ended = run(
+        &s,
+        &key_device(&s),
+        &["phone", "sh", "--within", "2"],
+        "echo done\n(exit 3)\n",
+    );
+    assert_eq!(
+        (ended.code, ended.out.as_slice()),
+        (3, &b"done\n"[..]),
+        "{}",
+        ended.err
+    );
+}
+
+#[test]
+fn within_takes_whole_seconds_of_one_or_more() {
+    let s = Scratch::new("within-words");
+    s.stand_ins();
+    for said in ["0", "x", "-1", "1.5"] {
+        let ended = run(
+            &s,
+            &key_device(&s),
+            &["phone", "sh", "--within", said],
+            "echo never\n",
+        );
+        assert_eq!(
+            ended.code,
+            i32::from(Ending::DoorFailed.number()),
+            "{said}: {}",
+            ended.err
+        );
+        assert!(ended.out.is_empty(), "{said}");
+    }
+    let ended = run(
+        &s,
+        &key_device(&s),
+        &["phone", "sh", "--within", "30"],
+        "echo quick\n",
+    );
+    assert_eq!(
+        (ended.code, ended.out.as_slice()),
+        (0, &b"quick\n"[..]),
         "{}",
         ended.err
     );

@@ -61,7 +61,7 @@ impl Ending {
             Ending::Refused => {
                 "the login, sudo or adb root said no, or the script names a forbidden word"
             }
-            Ending::Timeout => "a telnet shell stayed silent",
+            Ending::Timeout => "--within passed, or a telnet shell stayed silent",
             Ending::Cut => "the script began and its status never came back",
             Ending::DoorFailed => "the manifest, the words of the command line, or this machine",
             Ending::ReservedStatus => "the command itself exited 240 to 249 (the number on stderr)",
