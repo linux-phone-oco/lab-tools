@@ -1949,11 +1949,16 @@ fn an_earlier_partition_whose_read_was_cut_is_said_not_read() {
 /// with surya's values) fit under 1610, as does boot's write with its read-backs (1507 s at 11 s a piece);
 /// userdata's are six pieces each time they are read back: 1485 s of lines and 132 s, 1617 s.
 fn tight_lab(name: &str, keys: &str) -> Lab {
+    tight_lab_at(name, 1610, keys)
+}
+
+/// `tight_lab` with a lease holding `limit` s.
+fn tight_lab_at(name: &str, limit: u32, keys: &str) -> Lab {
     let lab = lab_with(name, |declaration| {
         // the lease's own, not the image's `root_hard_limit` above it
         let tight = declaration.replacen(
             "period = 1\nhard_limit = 4500",
-            "period = 1\nhard_limit = 1610",
+            &format!("period = 1\nhard_limit = {limit}"),
             1,
         );
         assert_ne!(
@@ -1991,6 +1996,41 @@ fn a_write_the_lease_can_never_hold_is_refused_before_the_writer_is_booted() {
     let out = image_install(&["check"], &lab.file("install-write.toml"));
     assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
     contains_all(&stderr(&out), &words);
+}
+
+/// What a run does before it asks for a partition's room counts too: userdata is written only after boot is read
+/// back (one piece, 11 s), so a lease that holds its write alone holds no run of it, and boot is not written under
+/// such a plan. An uptime of nothing is not to be had: a limit the two reach to the second is refused too.
+#[test]
+fn a_write_whose_earlier_reads_the_lease_cannot_hold_is_refused() {
+    for limit in [1617, 1628] {
+        let lab = tight_lab_at(&format!("earlier-reads-{limit}"), limit, "");
+        let mut stand = phone();
+        stand.uptimes = vec![0];
+        let e = run(&lab, "boot", &mut stand).expect_err("userdata never fits");
+        contains_all(
+            &e,
+            &[
+                "the write of userdata is given 1617 s",
+                "after 11 s of reading back what is declared before it, 1628 s",
+                &format!("hard_limit` = {limit} s"),
+            ],
+        );
+        assert!(stand.ops.is_empty(), "{}", stand.said());
+    }
+    // a second over is held, and the run's own room check has the uptime to ask for
+    let lab = tight_lab_at("earlier-reads-1629", 1629, "");
+    let mut stand = phone();
+    stand.uptimes = vec![12];
+    run(&lab, "boot", &mut stand).expect("boot");
+    stand.uptimes = vec![12];
+    run(&lab, "userdata", &mut stand).expect("userdata, 12 s up");
+    // and a later start is refused there, before that partition is written
+    let mut stand = booted(&lab);
+    stand.uptimes = vec![13];
+    let e = run(&lab, "userdata", &mut stand).expect_err("13 s up");
+    contains_all(&e, &["a write is given 1617 s", "nothing was written"]);
+    assert!(!stand.touched(), "{}", stand.said());
 }
 
 /// Where the device's facts declare what a piece of a read-back takes, the room is reckoned from that and not from

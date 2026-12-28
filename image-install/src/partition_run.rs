@@ -309,7 +309,12 @@ impl ReadRoom {
     }
 
     fn seconds(&self) -> u32 {
-        let ms = self.pieces.saturating_mul(self.each_ms.into());
+        self.time_of(self.pieces)
+    }
+
+    /// The seconds `pieces` of them are reckoned to take.
+    fn time_of(&self, pieces: u64) -> u32 {
+        let ms = pieces.saturating_mul(self.each_ms.into());
         u32::try_from(ms.div_ceil(1000)).unwrap_or(u32::MAX)
     }
 
@@ -372,28 +377,40 @@ impl Room {
     }
 }
 
-/// Each write of the plan fits under the lease's hard limit at all: what the room check will ask of the uptime, less
-/// the uptime itself. Asked before the writer is booted and of every partition, so none is written under a plan a
-/// later one of which never can be.
+/// Each write of the plan can be held under the lease's hard limit at all: what a run that writes it does before its
+/// room check that has a reckoned time (the reading back of the partitions declared before it) and what that check
+/// then asks for stay under the limit. To the limit is too much: the check adds the uptime, which is never nothing.
+/// Asked before the writer is booted and of every partition of the plan. The uptime a phone has when its run starts is
+/// not known here: the run's own check refuses then, before that partition's write.
 pub(crate) fn the_lease_holds_each_write(i: &Install, all: &[Target]) -> Result<(), String> {
     let (Some(w), Some(c), Some(lease)) = (&i.partition_write, &i.connection, &i.lease) else {
         return Ok(());
     };
+    let mut pieces_before = 0;
     for target in all {
         let room = Room::of(w, c.wait, target);
-        if room.seconds() > lease.hard_limit {
+        let before = room.read_backs.time_of(pieces_before);
+        let taken = room.seconds().saturating_add(before);
+        if taken >= lease.hard_limit {
             let measure = match w.read_back_piece_ms {
                 Some(_) => "",
                 None => ", or declare `read_back_piece_ms` as a run's log measures it",
             };
+            let with_before = match before {
+                0 => String::new(),
+                _ => format!(
+                    " after {before} s of reading back what is declared before it, {taken} s,"
+                ),
+            };
             return Err(format!(
-                "the write of {} is given {} s ({}), past `[install.lease] hard_limit` = {} s: no start of the image from memory holds it. Raise `hard_limit`, with the image's own, or write a smaller image{measure}",
+                "the write of {} is given {} s ({}),{with_before} not under `[install.lease] hard_limit` = {} s: no start of the image from memory holds it. Raise `hard_limit`, with the image's own, or write a smaller image{measure}",
                 target.partition.partlabel(),
                 room.seconds(),
                 room.said(),
                 lease.hard_limit
             ));
         }
+        pieces_before += pieces(target.image.length);
     }
     Ok(())
 }
