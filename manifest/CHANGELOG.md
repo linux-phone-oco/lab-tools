@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.72.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.19...lpoco-manifest-v0.72.0) - 2026-12-28
+
+### Added
+
+- *(manifest)* [own_system] declares what the phone's own system is
+
 ## [0.71.19](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.71.18...lpoco-manifest-v0.71.19) - 2026-12-28
 
 ### Other

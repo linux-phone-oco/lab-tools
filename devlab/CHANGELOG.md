@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.67.1...lpoco-lab-v0.67.2) - 2026-12-28
+
+### Added
+
+- *(devlab)* watch keeps what it saw, answers status and tries again
+- *(health)* a report says which set, kernel build and root it was written on
+- *(host)* check says what a device's watcher could not file or name
+- *(manifest)* [own_system] declares what the phone's own system is
+
+### Fixed
+
+- *(devlab)* unread declaration owns no start; kept word stands; land's words kept
+- *(devlab)* file reports by system, ping only for own, drop tad render
+- *(health)* a kernel release that cannot be read is null, not an empty word
+- *(host)* what a watcher's check line embeds cannot form a failing line
+
+### Other
+
+- *(health)* the shutdown bound as walleye showed it, and what a held hook does not show
+
 ## [0.67.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.67.0...lpoco-lab-v0.67.1) - 2026-12-28
 
 ### Added
