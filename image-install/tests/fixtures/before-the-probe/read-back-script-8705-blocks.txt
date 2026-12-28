@@ -1,0 +1,1 @@
+set -e; exec 3>&1; [ -e /dev/block/by-name/system_a ] || { echo "no partition node /dev/block/by-name/system_a" >&2; exit 1; }; for p in 0:4096 4096:4096 8192:513; do dd if=/dev/block/by-name/system_a bs=4096 skip=${p%:*} count=${p#*:} 2>/dev/null; echo PIECE >&3; done | sha256sum | cut -d' ' -f1

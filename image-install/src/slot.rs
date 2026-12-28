@@ -1682,6 +1682,43 @@ mod tests {
         }
     }
 
+    /// A lab's review of its pack rests on the text a write runs: byte for byte as at tag image-install-v0.5.0, for
+    /// the same arguments (tests/fixtures/before-the-probe/SOURCES.md).
+    #[test]
+    fn the_scripts_of_a_write_are_those_of_0_5_0() {
+        let node = "/dev/block/by-name/system_a";
+        let staged = "/data/local/tmp/rootfs.img";
+        let sha = "ab".repeat(32);
+        for (blocks, write, read) in [
+            (
+                1,
+                include_str!("../tests/fixtures/before-the-probe/write-script-1-blocks.txt"),
+                include_str!("../tests/fixtures/before-the-probe/read-back-script-1-blocks.txt"),
+            ),
+            (
+                2 * PIECE_BLOCKS + 513,
+                include_str!("../tests/fixtures/before-the-probe/write-script-8705-blocks.txt"),
+                include_str!("../tests/fixtures/before-the-probe/read-back-script-8705-blocks.txt"),
+            ),
+        ] {
+            assert_eq!(write_script(node, staged, &sha, blocks) + "\n", write);
+            assert_eq!(read_back_script(node, blocks) + "\n", read);
+        }
+    }
+
+    #[test]
+    fn the_dry_run_of_a_slot_plan_is_that_of_0_5_0() {
+        let plan = crate::install::read(include_str!(
+            "../tests/fixtures/before-the-probe/slot-plan.toml"
+        ))
+        .expect("the plan reads");
+        let lines = crate::install::commands_for(&plan, None).expect("a dry run");
+        assert_eq!(
+            lines.join("\n") + "\n",
+            include_str!("../tests/fixtures/before-the-probe/slot-plan-dry-run.txt")
+        );
+    }
+
     #[test]
     fn a_place_is_a_partition_of_the_other_slot_and_nothing_else() {
         let place = Place::parse("system_{other}").expect("a place of the other slot");

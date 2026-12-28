@@ -1,0 +1,49 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/image-install-v0.5.0/image-install/schema/install.schema.json
+[install]
+device = "google-walleye"
+serial_env = "WALLEYE_SERIAL"
+target_slot = "a"
+kept_slot = "b"
+after = "way-back"
+
+[install.from_android]
+probe = ["adb", "-s", "{serial}", "get-state"]
+reboot = ["adb", "-s", "{serial}", "reboot", "bootloader"]
+fastboot = ["fastboot", "-s", "{serial}", "getvar", "product"]
+wait = 60
+
+[install.android]
+stage = "/data/local/tmp"
+by_name = "/dev/block/by-name"
+wait = 120
+write_wait = 1800
+
+[[install.image]]
+name = "rootfs"
+file = "/lab/pack/rootfs.img"
+sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+
+[[install.image]]
+name = "boot"
+file = "/lab/pack/boot.img"
+sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[[install.slot_step]]
+write = "rootfs"
+to = "system_{other}"
+via = "android-dd"
+
+[[install.slot_step]]
+write = "boot"
+to = "boot_{other}"
+via = "fastboot"
+
+[[install.slot_step]]
+activate = "{other}"
+via = "fastboot"
+
+[install.way_back]
+via = "fastboot"
+do = "reboot"
+wait = 240
+back_on = ["adb", "-s", "{serial}", "get-state"]
