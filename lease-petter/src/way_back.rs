@@ -150,19 +150,15 @@ impl WayBack {
     /// runs the device shutdown in its caller. A fork and not a thread: nothing is allocated for it, so the process
     /// that waits can arm it too. An error is the errno.
     fn sysrq_b_later(&self) -> Result<libc::pid_t, i32> {
-        // SAFETY: the petter starts no thread, and the new process only sleeps, writes and ends by _exit.
-        match unsafe { libc::fork() } {
-            -1 => Err(errno()),
-            0 => {
+        // SAFETY: the petter starts no thread.
+        unsafe {
+            in_a_process_of_its_own(|| {
                 std::thread::sleep(Duration::from_secs(SHUTDOWN_S));
                 self.say(format_args!(
                     "the device shutdown has not ended: sysrq b, without the word"
                 ));
                 self.sysrq(b"b");
-                // SAFETY: _exit ends this process, which owns nothing to be put away.
-                unsafe { libc::_exit(0) }
-            }
-            armed => Ok(armed),
+            })
         }
     }
 
@@ -171,6 +167,25 @@ impl WayBack {
             let mut trigger: &File = trigger;
             let _ = trigger.write_all(key);
         }
+    }
+}
+
+/// Runs `child` in a process of its own, which ends with it: what is to act whatever holds this one - a restart
+/// behind a device shutdown that may hang its caller (the petter's by the word here, and lpoco-health's bound on a
+/// shutdown). A fork and not a thread: nothing is allocated here for it. An error is the errno.
+///
+/// # Safety
+/// The process has no other thread: the new one then finds every lock free.
+pub unsafe fn in_a_process_of_its_own(child: impl FnOnce()) -> Result<libc::pid_t, i32> {
+    // SAFETY: the caller says there is no other thread, and the new process ends by _exit.
+    match unsafe { libc::fork() } {
+        -1 => Err(errno()),
+        0 => {
+            child();
+            // SAFETY: _exit ends this process, which owns nothing to be put away.
+            unsafe { libc::_exit(0) }
+        }
+        forked => Ok(forked),
     }
 }
 
