@@ -130,6 +130,22 @@ package = "lpoco-attended"
 targets = ["attended"]
 why = "rust-script builds from an empty cache"
 
+# how long a test target may run before it is ended, with all it started, and the check fails naming it: 20 minutes
+# (src/rules.rs, DEFAULT_LIMIT) unless said here. A limit says a target hangs, never that it is slow: it stands far
+# over the slowest run seen on a loaded machine.
+
+[[limit]]
+package = "lpoco-bringup"
+targets = ["ensure", "ensure_static"]
+seconds = 3600
+why = "nix builds, whose time is what the store does not hold yet: 447 s the slowest seen (2026-12)"
+
+[[limit]]
+package = "lpoco-attended"
+targets = ["ask_in_window", "golden", "notify", "prompt_file"]
+seconds = 1800
+why = "the last net under their waits is 1200 s (tests/common FIRST_SIGN): a test's own failure speaks first"
+
 # one folder, used by many: run one after another, beside the others
 
 [[shared]]

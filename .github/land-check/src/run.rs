@@ -1,10 +1,12 @@
 //! Running the plan: every test of the workspace is built, as `cargo test --workspace` builds them (the same
 //! features, and a test that no longer compiles stops the check), then the chosen test binaries are run - each in
 //! its package's folder, as cargo runs it - side by side, and those rules.toml names alone, one at a time after.
+//! None runs for ever: each is ended at its limit and named (rules.toml [[limit]]).
 
+use crate::bounded::{self, Ran};
 use crate::graph::Graph;
 use crate::plan::Plan;
-use crate::rules::{Rules, UNIT};
+use crate::rules::{Rules, DEFAULT_LIMIT, UNIT};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -27,6 +29,8 @@ pub struct Binary {
     pub dir: PathBuf,
     /// Its ignored tests run too (rules.toml [[include-ignored]]).
     pub include_ignored: bool,
+    /// How long it may run (rules.toml [[limit]], else [`DEFAULT_LIMIT`]).
+    pub limit: Duration,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +83,7 @@ pub fn binary(line: &str, root: &Path, graph: &Graph) -> Result<Option<Binary>, 
         program,
         dir,
         include_ignored: false,
+        limit: DEFAULT_LIMIT,
     }))
 }
 
@@ -159,7 +164,9 @@ pub fn choose(
         .always
         .iter()
         .chain(&rules.alone)
-        .flat_map(|t| t.targets.iter().map(move |name| (&t.package, name)))
+        .map(|t| (&t.package, &t.targets))
+        .chain(rules.limit.iter().map(|l| (&l.package, &l.targets)))
+        .flat_map(|(package, targets)| targets.iter().map(move |name| (package, name)))
         .filter(|(package, name)| !built.iter().any(|b| named(b, package, name)))
         .map(|(package, name)| format!("{package} {name}"))
         .collect();
@@ -180,6 +187,13 @@ pub fn choose(
         .cloned()
         .map(|mut b| {
             b.include_ignored = listed(&rules.include_ignored, &b);
+            if let Some(l) = rules
+                .limit
+                .iter()
+                .find(|l| l.targets.iter().any(|n| named(&b, &l.package, n)))
+            {
+                b.limit = Duration::from_secs(l.seconds.get());
+            }
             b
         })
         .partition(|b| !listed(&rules.alone, b));
@@ -213,8 +227,19 @@ pub fn choose(
 #[derive(Debug)]
 pub struct Outcome {
     pub name: String,
-    pub passed: bool,
+    pub end: End,
     pub took: Duration,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    Passed,
+    Failed,
+    /// It had not ended at its limit and was ended with all it had started; `last` is the end of what it had said.
+    PastLimit {
+        limit: Duration,
+        last: Vec<String>,
+    },
 }
 
 /// Runs one binary, its output kept together and said when it ends.
@@ -223,31 +248,55 @@ fn run_one(b: &Binary, said: &Mutex<()>) -> Outcome {
     let kept = b.program.with_extension("land-check-out");
     let start = Instant::now();
     let ran = File::create(&kept).and_then(|out| {
-        Command::new(&b.program)
-            .args(b.include_ignored.then_some("--include-ignored"))
-            .current_dir(&b.dir)
-            .env("CARGO_MANIFEST_DIR", &b.dir)
-            .env("CARGO_PKG_NAME", &b.package)
-            .stdin(Stdio::null())
-            .stdout(out.try_clone()?)
-            .stderr(out)
-            .status()
+        bounded::run(
+            Command::new(&b.program)
+                .args(b.include_ignored.then_some("--include-ignored"))
+                .current_dir(&b.dir)
+                .env("CARGO_MANIFEST_DIR", &b.dir)
+                .env("CARGO_PKG_NAME", &b.package)
+                .stdin(Stdio::null())
+                .stdout(out.try_clone()?)
+                .stderr(out),
+            b.limit,
+        )
     });
     let took = start.elapsed();
     let output = std::fs::read(&kept).unwrap_or_default();
     let _ = std::fs::remove_file(&kept);
-    let passed = ran.as_ref().is_ok_and(|s| s.success());
-    let ended = match &ran {
-        Ok(s) if s.success() => "passed".to_string(),
-        Ok(s) => format!("FAILED, {s}"),
-        Err(e) => format!("FAILED, did not start: {e}"),
+    let (end, ended) = match ran {
+        Ok(Ran::Ended(s)) if s.success() => (End::Passed, "passed".to_string()),
+        Ok(Ran::Ended(s)) => (End::Failed, format!("FAILED, {s}")),
+        Ok(Ran::PastLimit) => (
+            End::PastLimit {
+                limit: b.limit,
+                last: last_lines(&output),
+            },
+            format!(
+                "ENDED, still running at its limit of {} s",
+                b.limit.as_secs()
+            ),
+        ),
+        Err(e) => (End::Failed, format!("FAILED, could not be run: {e}")),
     };
     let _one_at_a_time = said.lock();
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "     Running {name} ({})", b.program.display());
     let _ = out.write_all(&output);
     let _ = writeln!(out, "     {name}: {ended} in {:.1}s", took.as_secs_f64());
-    Outcome { name, passed, took }
+    Outcome { name, end, took }
+}
+
+/// The end of what a binary said, for the report of one that did not end: libtest names there the test that is
+/// still running.
+fn last_lines(output: &[u8]) -> Vec<String> {
+    const LINES: usize = 15;
+    const WIDE: usize = 300;
+    let text = String::from_utf8_lossy(output);
+    let said: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    said[said.len().saturating_sub(LINES)..]
+        .iter()
+        .map(|l| l.chars().take(WIDE).collect())
+        .collect()
 }
 
 /// The jobs `wide` at a time, then the ones alone, in order. Every binary is run, so one failure hides no other.
@@ -276,31 +325,71 @@ pub fn run(jobs: &[Vec<Binary>], alone: &[Binary], wide: usize) -> Vec<Outcome> 
 
 /// The documentation tests of the whole workspace: cargo test runs them, and no binary of the build holds them.
 pub fn doc_tests(root: &Path) -> Result<(), String> {
-    let status = cargo()
-        .args(["test", "--workspace", "--locked", "--doc"])
-        .current_dir(root)
-        .status()
-        .map_err(|e| format!("cargo test --doc did not start: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("cargo test --doc failed: {status}"))
+    let ran = bounded::run(
+        cargo()
+            .args(["test", "--workspace", "--locked", "--doc"])
+            .current_dir(root)
+            .stdin(Stdio::null()),
+        DEFAULT_LIMIT,
+    )
+    .map_err(|e| format!("cargo test --doc could not be run: {e}"))?;
+    match ran {
+        Ran::Ended(status) if status.success() => Ok(()),
+        Ran::Ended(status) => Err(format!("cargo test --doc failed: {status}")),
+        Ran::PastLimit => Err(format!(
+            "cargo test --doc was ended, still running at its limit of {} s; what it said is above",
+            DEFAULT_LIMIT.as_secs()
+        )),
     }
 }
 
-/// The failures by name, else the slowest binaries for whoever tunes rules.toml.
+/// How one binary that was ended at its limit is named in the verdict.
+fn past_limit(o: &Outcome, limit: Duration, last: &[String]) -> String {
+    let head = format!(
+        "  {}: limit {} s, ended after {:.1} s",
+        o.name,
+        limit.as_secs(),
+        o.took.as_secs_f64()
+    );
+    if last.is_empty() {
+        return format!("{head}; it said nothing");
+    }
+    let last: String = last.iter().map(|l| format!("\n    | {l}")).collect();
+    format!("{head}; its last output:{last}")
+}
+
+/// The failures and the binaries ended at their limit by name, else the slowest binaries for whoever tunes
+/// rules.toml.
 pub fn verdict(outcomes: &[Outcome]) -> Result<String, String> {
     let failed: Vec<&str> = outcomes
         .iter()
-        .filter(|o| !o.passed)
+        .filter(|o| o.end == End::Failed)
         .map(|o| o.name.as_str())
         .collect();
+    let hung: Vec<String> = outcomes
+        .iter()
+        .filter_map(|o| match &o.end {
+            End::PastLimit { limit, last } => Some(past_limit(o, *limit, last)),
+            _ => None,
+        })
+        .collect();
+    let mut wrong = Vec::new();
     if !failed.is_empty() {
-        return Err(format!(
+        wrong.push(format!(
             "{} test binaries failed: {}",
             failed.len(),
             failed.join(", ")
         ));
+    }
+    if !hung.is_empty() {
+        wrong.push(format!(
+            "{} test binaries did not end within their limit and were ended:\n{}",
+            hung.len(),
+            hung.join("\n")
+        ));
+    }
+    if !wrong.is_empty() {
+        return Err(wrong.join("\n"));
     }
     let mut slowest: Vec<&Outcome> = outcomes.iter().collect();
     slowest.sort_by_key(|o| std::cmp::Reverse(o.took));

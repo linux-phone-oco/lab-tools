@@ -50,6 +50,10 @@ who reads or runs another crate's files, which tests share a folder or lean on t
 built. Its last line says what ran and why; `target/debug/land-check plan` says it without running anything, and
 `LAND_CHECK_WHOLE=1` runs the whole.
 
+No test binary runs for ever: one still running at its limit (20 minutes; `[[limit]]` in rules.toml gives a
+target another) is ended with everything it started, and the check fails naming it, the limit, how long it ran and
+the last lines it said. The other binaries still run. The documentation tests have the same 20 minutes.
+
 The install from the release tags (`lpoco/tests/install_from_tag.rs`) is MOVED, not dropped: it asks about a
 release, not about the change in hand. It runs after each release (`.github/workflows/assets.yml`, job
 `install-from-tag`: red there turns the Assets run of main red), in CI on every pull request, and in this check

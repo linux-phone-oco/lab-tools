@@ -4,7 +4,7 @@
 use land_check::changed::Changed;
 use land_check::graph::Graph;
 use land_check::plan::plan;
-use land_check::rules::Rules;
+use land_check::rules::{Rules, DEFAULT_LIMIT};
 use land_check::run::{all_built, choose, run, verdict, Binary};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -27,6 +27,7 @@ fn program(name: &str, word: &str, code: i32) -> Binary {
         program,
         dir,
         include_ignored: false,
+        limit: DEFAULT_LIMIT,
     }
 }
 
@@ -80,6 +81,7 @@ fn built(target: &str, integration: bool) -> Binary {
         program: PathBuf::from("/w/target/x"),
         dir: PathBuf::from("/w/vm"),
         include_ignored: false,
+        limit: DEFAULT_LIMIT,
     }
 }
 

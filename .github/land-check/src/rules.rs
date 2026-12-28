@@ -3,12 +3,20 @@
 
 use crate::graph::Graph;
 use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::path::Path;
+use std::time::Duration;
 
 pub const FILE: &str = ".github/land-check/rules.toml";
 
-/// In [[alone]], the unit tests of a package's library and programs, which have no test target's name.
+/// In [[alone]] and [[limit]], the unit tests of a package's library and programs, which have no test target's name.
 pub const UNIT: &str = "(unit)";
+
+/// How long a test target may run where no [[limit]] says otherwise: past it the target is taken to hang. It is
+/// over four times the slowest such target seen on the lab machine under load (272 s, lpoco-attended's `attended`,
+/// land-check's own lines of 2026-12), so that load alone refuses nothing.
+pub const DEFAULT_LIMIT: Duration = Duration::from_secs(20 * 60);
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -39,6 +47,20 @@ pub struct Rules {
     pub elsewhere: Vec<Elsewhere>,
     #[serde(default)]
     pub not_a_read: Vec<NotARead>,
+    /// Tests that may run for another time than [`DEFAULT_LIMIT`].
+    #[serde(default)]
+    pub limit: Vec<Limit>,
+}
+
+/// Test targets of one package and how long each may run.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Limit {
+    pub package: String,
+    pub targets: Vec<String>,
+    /// Of each target by itself, from its start.
+    pub seconds: NonZeroU64,
+    pub why: String,
 }
 
 /// Who reads or runs, as rules.toml writes it: `crate` (its code, or what is compiled into it: what depends on it
@@ -56,6 +78,14 @@ impl<'a> Reader<'a> {
             None => Reader::Crate(written),
             Some((c, "tests")) => Reader::Tests(c),
             Some((c, target)) => Reader::Target(c, target),
+        }
+    }
+
+    /// A target as [[alone]] and [[limit]] name it: a test target's name, or [`UNIT`].
+    fn of_target(package: &'a str, target: &'a str) -> Reader<'a> {
+        match target {
+            UNIT => Reader::Crate(package),
+            target => Reader::Target(package, target),
         }
     }
 
@@ -202,10 +232,16 @@ impl Rules {
             readers.extend(r.readers.iter().map(|w| Reader::of(w)));
         }
         for t in self.alone.iter() {
-            readers.extend(t.targets.iter().map(|n| match n.as_str() {
-                UNIT => Reader::Crate(&t.package),
-                n => Reader::Target(&t.package, n),
-            }));
+            readers.extend(t.targets.iter().map(|n| Reader::of_target(&t.package, n)));
+        }
+        let mut limited = BTreeSet::new();
+        for l in &self.limit {
+            for n in &l.targets {
+                readers.push(Reader::of_target(&l.package, n));
+                if !limited.insert((&l.package, n)) {
+                    wrong.push(format!("two limits: {} {n}", l.package));
+                }
+            }
         }
         for t in self
             .always
