@@ -782,8 +782,9 @@ fn the_self_test_asked_on_the_command_line_does_not_keep_the_root_from_being_ent
 /// lower under the overlay is told from them, the lease the root writes holds the boot past the petter's window, and
 /// the answer is not yet before that window and well after it. The bootloader and qbootctl are stand-ins.
 #[test]
+#[cfg_attr(lpoco_no_vm, ignore = "needs a kernel, a static busybox and QEMU")]
 fn the_judge_of_a_storage_start_reads_this_kernel_s_own_proc_and_sys() {
-    let Some(parts) = parts() else { return };
+    let parts = parts();
     let run = ends(
         &parts,
         &programs(),

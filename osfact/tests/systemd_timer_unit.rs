@@ -227,10 +227,7 @@ fn a_debian_composition_marks_the_slot_by_its_timer_and_never_at_boot() {
         "enable lpoco-mark.timer\nenable lpoco-up.timer\n"
     );
     assert_eq!(composed.services_off, ["qbootctl"]);
-    if !host_has_systemctl() {
-        eprintln!("skipped: the host has no systemctl");
-        return;
-    }
+    assert!(host_has_systemctl(), "needs systemctl");
     let root = root_of_the_debs_units(&dir, &composed);
     assert_eq!(
         switch_on_as_the_build_does(&root, &composed),
