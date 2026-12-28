@@ -161,6 +161,11 @@ Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
 
+With each of these the last line on standard error is `devlab: door: NAME (NUMBER)`, and for a command
+that itself ended with one of them `devlab: door: reserved-status (249): the command ended with N`.
+That line decides, the number agrees with it; a status passed through from the command comes with
+no such line.
+
 The door sends one line before the script (the phone prints a mark that the script began) and one
 after it (the phone prints the command's status), and takes both marks out of standard output. A
 line number in an error of the phone's shell is so one higher.
@@ -186,6 +191,11 @@ Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   243  cut              the script began and its status never came back
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
+
+With each of these the last line on standard error is `devlab: door: NAME (NUMBER)`, and for a command
+that itself ended with one of them `devlab: door: reserved-status (249): the command ended with N`.
+That line decides, the number agrees with it; a status passed through from the command comes with
+no such line.
 
 The door sends one line before the script (the phone prints a mark that the script began) and one
 after it (the phone prints the command's status), and takes both marks out of standard output. A
@@ -213,6 +223,11 @@ Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
 
+With each of these the last line on standard error is `devlab: door: NAME (NUMBER)`, and for a command
+that itself ended with one of them `devlab: door: reserved-status (249): the command ended with N`.
+That line decides, the number agrees with it; a status passed through from the command comes with
+no such line.
+
 The door sends one line before the script (the phone prints a mark that the script began) and one
 after it (the phone prints the command's status), and takes both marks out of standard output. A
 line number in an error of the phone's shell is so one higher.
@@ -238,6 +253,11 @@ Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
   243  cut              the script began and its status never came back
   244  door-failed      the manifest, the words of the command line, or this machine
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
+
+With each of these the last line on standard error is `devlab: door: NAME (NUMBER)`, and for a command
+that itself ended with one of them `devlab: door: reserved-status (249): the command ended with N`.
+That line decides, the number agrees with it; a status passed through from the command comes with
+no such line.
 
 The door sends one line before the script (the phone prints a mark that the script began) and one
 after it (the phone prints the command's status), and takes both marks out of standard output. A

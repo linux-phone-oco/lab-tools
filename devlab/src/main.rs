@@ -69,15 +69,21 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// command's status, the door's own number.
 fn usage_error(found: &cli::Found, said: &str) -> ! {
     let usage = cli::usage(found);
-    let (ending, status) = match found {
+    match found {
         cli::Found::Leaf(n) if door_status::is_door(n.path) => {
             let failed = door_status::Ending::DoorFailed;
-            (format!("{}: ", failed.name()), failed.number().into())
+            eprintln!(
+                "lpoco-lab: {}: {said}\n\n{usage}\n{}",
+                failed.name(),
+                failed.line()
+            );
+            std::process::exit(failed.number().into());
         }
-        _ => (String::new(), 2),
-    };
-    eprintln!("lpoco-lab: {ending}{said}\n\n{usage}");
-    std::process::exit(status);
+        _ => {
+            eprintln!("lpoco-lab: {said}\n\n{usage}");
+            std::process::exit(2);
+        }
+    }
 }
 
 /// The device of this command line, on the connection it names, and the file it was read from.

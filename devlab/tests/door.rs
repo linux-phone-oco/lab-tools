@@ -59,8 +59,21 @@ fn a_line_of_a_telnet_phone_is_read_while_the_command_still_runs() {
     a_line_is_read_while_the_command_still_runs("telnet", move |_| telnet_device(port));
 }
 
-/// The door ended with `ending`, and said which on standard error.
+/// The door ended with `ending`: its number, why, and the declared line last on standard error.
 fn is(ended: &Ended, ending: Ending) {
+    ends_with_line(ended, ending, &ending.line());
+}
+
+/// The same, for a command that itself ended with one of the door's numbers.
+fn is_reserved(ended: &Ended, command: u32) {
+    ends_with_line(
+        ended,
+        Ending::ReservedStatus,
+        &door_status::reserved_line(command),
+    );
+}
+
+fn ends_with_line(ended: &Ended, ending: Ending, line: &str) {
     assert_eq!(
         ended.code,
         i32::from(ending.number()),
@@ -76,6 +89,16 @@ fn is(ended: &Ended, ending: Ending) {
         ending.name(),
         ended.err
     );
+    assert!(
+        ended.err.ends_with(&format!("\n{line}\n")),
+        "not last on standard error: {line}: {:?}",
+        ended.err
+    );
+    let lines_of_that_shape = ended
+        .err
+        .lines()
+        .filter(|l| l.starts_with(door_status::LINE_HEAD));
+    assert_eq!(lines_of_that_shape.count(), 1, "{:?}", ended.err);
 }
 
 #[test]
@@ -86,7 +109,7 @@ fn the_commands_own_status_is_the_doors_exit_with_nothing_of_its_own_said() {
     let phones = [key_device(&s), adb_device(), telnet_device(port)];
     for manifest in &phones {
         for verb in ["sh", "root"] {
-            for status in [0, 1, 7, 126, 127, 255] {
+            for status in [0, 1, 7, 126, 127, 239, 250, 255] {
                 let script = format!("printf 'said'\n(exit {status})\n");
                 let ended = run(&s, manifest, &["phone", verb], &script);
                 assert_eq!(
@@ -102,15 +125,22 @@ fn the_commands_own_status_is_the_doors_exit_with_nothing_of_its_own_said() {
     // a command killed by a signal: the shell's 128 and the signal's number
     let ended = run(&s, &key_device(&s), &["phone", "sh"], "kill -TERM $$\n");
     assert_eq!(ended.code, 143, "{}", ended.err);
+    assert!(!ended.err.contains(door_status::LINE_HEAD), "{}", ended.err);
+    // what the command says on standard error is all there is there
+    let ended = run(&s, &key_device(&s), &["phone", "sh"], "echo e >&2\nfalse\n");
+    assert_eq!((ended.code, ended.err.as_str()), (1, "e\n"));
 }
 
 #[test]
 fn a_command_that_exits_in_the_doors_band_is_named_as_that_with_its_number() {
     let s = Scratch::new("band");
     s.stand_ins();
-    let ended = run(&s, &key_device(&s), &["phone", "sh"], "(exit 243)\n");
-    is(&ended, Ending::ReservedStatus);
-    assert!(ended.err.contains("243"), "{}", ended.err);
+    for command in door_status::BAND {
+        // the command leaves its last line unfinished: the door's line still begins one of its own
+        let script = format!("printf half >&2\n(exit {command})\n");
+        let ended = run(&s, &key_device(&s), &["phone", "sh"], &script);
+        is_reserved(&ended, command);
+    }
 }
 
 #[test]
@@ -128,6 +158,7 @@ fn a_status_the_session_said_stands_though_the_connection_then_fails() {
         "{}",
         ended.err
     );
+    assert!(!ended.err.contains(door_status::LINE_HEAD), "{}", ended.err);
 }
 
 /// The far end is killed after the script's lines were read: they are out, and the ending is cut.
@@ -370,6 +401,30 @@ fn a_command_that_ended_keeps_its_status_though_the_session_stays_open_past_the_
         "{}",
         ended.err
     );
+    assert!(!ended.err.contains(door_status::LINE_HEAD), "{}", ended.err);
+}
+
+/// The bound ends the session's program, and ssh says a word as it goes: that is said before the door's line.
+#[test]
+fn the_doors_line_is_last_though_the_session_it_ends_still_speaks() {
+    let s = Scratch::new("last-line");
+    s.stand_ins();
+    s.stand_in(
+        "ssh",
+        "for last; do :; done\n[ \"$last\" = true ] && exit 0\ntrap 'kill $!; sleep 0.5; echo \"Killed by signal 15.\" >&2; exit 255' TERM\nsleep 20 >/dev/null 2>&1 &\nwait",
+    );
+    let ended = run(
+        &s,
+        &key_device(&s),
+        &["phone", "sh", "--within", "1"],
+        "true\n",
+    );
+    is(&ended, Ending::Timeout);
+    assert!(
+        ended.err.contains("Killed by signal 15.\n"),
+        "{}",
+        ended.err
+    );
 }
 
 #[test]
@@ -514,7 +569,7 @@ fn what_the_door_started_is_ended_with_it() {
     s.stand_in("ssh", &ssh("while echo x; do sleep 0.05; done 2>/dev/null"));
     let mut door = Door::start(&s, &key_device(&s), &["phone", "sh"], "true\n");
     door.line();
-    assert_eq!(door.hang_up(), i32::from(Ending::DoorFailed.number()));
+    is(&door.hang_up(), Ending::DoorFailed);
     is_gone(&pid);
 }
 
@@ -587,4 +642,9 @@ fn help_and_the_readme_say_the_statuses_as_the_door_has_them() {
         "README.md holds this table:\n{}",
         door_status::table()
     );
+    let shape = format!("`{}NAME (NUMBER)`", door_status::LINE_HEAD);
+    let reserved = format!("`{}`", door_status::reserved_line("N"));
+    for line in [shape, reserved] {
+        assert!(readme.contains(&line), "README.md says the line {line}");
+    }
 }

@@ -131,6 +131,8 @@ pub struct Door {
     child: Child,
     lines: Receiver<Vec<u8>>,
     err: Arc<Mutex<Vec<u8>>>,
+    /// nothing more comes: every program that held standard error has closed it
+    err_over: Receiver<()>,
 }
 
 /// How the door ended: its status, what was left of its standard output, and its standard error.
@@ -192,13 +194,20 @@ impl Door {
         });
         let err = Arc::new(Mutex::new(Vec::new()));
         let (mut from_err, to_err) = (child.stderr.take().unwrap(), err.clone());
+        let (over, err_over) = channel();
         std::thread::spawn(move || {
             let mut buf = [0u8; 4096];
             while let Ok(n @ 1..) = from_err.read(&mut buf) {
                 to_err.lock().unwrap().extend_from_slice(&buf[..n]);
             }
+            let _ = over.send(());
         });
-        Door { child, lines, err }
+        Door {
+            child,
+            lines,
+            err,
+            err_over,
+        }
     }
 
     /// The next line, or a failed test: the door is ended first, so no script is left waiting.
@@ -217,22 +226,30 @@ impl Door {
         String::from_utf8_lossy(&self.err.lock().unwrap()).into_owned()
     }
 
-    /// The reader of its standard output goes away, and the door is waited for: its status.
-    pub fn hang_up(self) -> i32 {
+    /// The reader of its standard output goes away, and the door is waited for.
+    pub fn hang_up(self) -> Ended {
         let Door {
-            mut child, lines, ..
+            mut child,
+            lines,
+            err,
+            err_over,
         } = self;
         drop(lines);
         let began = std::time::Instant::now();
-        loop {
+        let status = loop {
             if let Some(status) = child.try_wait().unwrap() {
-                return status.code().unwrap_or(-1);
+                break status;
             }
             if began.elapsed() > PATIENCE {
                 let _ = child.kill();
                 panic!("the door did not end");
             }
             std::thread::sleep(Duration::from_millis(20));
+        };
+        Ended {
+            code: status.code().unwrap_or(-1),
+            out: Vec::new(),
+            err: all_said(&err, &err_over),
         }
     }
 
@@ -249,9 +266,14 @@ impl Door {
             }
         }
         let code = self.child.wait().unwrap().code().unwrap_or(-1);
-        // the reader of standard error ends with the door; what it has not yet taken is waited for a moment
-        std::thread::sleep(Duration::from_millis(50));
-        let err = self.said();
+        let err = all_said(&self.err, &self.err_over);
         Ended { code, out, err }
     }
+}
+
+/// Everything that was said on standard error, what a program outliving the door said after it too.
+fn all_said(err: &Mutex<Vec<u8>>, over: &Receiver<()>) -> String {
+    over.recv_timeout(PATIENCE)
+        .expect("something still holds the door's standard error");
+    String::from_utf8_lossy(&err.lock().unwrap()).into_owned()
 }

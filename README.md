@@ -102,6 +102,12 @@ has a number of its own, said on standard error too:
   249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
 ```
 
+A command can end with one of these numbers itself (systemd's own statuses run to 242), so with each of the
+door's endings the last line on standard error is of one shape, `devlab: door: NAME (NUMBER)`, for example
+`devlab: door: cut (243)`; for a command that itself ended with 240 to 249 it names the command's status,
+`devlab: door: reserved-status (249): the command ended with N`. That line decides; the number agrees with it.
+A status passed through from the command comes with no such line.
+
 `cut` is how a session ends under a phone that restarts: judge what the script did by the lines read before
 it. Nothing that ends before the script began is `cut`. The door sends one line before the script (the phone
 prints a mark that the script began) and one after it (the phone prints the command's status), each with a

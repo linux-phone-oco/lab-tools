@@ -4,13 +4,13 @@
 
 use crate::device::Device;
 use crate::door_marks::Marks;
-use crate::door_status::{exit_for, Ending};
+use crate::door_status::{exit_for, reserved_line, Ending};
 use crate::phone::{nonce, telnet_pass, Passed, Phone, Shell, Shelled, Unreached, Way};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::process::{ChildStdout, Command, Stdio};
+use std::sync::{Mutex, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 
 /// What the command line asked of the door.
 pub struct Asked<'a> {
@@ -25,6 +25,11 @@ pub struct Asked<'a> {
 static ENDING: Mutex<()> = Mutex::new(());
 /// The command's status, once the session has said it.
 static SAID: Mutex<Option<u32>> = Mutex::new(None);
+/// Held while the session's program runs: it writes on this program's standard error.
+static SESSION: Mutex<()> = Mutex::new(());
+
+/// How long a program the door ended is waited for.
+const GOING: Duration = Duration::from_secs(5);
 
 /// An ending that is the door's own, with what it says of it.
 #[derive(Debug)]
@@ -62,6 +67,7 @@ fn bound(within: Option<&str>) -> Result<(), Ended> {
         std::thread::sleep(Duration::from_secs(seconds));
         let _ending = ENDING.lock();
         end_programs();
+        wait_for_the_session_to_go();
         // a command that ended keeps its status, though something it left behind holds the session open
         let status = *SAID.lock().unwrap_or_else(PoisonError::into_inner);
         leave(status.ok_or_else(|| ended(Ending::Timeout, format!("--within {seconds} passed"))))
@@ -69,34 +75,53 @@ fn bound(within: Option<&str>) -> Result<(), Ended> {
     Ok(())
 }
 
+/// What the session's program says as it goes is said before the door's last line.
+fn wait_for_the_session_to_go() {
+    let began = Instant::now();
+    while matches!(SESSION.try_lock(), Err(TryLockError::WouldBlock)) && began.elapsed() < GOING {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// The exit, and the door's ending on standard error where it is one.
 fn leave(outcome: Result<u32, Ended>) -> ! {
+    // held to the end: no other part of this program writes after the door's last line
+    let _last = std::io::stderr().lock();
     let status = match outcome {
         Ok(own) => {
             let status = exit_for(own);
             if status == Ending::ReservedStatus.number() {
-                say(&ended(
+                let why = ended(
                     Ending::ReservedStatus,
-                    format!("the command exited {own}"),
-                ));
+                    "the command's status is one of the door's own numbers",
+                );
+                say(&why, &reserved_line(own));
             }
             status
         }
         Err(end) => {
-            say(&end);
+            say(&end, &end.ending.line());
             end.ending.number()
         }
     };
     std::process::exit(status.into())
 }
 
-fn say(end: &Ended) {
+/// Why, in words, and then the declared line. The words also end a line a program left unfinished, so the
+/// declared line begins one.
+fn say(end: &Ended, line: &str) {
     note(&format!("{}: {}", end.ending.name(), end.said));
+    write_error(line);
+}
+
+/// A line of the door's own on standard error.
+fn note(words: &str) {
+    write_error(&format!("lpoco-lab: {words}"));
 }
 
 /// A line on standard error. One that cannot be written changes no status.
-fn note(words: &str) {
-    let _ = writeln!(std::io::stderr(), "lpoco-lab: {words}");
+fn write_error(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 /// The command's status, or the door's ending.
@@ -185,9 +210,10 @@ fn carried(mut command: Command, stdin: Vec<u8>, mut marks: Marks) -> Result<u32
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     // not while the bound is ending the door: a session started after that would outlive it
-    let spawned = {
+    let (spawned, running) = {
         let _not_ending = ENDING.lock();
-        command.spawn()
+        let running = SESSION.lock();
+        (command.spawn(), running)
     };
     let mut child = spawned.map_err(|e| failed("starting", e))?;
     let mut to = child.stdin.take().expect("piped");
@@ -196,26 +222,36 @@ fn carried(mut command: Command, stdin: Vec<u8>, mut marks: Marks) -> Result<u32
         // a program that ends before it has read it all says why itself
         let _ = to.write_all(&stdin);
     });
-    let mut from = child.stdout.take().expect("piped");
+    let from = child.stdout.take().expect("piped");
+    let relayed = relay(from, &mut marks, &program);
+    if relayed.is_err() {
+        end_programs();
+    }
+    // however it went, the program is gone before anything is said of the ending
+    let gone = child.wait();
+    let rest = pass_on(&marks.rest());
+    drop(running);
+    relayed?;
+    rest?;
+    let code = gone.map_err(|e| failed("waiting for", e))?.code();
+    session_end(marks.begun, marks.status, &program, code)
+}
+
+/// The session's standard output, until it closes.
+fn relay(mut from: ChildStdout, marks: &mut Marks, program: &str) -> Result<(), Ended> {
     let mut piece = [0u8; 8192];
     loop {
-        match from.read(&mut piece) {
-            Ok(0) => break,
-            Ok(n) => {
-                if let Err(end) = pass_on(&marks.take(&piece[..n])) {
-                    end_programs();
-                    return Err(end);
-                }
-                if marks.status.is_some() {
-                    *SAID.lock().unwrap_or_else(PoisonError::into_inner) = marks.status;
-                }
-            }
-            Err(e) => return Err(failed("reading", e)),
+        let n = from
+            .read(&mut piece)
+            .map_err(|e| ended(Ending::DoorFailed, format!("reading {program}: {e}")))?;
+        if n == 0 {
+            return Ok(());
+        }
+        pass_on(&marks.take(&piece[..n]))?;
+        if marks.status.is_some() {
+            *SAID.lock().unwrap_or_else(PoisonError::into_inner) = marks.status;
         }
     }
-    pass_on(&marks.rest())?;
-    let code = child.wait().map_err(|e| failed("waiting for", e))?.code();
-    session_end(marks.begun, marks.status, &program, code)
 }
 
 /// Ends what the door started (ssh, sshpass, adb): by a signal that sshpass passes on to its ssh.

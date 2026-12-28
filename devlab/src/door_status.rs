@@ -7,6 +7,18 @@ use std::ops::RangeInclusive;
 /// The statuses the door keeps for itself. No shell convention lives here (126, 127, and 128 + a signal).
 pub const BAND: RangeInclusive<u32> = 240..=249;
 
+/// How the last line on standard error begins when the ending is the door's. That line decides which ending
+/// it was, the exit status agrees with it, and a status passed through from the command comes with none.
+pub const LINE_HEAD: &str = "devlab: door: ";
+
+/// The line of a command that ran to its end with one of the door's numbers.
+pub fn reserved_line(command: impl std::fmt::Display) -> String {
+    format!(
+        "{}: the command ended with {command}",
+        Ending::ReservedStatus.line()
+    )
+}
+
 /// Whether these words are the door's: their exit is a command's status.
 pub fn is_door(path: &[&str]) -> bool {
     matches!(path, ["phone", "sh" | "root"])
@@ -55,6 +67,11 @@ impl Ending {
         }
     }
 
+    /// The door's last line of this ending; [`reserved_line`] has the one that names a command's status too.
+    pub fn line(self) -> String {
+        format!("{LINE_HEAD}{} ({})", self.name(), self.number())
+    }
+
     pub const fn when(self) -> &'static str {
         match self {
             Ending::NoPhone => {
@@ -91,10 +108,15 @@ pub fn table() -> String {
 pub fn help() -> String {
     format!(
         "\nExit status: the command's own (0 to 239, 250 to 255). The door's own endings:\n{}\n\
+         With each of these the last line on standard error is `{LINE_HEAD}NAME (NUMBER)`, and for a command\n\
+         that itself ended with one of them `{}`.\n\
+         That line decides, the number agrees with it; a status passed through from the command comes with\n\
+         no such line.\n\n\
          The door sends one line before the script (the phone prints a mark that the script began) and one\n\
          after it (the phone prints the command's status), and takes both marks out of standard output. A\n\
          line number in an error of the phone's shell is so one higher.\n",
-        table()
+        table(),
+        reserved_line("N")
     )
 }
 
@@ -110,6 +132,16 @@ mod tests {
         for taken in BAND {
             assert_eq!(exit_for(taken), Ending::ReservedStatus.number(), "{taken}");
         }
+    }
+
+    /// The shape callers read, as it was asked for: a change here is a change for them.
+    #[test]
+    fn the_doors_last_line_has_one_shape() {
+        assert_eq!(Ending::Cut.line(), "devlab: door: cut (243)");
+        assert_eq!(
+            reserved_line(241),
+            "devlab: door: reserved-status (249): the command ended with 241"
+        );
     }
 
     #[test]
