@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.5.0...image-install-v0.6.0) - 2026-12-28
+
+### Added
+
+- *(image-install)* probe now runs the write's own script on the phone against its own files
+
+### Other
+
+- *(image-install)* hold a write's scripts and a slot dry run to the text of 0.5.0
+
 ## [0.5.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.4.1...image-install-v0.5.0) - 2026-12-28
 
 ### Added
