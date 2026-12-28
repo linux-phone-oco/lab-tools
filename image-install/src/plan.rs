@@ -937,8 +937,14 @@ pub fn check_plan(file: &str, text: &str) -> Result<(), String> {
     say(&declaration::still_reads(file, &p.install)?);
     slot::names_its_target(&p.install).map_err(|e| format!("{file}: {e}"))?;
     check_images(file, &p)?;
-    partition_write::the_lab_machine_holds(&p.install)
-        .and_then(|all| partition_run::the_lease_holds_each_write(&p.install, &all))
+    check_writes(file, &p.install)
+}
+
+/// A plan of writes: what the lab machine holds is what it names, and the lease's hard limit can hold each write of
+/// it. `check` and a dry run refuse what the run refuses of these before anything is booted. Nothing for another plan.
+pub fn check_writes(file: &str, i: &install::Install) -> Result<(), String> {
+    partition_write::the_lab_machine_holds(i)
+        .and_then(|all| partition_run::the_lease_holds_each_write(i, &all))
         .map_err(|e| format!("{file}: {e}"))
 }
 

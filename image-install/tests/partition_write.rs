@@ -1993,9 +1993,16 @@ fn a_write_the_lease_can_never_hold_is_refused_before_the_writer_is_booted() {
         contains_all(&e, &words);
         assert!(stand.ops.is_empty(), "{}", stand.said());
     }
-    let out = image_install(&["check"], &lab.file("install-write.toml"));
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
-    contains_all(&stderr(&out), &words);
+    // a dry run is what a lab reads before it says yes: it refuses what the run refuses
+    for args in [
+        &["check"][..],
+        &["run", "now", "--dry-run", "--partition", "boot"],
+        &["run", "now", "--dry-run"],
+    ] {
+        let out = image_install(args, &lab.file("install-write.toml"));
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", stdout(&out));
+        contains_all(&stderr(&out), &words);
+    }
 }
 
 /// What a run does before it asks for a partition's room counts too: userdata is written only after boot is read

@@ -290,17 +290,17 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    what a piece took. It declares some times the slowest, in milliseconds, and names the run's log as its source (on
    surya's 4.0 to 4.4 s for 512 MiB a piece took some 0.14 s). A value of 0 or above `read_stall_wait` is refused.
 
-   A write no start of the writer could hold is refused before anything is booted, and by `check`: every partition of
-   the plan is asked, with what a run that writes it does before it asks for the room - the reading back of the
-   partitions declared before it, at the same time a piece - and refused where the two together reach `hard_limit`.
-   What the check cannot know is the uptime the phone has when the run starts: the run's own room check is what
-   refuses then, before THAT partition's write - so "none is written" is true per partition, and across a two-write
-   plan only as far as the plan check reckons. With surya's 1485 s of line limits, `hard_limit = 4500` and 11 s a
-   piece, an image of 64 MiB is given 1573 s, one of 2 GiB 4301 s, one of 3 GiB 5709 s and is refused; at a declared
-   2000 the same 3 GiB is given 2253 s. A root after a 64 MiB boot image has 44 s of that boot's reading back before
-   its own. The refusal says the time reckoned with and whether the device's facts declare it. A lab that meets it
-   measures and declares that time, raises `[install.lease] hard_limit` (the writer's own limit with it), or splits
-   what is written into smaller images.
+   A write no start of the writer could hold is refused before anything is booted, by `check` and by a dry run (which
+   lists its lines and then fails): every partition of the plan is asked, with what a run that writes it does before it
+   asks for the room - the reading back of the partitions declared before it, at the same time a piece - and refused
+   where the two together reach `hard_limit`. What the check cannot know is the uptime the phone has when the run
+   starts: the run's own room check is what refuses then, before THAT partition's write - so "none is written" is true
+   per partition, and across a two-write plan only as far as the plan check reckons. With surya's 1485 s of line
+   limits, `hard_limit = 4500` and 11 s a piece, an image of 64 MiB is given 1573 s, one of 2 GiB 4301 s, one of 3 GiB
+   5709 s and is refused; at a declared 2000 the same 3 GiB is given 2253 s. A root after a 64 MiB boot image has 44 s
+   of that boot's reading back before its own. The refusal says the time reckoned with and whether the device's facts
+   declare it. A lab that meets it measures and declares that time, raises `[install.lease] hard_limit` (the writer's
+   own limit with it), or splits what is written into smaller images.
 
    **At every moment a partition holds a whole image or none.** The image's first MiB is staged in the writer's RAM
    and checked there; the partition's first block is cleared by itself, then the rest of its first MiB (a write cut
