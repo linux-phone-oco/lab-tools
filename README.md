@@ -115,6 +115,9 @@ status. (`timeout` around the whole `lpoco lab` command says 124, which is also 
 
 A command that says nothing for minutes is not cut: over ssh the door asks the phone's sshd after 5 s of
 silence and gives up after 6 unanswered asks (about 30 s), and sshd answers them whatever the command does.
+Shown with OpenSSH 10.6 against an sshd on the same machine, not yet with a phone: a command silent for 45 s ran
+to its end with its status; a session whose sshd was stopped dead ended as `cut` 32 s later; one whose sshd was
+killed ended as `cut` at once.
 
 ## The phone checks itself: lpoco-health
 
