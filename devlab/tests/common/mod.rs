@@ -24,11 +24,27 @@ impl Scratch {
     }
 
     /// A program of the stand-in, ahead of the machine's own on the door's PATH.
+    ///
+    /// Written by a child and moved into place: a file this process itself holds open for writing is inherited
+    /// by whatever another test's thread starts at that moment, and the door's `exec` of it is then refused as
+    /// "Text file busy" - which reads as a phone that does not answer (seen in two landings on a loaded machine).
     pub fn stand_in(&self, name: &str, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
         let f = self.0.join("bin").join(name);
-        std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut writer = Command::new("sh")
+            .args([
+                "-c",
+                "cat > \"$1.new\" && chmod 755 \"$1.new\" && mv \"$1.new\" \"$1\"",
+                "sh",
+            ])
+            .arg(&f)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut text = writer.stdin.take().unwrap();
+        text.write_all(format!("#!/bin/sh\n{body}\n").as_bytes())
+            .unwrap();
+        drop(text);
+        assert!(writer.wait().unwrap().success(), "writing {}", f.display());
     }
 
     /// ssh, sshpass, sudo and adb that run the command they are given in a real `sh`, as the phone's shell would.
