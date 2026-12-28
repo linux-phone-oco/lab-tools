@@ -610,7 +610,8 @@ A lab whose phone has no login is not watched.
 A message about the own system is held while a keeper holds the phone's lease, and sent when the lease ends - only if the phone is still in that boot and its
 newest report still says so. A message the ntfy server does not take is tried again in the same way. What a report was judged to be, when it was first brought,
 is kept beside the reports (~/.local/state/devlab/DEVICE/judged): a candidate promoted later never renames a start that has been. `[own_system]` is read from the
-lab's main, so write the new system there before it is put on the phone.
+lab's main, so write the new system there before it is put on the phone. While the manifest there cannot be read, or declares the table only in part, no
+start is the phone's own, and `lpoco lab watch status` says why.
 
     [own_system]                 # in device.toml; without it no boot is the phone's own
     composition_sha256 = "..."   # sha256sum /usr/share/osfact/composition on the phone's own root
@@ -623,6 +624,7 @@ lab's main, so write the new system there before it is put on the phone.
 kernel build, entering the own root on storage (walleye's S5 shape), is judged own: the health is that composition's, but a fault of that start's ramdisk or command
 line would be told of as the phone's. Each report carries the command line's sum as a fact; it cannot be declared, since a bootloader adds its boot reason and
 timings to the line, which so differs between two starts of one system. A mark the own system's init leaves for the report is the open way to close this.
+Not covered by a test from end to end: a message held because a keeper holds a live lease, and sent when that lease ends.
 
 **Filing.** Fifteen minutes after the last new boot, every report the records lack is filed through tad, `make land-regen` makes again what follows from them, and
 `land` lands it. A lab whose `records/test-run.sql` takes `--system string?` gets every report with `own`, `candidate` or `not_known`; one whose record does not gets

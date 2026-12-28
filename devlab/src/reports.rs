@@ -8,6 +8,7 @@ use crate::device::Device;
 use crate::phone::Phone;
 use crate::which_system;
 use anyhow::{Context, Result};
+use lpoco_host::watch_status::System;
 use lpoco_manifest::OwnSystem;
 use std::path::{Path, PathBuf};
 
@@ -63,6 +64,15 @@ fn held_in(dir: &Path) -> Vec<Held> {
             Some(Held { name, boot })
         })
         .collect()
+}
+
+/// The word kept of the start `boot`: that of the first of its reports here that has one.
+pub fn kept_system(into: &Path, boot: &str) -> Option<System> {
+    let mut held = held_in(into);
+    held.sort_by(|a, b| a.name.cmp(&b.name));
+    held.iter()
+        .filter(|h| h.boot.as_deref() == Some(boot))
+        .find_map(|h| which_system::word_of(&into.join(&h.name)))
 }
 
 /// The name a phone's report of `run`, made in `boot`, is kept under; none where the machine keeps it already.

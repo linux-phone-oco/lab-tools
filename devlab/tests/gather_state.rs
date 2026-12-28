@@ -114,6 +114,13 @@ impl Lab {
     }
 
     fn gather(&self) -> String {
+        let (done, said) = self.try_gather();
+        assert!(done, "{said}");
+        said
+    }
+
+    /// Whether the gathering went through, and what it said.
+    fn try_gather(&self) -> (bool, String) {
         let path = format!(
             "{}:{}",
             self.0.join("bin").display(),
@@ -133,8 +140,7 @@ impl Lab {
             String::from_utf8_lossy(&o.stdout),
             String::from_utf8_lossy(&o.stderr)
         );
-        assert!(o.status.success(), "{said}");
-        said
+        (o.status.success(), said)
     }
 
     /// The reports kept on the lab machine, by name.
@@ -266,6 +272,26 @@ fn a_report_that_waits_is_filed_as_it_was_judged_when_brought() {
     assert!(
         filed.contains("{\"id\":\"20261228-100003\",\"system\":\"candidate\"}"),
         "{filed}"
+    );
+}
+
+/// The watcher records the error it gets: what `land` said must be in it.
+#[test]
+fn a_landing_that_is_refused_is_told_in_lands_own_words() {
+    let lab = Lab::new("refused");
+    lab.on_phone("20261224-101500", "aaaaaaaa-1111");
+    script(
+        &lab.0.join("bin/land"),
+        "echo 'land: the check build is red' >&2; exit 1",
+    );
+    script(&lab.0.join("bin/gh"), "exit 0");
+    let (done, said) = lab.try_gather();
+    assert!(!done, "{said}");
+    // the error, not the journal's lines before it
+    let error = said.split_once("Error: ").map_or("", |(_, error)| error);
+    assert!(
+        error.contains("did not go through") && error.contains("the check build is red"),
+        "{said}"
     );
 }
 

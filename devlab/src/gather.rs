@@ -396,23 +396,38 @@ impl Place {
         }
         git(&self.dir, &["checkout", "-q", "-B", branch])?;
         // the record says who did it: devlab, by itself
-        let ok = |c: &mut Command| {
-            c.env("GIT_AUTHOR_NAME", "devlab")
+        // what a step says goes to the journal and, where it fails, into the error the watcher records
+        let run = |c: &mut Command| -> Result<()> {
+            let program = c.get_program().to_string_lossy().into_owned();
+            let out = c
+                .env("GIT_AUTHOR_NAME", "devlab")
                 .env("GIT_COMMITTER_NAME", "devlab")
                 .env("GIT_AUTHOR_EMAIL", "agent@creation-guidelines")
                 .env("GIT_COMMITTER_EMAIL", "agent@creation-guidelines")
                 .env("OCOECO_BY", "devlab")
                 .current_dir(&self.dir)
-                .status()
-                .is_ok_and(|s| s.success())
+                .output()
+                .with_context(|| format!("running {program}"))?;
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            eprint!("{said}");
+            if !out.status.success() {
+                bail!("{program}: {}", said.trim());
+            }
+            Ok(())
         };
-        let recorded = ok(Command::new("git").args(["add", "-A"]))
-            && ok(Command::new("git").args(["commit", "-q", "-m", &format!("docs: {summary}")]));
-        if !recorded
-            || !ok(Command::new("land")
-                .arg("--no-manual")
-                .env("LAND_RELEASE", "0"))
-        {
+        let message = format!("docs: {summary}");
+        let landed = run(Command::new("git").args(["add", "-A"]))
+            .and_then(|()| run(Command::new("git").args(["commit", "-q", "-m", &message])))
+            .and_then(|()| {
+                run(Command::new("land")
+                    .arg("--no-manual")
+                    .env("LAND_RELEASE", "0"))
+            });
+        if let Err(e) = landed {
             // a landing that did not go through leaves nothing behind: its pull request is closed and
             // its branch deleted, so that the next try - from main as it then is - starts clean
             let _ = Command::new("gh")
@@ -420,10 +435,7 @@ impl Place {
                 .current_dir(&self.dir)
                 .output();
             let _ = git(&self.dir, &["checkout", "-q", "-f", "main"]);
-            bail!(
-                "landing {} did not go through - see above",
-                self.dir.display()
-            );
+            return Err(e.context(format!("landing {} did not go through", self.dir.display())));
         }
         let _ = git(&self.dir, &["checkout", "-q", "-f", "main"]);
         Ok(true)

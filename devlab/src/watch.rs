@@ -137,10 +137,12 @@ fn words(status: &WatchStatus) -> String {
         ),
         Watching::NotWatching { why } => format!("not watching: {why}"),
     };
-    let own = if status.own_system_declared {
-        "own system: declared"
-    } else {
-        "no own system declared: no start is the phone's own"
+    let own = match &status.declaration_unread {
+        Some(why) => {
+            format!("own system: the declaration could not be read, so no start is the phone's own: {why}")
+        }
+        None if status.own_system_declared => "own system: declared".to_string(),
+        None => "no own system declared: no start is the phone's own".to_string(),
     };
     let health = |boot: &SeenBoot| match (&boot.verdict, boot.failing.len()) {
         (None, _) => "not read".to_string(),
@@ -294,16 +296,18 @@ fn look(
     }
     let lab = as_now(device, manifest_dir);
     status.own_system_declared = lab.own.is_some();
+    status.declaration_unread = lab.unread.clone();
     let now = At::now();
     let report = ran
         .as_ref()
         .map(|r| (r.report.as_str(), r.verdict.as_str()));
-    let boot = seen(boot_id, now, report, &lab);
+    let mut boot = seen(boot_id, now, report, &lab);
     let Some(ran) = ran else {
         println!("lpoco-lab watch: the suite is not on the phone - lpoco-lab suite put now");
         return saw(status, boot);
     };
     *owed = !bring_reports(device, &phone, manifest_dir, lab.own.as_ref());
+    as_kept(device, &mut boot);
     println!(
         "lpoco-lab watch: a new boot of {} ({}): {}",
         system_words(boot.system),
@@ -351,14 +355,29 @@ fn say_held(
     }
     let report = Some((ran.report.as_str(), ran.verdict.as_str()));
     let lab = as_now(device, manifest_dir);
-    let boot = seen(held.boot_id, At::now(), report, &lab);
+    status.declaration_unread = lab.unread.clone();
+    let mut boot = seen(held.boot_id, At::now(), report, &lab);
+    as_kept(device, &mut boot);
     announce(status, &boot, ran.well, None, notify);
+}
+
+/// A start whose report was judged when it was first brought keeps that word, whatever is declared by now.
+fn as_kept(device: &Device, boot: &mut SeenBoot) {
+    let Some(system) = reports::kept_system(&reports::dir(device), &boot.boot_id) else {
+        return;
+    };
+    if system != boot.system {
+        boot.system = system;
+        boot.why = "as judged when its report was first brought".into();
+    }
 }
 
 /// What the lab says of the phone as its manifest reads now: what its own system is, and its known gaps.
 struct AsNow {
     own: Option<OwnSystem>,
     gaps: Vec<String>,
+    /// Why no declaration could be read, where none could.
+    unread: Option<String>,
 }
 
 /// Read anew at each boot: a lab that declares another system is heard without the watch starting again. Read from
@@ -376,12 +395,16 @@ fn as_now(device: &Device, manifest_dir: &Path) -> AsNow {
         Ok((now, _)) => AsNow {
             gaps: now.health.gaps.components(),
             own: now.own_system,
+            unread: None,
         },
+        // never the declaration read at the start: the lab may since have declared another system
         Err(e) => {
-            eprintln!("lpoco-lab watch: judged by the manifest it started with: {e:#}");
+            let why = shortened(&format!("{e:#}"));
+            eprintln!("lpoco-lab watch: no start is the phone's own, its declaration cannot be read: {why}");
             AsNow {
                 gaps: device.health.gaps.components(),
-                own: device.own_system.clone(),
+                own: None,
+                unread: Some(why),
             }
         }
     }
@@ -402,11 +425,17 @@ fn seen(boot_id: String, now: At, report: Option<(&str, &str)>, lab: &AsNow) -> 
     };
     let rows = suite::rows(report);
     let judged = which_system::judge(report, lab.own.as_ref());
+    let why = match (&lab.unread, judged.system) {
+        (Some(unread), System::NotKnown) => {
+            format!("the lab's declaration could not be read: {unread}")
+        }
+        _ => judged.why,
+    };
     SeenBoot {
         boot_id,
         seen_at: now,
         system: judged.system,
-        why: judged.why,
+        why,
         verdict: Some(verdict.to_string()),
         failing: rows
             .into_iter()
@@ -863,6 +892,7 @@ mod state_tests {
             .replace("\"outcome\":\"pass\"", "\"outcome\":\"fail\"");
         let lab = |gaps: &[&str]| AsNow {
             own: None,
+            unread: None,
             gaps: gaps.iter().map(|g| g.to_string()).collect(),
         };
         let failing =

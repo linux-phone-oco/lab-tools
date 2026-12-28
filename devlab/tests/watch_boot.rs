@@ -44,7 +44,8 @@ impl Lab {
         lab.bin(
             "ssh",
             &format!(
-                "case \"$*\" in *' true') exit 0;; esac\n\
+                "[ -e {d}/partly ] && sed -i '/kernel_build_id/d' {d}/lab/device.toml\n\
+                 case \"$*\" in *' true') exit 0;; esac\n\
                  script=$(cat)\n\
                  case \"$script\" in *'command -v lpoco-health'*) [ -e {d}/drop ] && exit 255;; esac\n\
                  printf '%s\\n' \"$script\" | sed -e 's|/var/lib/lpoco-health|{d}/phone|g' \
@@ -94,6 +95,19 @@ impl Lab {
 
     fn status_file(&self) -> PathBuf {
         watch_status::path(&self.0.join("home").display().to_string(), "xiaomi-surya")
+    }
+
+    /// The captured report is here already, judged to be of the system `word` names.
+    fn keeps_word(&self, word: &str) {
+        for sub in ["reports", "judged"] {
+            std::fs::create_dir_all(self.state().join(sub)).unwrap();
+        }
+        std::fs::write(self.state().join(format!("reports/{RUN}.jsonl")), REPORT).unwrap();
+        std::fs::write(
+            self.state().join(format!("judged/{RUN}")),
+            format!("\"{word}\""),
+        )
+        .unwrap();
     }
 
     /// The watcher run until it has looked at the phone once, and what it kept then.
@@ -200,6 +214,51 @@ fn a_held_message_is_sent_once_nobody_keeps_the_phone() {
 fn a_held_message_about_an_earlier_boot_is_dropped_unsent() {
     let lab = Lab::new("earlier");
     lab.holds_a_message_about("0a0a0a0a-0000");
+    let status = lab.one_turn();
+    assert_eq!(lab.sent(), "");
+    assert_eq!(status.held_message, None);
+}
+
+/// The declaration read at the start is not fallen back to: the lab may since have declared another system.
+#[test]
+fn a_declaration_that_cannot_be_read_leaves_no_start_the_phones_own() {
+    let lab = Lab::new("partly");
+    let manifest = lab.0.join("lab/device.toml");
+    let whole = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(lab.0.join("partly"), "").unwrap();
+    let status = lab.one_turn();
+    let boot = status.last_boot.expect("the boot is recorded");
+    assert_eq!(boot.system, System::NotKnown, "{}", boot.why);
+    assert_eq!(lab.sent(), "");
+    // asked from a clone whose manifest is whole
+    std::fs::write(&manifest, whole).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_lpoco-lab"))
+        .args(["watch", "status"])
+        .current_dir(lab.0.join("lab"))
+        .env("HOME", lab.0.join("home"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        said.contains("the declaration could not be read") && said.contains("kernel_build_id"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_new_boot_whose_report_was_judged_already_keeps_that_word() {
+    let lab = Lab::new("kept-word");
+    lab.keeps_word("candidate");
+    let status = lab.one_turn();
+    assert_eq!(status.last_boot.map(|b| b.system), Some(System::Candidate));
+    assert_eq!(lab.sent(), "");
+}
+
+#[test]
+fn a_held_message_goes_by_the_word_kept_of_its_boot() {
+    let lab = Lab::new("held-word");
+    lab.holds_a_message_about(BOOT);
+    lab.keeps_word("candidate");
     let status = lab.one_turn();
     assert_eq!(lab.sent(), "");
     assert_eq!(status.held_message, None);

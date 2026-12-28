@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use lpoco_host::watch_status::System;
 use lpoco_manifest::OwnSystem;
 use serde::Deserialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The system a report was judged to be of, and why.
 #[derive(Debug, PartialEq)]
@@ -125,24 +125,42 @@ pub fn judge(report: &str, own: Option<&OwnSystem>) -> Judged {
     }
 }
 
-/// The system of the report kept at `report`: as it was judged before, else judged now against `own` and kept.
+/// Where the word on the report kept at `report` is kept.
+fn word_at(report: &Path) -> Option<PathBuf> {
+    let judged = report.parent()?.with_file_name("judged");
+    Some(judged.join(report.file_stem()?))
+}
+
+/// The word kept on the report at `report`; none where none is, or it cannot be read whole: not judged yet.
+pub fn word_of(report: &Path) -> Option<System> {
+    serde_json::from_str(&std::fs::read_to_string(word_at(report)?).ok()?).ok()
+}
+
+/// The system of the report kept at `report`: as it was judged before, else judged now against `own` and kept. A
+/// word that cannot be kept is said and stops nothing.
 pub fn of_kept(report: &Path, own: Option<&OwnSystem>) -> Result<System> {
-    let folder = report.parent().context("a kept report is in a folder")?;
-    let judged = folder.with_file_name("judged");
-    let word = judged.join(report.file_stem().context("a kept report has a name")?);
-    match std::fs::read_to_string(&word) {
-        Ok(kept) => {
-            return serde_json::from_str(&kept).with_context(|| format!("{}", word.display()))
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e).with_context(|| format!("reading {}", word.display())),
+    if let Some(system) = word_of(report) {
+        return Ok(system);
     }
     let bytes = std::fs::read(report).with_context(|| format!("reading {}", report.display()))?;
     let system = judge(&String::from_utf8_lossy(&bytes), own).system;
-    std::fs::create_dir_all(&judged)?;
-    std::fs::write(&word, serde_json::to_string(&system)?)
-        .with_context(|| format!("writing {}", word.display()))?;
+    if let Err(e) = keep_word(report, system) {
+        eprintln!(
+            "lpoco-lab: the word on {} is not kept: {e:#}",
+            report.display()
+        );
+    }
     Ok(system)
+}
+
+/// Written beside and renamed into place: whole or not at all.
+fn keep_word(report: &Path, system: System) -> Result<()> {
+    let word = word_at(report).context("a kept report is a file in a folder")?;
+    std::fs::create_dir_all(word.parent().context("the word is kept in a folder")?)?;
+    let next = word.with_extension("part");
+    std::fs::write(&next, serde_json::to_string(&system)?)?;
+    std::fs::rename(&next, &word)?;
+    Ok(())
 }
 
 /// ` (lpoco-health X)` of the release a report's `$schema` names, where it names one.
@@ -244,6 +262,22 @@ mod tests {
             ["20261228-111009.jsonl"],
             "nothing added among the reports"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_kept_word_that_is_torn_is_judged_again_and_written_whole() {
+        let dir = std::env::temp_dir().join(format!("lpoco-torn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (reports, judged) = (dir.join("reports"), dir.join("judged"));
+        std::fs::create_dir_all(&reports).unwrap();
+        std::fs::create_dir_all(&judged).unwrap();
+        let report = reports.join("20261228-111009.jsonl");
+        std::fs::write(&report, WRITTEN).unwrap();
+        let word = judged.join("20261228-111009");
+        std::fs::write(&word, "\"ow").unwrap();
+        assert_eq!(of_kept(&report, Some(&surya_own())).unwrap(), System::Own);
+        assert_eq!(std::fs::read_to_string(&word).unwrap(), "\"own\"");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
