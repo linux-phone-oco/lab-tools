@@ -114,8 +114,17 @@ const PATHS: &[(&[&str], &[&str])] = &[
     (&["keeper", "renew"], &["NAME", "90 minutes"]),
     (&["keeper", "release"], &["NAME"]),
     (&["keeper", "status"], &["free"]),
-    (&["guard"], &["tool"]),
+    (
+        &["guard"],
+        &["tool", "ssh-config", "ssh-meets", "ssh-refuses"],
+    ),
     (&["guard", "tool"], &["PreToolUse"]),
+    (
+        &["guard", "ssh-config"],
+        &["--also-without-a-terminal", "--check", "--ssh-config"],
+    ),
+    (&["guard", "ssh-meets"], &["HOST"]),
+    (&["guard", "ssh-refuses"], &["HOST"]),
     (
         &["kernel"],
         &["install", "try", "log", "remove", "keep", "unkeep"],

@@ -10,6 +10,7 @@ pub mod follow;
 pub mod lock;
 pub mod releases;
 pub mod share;
+pub mod ssh_tries;
 pub mod timer;
 pub mod watch_status;
 

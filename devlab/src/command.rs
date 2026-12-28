@@ -85,6 +85,19 @@ cmd_enums! {
 
     pub enum GuardCmd {
         Tool,
+        SshConfig {
+            also_without_a_terminal: bool,
+            check: bool,
+            ssh_config: Option<PathBuf>,
+        },
+        SshMeets {
+            also_without_a_terminal: bool,
+            host: String,
+        },
+        SshRefuses {
+            also_without_a_terminal: bool,
+            host: String,
+        },
     }
 
     pub enum KernelCmd {

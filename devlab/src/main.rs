@@ -52,9 +52,7 @@ mod watch;
 mod which_system;
 
 use anyhow::{bail, Context, Result};
-use command::{
-    Cmd, FastbootCmd, GuardCmd, JobCmd, JudgeCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
-};
+use command::{Cmd, FastbootCmd, JobCmd, JudgeCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -207,9 +205,7 @@ fn judged(
 fn main() -> Result<()> {
     let cli = parse();
     if let Cmd::Guard { event } = &cli.cmd {
-        return match event {
-            GuardCmd::Tool => guard::tool(),
-        };
+        return guard::run(event);
     }
     if let Cmd::Job { action } = &cli.cmd {
         let said = match action {

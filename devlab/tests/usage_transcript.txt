@@ -34,6 +34,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 --- stderr
 
 $ lpoco-lab -h
@@ -72,6 +73,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 --- stderr
 
 $ lpoco-lab phone --help
@@ -1425,6 +1427,9 @@ The ways, held for agents: what Claude Code's hooks on the lab call (needs no ma
 
 Actions:
   tool       PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why
+  ssh-config Print the stanza for the lab user's ~/.ssh/config by which ssh refuses a login to a phone from an agent's session, a script's ssh too (--check: whether ssh reads it); installs nothing
+  ssh-meets  The stanza's Match exec: exit 0 if this login is one to refuse
+  ssh-refuses The stanza's ProxyCommand: says why the login is refused and what to do instead, writes the try down, exits 1
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1440,6 +1445,9 @@ The ways, held for agents: what Claude Code's hooks on the lab call (needs no ma
 
 Actions:
   tool       PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why
+  ssh-config Print the stanza for the lab user's ~/.ssh/config by which ssh refuses a login to a phone from an agent's session, a script's ssh too (--check: whether ssh reads it); installs nothing
+  ssh-meets  The stanza's Match exec: exit 0 if this login is one to refuse
+  ssh-refuses The stanza's ProxyCommand: says why the login is refused and what to do instead, writes the try down, exits 1
 
 Options:
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
@@ -1466,6 +1474,100 @@ Usage: lpoco-lab guard tool [OPTIONS]
 PreToolUse: the hook's JSON on standard input; ssh/scp to a phone outside lpoco-lab exits 2, saying why
 
 Options:
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard ssh-config --help
+exit 0
+--- stdout
+Usage: lpoco-lab guard ssh-config [OPTIONS] 
+
+Print the stanza for the lab user's ~/.ssh/config by which ssh refuses a login to a phone from an agent's session, a script's ssh too (--check: whether ssh reads it); installs nothing
+
+Options:
+  --also-without-a-terminal  Hold to the door what has no controlling terminal too, not only an agent's session: a user unit an agent started, and a person's own timer or shortcut as well.
+  --check                    Print nothing to install: say whether ssh reads the stanza for a lab phone (exit 1 when not).
+  --ssh-config <FILE>        With --check: read this file as ssh's config, not the user's own.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard ssh-config -h
+exit 0
+--- stdout
+Usage: lpoco-lab guard ssh-config [OPTIONS] 
+
+Print the stanza for the lab user's ~/.ssh/config by which ssh refuses a login to a phone from an agent's session, a script's ssh too (--check: whether ssh reads it); installs nothing
+
+Options:
+  --also-without-a-terminal  Hold to the door what has no controlling terminal too, not only an agent's session: a user unit an agent started, and a person's own timer or shortcut as well.
+  --check                    Print nothing to install: say whether ssh reads the stanza for a lab phone (exit 1 when not).
+  --ssh-config <FILE>        With --check: read this file as ssh's config, not the user's own.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard ssh-meets --help
+exit 0
+--- stdout
+Usage: lpoco-lab guard ssh-meets [OPTIONS] HOST
+
+The stanza's Match exec: exit 0 if this login is one to refuse
+
+Arguments:
+  HOST                       The host ssh is about to log in to (the stanza's %h).
+
+Options:
+  --also-without-a-terminal  Hold to the door what has no controlling terminal too, not only an agent's session: a user unit an agent started, and a person's own timer or shortcut as well.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard ssh-meets -h
+exit 0
+--- stdout
+Usage: lpoco-lab guard ssh-meets [OPTIONS] HOST
+
+The stanza's Match exec: exit 0 if this login is one to refuse
+
+Arguments:
+  HOST                       The host ssh is about to log in to (the stanza's %h).
+
+Options:
+  --also-without-a-terminal  Hold to the door what has no controlling terminal too, not only an agent's session: a user unit an agent started, and a person's own timer or shortcut as well.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard ssh-refuses --help
+exit 0
+--- stdout
+Usage: lpoco-lab guard ssh-refuses [OPTIONS] HOST
+
+The stanza's ProxyCommand: says why the login is refused and what to do instead, writes the try down, exits 1
+
+Arguments:
+  HOST                       The host ssh is about to log in to (the stanza's %h).
+
+Options:
+  --also-without-a-terminal  Hold to the door what has no controlling terminal too, not only an agent's session: a user unit an agent started, and a person's own timer or shortcut as well.
+  --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
+  -h, --help                 Print this usage and stop.
+--- stderr
+
+$ lpoco-lab guard ssh-refuses -h
+exit 0
+--- stdout
+Usage: lpoco-lab guard ssh-refuses [OPTIONS] HOST
+
+The stanza's ProxyCommand: says why the login is refused and what to do instead, writes the try down, exits 1
+
+Arguments:
+  HOST                       The host ssh is about to log in to (the stanza's %h).
+
+Options:
+  --also-without-a-terminal  Hold to the door what has no controlling terminal too, not only an agent's session: a user unit an agent started, and a person's own timer or shortcut as well.
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
 --- stderr
@@ -1739,6 +1841,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 
 
 $ lpoco-lab phone
@@ -1803,6 +1906,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 
 
 $ lpoco-lab phone bogus
@@ -1844,6 +1948,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 
 
 $ lpoco-lab phone --bogus
@@ -1908,6 +2013,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 
 
 $ lpoco-lab --device x
@@ -1949,6 +2055,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 
 
 $ lpoco-lab test --no-such-flag
@@ -3086,6 +3193,7 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 --- stderr
 
 $ lpoco-lab phone bogus -h
@@ -3124,5 +3232,6 @@ Environment:
   DEVLAB_MICROPHONE          The lab's microphone: the capture device hear listens through.
   LPOCO_ATTENDED_NOTIFY      The mode-600 file that says where the author is reached on his phone (~/.config/lpoco-attended/notify when none is given), the one lpoco-attended reads: lines server, topic and token (optional) of an ntfy server; watch publishes one message to the topic when the phone's health changes.
   HOME                       The lab user's home: devlab's state is kept under ~/.local/state/devlab.
+  CLAUDECODE                 Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.
 --- stderr
 

@@ -1,0 +1,1 @@
+SD=~/lab-material/walleye/debian-7-go-13-row-run-80-2026-12-28; C=~/Projects/linux-phone-oco/google-walleye-lab; systemd-run --user --collect --unit walleye-go-13-row-run-80 -p RuntimeMaxSec=9000 --setenv=PATH="$PATH" --setenv=HOME="$HOME" -- sh $SD/row.sh $C $SD 1; echo rc $?; sleep 45; cat $SD/row.txt; ls $SD/start-1; cat $SD/start-1/run.err

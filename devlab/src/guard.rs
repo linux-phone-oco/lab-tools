@@ -9,12 +9,18 @@
 //! has met: every manifest it loaded leaves them in its state (STATE/CODENAME/addresses), with the Wi-Fi
 //! address it learned. A line that cannot be read, or is not judged in time, is refused too.
 //!
+//! What a script or a variable hides from these words, ssh itself can refuse: `guard ssh-config` (guard/ssh.rs).
+//!
 //! The ways every project shares - no git push to main, no Python, the practices and the inbox at the
 //! start of a session - are the ideal-agent plugin's hooks (grenudi/ideal-agent), installed on the lab
 //! since 2026-11-17; devlab keeps only what is its phone's.
 
+mod ssh;
+
+use crate::command::GuardCmd;
 use anyhow::Result;
 use shell_reader::{fish, read, unwrapped, Simple, Unread};
+use ssh::Held;
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -28,7 +34,39 @@ const USB_NET: &str = "172.16.42.1";
 /// command by.
 const HOOK_PATIENCE: Duration = Duration::from_secs(8);
 
-pub fn tool() -> Result<()> {
+/// `devlab guard ...`
+pub fn run(event: &GuardCmd) -> Result<()> {
+    match event {
+        GuardCmd::Tool => tool(),
+        GuardCmd::SshConfig {
+            also_without_a_terminal,
+            check,
+            ssh_config,
+        } => {
+            if !check {
+                print!("{}", ssh::stanza(Held::of(*also_without_a_terminal)));
+            } else if !ssh::check(ssh_config.as_deref())? {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        GuardCmd::SshMeets {
+            also_without_a_terminal,
+            host,
+        } => {
+            if !ssh::meets(Held::of(*also_without_a_terminal), host) {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        GuardCmd::SshRefuses {
+            also_without_a_terminal,
+            host,
+        } => ssh::refuses(Held::of(*also_without_a_terminal), host),
+    }
+}
+
+fn tool() -> Result<()> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
     if let Some(why) = refused_event(&input, phone_addresses(&state_root())) {
@@ -93,11 +131,14 @@ fn state_root() -> PathBuf {
     PathBuf::from(crate::cli::env().home.clone().unwrap_or_default()).join(".local/state/devlab")
 }
 
+/// The files of a phone's state that hold an address of it.
+const ADDRESS_FILES: [&str; 2] = ["addresses", "wifi-address"];
+
 /// Every address devlab has met for a phone, under its state root.
 pub fn phone_addresses(root: &Path) -> BTreeSet<String> {
     let mut all = BTreeSet::from([USB_NET.to_string()]);
     for dir in std::fs::read_dir(root).into_iter().flatten().flatten() {
-        for name in ["addresses", "wifi-address"] {
+        for name in ADDRESS_FILES {
             if let Ok(text) = std::fs::read_to_string(dir.path().join(name)) {
                 all.extend(text.split_whitespace().map(str::to_string));
             }

@@ -1,0 +1,1 @@
+WT=$PWD; SD=~/lab-material/walleye/proven-10-go-15-row-run-82-2026-12-28; systemd-run --user --collect --unit walleye-run-82-row -p RuntimeMaxSec=7500 --setenv PATH="$PATH" --setenv HOME="$HOME" -- sh "$SD/row.sh" "$WT" "$SD" 1; sleep 45; date +%T; cat $SD/row.txt; ls $SD/start-1; cat $SD/start-1/run.err | tail -5

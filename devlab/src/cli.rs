@@ -368,6 +368,44 @@ contract! {
         ..Input::EMPTY
     };
 
+    SSH_HOST: String, Command = Input {
+        key: "ssh_host",
+        ty: Type::String,
+        subcommands: &[Command::Guard],
+        arg: Some(Arg { value_name: "HOST", ..Arg::positional(1) }),
+        summary: "The host ssh is about to log in to (the stanza's %h).",
+        ..Input::EMPTY
+    };
+
+    ALSO_TERMINALLESS: bool, Command = Input {
+        key: "also_without_a_terminal",
+        ty: Type::Bool,
+        subcommands: &[Command::Guard],
+        default: Some(false),
+        arg: Some(Arg::long("also-without-a-terminal")),
+        summary: "Hold to the door what has no controlling terminal too, not only an agent's session: a user unit an agent started, and a person's own timer or shortcut as well.",
+        ..Input::EMPTY
+    };
+
+    SSH_CHECK: bool, Command = Input {
+        key: "check",
+        ty: Type::Bool,
+        subcommands: &[Command::Guard],
+        default: Some(false),
+        arg: Some(Arg::long("check")),
+        summary: "Print nothing to install: say whether ssh reads the stanza for a lab phone (exit 1 when not).",
+        ..Input::EMPTY
+    };
+
+    SSH_CONFIG_FILE: String, Command = Input {
+        key: "ssh_config",
+        ty: Type::String,
+        subcommands: &[Command::Guard],
+        arg: Some(Arg { value_name: "FILE", ..Arg::long("ssh-config") }),
+        summary: "With --check: read this file as ssh's config, not the user's own.",
+        ..Input::EMPTY
+    };
+
     JSON: bool, Command = Input {
         key: "json",
         ty: Type::Bool,
@@ -505,6 +543,14 @@ contract! {
         summary: "The lab user's home: devlab's state is kept under ~/.local/state/devlab.",
         ..Input::EMPTY
     };
+
+    CLAUDECODE: String = Input {
+        key: "claudecode",
+        ty: Type::String,
+        env: Some(Env::new("CLAUDECODE")),
+        summary: "Claude Code sets it in every command of an agent's session: how `guard ssh-meets` tells an agent's ssh from a person's.",
+        ..Input::EMPTY
+    };
 }
 
 /// The declared environment, read once through the contract (the readers call `env()`, never std::env).
@@ -513,6 +559,8 @@ pub struct EnvIn {
     pub microphone: Option<String>,
     pub home: Option<String>,
     pub notify: Option<String>,
+    /// this run is in an agent's session
+    pub agent_session: bool,
 }
 
 impl EnvIn {
@@ -538,6 +586,9 @@ pub fn env_in(r: &argenv_resolve::Resolution) -> Result<EnvIn, String> {
         notify: Contract::LPOCO_ATTENDED_NOTIFY
             .get_from(r)
             .filter(|p| !p.trim().is_empty()),
+        agent_session: Contract::CLAUDECODE
+            .get_from(r)
+            .is_some_and(|v| !v.is_empty()),
     })
 }
 
@@ -1243,6 +1294,49 @@ pub const TREE: &[Node] = &[
         |_| {
             Ok(Cmd::Guard {
                 event: GuardCmd::Tool,
+            })
+        },
+    ),
+    leaf(
+        &["guard", "ssh-config"],
+        "Print the stanza for the lab user's ~/.ssh/config by which ssh refuses a login to a phone from an agent's session, a script's ssh too (--check: whether ssh reads it); installs nothing",
+        &[],
+        &[C::ALSO_TERMINALLESS.key, C::SSH_CHECK.key, C::SSH_CONFIG_FILE.key],
+        |g| {
+            Ok(Cmd::Guard {
+                event: GuardCmd::SshConfig {
+                    also_without_a_terminal: g.flag(&C::ALSO_TERMINALLESS),
+                    check: g.flag(&C::SSH_CHECK),
+                    ssh_config: g.opt(&C::SSH_CONFIG_FILE).map(PathBuf::from),
+                },
+            })
+        },
+    ),
+    leaf(
+        &["guard", "ssh-meets"],
+        "The stanza's Match exec: exit 0 if this login is one to refuse",
+        &[C::SSH_HOST.key],
+        &[C::ALSO_TERMINALLESS.key],
+        |g| {
+            Ok(Cmd::Guard {
+                event: GuardCmd::SshMeets {
+                    also_without_a_terminal: g.flag(&C::ALSO_TERMINALLESS),
+                    host: g.arg(&C::SSH_HOST)?,
+                },
+            })
+        },
+    ),
+    leaf(
+        &["guard", "ssh-refuses"],
+        "The stanza's ProxyCommand: says why the login is refused and what to do instead, writes the try down, exits 1",
+        &[C::SSH_HOST.key],
+        &[C::ALSO_TERMINALLESS.key],
+        |g| {
+            Ok(Cmd::Guard {
+                event: GuardCmd::SshRefuses {
+                    also_without_a_terminal: g.flag(&C::ALSO_TERMINALLESS),
+                    host: g.arg(&C::SSH_HOST)?,
+                },
             })
         },
     ),

@@ -113,6 +113,9 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
             bad += i32::from(fails);
         }
     }
+    if let Some(line) = lpoco_host::ssh_tries::check_line(&st.home) {
+        println!("{line}");
+    }
     let declared: Vec<String> = st
         .devices
         .iter()

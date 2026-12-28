@@ -288,7 +288,7 @@ const SAID_AT_MOST: usize = 300;
 
 /// What a tool, the phone or a file said, as a `check` line carries it: one line of bounded length, the home folder
 /// written `~`, and without the `: FAIL` a failing line is told by (check_answer.rs).
-fn embedded(said: &str, home: &str) -> String {
+pub(crate) fn embedded(said: &str, home: &str) -> String {
     let mut said = said.split_whitespace().collect::<Vec<_>>().join(" ");
     if home.len() > 1 {
         said = said.replace(home, "~");

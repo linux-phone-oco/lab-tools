@@ -310,6 +310,30 @@ A phone's addresses are the ones devlab has met: every manifest it loads leaves 
       "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "~/.local/bin/devlab guard tool", "timeout": 10}]}]
     }
 
+### ssh's own refusal: `lpoco lab guard ssh-config`
+
+A hook reads the words of a tool call. An ssh inside a script, behind `$SSH`, or in a user unit is not in them.
+ssh itself is: `guard ssh-config` prints a stanza for the lab user's `~/.ssh/config`, by which ssh asks devlab
+before a login and, for a lab phone and an agent's session, runs a refusal in the login's place. The refusal names
+the door's verbs and writes the try down, one line with the time, the phone's codename and the program that ran
+ssh, in `~/.local/state/devlab/ssh-tries`; `lpoco host check` says how many it holds (past 64 KiB the older half
+goes) and the last, never as a failure.
+
+It prints one of two:
+
+| printed by | whose login to a lab phone is refused |
+|---|---|
+| `guard ssh-config` | an agent's session: ssh has `CLAUDECODE` in its environment, as every command of the harness and its children do. A person's shells have it not. **A user unit has it not either** (`systemd-run --user`, how walleye's runs 80 and 82 were started), nor a timer an agent set up: those pass. |
+| `guard ssh-config --also-without-a-terminal` | those, and any ssh with no controlling terminal, which holds such a unit too. The cost: **a person's own ssh to the phone started with no terminal - a timer, a desktop shortcut, an editor's remote - is refused as well.** |
+
+Neither holds a login that reads another config or none (`ssh -F FILE`, `-o ProxyCommand=none`, as the door's own
+does), a client that is not OpenSSH, or another way in (telnet, adb). Without `~/.local/bin/devlab` ssh logs in as
+before. devlab installs nothing: whoever declares the lab machine's configuration puts the printed text above any
+other `Host` or `Match` block, **once every pin of the door is at a version whose own ssh reads no user's config**.
+`guard ssh-config --check` asks ssh (`ssh -G`, which connects to nothing) whether it reads it for every address
+devlab has met. For what it refuses it also turns connection sharing off (`ControlPath none`), so that a session
+a person left open is not ridden on.
+
 ## What must never be touched
 
 A phone's manifest names what harms it to touch, each with what it did:
