@@ -48,6 +48,8 @@ fn main() {
 fn build(asked: &Asked) -> Result<(), String> {
     let out = std::path::absolute(&asked.out).map_err(|e| format!("--out: {e}"))?;
     let (src, o, dir) = (out.join("src"), out.join("o"), out.join("mod"));
+    // nothing of an earlier source or its generated headers may reach this build
+    emptied(&[&src, &o])?;
     source_taken(asked, &src)?;
     configured(asked, &src, &o)?;
     compiled(asked, &src, &o, &dir)?;
@@ -61,6 +63,18 @@ fn build(asked: &Asked) -> Result<(), String> {
         .map(|b| format!("{b:02x}"))
         .collect();
     println!("{sum}  {}", ko.display());
+    Ok(())
+}
+
+fn emptied(folders: &[&Path]) -> Result<(), String> {
+    for at in folders {
+        match std::fs::remove_dir_all(at) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("{}: {e}", at.display()));
+            }
+            _ => {}
+        }
+    }
     Ok(())
 }
 
