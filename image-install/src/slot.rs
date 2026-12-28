@@ -18,9 +18,9 @@ use std::time::Instant;
 
 /// The blocks of one piece a script says it has done, 16 MiB (`partition_write::READ_STALL_WAIT_S` is measured
 /// against it).
-const PIECE_BLOCKS: u64 = 16 * 1024 * 1024 / BLOCK;
+pub(crate) const PIECE_BLOCKS: u64 = 16 * 1024 * 1024 / BLOCK;
 /// The block size of a write and of its read-back: an image is a whole number of these.
-const BLOCK: u64 = 4096;
+pub(crate) const BLOCK: u64 = 4096;
 /// Seconds one question to the device (its slot, a restart sent) may take.
 const ASK_S: u32 = 15;
 /// How an Android sparse image begins: AOSP libsparse, sparse_format.h, `SPARSE_HEADER_MAGIC` 0xed26ff3a, little-endian.
@@ -517,7 +517,7 @@ pub(crate) fn sha256_word(v: &str) -> Result<(), String> {
 
 /// The host commands the steps are made of, as argv (`{serial}` is the device's serial): one place, read by the dry
 /// run and by the run.
-mod argv {
+pub(crate) mod argv {
     fn words(w: &[&str]) -> Vec<String> {
         w.iter().map(|s| s.to_string()).collect()
     }
@@ -596,7 +596,7 @@ fn sum_of(source: &str, blocks: u64) -> String {
 /// The root script of a write: it refuses a staged copy that is not the image's length or sha256 before it writes,
 /// writes, and prints the sha256 of what the partition now holds over the image's length - its last line
 /// (lpoco-attended's `write_script`, proven on a phone by its lab, here in pieces).
-fn write_script(node: &str, staged: &str, sha256: &str, blocks: u64) -> String {
+pub(crate) fn write_script(node: &str, staged: &str, sha256: &str, blocks: u64) -> String {
     let bytes = blocks * BLOCK;
     let staged_sum = sum_of(staged, blocks);
     let write = piecewise(
@@ -620,12 +620,68 @@ fn write_script(node: &str, staged: &str, sha256: &str, blocks: u64) -> String {
 }
 
 /// The root script of a read-back alone: the sha256 of the partition's first `blocks` blocks, its last line.
-fn read_back_script(node: &str, blocks: u64) -> String {
+pub(crate) fn read_back_script(node: &str, blocks: u64) -> String {
     let node_sum = sum_of(node, blocks);
     format!(
         "set -e; exec 3>&1; [ -e {node} ] || {{ echo \"no partition node {node}\" >&2; exit 1; }}; \
          {node_sum}"
     )
+}
+
+/// The sum a write or a read-back said: its last line.
+pub(crate) fn sum_said(said: &str) -> &str {
+    said.lines().last().unwrap_or("").trim()
+}
+
+/// A host command's text when it ended with status 0, or what it said when it did not. The text is kept, so it is
+/// the bytes' own or the command fails: a byte that is none is never made one.
+pub(crate) fn asked(
+    device: &mut dyn Device,
+    argv: &[String],
+    limit_s: u32,
+) -> Result<String, String> {
+    let said = device.said(argv, limit_s)?;
+    ended_well(argv, said)
+}
+
+fn ended_well(argv: &[String], said: Shell) -> Result<String, String> {
+    if said.status == 0 {
+        said.kept()
+            .map_err(|why| format!("`{}` {why}", argv.join(" ")))
+    } else {
+        Err(format!(
+            "`{}` ended with status {}: {}",
+            argv.join(" "),
+            said.status,
+            said.shown().trim()
+        ))
+    }
+}
+
+/// Android answering (`probe`, within `wait` seconds) with adbd as root: the one way a partition is reached from it.
+pub(crate) fn root_in_android(
+    probe: &[String],
+    wait: u32,
+    device: &mut dyn Device,
+) -> Result<(), String> {
+    device
+        .host(probe, wait)
+        .map_err(|e| format!("Android did not answer adb within {wait} s: {e}"))?;
+    // adbd restarts as root and is waited for (lpoco-lab's adb_root does the same); one that is root already
+    // says so and stays, and one that will not be root says so with status 0
+    let said = asked(device, &argv::android_root(), ASK_S)?;
+    if said.contains(NO_ROOT) {
+        return Err(format!("adb root was refused: {}", said.trim()));
+    }
+    asked(device, &argv::android_waited_for(), wait)?;
+    let user = asked(device, &argv::android_shell("id -u"), ASK_S)?;
+    if user.trim() != "0" {
+        return Err(format!(
+            "Android's shell is user {:?}, not root (0): a partition is read and written as root",
+            user.trim()
+        ));
+    }
+    Ok(())
 }
 
 /// The slot steps as the dry run says them: each step, then its read-back; the slot's reading first and what the
@@ -868,11 +924,8 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// A host command's text when it ended with status 0, or what it said when it did not. The text is kept, so
-    /// it is the bytes' own or the command fails: a byte that is none is never made one.
     fn ask(&mut self, argv: &[String], limit_s: u32) -> Result<String, String> {
-        let said = self.device.said(argv, limit_s)?;
-        Self::ended_well(argv, said)
+        asked(self.device, argv, limit_s)
     }
 
     /// `ask` of a root script in Android that says each of its `pieces` pieces as it is done (`piecewise`): no total,
@@ -902,7 +955,7 @@ impl<'a> Run<'a> {
                     ),
                 )
             })?;
-        Self::ended_well(&argv, said)
+        ended_well(&argv, said)
     }
 
     /// `ask` of a send of an image, which says nothing of how far it is while it runs: one total.
@@ -925,20 +978,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn ended_well(argv: &[String], said: Shell) -> Result<String, String> {
-        if said.status == 0 {
-            said.kept()
-                .map_err(|why| format!("`{}` {why}", argv.join(" ")))
-        } else {
-            Err(format!(
-                "`{}` ended with status {}: {}",
-                argv.join(" "),
-                said.status,
-                said.shown().trim()
-            ))
-        }
-    }
-
     fn reach_bootloader(&mut self) -> Result<(), String> {
         if self.stand.at != Some(At::Bootloader) {
             crate::install::reach_fastboot(self.from_android, self.device)?;
@@ -956,26 +995,7 @@ impl<'a> Run<'a> {
             self.ask(&argv::leave_bootloader(), ASK_S)?;
         }
         self.stand.at = None;
-        let wait = self.android.wait;
-        let answers = |d: &mut dyn Device, probe: &[String]| {
-            d.host(probe, wait)
-                .map_err(|e| format!("Android did not answer adb within {wait} s: {e}"))
-        };
-        answers(self.device, &self.from_android.probe)?;
-        // adbd restarts as root and is waited for (lpoco-lab's adb_root does the same); one that is root already
-        // says so and stays, and one that will not be root says so with status 0
-        let said = self.ask(&argv::android_root(), ASK_S)?;
-        if said.contains(NO_ROOT) {
-            return Err(format!("adb root was refused: {}", said.trim()));
-        }
-        self.ask(&argv::android_waited_for(), wait)?;
-        let user = self.ask(&argv::android_shell("id -u"), ASK_S)?;
-        if user.trim() != "0" {
-            return Err(format!(
-                "Android's shell is user {:?}, not root (0): a partition is read and written as root",
-                user.trim()
-            ));
-        }
+        root_in_android(&self.from_android.probe, self.android.wait, self.device)?;
         self.stand.at = Some(At::Android);
         Ok(())
     }
@@ -1148,7 +1168,7 @@ impl<'a> Run<'a> {
                         )?
                     }
                 };
-                let there = read_back.lines().last().unwrap_or("").trim();
+                let there = sum_said(&read_back);
                 if there == m.sha256 {
                     if let Some((_, read)) = self.stand.sent.last_mut() {
                         *read = true;

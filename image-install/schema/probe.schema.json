@@ -1,0 +1,263 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ProbeAnswer",
+  "description": "The probe's answer (`schema/probe.schema.json`).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "device": {
+      "type": "string"
+    },
+    "held": {
+      "description": "Every case holds and nothing the probe made is left.",
+      "type": "boolean"
+    },
+    "folder": {
+      "description": "The folder the probe made on the device.",
+      "type": "string"
+    },
+    "image_bytes": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "image_sha256": {
+      "type": "string"
+    },
+    "answer_line_rule": {
+      "description": "How a run picks its answer line from what a script said.",
+      "type": "string"
+    },
+    "sums_past_a_failed_dd": {
+      "description": "The script, given a dd that fails while it sums, was shown to end with status 0 and to say a sum all the same:\na write is then refused only because that sum is not the image's. False: not shown (see case `sum-dd-fails`).",
+      "type": "boolean"
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ProbeCase"
+      }
+    },
+    "left": {
+      "description": "What the probe could not remove, and why; null where nothing of it is left.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "device",
+    "held",
+    "folder",
+    "image_bytes",
+    "image_sha256",
+    "answer_line_rule",
+    "sums_past_a_failed_dd",
+    "cases"
+  ],
+  "definitions": {
+    "ProbeCase": {
+      "description": "One case as it ran.",
+      "type": "object",
+      "properties": {
+        "case": {
+          "$ref": "#/definitions/ProbeCaseName"
+        },
+        "shows": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/definitions/ProbeVerdict"
+        },
+        "line": {
+          "description": "The line Android's root shell was given.",
+          "type": "string"
+        },
+        "status": {
+          "description": "The line's exit status; null where it was not run or not heard.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "pieces": {
+          "description": "The pieces it said done on descriptor 3, counted on standard output as a run counts them.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "exercises": {
+          "description": "What this case shows of the script's constructs where it holds.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProbeConstruct"
+          }
+        },
+        "said": {
+          "description": "What it printed besides its pieces (standard output, then standard error).",
+          "type": "string"
+        },
+        "stderr": {
+          "$ref": "#/definitions/ProbeStandardError"
+        },
+        "answer_line": {
+          "description": "Null where the line was not run or not heard.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProbeAnswerLine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "description": "Why the verdict is what it is, where the line's words do not say it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "shows",
+        "verdict",
+        "line",
+        "pieces",
+        "exercises",
+        "said",
+        "stderr"
+      ]
+    },
+    "ProbeCaseName": {
+      "description": "What one case shows, by its name.",
+      "type": "string",
+      "enum": [
+        "short-input",
+        "other-sum",
+        "missing-target",
+        "write",
+        "bytes-past-the-image",
+        "read-back",
+        "write-dd-fails",
+        "sum-dd-fails"
+      ]
+    },
+    "ProbeVerdict": {
+      "description": "What the device did in a case, held to what the case shows.",
+      "oneOf": [
+        {
+          "description": "It did what the case shows.",
+          "type": "string",
+          "const": "holds"
+        },
+        {
+          "description": "It did otherwise.",
+          "type": "string",
+          "const": "fails"
+        },
+        {
+          "description": "The case did not come about on this device, or was not run: nothing is known by it.",
+          "type": "string",
+          "const": "not-shown"
+        }
+      ]
+    },
+    "ProbeConstruct": {
+      "description": "What the script does beyond one `dd` of a whole image: a case exercises it where the case could not hold if the\nphone's shell or `dd` did it wrong.",
+      "oneOf": [
+        {
+          "description": "The loop over the pieces, FIRST:COUNT words.",
+          "type": "string",
+          "const": "for p in FIRST:COUNT"
+        },
+        {
+          "description": "A piece's first block.",
+          "type": "string",
+          "const": "${p%:*}"
+        },
+        {
+          "description": "A piece's count of blocks.",
+          "type": "string",
+          "const": "${p#*:}"
+        },
+        {
+          "description": "`dd` reads from a piece's first block.",
+          "type": "string",
+          "const": "dd skip="
+        },
+        {
+          "description": "`dd` writes at a piece's first block.",
+          "type": "string",
+          "const": "dd seek="
+        },
+        {
+          "description": "`exec 3>&1` and `echo PIECE >&3`, heard from a loop whose output is a pipe's, inside `$( )` too.",
+          "type": "string",
+          "const": "echo PIECE >&3"
+        }
+      ]
+    },
+    "ProbeStandardError": {
+      "description": "What came on standard error.",
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "first": {
+          "description": "The first of them, as they came (a byte that is no text shown as U+FFFD).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lines",
+        "first"
+      ]
+    },
+    "ProbeAnswerLine": {
+      "description": "The line a run would take for the sum of this script.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "stream": {
+          "description": "The stream it came on: standard error whenever that holds anything, for it follows standard output.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProbeStream"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "stream"
+      ]
+    },
+    "ProbeStream": {
+      "description": "A stream of a command.",
+      "type": "string",
+      "enum": [
+        "stdout",
+        "stderr"
+      ]
+    }
+  }
+}

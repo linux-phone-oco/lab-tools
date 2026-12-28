@@ -10,7 +10,9 @@ depends on no osfact and no lpoco crate (`tests/sides`, `tests/boundary.rs`); it
     image-install plan now --device DEVICE.toml --set DIR/image-set.json [--dry-run]
     -> DIR/install.toml; where the device declares [[install.step]], DIR/install-steps.toml and DIR/install-steps-left-to-itself.toml; where it declares [install.partition_write], DIR/install-write.toml; each with the command that runs it
     image-install run now --plan DIR/install.toml [--dry-run]
-    image-install schema --kind install
+    image-install probe now --device DEVICE.toml [--json] [--dry-run]
+    -> a slot write's own script run on the phone against files the probe makes, never a partition (below)
+    image-install schema --kind install|probe
 
 Of the declaration it reads `[device]` (`codename`, `arch`, `serial_env`), `[boot] back_wait`, `[install]` and, of
 `[procedures.promote]`, its `kept_slot`; every other table is someone else's and is passed over. The set names the one device its files are for: a set for another
@@ -414,6 +416,60 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    Refused: a partlabel `[install.partition_write]` writes no `rootfs` to (so no partition but the declared one can
    be named); a path, a name nobody writes, a slot's (`_a`, `_b`); `[[install.step]]` beside it (a phone with slots
    enters `NAME_{other}`, as before); a check that looks at `path`, which is `/` once the root has taken over.
+
+## Trying a write's script on the phone
+
+    image-install probe now --device DEVICE.toml            # the serial in $CODENAME_SERIAL, as for a run
+    image-install probe now --device DEVICE.toml --json     # schema/probe.schema.json
+    image-install probe now --device DEVICE.toml --dry-run  # each adb command and script, nothing asked
+
+A slot write by `android-dd` is a root script run by Android's own shell and tools. `probe` runs that script - the
+functions a run calls, not a copy - against files it makes, so it is seen to work on that Android before it first
+writes storage. It needs `[install.android]` and `[install.from_android]` of the declaration and takes no argument that
+names a target: every path is in the folder `image-install-probe` it makes in `[install.android] stage` and removes
+however it ends. Where that folder is there already it stops and touches nothing. A stage folder under `/dev`, `/proc`,
+`/sys` or `/config`, as written or as the phone resolves it, is refused, and so is a `serial_env` that is no variable's
+name. It reaches Android as a run does (`adb root`, which restarts adbd as root and leaves it so), reboots nothing and
+needs a phone that is already in Android. It sends some 73 MiB and needs up to 105 MiB of room in the stage folder.
+
+A status is not believed alone. adb without the shell protocol ends every command with 0, so the folder is taken as made
+or removed only where the line says `probe-made` or `probe-removed`. adb that loses the phone under a line ends with
+255, and adb that reaches none says `adb: ...` or `error: ...`: a case ended so is `not-shown` and the later ones are
+not run (AOSP adb, `client/commandline.cpp`).
+
+The image is 36 MiB and 4 KiB, two whole pieces and a short one; its bytes and the sums expected are made on the host.
+
+| case | holds where |
+|---|---|
+| `short-input` | a staged copy of one block is refused, nothing written |
+| `other-sum` | a staged copy of another sha256 is refused, nothing written |
+| `missing-target` | a node that is not there is refused and not made |
+| `write` | status 0, 9 `PIECE` lines on descriptor 3, the answer line the image's sha256, nothing on standard error |
+| `bytes-past-the-image` | the whole target's sha256 is the image followed by what it held past the image: every piece in its place, its length and the rest as they were |
+| `read-back` | the read-back script alone says the same sum, nothing on standard error |
+| `write-dd-fails` | under `ulimit -f`, a `dd` of the write fails part way and the script stops there, saying no sum, and the file holds the bytes of the pieces it said (`not-shown` where the limit stopped nothing) |
+| `sum-dd-fails` | where a `dd` inside a sum reads nothing (the read-back of a folder), status 0 and a sum that is not the image's (`not-shown` where no sum is said) |
+
+The last one is a weakness of the script, said in the answer as `sums_past_a_failed_dd`: `sh` takes a pipeline's status
+from its last command, so a `dd` that fails while the script sums does not stop it - it says the sum of what was read
+and ends with status 0. A write is refused then only because a run compares that sum with the image's.
+
+A run takes as a script's answer the last line, trimmed, of its standard output followed by its standard error
+(`src/device.rs` `Apart::joined`, `src/slot.rs` `sum_said`): a line on standard error after a script that went well is
+taken for the sum, and the step fails. So the probe keeps the two apart, says for each case how many lines came on
+standard error with the first five as they came and which line a run would take and on which stream, and fails `write`
+and `read-back` for any.
+
+The answer says each case as `holds`, `fails` or `not-shown`, with the line run, its status, the pieces said, what it
+printed and the constructs of the script it exercises - the loop over `FIRST:COUNT` words, `${p%:*}`, `${p#*:}`,
+`dd skip=`, `dd seek=` and `echo PIECE >&3` past a pipe and `$( )` - and the command ends with another status than 0
+unless every case holds and nothing is left.
+
+**What it does not show**: a file is not a partition. No size is asked of `blockdev`, `blockdev --flushbufs` on a file
+does nothing that is checked, no by-name node is looked up, nothing is written to UFS by block, and `conv=fsync` is of
+the stage folder's filesystem, not of the partition. A read or write fault of the storage is not made. `fastboot`'s way
+and the restart and slot steps of a run are not tried. A probe ended by force (its host killed) can leave its folder:
+the next probe stops and names the line that removes it.
 
 ## Install a release
 

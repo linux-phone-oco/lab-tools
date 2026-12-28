@@ -832,7 +832,7 @@ fn enter_step(r: &Root, how: Enter) -> Step {
 
 /// The variable that holds the device's serial: the declared one, or the codename's words, upper case, then SERIAL
 /// (a codename "acme-one" gives ACME_ONE_SERIAL).
-fn serial_env_of(device: &Identity) -> String {
+pub(crate) fn serial_env_of(device: &Identity) -> String {
     device.serial_env.clone().unwrap_or_else(|| {
         let words: String = device
             .codename

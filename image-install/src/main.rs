@@ -5,6 +5,7 @@ mod outside;
 
 use argenv_resolve::{InputResolveExt, OnProblems, Resolution};
 use cli::{Command, Contract};
+use image_install::probe::Probe;
 use image_install::{declaration, install, install_tables, partition_write, plan};
 use image_set::ImageSet;
 use std::io::Write;
@@ -19,7 +20,7 @@ fn main() {
             "{}",
             cli::usage(
                 "image-install",
-                "Puts a device's image files on the device. Commands: plan now --device FILE --set FILE; run now --plan FILE [--partition NAME] --dry-run; check --device FILE [--image NAME]; schema --kind install."
+                "Puts a device's image files on the device. Commands: plan now --device FILE --set FILE; run now --plan FILE [--partition NAME] --dry-run; check --device FILE [--image NAME]; probe now --device FILE [--json] --dry-run; schema --kind install|probe."
 
             )
         );
@@ -38,11 +39,11 @@ fn main() {
 fn run(r: &Resolution) -> Result<(), String> {
     let command = Contract::COMMAND
         .get_from(r)
-        .ok_or("image-install needs a command: plan, run, check or schema (see --help)")?;
+        .ok_or("image-install needs a command: plan, run, check, probe or schema (see --help)")?;
     match command {
         Command::Check => return check(r),
         Command::Schema => return schema(r),
-        Command::Plan | Command::Run => {}
+        Command::Plan | Command::Run | Command::Probe => {}
     }
     Contract::VERB
         .get_from(r)
@@ -50,7 +51,49 @@ fn run(r: &Resolution) -> Result<(), String> {
     match command {
         Command::Plan => plan_images(r),
         Command::Run => run_plan(r),
+        Command::Probe => probe_device(r),
         Command::Check | Command::Schema => unreachable!("answered above"),
+    }
+}
+
+/// The write's own script run on the device against files of the probe's own, and what each case showed.
+fn probe_device(r: &Resolution) -> Result<(), String> {
+    let dry_run = Contract::DRY_RUN.get_from(r).unwrap_or(false);
+    let json = Contract::JSON.get_from(r).unwrap_or(false);
+    if dry_run && json {
+        return Err("--json is the answer of a probe that runs: a dry run prints lines".into());
+    }
+    if !dry_run {
+        outside::step_outside();
+    }
+    let device_file = Contract::DEVICE
+        .get_from(r)
+        .ok_or("probe needs --device FILE")?;
+    let probe = Probe::of(&read(&device_file)?).map_err(|e| format!("{device_file}: {e}"))?;
+    if dry_run {
+        for line in probe.said() {
+            println!("{line}");
+        }
+        return Ok(());
+    }
+    let serial = std::env::var(&probe.serial_env).map_err(|_| {
+        format!(
+            "probe now needs the device's serial in ${}",
+            probe.serial_env
+        )
+    })?;
+    let answer = probe.run(&mut image_install::device::Live::new(serial, None))?;
+    let said = if json {
+        answer.json()
+    } else {
+        answer.lines().join("\n") + "\n"
+    };
+    // a closed pipe must not turn a probe's answer into a panic
+    let _ = write!(std::io::stdout(), "{said}");
+    if answer.held {
+        Ok(())
+    } else {
+        Err("the probe did not hold: see its answer".into())
     }
 }
 
@@ -159,7 +202,7 @@ fn check(r: &Resolution) -> Result<(), String> {
 fn schema(r: &Resolution) -> Result<(), String> {
     let kind = Contract::KIND
         .get_from(r)
-        .ok_or("schema needs --kind KIND (install)")?;
+        .ok_or("schema needs --kind KIND (install, probe)")?;
     print!(
         "{}",
         image_install::schema::of(image_install::schema::Kind::parse(&kind)?)

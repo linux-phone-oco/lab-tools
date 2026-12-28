@@ -10,6 +10,7 @@
 //! or write to the slot the device is not on, `slot` and `slot_start`; or, on a device without slots, to one
 //! partition of a declared partlabel a run, `partition_write`, `partition_run` and `partlabel`), keeping the boot's
 //! `lease` and writing the run's `log`; `device` is the real device it runs on.
+//! `probe` runs the script a slot write runs on the device against files of its own, never a partition.
 pub mod declaration;
 pub mod device;
 pub mod install;
@@ -21,6 +22,7 @@ pub mod partition_write;
 pub mod partlabel;
 pub mod plan;
 pub mod previous_form;
+pub mod probe;
 pub mod schema;
 pub mod slot;
 pub mod slot_start;

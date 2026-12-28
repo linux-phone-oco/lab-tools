@@ -3,7 +3,8 @@
 //!   image-install plan now --device FILE --set FILE [--dry-run]   make the plans of an image set (image-set.json, beside its image files) as the declaration's [install] says, beside the set: install.toml (boot from RAM, and the push and entry of the root); where the declaration declares steps, install-steps.toml and install-steps-left-to-itself.toml; where it declares [install.partition_write], install-write.toml
 //!   image-install run now --plan FILE [--partition NAME] [--dry-run]   run a plan: an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure), an install-steps.toml (the device's declared steps: write to the slot it is not on, read back, activate) or an install-write.toml (boot the writer from RAM, write the image of the partition named by --partition and read it back); refused where the declaration the plan names reads differently than when it was made; --dry-run lists its commands, says the same of the declaration and changes nothing
 //!   image-install check [--device FILE [--image NAME]] [--plan FILE]   check each file given: the declaration's [install] reads and says how long its way back waits; with --image, a plan of that image can be made of it (asked before anything is built); the declaration a plan names reads as when it was made, and its images are the files whose sha256 it names; changes nothing
-//!   image-install schema --kind install   print the JSON Schema of install.toml, projected from the types that read it
+//!   image-install probe now --device FILE [--json] [--dry-run]   run the script a slot write runs, and its read-back, on the phone against files the probe makes in a folder of its own in [install.android] stage, never a partition; each case's verdict, then the folder removed; --json the answer as JSON (schema/probe.schema.json); --dry-run lists each line it would give the phone; ends with another status than 0 unless every case holds
+//!   image-install schema --kind install|probe   print the JSON Schema of install.toml or of a probe's answer, projected from the types
 
 use argenv_resolve::*;
 
@@ -13,6 +14,7 @@ pub enum Command {
     Plan,
     Run,
     Check,
+    Probe,
     Schema,
 }
 
@@ -22,6 +24,7 @@ impl FromRaw for Command {
             "plan" => Some(Command::Plan),
             "run" => Some(Command::Run),
             "check" => Some(Command::Check),
+            "probe" => Some(Command::Probe),
             "schema" => Some(Command::Schema),
             _ => None,
         }
@@ -47,9 +50,9 @@ contract! {
     COMMAND: Command = Input {
         key: "command",
         ty: Type::Enum,
-        allowed: &["plan", "run", "check", "schema"],
+        allowed: &["plan", "run", "check", "probe", "schema"],
         arg: Some(Arg::positional(0)),
-        summary: "What to do (plan: make the plans of an image set; run: run a plan on the device; check, schema: see the usage above).",
+        summary: "What to do (plan: make the plans of an image set; run: run a plan on the device; probe: try a write's script on the phone against files of its own; check, schema: see the usage above).",
         ..Input::EMPTY
     };
 
@@ -57,7 +60,7 @@ contract! {
         key: "verb",
         ty: Type::Enum,
         allowed: &["now"],
-        subcommands: &[Command::Plan, Command::Run],
+        subcommands: &[Command::Plan, Command::Run, Command::Probe],
         arg: Some(Arg::positional(0)),
         summary: "now: say it means to act (a command that changes state needs an explicit verb).",
         ..Input::EMPTY
@@ -66,9 +69,9 @@ contract! {
     DEVICE: String, Command = Input {
         key: "device",
         ty: Type::String,
-        subcommands: &[Command::Plan, Command::Check],
+        subcommands: &[Command::Plan, Command::Check, Command::Probe],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("device") }),
-        summary: "plan, check: the device's declaration (its [device], [boot] back_wait and [install]).",
+        summary: "plan, check, probe: the device's declaration (its [device], [boot] back_wait and [install]).",
         ..Input::EMPTY
     };
 
@@ -113,7 +116,7 @@ contract! {
         ty: Type::String,
         subcommands: &[Command::Schema],
         arg: Some(Arg { value_name: "KIND", ..Arg::long("kind") }),
-        summary: "schema: the kind whose JSON Schema is printed (install).",
+        summary: "schema: the kind whose JSON Schema is printed (install, probe).",
         ..Input::EMPTY
     };
 
@@ -138,9 +141,18 @@ contract! {
     DRY_RUN: bool, Command = Input {
         key: "dry_run",
         ty: Type::Bool,
-        subcommands: &[Command::Plan, Command::Run],
+        subcommands: &[Command::Plan, Command::Run, Command::Probe],
         arg: Some(Arg::long("dry-run")),
-        summary: "plan, run: only list what would be written or run; nothing is written or changed.",
+        summary: "plan, run, probe: only list what would be written or run; nothing is written or changed.",
+        ..Input::EMPTY
+    };
+
+    JSON: bool, Command = Input {
+        key: "json",
+        ty: Type::Bool,
+        subcommands: &[Command::Probe],
+        arg: Some(Arg::long("json")),
+        summary: "probe: the answer as JSON (schema/probe.schema.json), not as lines.",
         ..Input::EMPTY
     };
 }

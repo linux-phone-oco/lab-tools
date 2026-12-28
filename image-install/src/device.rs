@@ -3,7 +3,7 @@
 //! Nothing here is written to the device beyond what the plan's own commands do in its RAM.
 
 use crate::install::{
-    Connection, Device, Gone, Part, Pieces, RootConnection, SendLimits, Shell, WayBack,
+    Apart, Connection, Device, Gone, Part, Pieces, RootConnection, SendLimits, Shell, WayBack,
 };
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
@@ -31,7 +31,7 @@ enum Limit {
 
 /// The pieces a line has said done: its lines that are `PIECE`, and nothing else it prints. The echo of a command
 /// that says them spells the word in halves or inside a longer line.
-fn pieces_done(said: &[u8]) -> u64 {
+pub(crate) fn pieces_done(said: &[u8]) -> u64 {
     said.split(|b| *b == b'\n')
         .filter(|line| line.trim_ascii() == b"PIECE")
         .count() as u64
@@ -226,11 +226,16 @@ impl Live {
 
     /// A host command of the plan, its `{serial}` filled in, keeping whether its own limit is what ended it.
     fn host_said(&mut self, argv: &[String], limit: Limit, done: Pieces) -> Result<Shell, String> {
+        self.host_apart(argv, limit, done).map(Apart::joined)
+    }
+
+    /// [`Live::host_said`], its two streams apart.
+    fn host_apart(&mut self, argv: &[String], limit: Limit, done: Pieces) -> Result<Apart, String> {
         self.timed_out = false;
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
         let mut clock = Clock::of(limit);
-        let said = run_captured(program, args, Stdio::null(), &mut clock, done);
+        let said = run_apart(program, args, Stdio::null(), &mut clock, done);
         self.timed_out = said.is_err() && clock.passed();
         said
     }
@@ -633,6 +638,10 @@ impl Device for Live {
         self.host_said(argv, Limit::Still(still_s), done)
     }
 
+    fn said_apart(&mut self, argv: &[String], still_s: u32) -> Result<Apart, String> {
+        self.host_apart(argv, Limit::Still(still_s), &mut |_| {})
+    }
+
     fn host(&mut self, argv: &[String], wait_s: u32) -> Result<(), String> {
         let argv = back_on_argv(argv, &self.serial);
         let (program, args) = argv.split_first().ok_or("no command named")?;
@@ -706,6 +715,17 @@ fn run_captured(
     clock: &mut Clock,
     done: Pieces,
 ) -> Result<Shell, String> {
+    run_apart(program, args, stdin, clock, done).map(Apart::joined)
+}
+
+/// [`run_captured`], its two streams apart.
+fn run_apart(
+    program: &str,
+    args: &[String],
+    stdin: Stdio,
+    clock: &mut Clock,
+    done: Pieces,
+) -> Result<Apart, String> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(stdin)
@@ -762,8 +782,9 @@ fn run_captured(
     let _ = (out.1.join(), err.1.join());
     // the pieces said between the last look and the end
     clock.hears(&said(&out.0), done);
-    Ok(Shell {
+    Ok(Apart {
         status: status.code().unwrap_or(-1),
-        text: [said(&out.0), said(&err.0)].concat(),
+        out: said(&out.0),
+        err: said(&err.0),
     })
 }

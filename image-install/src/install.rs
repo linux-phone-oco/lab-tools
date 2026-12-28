@@ -920,6 +920,26 @@ impl Shell {
     }
 }
 
+/// What a host command said with its two streams apart.
+#[derive(Debug)]
+pub struct Apart {
+    pub status: i32,
+    /// Standard output.
+    pub out: Vec<u8>,
+    /// Standard error.
+    pub err: Vec<u8>,
+}
+
+impl Apart {
+    /// The text a run takes of a command: standard output, then standard error.
+    pub fn joined(self) -> Shell {
+        Shell {
+            status: self.status,
+            text: [self.out, self.err].concat(),
+        }
+    }
+}
+
 /// Bytes of a file: `length` of them from `offset`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Part {
@@ -1021,6 +1041,10 @@ pub trait Device {
         _done: Pieces,
     ) -> Result<Shell, String> {
         self.said(argv, still_s)
+    }
+    /// `said_moving`, the two streams apart.
+    fn said_apart(&mut self, _argv: &[String], _still_s: u32) -> Result<Apart, String> {
+        Err("this device does not tell standard error apart".into())
     }
     /// Whether the shell's connection has ended: nothing more is heard over it.
     fn lost(&self) -> bool {
