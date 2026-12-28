@@ -152,7 +152,7 @@ pub(crate) fn procedure(
     if w.restart_word.is_some() {
         d.quick(partition_write::RESTART_WORD_TOOL.into()).map_err(|e| {
             format!(
-                "the image from memory has no `restart2`, which `[install.partition_write] restart_word = \"bootloader\"` restarts by; the restart that follows goes into what the storage holds, and `fastboot` answers only if that is the bootloader: {e}"
+                "the image from memory has no `restart2`, which `[install.partition_write] restart_word = \"bootloader\"` restarts by; the restart that follows cannot go by the word: it restarts plain 25 s later, into what the storage holds, and `fastboot` answers only if that is the bootloader: {e}"
             )
         })?;
     }

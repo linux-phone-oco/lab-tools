@@ -532,7 +532,12 @@ fn surya_s_partitions_are_written_by_name_read_back_and_nothing_else_is_touched(
     );
     refused(
         &out,
-        &["134218240", "nothing was written", "getvar product"],
+        &[
+            "134218240",
+            "nothing was written",
+            "getvar product",
+            "may be in what its storage holds",
+        ],
     );
     assert_eq!(ways_back(&machine), 8, "{}", machine.console());
     assert!(

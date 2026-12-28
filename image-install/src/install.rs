@@ -1138,12 +1138,24 @@ fn go_back(back: &WayBack, device: &mut dyn Device, at: Phase) -> Result<String,
                     argv.join(" ")
                 )),
                 Err(why) => Err(format!(
-                    "{said} but `{}` did not answer within {} s: {why}",
+                    "{said} but `{}` did not answer within {} s: {why}{}",
                     argv.join(" "),
-                    back.wait
+                    back.wait,
+                    word_unconfirmed(back)
                 )),
             }
         }
+    }
+}
+
+/// What is said of a way back by the restart word that nothing confirmed: its line falls back to the plain restart,
+/// which does not go to the bootloader.
+fn word_unconfirmed(back: &WayBack) -> &'static str {
+    match back.command.as_deref() == Some(crate::partition_write::RESTART_BOOTLOADER) {
+        true => {
+            "; the way back's line restarts plain 25 s after a `restart2` that does not restart the phone, so it may be in what its storage holds, not in its bootloader"
+        }
+        false => "",
     }
 }
 

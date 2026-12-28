@@ -1896,10 +1896,45 @@ fn a_writer_without_restart2_is_refused_before_anything_is_sent() {
             "restart2",
             "restart_word = \"bootloader\"",
             "nothing was written",
+            "it restarts plain 25 s later",
         ],
     );
     assert!(!stand.touched(), "{}", stand.said());
     assert_eq!(stand.sent(), 0, "{}", stand.said());
+}
+
+/// A way back by the word that nothing confirms - `restart2` missing, or there and restarting nothing - says that
+/// the line restarts plain after 25 s, so the phone may not be in its bootloader; a plan without the word says
+/// nothing of it.
+#[test]
+fn an_unconfirmed_restart_by_the_word_says_that_the_line_restarts_plain() {
+    const MAY_BE: &str = "may be in what its storage holds";
+    let word = lab_word("word-unconfirmed");
+    // the written partition is not there, a check that fails before anything is written; the bootloader is silent
+    let unconfirmed = |lab: &Lab, missing_tool| {
+        let mut stand = Stand::surya();
+        stand.faults = Faults {
+            missing_tool,
+            bootloader_silent: true,
+            ..Faults::default()
+        };
+        stand.disks.retain(|d| d.name != "boot");
+        run(lab, "boot", &mut stand).expect_err("unconfirmed")
+    };
+    for missing_tool in [Some("restart2"), None] {
+        let e = unconfirmed(&word, missing_tool);
+        contains_all(
+            &e,
+            &[
+                "nothing was written",
+                "did not answer within",
+                "25 s",
+                MAY_BE,
+            ],
+        );
+    }
+    let e = unconfirmed(&lab("plain-unconfirmed"), None);
+    assert!(!e.contains(MAY_BE), "{e}");
 }
 
 /// `fastboot boot` failed: a plan that restarts into the bootloader sends nothing, and says the phone is there
@@ -1962,7 +1997,8 @@ fn the_only_word_a_plan_can_name_is_bootloader() {
     ));
     let out = lab.plan();
     assert!(!out.status.success(), "recovery was planned");
-    assert!(stderr(&out).contains("recovery"), "{}", stderr(&out));
+    // refused for the word itself: the key is known and `bootloader` is its one value
+    contains_all(&stderr(&out), &["recovery", "expected `bootloader`"]);
 }
 
 #[test]

@@ -296,8 +296,10 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    failed `fastboot boot` nothing is sent: the report says the phone is in its bootloader only where that question
    is answered, and else that where it is is not known.
    `restart2` can be looked for only once the writer runs: a writer without it is refused before anything is sent,
-   and that restart is then the plain one. Two cases still restart plain, into the storage: a writer whose shell
-   never answers, and one whose host is gone - its lease lapses and it restarts by itself.
+   and that restart is then the plain one, 25 s later. Where the bootloader does not answer after the line, the report
+   says that it restarts plain after 25 s, so the phone may be in what its storage holds. Two cases still restart
+   plain, into the storage: a writer whose shell never answers, and one whose host is gone - its lease lapses and it
+   restarts by itself.
 
    **A write runs no shell line of the lab's.** It takes no receiver, and its restart is image-install's own
    (one of the two above, whatever `[install.way_back] command` says of a boot from RAM); the lease
