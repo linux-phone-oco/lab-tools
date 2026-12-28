@@ -26,6 +26,8 @@ mod cli; // the command line, declared once with argenv
 mod command; // what it asks for, as types
 mod device;
 mod door;
+mod door_marks;
+mod door_status;
 mod fastboot;
 mod flash;
 mod gather;
@@ -63,10 +65,24 @@ struct Cli {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// A usage mistake: said with the usage of what was meant, exit 2.
+/// A usage mistake: said with the usage of what was meant, exit 2; of `phone sh|root`, whose exit is a
+/// command's status, the door's own number.
 fn usage_error(found: &cli::Found, said: &str) -> ! {
     eprintln!("lpoco-lab: {said}\n\n{}", cli::usage(found));
-    std::process::exit(2);
+    let status = match found {
+        cli::Found::Leaf(n) if door_status::is_door(n.path) => {
+            door_status::Ending::DoorFailed.number().into()
+        }
+        _ => 2,
+    };
+    std::process::exit(status);
+}
+
+/// The device of this command line, on the connection it names, and the file it was read from.
+fn load_device(file: Option<&Path>, connection: Option<&str>) -> Result<(device::Device, PathBuf)> {
+    let (device, file) = device::Device::load(file, &std::env::current_dir()?)?;
+    device.remember_addresses();
+    Ok((device.on(connection)?, file))
 }
 
 /// The command line, read once through its argenv declaration (cli.rs).
@@ -211,14 +227,29 @@ fn main() -> Result<()> {
         println!("{}", checked.read);
         return Ok(());
     }
-    let (dev, file) = device::Device::load(cli.device.as_deref(), &std::env::current_dir()?)?;
-    dev.remember_addresses();
-    let dev = dev.on(cli.connection.as_deref())?;
+    // the door: its exit is the command's status, so every ending of its own is its own number (door.rs)
+    let login = match cli.cmd {
+        Cmd::Phone {
+            action: PhoneCmd::Sh,
+        } => Some(phone::Shell::User),
+        Cmd::Phone {
+            action: PhoneCmd::Root,
+        } => Some(phone::Shell::Root),
+        _ => None,
+    };
+    if let Some(login) = login {
+        door::run(&door::Asked {
+            device: cli.device.as_deref(),
+            connection: cli.connection.as_deref(),
+            login,
+        });
+    }
+    let (dev, file) = load_device(cli.device.as_deref(), cli.connection.as_deref())?;
     // one change to the phone at a time, whoever asks: held until this command ends
     let _held = match &cli.cmd {
         Cmd::Flash { .. } | Cmd::Provision { .. } => Some(hold::hold(&dev)?),
         Cmd::Phone {
-            action: PhoneCmd::Reboot | PhoneCmd::Root | PhoneCmd::Put { .. },
+            action: PhoneCmd::Reboot | PhoneCmd::Put { .. },
         } => Some(hold::hold(&dev)?),
         Cmd::Kernel {
             action:
@@ -503,15 +534,7 @@ fn main() -> Result<()> {
             let p = phone::Phone::find(&dev)?;
             match action {
                 PhoneCmd::Find => println!("{}", p.target),
-                PhoneCmd::Sh | PhoneCmd::Root => {
-                    let login = match action {
-                        PhoneCmd::Root => phone::Shell::Root,
-                        _ => phone::Shell::User,
-                    };
-                    if !door::run(&p, login)? {
-                        std::process::exit(1);
-                    }
-                }
+                PhoneCmd::Sh | PhoneCmd::Root => unreachable!("answered by the door"),
                 PhoneCmd::Put { local, remote } => p.put(&local, &remote)?,
                 PhoneCmd::Reboot => {
                     let back = phone::reboot(&dev, &p)?;

@@ -692,7 +692,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["phone", "sh"],
-        "Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
+        "Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
         &[],
         &[C::CONNECTION.key],
         |_| {
@@ -703,7 +703,7 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["phone", "root"],
-        "Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
+        "Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)",
         &[],
         &[C::CONNECTION.key],
         |_| {
@@ -1464,6 +1464,9 @@ pub fn usage(found: &Found) -> String {
             out.push_str("\nOptions:\n");
             for k in t.flags.iter().copied().chain(["device", "help"]) {
                 out.push_str(&flag_line(k));
+            }
+            if crate::door_status::is_door(t.path) {
+                out.push_str(&crate::door_status::help());
             }
             out
         }

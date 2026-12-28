@@ -74,6 +74,16 @@ pub fn key_device(s: &Scratch) -> String {
     format!("[device]\ncodename = \"k\"\n[connection]\nuser = \"lab\"\naddresses = [\"10.9.9.8\"]\nlogin = \"key\"\nidentity = \"{}\"\n", key.display())
 }
 
+/// An ssh phone reached by its user's password.
+pub fn password_device() -> String {
+    "[device]\ncodename = \"p\"\n[connection]\nuser = \"lab\"\naddresses = [\"10.9.9.8\"]\n".into()
+}
+
+/// The door run to its end.
+pub fn run(s: &Scratch, manifest: &str, args: &[&str], script: &str) -> Ended {
+    Door::start(s, manifest, args, script).end()
+}
+
 /// A phone's shell on a TCP port: a real `sh` per connection, as a passwordless telnetd would start.
 pub fn serve_a_shell() -> u16 {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();

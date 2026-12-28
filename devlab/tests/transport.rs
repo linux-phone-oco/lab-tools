@@ -91,6 +91,11 @@ fn run_as_bytes(s: &Scratch, manifest: &str, args: &[&str], stdin: &str) -> (i32
     )
 }
 
+/// What a stand-in ssh or sshpass ends with: the remote command, run here as the phone would run it.
+const SSH_RUNS_IT: &str = "for last; do :; done\nexec sh -c \"$last\"";
+/// The same for adb, whose `shell` with no command runs its standard input.
+const ADB_RUNS_IT: &str = "[ $# -le 3 ] && exec sh -s\nexec sh -c \"$4\"";
+
 fn telnet_device(port: u16) -> String {
     format!("[device]\ncodename = \"t\"\n[connection]\ntransport = \"telnet\"\nlogin = \"none\"\nuser = \"root\"\naddresses = [\"127.0.0.1\"]\nshell_address = \"127.0.0.1\"\nshell_port = {port}\n")
 }
@@ -156,7 +161,7 @@ fn an_adb_phone_runs_through_adb_dash_s_its_serial_shell() {
         &s.0,
         "adb",
         &format!(
-            "echo \"$*\" >> {}\n[ \"$3\" = shell ] && [ \"$4\" = true ] && exit 0\nexec sh -s",
+            "printf '%s\\n' \"$*\" >> {}\n{ADB_RUNS_IT}",
             calls.display()
         ),
     );
@@ -197,7 +202,7 @@ fn an_ssh_phone_is_reached_as_before_through_sshpass_with_its_password() {
         &s.0,
         "sshpass",
         &format!(
-            "echo \"$SSHPASS $*\" >> {}\ncase \"$*\" in *' true') exit 0;; esac\nexec sh -s",
+            "printf '%s\\n' \"$SSHPASS $*\" >> {}\ncase \"$*\" in *' true') exit 0;; esac\n{SSH_RUNS_IT}",
             calls.display()
         ),
     );
@@ -320,7 +325,7 @@ fn a_key_phone_is_reached_by_ssh_dash_i_its_identity_with_no_password_asked() {
         &s.0,
         "ssh",
         &format!(
-            "echo \"$*\" >> {}\ncase \"$*\" in *' true') exit 0;; esac\nexec sh -s",
+            "printf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *' true') exit 0;; esac\n{SSH_RUNS_IT}",
             calls.display()
         ),
     );
@@ -382,10 +387,11 @@ fn root_over_a_key_is_the_login_itself_for_root_and_sudo_dash_n_for_another_user
         &s.0,
         "ssh",
         &format!(
-            "echo \"$*\" >> {}\ncase \"$*\" in *' true') exit 0;; esac\nexec sh -s",
+            "printf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *' true') exit 0;; esac\n{SSH_RUNS_IT}",
             calls.display()
         ),
     );
+    stand_in(&s.0, "sudo", "[ \"$1\" = -n ] && shift\nexec \"$@\"");
     let key = write_key(&s, 0o600);
     let (code, _, err) = run(&s, &key_device(&key), &["phone", "root"], "true\n");
     assert_eq!(code, 0, "{err}");
@@ -422,10 +428,12 @@ fn phone_root_on_a_named_adb_connection_runs_adb_shell_su_dash_c_and_the_default
         &s.0,
         "adb",
         &format!(
-            "echo \"$*\" >> {}\n[ \"$3\" = shell ] && [ \"$4\" = true ] && exit 0\nexec sh -s",
+            "printf '%s\\n' \"$*\" >> {}\n{ADB_RUNS_IT}",
             calls.display()
         ),
     );
+    // `su -c sh`, as Android's su takes it
+    stand_in(&s.0, "su", "exec sh -c \"$2\"");
     let port = serve_a_shell();
     let (code, out, err) = run(
         &s,
@@ -436,7 +444,8 @@ fn phone_root_on_a_named_adb_connection_runs_adb_shell_su_dash_c_and_the_default
     assert_eq!((code, out.as_str()), (0, "on-android\n"), "{err}");
     let said = std::fs::read_to_string(&calls).unwrap();
     assert!(
-        said.lines().any(|l| l == "-s SER2 shell su -c sh"),
+        said.lines()
+            .any(|l| l.starts_with("-s SER2 shell su -c sh;")),
         "root on an adb shell that is not root's goes through su: {said}"
     );
     // no --connection: the default [connection], the telnet shell, adb untouched
@@ -494,7 +503,7 @@ fn root_on_a_named_adb_connection_whose_user_is_root_runs_without_su_and_the_def
         &s.0,
         "adb",
         &format!(
-            "echo \"$*\" >> {}\n[ \"$4\" = true ] && exit 0\nexec sh -s",
+            "printf '%s\\n' \"$*\" >> {}\n{ADB_RUNS_IT}",
             calls.display()
         ),
     );
@@ -538,7 +547,7 @@ fn logging_adb(s: &Scratch, root_says: &str) -> PathBuf {
         &s.0,
         "adb",
         &format!(
-            "echo \"$*\" >> {}\n[ \"$3\" = root ] && echo '{root_says}' && exit 0\n[ \"$3\" = wait-for-device ] && exit 0\n[ \"$4\" = true ] && exit 0\nexec sh -s",
+            "printf '%s\\n' \"$*\" >> {}\n[ \"$3\" = root ] && echo '{root_says}' && exit 0\n[ \"$3\" = wait-for-device ] && exit 0\n{ADB_RUNS_IT}",
             calls.display()
         ),
     );
@@ -751,9 +760,11 @@ fn phone_sh_and_root_pass_the_phones_bytes_on_as_they_are() {
     stand_in(
         &s.0,
         "ssh",
-        "case \"$*\" in *' true') exit 0;; esac\nexec sh -s",
+        &format!("case \"$*\" in *' true') exit 0;; esac\n{SSH_RUNS_IT}"),
     );
-    stand_in(&s.0, "adb", "[ \"$4\" = true ] && exit 0\nexec sh -s");
+    stand_in(&s.0, "adb", ADB_RUNS_IT);
+    // root over a key as root is the login's own shell; adb's "shell" user is not root and goes through su
+    stand_in(&s.0, "su", "exec sh -c \"$2\"");
     let every_byte: Vec<u8> = (0..=255).collect();
     assert_eq!(sha256(&every_byte), EVERY_BYTE_SHA256);
     let ssh = key_device(&write_key(&s, 0o600));

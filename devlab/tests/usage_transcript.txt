@@ -83,8 +83,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
-  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  sh         Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
   outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
@@ -103,8 +103,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
-  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  sh         Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
   outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
@@ -145,12 +145,24 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone sh [OPTIONS] 
 
-Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
+
+Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
+  240  no-phone         nothing answers, or the session ended before the script began
+  241  refused          the login, sudo or adb root said no, or the script names a forbidden word
+  242  timeout          a telnet shell stayed silent
+  243  cut              the script began and its status never came back
+  244  door-failed      the manifest, the words of the command line, or this machine
+  249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
+
+The door sends one line before the script (the phone prints a mark that the script began) and one
+after it (the phone prints the command's status), and takes both marks out of standard output. A
+line number in an error of the phone's shell is so one higher.
 --- stderr
 
 $ lpoco-lab phone sh -h
@@ -158,12 +170,24 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone sh [OPTIONS] 
 
-Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
+
+Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
+  240  no-phone         nothing answers, or the session ended before the script began
+  241  refused          the login, sudo or adb root said no, or the script names a forbidden word
+  242  timeout          a telnet shell stayed silent
+  243  cut              the script began and its status never came back
+  244  door-failed      the manifest, the words of the command line, or this machine
+  249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
+
+The door sends one line before the script (the phone prints a mark that the script began) and one
+after it (the phone prints the command's status), and takes both marks out of standard output. A
+line number in an error of the phone's shell is so one higher.
 --- stderr
 
 $ lpoco-lab phone root --help
@@ -171,12 +195,24 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone root [OPTIONS] 
 
-Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
+
+Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
+  240  no-phone         nothing answers, or the session ended before the script began
+  241  refused          the login, sudo or adb root said no, or the script names a forbidden word
+  242  timeout          a telnet shell stayed silent
+  243  cut              the script began and its status never came back
+  244  door-failed      the manifest, the words of the command line, or this machine
+  249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
+
+The door sends one line before the script (the phone prints a mark that the script began) and one
+after it (the phone prints the command's status), and takes both marks out of standard output. A
+line number in an error of the phone's shell is so one higher.
 --- stderr
 
 $ lpoco-lab phone root -h
@@ -184,12 +220,24 @@ exit 0
 --- stdout
 Usage: lpoco-lab phone root [OPTIONS] 
 
-Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
 
 Options:
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
+
+Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
+  240  no-phone         nothing answers, or the session ended before the script began
+  241  refused          the login, sudo or adb root said no, or the script names a forbidden word
+  242  timeout          a telnet shell stayed silent
+  243  cut              the script began and its status never came back
+  244  door-failed      the manifest, the words of the command line, or this machine
+  249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
+
+The door sends one line before the script (the phone prints a mark that the script began) and one
+after it (the phone prints the command's status), and takes both marks out of standard output. A
+line number in an error of the phone's shell is so one higher.
 --- stderr
 
 $ lpoco-lab phone put --help
@@ -1681,8 +1729,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
-  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  sh         Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
   outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent
@@ -1786,8 +1834,8 @@ Reach the phone
 
 Actions:
   find       Print the address that answers
-  sh         Run the commands on standard input as the user; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
-  root       Run the commands on standard input as root; their output is passed on byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  sh         Run the commands on standard input as the user; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
+  root       Run the commands on standard input as root; their output is passed on as it comes, byte for byte (ssh, adb), telnet carries text only and refuses other bytes. A file is better fetched with sums at both ends (item phone-gives-a-file, not built yet)
   put        Copy a local file to the phone
   reboot     Reboot, and wait until the phone answers again
   outside-login What the phone's sshd offers the connection's user from outside, asked from this machine: a pass for the key alone and no password, and for the connection's key logging in; one JSON line each, exit 1 on a fail. No password is sent

@@ -71,8 +71,7 @@ Secrets and what is learned at run time stay outside repositories: `~/.config/de
     lpoco lab phone find              which address answers (the manifest's, then the remembered one)
     lpoco lab phone sh   < script     commands as the user - on standard input, so no quoting layer
     lpoco lab phone root < script     commands as root
-    (sh and root pass the output on byte for byte over ssh and adb; over telnet, which carries text only, output
-    that is not text is an error)
+    (sh and root: the output as it comes and the command's own status, below)
     lpoco lab phone put LOCAL REMOTE
     (find, sh, root and put, and suite, health and watch, take --connection NAME: a [connections.NAME] of device.toml)
     lpoco lab phone reboot            reboot, and wait until it answers again
@@ -84,6 +83,32 @@ Secrets and what is learned at run time stay outside repositories: `~/.config/de
                                    a phone in fastboot, by its serial: read it, boot from memory
     lpoco lab provision now           a freshly flashed phone: packages, files, Wi-Fi
     lpoco lab test | health | watch   its checks; regressions against what worked; after every boot
+
+### `phone sh` and `phone root`: as a command typed by hand
+
+The phone's standard output is passed on as it comes: byte for byte over ssh and adb, line by line over
+telnet, which carries text only (a line that is not text ends the session, the lines before it already out).
+Standard error is the transport's own. The exit status is the command's own, 0 to 239 and 250 to 255, so a
+command's 1 is 1 and a command killed by signal 15 is 143. An ending that is the door's and not the command's
+has a number of its own, said on standard error too:
+
+```
+  240  no-phone         nothing answers, or the session ended before the script began
+  241  refused          the login, sudo or adb root said no, or the script names a forbidden word
+  242  timeout          a telnet shell stayed silent
+  243  cut              the script began and its status never came back
+  244  door-failed      the manifest, the words of the command line, or this machine
+  249  reserved-status  the command itself exited 240 to 249 (the number on stderr)
+```
+
+`cut` is how a session ends under a phone that restarts: judge what the script did by the lines read before
+it. Nothing that ends before the script began is `cut`. The door sends one line before the script (the phone
+prints a mark that the script began) and one after it (the phone prints the command's status), each with a
+nonce of the run, and takes both marks out of standard output; a line number in an error of the phone's shell
+is so one higher. Over telnet a script that ends the shell itself (`exit`) reads as `cut`.
+
+A command that says nothing for minutes is not cut: over ssh the door asks the phone's sshd after 5 s of
+silence and gives up after 6 unanswered asks (about 30 s), and sshd answers them whatever the command does.
 
 ## The phone checks itself: lpoco-health
 

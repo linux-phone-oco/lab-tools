@@ -2,6 +2,7 @@
 //! inside quotes on a command line, so quotes, pipes and $ in them need no escaping.
 
 use crate::device::{candidates, Device};
+use crate::door_marks::Marks;
 use anyhow::{bail, Context, Result};
 use lpoco_manifest::{Login, Transport};
 use std::io::{Read, Write};
@@ -32,6 +33,10 @@ const SSH_OPTS: [&str; 8] = [
     "ConnectTimeout=5",
 ];
 
+/// How a session that carries a script learns that the phone is gone: ssh asks the phone's sshd after 5 s of
+/// hearing nothing and ends after 6 unanswered asks. sshd answers them however long the command is silent.
+pub const KEEPALIVE: [&str; 4] = ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=6"];
+
 /// The ssh arguments to reach `target` and run `remote`.
 pub fn ssh_args(target: &str, remote: &str) -> Vec<String> {
     let mut a: Vec<String> = SSH_OPTS.iter().map(|s| s.to_string()).collect();
@@ -50,6 +55,43 @@ pub const AS_ROOT: &str = "sudo -S -p '' sh -s";
 pub enum Shell {
     User,
     Root,
+}
+
+/// Why a phone could not be reached: a caller tells a login that said no from a phone that says nothing.
+#[derive(Debug)]
+pub enum Unreached {
+    Silent(String),
+    Refused(String),
+}
+
+impl std::fmt::Display for Unreached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Silent(words) | Self::Refused(words)) = self;
+        f.write_str(words)
+    }
+}
+
+impl std::error::Error for Unreached {}
+
+/// What an address said when asked whether it is there.
+enum Answer {
+    Yes,
+    No,
+    /// it is there and will not let the lab in: in its own words
+    Refused(String),
+}
+
+/// What a login that was refused said, from the status and standard error of `ssh ... true`: sshpass names a
+/// wrong password or host key by its status, ssh a key its sshd will not have in words.
+fn login_refusal(status: Option<i32>, with_password: bool, said: &str) -> Option<String> {
+    match status {
+        Some(5) if with_password => Some("the phone refused the password".into()),
+        Some(6 | 7) if with_password => Some("the phone's host key was refused".into()),
+        _ => said
+            .lines()
+            .find(|l| l.contains("Permission denied"))
+            .map(|l| l.trim().to_string()),
+    }
 }
 
 /// The way a script goes when its output is passed on as it comes (door.rs).
@@ -185,13 +227,18 @@ impl Phone {
     /// The phone at one given address, if it answers there (ssh: the address; telnet and adb: the declared one).
     pub fn at(device: &Device, addr: &str) -> Result<Phone> {
         let p = Phone::reaching(device, addr)?;
-        if !p.answers() {
-            if let Some(no) = p.root_refusal() {
-                bail!(no);
-            }
-            bail!("{} does not answer at {addr}", device.device.codename);
+        match p.answers() {
+            Answer::Yes => return Ok(p),
+            Answer::Refused(why) => bail!(Unreached::Refused(why)),
+            Answer::No => {}
         }
-        Ok(p)
+        if let Some(no) = p.root_refusal() {
+            bail!(Unreached::Refused(no));
+        }
+        bail!(Unreached::Silent(format!(
+            "{} does not answer at {addr}",
+            device.device.codename
+        )))
     }
 
     /// The first address that answers: the manifest's, then the remembered Wi-Fi one; a telnet or adb
@@ -205,25 +252,33 @@ impl Phone {
             }
             Transport::Telnet | Transport::Adb => vec![String::new()],
         };
+        // another address may be the phone: a refusal is said only when none lets the lab in
+        let mut refused = None;
         for addr in places {
             let p = Phone::reaching(device, &addr)?;
-            if p.answers() {
-                return Ok(p);
+            match p.answers() {
+                Answer::Yes => return Ok(p),
+                Answer::Refused(why) => {
+                    refused.get_or_insert(why);
+                }
+                Answer::No => {}
             }
             if let Some(no) = p.root_refusal() {
-                bail!(no);
+                bail!(Unreached::Refused(no));
             }
         }
-        match &device.connection_name {
-            Some(name) => bail!(
-                "{} does not answer on connection {name} (device.toml [connections.{name}])",
-                device.device.codename
-            ),
-            None => bail!(
-                "{} does not answer at any known address",
-                device.device.codename
-            ),
+        let codename = &device.device.codename;
+        if let Some(why) = refused {
+            bail!(Unreached::Refused(format!(
+                "{codename} will not let the lab in: {why}"
+            )));
         }
+        bail!(Unreached::Silent(match &device.connection_name {
+            Some(name) => format!(
+                "{codename} does not answer on connection {name} (device.toml [connections.{name}])"
+            ),
+            None => format!("{codename} does not answer at any known address"),
+        }))
     }
 
     /// The phone as its transport reaches it, not yet asked whether it answers.
@@ -233,7 +288,7 @@ impl Phone {
             Transport::Ssh => (
                 format!("{}@{addr}", c.user),
                 Reach::Ssh {
-                    auth: auth(device)?,
+                    auth: auth(device).map_err(|e| Unreached::Refused(format!("{e:#}")))?,
                 },
             ),
             Transport::Telnet => {
@@ -303,20 +358,21 @@ impl Phone {
         })
     }
 
-    /// The way `script` goes to the `login` shell when its output is passed on as it comes.
-    pub fn way(&self, script: &str, login: Shell) -> Result<Way> {
-        if let Some(no) = self.device.hazard_in(script) {
-            bail!(no);
-        }
+    /// The way `script` goes to the `login` shell when its output is passed on as it comes: the shell the
+    /// script runs in says first that it began, and the shell around it says the status it ended with.
+    pub fn way(&self, script: &str, login: Shell, marks: &Marks) -> Result<Way> {
+        let (before, after) = (marks.line_before(), marks.command_after());
         Ok(match &self.reach {
             Reach::Ssh { auth } => {
                 let (how, prefix) = match login {
                     Shell::User => (AS_USER, String::new()),
                     Shell::Root => auth.as_root(&self.device.connection.user),
                 };
+                let mut args: Vec<String> = KEEPALIVE.iter().map(|s| s.to_string()).collect();
+                args.extend(ssh_args(&self.target, &format!("{how}; {after}")));
                 Way::Program {
-                    command: auth.command("ssh", ssh_args(&self.target, how)),
-                    stdin: [prefix.as_bytes(), script.as_bytes()].concat(),
+                    command: auth.command("ssh", args),
+                    stdin: [prefix.as_str(), before.as_str(), script].concat().into(),
                 }
             }
             Reach::Telnet { address, port } => Way::Shell {
@@ -325,35 +381,60 @@ impl Phone {
             },
             Reach::Adb { serial } => {
                 self.adb_ready(serial)?;
-                let shell = match login {
+                let runner = match login {
                     Shell::User => &[],
                     Shell::Root => self.adb_root_shell(),
                 };
+                let runner = match runner {
+                    [] => "sh -s".to_string(),
+                    words => words.join(" "),
+                };
                 let mut command = Command::new("adb");
-                command.args(["-s", serial, "shell"]).args(shell);
+                command.args(["-s", serial, "shell", &format!("{runner}; {after}")]);
                 Way::Program {
                     command,
-                    stdin: script.as_bytes().to_vec(),
+                    stdin: [before.as_str(), script].concat().into(),
                 }
             }
         })
     }
 
     /// Whether this address answers - quietly: an address that does not is no error worth showing.
-    fn answers(&self) -> bool {
+    fn answers(&self) -> Answer {
         match &self.reach {
-            Reach::Ssh { auth } => auth
-                .command("ssh", ssh_args(&self.target, "true"))
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success()),
-            Reach::Telnet { address, port } => telnet_connect(address, *port).is_ok(),
+            Reach::Ssh { auth } => {
+                let asked = auth
+                    .command("ssh", ssh_args(&self.target, "true"))
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .output();
+                let Ok(said) = asked else {
+                    return Answer::No;
+                };
+                if said.status.success() {
+                    return Answer::Yes;
+                }
+                let words = String::from_utf8_lossy(&said.stderr);
+                let with_password = matches!(auth, Auth::Password(_));
+                login_refusal(said.status.code(), with_password, &words)
+                    .map_or(Answer::No, Answer::Refused)
+            }
+            Reach::Telnet { address, port } => match telnet_connect(address, *port) {
+                Ok(_) => Answer::Yes,
+                Err(_) => Answer::No,
+            },
             Reach::Adb { serial } => {
-                self.adb_ready(serial).is_ok()
-                    && adb_shell(serial, &[], "true\n", Stdio::null())
-                        .is_ok_and(|o| o.status.success())
+                if self.adb_ready(serial).is_err() {
+                    return Answer::No;
+                }
+                match adb_shell(serial, &[], "true\n", Stdio::piped()) {
+                    Ok(said) if said.status.success() => Answer::Yes,
+                    Ok(said) if String::from_utf8_lossy(&said.stderr).contains("unauthorized") => {
+                        Answer::Refused("adb says this computer is unauthorized".into())
+                    }
+                    _ => Answer::No,
+                }
             }
         }
     }
@@ -588,12 +669,13 @@ impl Passing {
 
 /// Runs `script` in the phone's shell on a TCP port as [`telnet_run`] does, and gives each line of its output
 /// to `pass` when it has come.
-pub fn telnet_pass(
+/// The outer error is the connection's, the inner one `pass`'s.
+pub fn telnet_pass<E>(
     address: &str,
     port: u16,
     script: &str,
-    mut pass: impl FnMut(&[u8]) -> Result<()>,
-) -> Result<Shelled> {
+    mut pass: impl FnMut(&[u8]) -> Result<(), E>,
+) -> Result<Result<Shelled, E>> {
     let Sent {
         stream: mut s,
         begin,
@@ -618,9 +700,11 @@ pub fn telnet_pass(
                 (passing.rest(), Some(Shelled::Closed { begun }))
             }
         };
-        pass(&came)?;
+        if let Err(e) = pass(&came) {
+            return Ok(Err(e));
+        }
         if let Some(ended) = ended {
-            return Ok(ended);
+            return Ok(Ok(ended));
         }
     }
 }
