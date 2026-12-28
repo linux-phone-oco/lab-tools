@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.3](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.67.2...lpoco-bringup-v0.67.3) - 2026-12-28
+
+### Added
+
+- *(devlab)* the door says its ending in one declared last line on standard error
+- *(devlab)* --within bounds phone sh and root
+- *(devlab)* phone sh and root exit with the command's status, the door's endings named
+- *(devlab)* phone sh and root pass output as it comes
+
+### Fixed
+
+- *(devlab)* --within keeps a telnet phone's last output, and a full standard error changes nothing
+- *(devlab)* the door where this machine fails, a telnet phone restarts or output is no text
+
 ## [0.67.2](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.67.1...lpoco-bringup-v0.67.2) - 2026-12-28
 
 ### Added
