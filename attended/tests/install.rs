@@ -39,8 +39,9 @@ fn tmp(name: &str) -> PathBuf {
     fs::write(
         bin.join("cat"),
         format!(
-            "#!/bin/sh\nif [ \"$1\" = /proc/mounts ]; then exec /bin/cat {}; fi\nexec /bin/cat \"$@\"\n",
-            fixture("proc-mounts-lower-ro.txt").display()
+            "#!/bin/sh\nif [ \"$1\" = /proc/mounts ]; then exec {cat} {mounts}; fi\nexec {cat} \"$@\"\n",
+            cat = common::which("cat").display(),
+            mounts = fixture("proc-mounts-lower-ro.txt").display()
         ),
     )
     .unwrap();
@@ -217,9 +218,13 @@ fn adb_write_partition_fails_when_the_read_back_differs_from_the_declared_sha256
     let sha = staged(&d, 3, 0xAB);
     partition(&d, "system_a", 5, 0x11);
     // a card that does not keep what is written: its dd writes zeros where the image was to go
+    let dd = common::which("dd");
     fs::write(
         d.join("phone/bin/dd"),
-        "#!/bin/sh\ncase \"$*\" in *of=*by-name*) exec /bin/dd if=/dev/zero \"$2\" \"$3\" \"$4\" \"$5\" 2>/dev/null;; esac\nexec /bin/dd \"$@\"\n",
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *of=*by-name*) exec {dd} if=/dev/zero \"$2\" \"$3\" \"$4\" \"$5\" 2>/dev/null;; esac\nexec {dd} \"$@\"\n",
+            dd = dd.display()
+        ),
     )
     .unwrap();
     Command::new("chmod")

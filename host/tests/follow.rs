@@ -1750,9 +1750,13 @@ fn a_401_for_the_token_gh_gave_is_retried_anonymous_and_a_given_token_is_not() {
 fn a_gh_that_hangs_is_given_up_on_and_follow_goes_on_anonymous() {
     // source: a `gh auth token` that waits (a keyring prompt, a broken credential helper) must not stop follow,
     // which runs from a timer: gh (with a helper that keeps the pipe) gets 10 seconds, then asks anonymous
+    let sleep = which("sleep");
     let l = gh_lab(
         "ghhang",
-        "/usr/bin/sleep 20 & /usr/bin/sleep 60; echo ghp_LATE",
+        &format!(
+            "{sleep} 20 & {sleep} 60; echo ghp_LATE",
+            sleep = sleep.display()
+        ),
     );
     let started = std::time::Instant::now();
     let said = follow_with(&l, API, None);

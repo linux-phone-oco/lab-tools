@@ -556,13 +556,10 @@ mod tests {
             )
             .unwrap();
         }
+        // the stand-ins before whatever PATH holds, which the shell itself knows
         let out = Command::new("sh")
             .arg("-c")
-            .arg(&script)
-            .env(
-                "PATH",
-                format!("{r}/bin:{}", std::env::var("PATH").unwrap()),
-            )
+            .arg(format!("PATH=\"{r}/bin:$PATH\"\n{script}"))
             .output()
             .unwrap();
         (
@@ -873,14 +870,11 @@ mod tests {
         }
         let hook = d.join("hook.sh");
         std::fs::write(&hook, TIMEOUT_HOOK).unwrap();
-        let path = format!(
-            "{}:{}",
-            d.join("bin").display(),
-            std::env::var("PATH").unwrap()
-        );
+        // the stand-ins before whatever PATH holds, which the shell itself knows
         let st = Command::new("sh")
+            .args(["-c", "PATH=\"$1:$PATH\" exec sh \"$2\"", "sh"])
+            .arg(d.join("bin"))
             .arg(&hook)
-            .env("PATH", path)
             .env("TEST_BOOT_PROC", d.join("proc"))
             .env("TEST_BOOT_ESP", d.join("esp"))
             .env("TEST_BOOT_KMSG", d.join("kmsg"))

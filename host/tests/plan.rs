@@ -2,6 +2,8 @@
 //! the modules file and the exact root commands; from the lab's `[tools]` it names each tool at its pin, what is
 //! found, and the command that would fix it. The root prefix is a stub that records its calls, the tools are stubs.
 
+mod common;
+use common::which;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -304,8 +306,9 @@ fn prepare_now_stamps_the_rev_of_an_installed_script() {
     exe(
         &l.dir.join("stubs/git"),
         &format!(
-            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) /bin/mkdir -p \"$4/bin\"; echo x > \"$4/bin/land\";; esac",
-            l.calls.display()
+            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) {mkdir} -p \"$4/bin\"; echo x > \"$4/bin/land\";; esac",
+            l.calls.display(),
+            mkdir = which("mkdir").display()
         ),
     );
     let o = host(&l, &["prepare", "now"]);
@@ -1266,8 +1269,9 @@ fn a_script_running_while_prepare_replaces_it_finishes_with_its_old_text() {
     exe(
         &l.dir.join("stubs/git"),
         &format!(
-            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) /bin/mkdir -p \"$4/bin\"; printf '#!/bin/sh\\necho new\\n' > \"$4/bin/land\";; esac",
-            l.calls.display()
+            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) {mkdir} -p \"$4/bin\"; printf '#!/bin/sh\\necho new\\n' > \"$4/bin/land\";; esac",
+            l.calls.display(),
+            mkdir = which("mkdir").display()
         ),
     );
     // an installed script a shell reads as it goes: it waits, then prints its last line
@@ -1444,7 +1448,8 @@ esac"#,
     exe(
         &bin.join("systemctl"),
         &format!(
-            "case \"$1\" in\nstart) {start} ;;\nis-active) test -e {r}/usb0--eth0 ;;\nstop) /usr/bin/rm -f {r}/usb0--eth0 ;;\nesac",
+            "case \"$1\" in\nstart) {start} ;;\nis-active) test -e {r}/usb0--eth0 ;;\nstop) {rm} -f {r}/usb0--eth0 ;;\nesac",
+            rm = which("rm").display(),
             r = run.display()
         ),
     );

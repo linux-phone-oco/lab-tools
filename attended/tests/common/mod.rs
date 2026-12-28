@@ -24,6 +24,19 @@ pub fn checks_cache_home() -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cache")
 }
 
+/// The program `name` as PATH finds it, for a stand-in that hands on to the real one under its own name: a test
+/// that needs a program this machine lacks fails, saying so.
+#[allow(dead_code)]
+pub fn which(name: &str) -> PathBuf {
+    std::env::var_os("PATH")
+        .and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|d| d.join(name))
+                .find(|f| f.is_file())
+        })
+        .unwrap_or_else(|| panic!("needs {name} on PATH"))
+}
+
 /// `Command::new(program)` with the notify file pinned to nowhere and the cache home this checkout's own; a
 /// later `.env("LPOCO_ATTENDED_NOTIFY", ..)` wins.
 pub fn quiet(program: impl AsRef<OsStr>) -> Command {
