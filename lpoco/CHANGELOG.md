@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.67.0...lpoco-v0.67.1) - 2026-12-28
+
+### Added
+
+- *(image-install)* probe now runs the write's own script on the phone against its own files
+
+### Other
+
+- *(image-install)* hold a write's scripts and a slot dry run to the text of 0.5.0
+
 ## [0.67.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-v0.66.11...lpoco-v0.67.0) - 2026-12-28
 
 ### Added
