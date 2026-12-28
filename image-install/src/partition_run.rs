@@ -155,6 +155,8 @@ pub(crate) fn procedure(
         the_word_can_be_said(d)?;
     }
     let node = d.find(target.partition)?;
+    // asked before a partition is read and before anything changes: what the reads and the write need is there
+    d.quick(tools_line(target.partition))?;
     for before in earlier {
         holds(d, before).map_err(|e| {
             format!(
@@ -176,8 +178,7 @@ pub(crate) fn procedure(
             again.0
         ));
     }
-    // asked before anything changes: what the write needs is there, and the node can be flushed
-    d.quick(tools_line(target.partition))?;
+    // asked before anything changes: the node can be flushed
     d.quick(flush_line(&again))?;
 
     d.begin();
@@ -449,8 +450,9 @@ fn clear_first_block_line(node: &Node) -> String {
     format!("dd if=/dev/zero of={node} bs={BLOCK} count=1 conv=notrunc,fsync")
 }
 
-/// What the write needs of the image from memory, each tool asked for by name, and its shell's `pipefail`: asked
-/// before anything is cleared. In a subshell, so a tool that is not there ends the line and not the shell.
+/// What the reads and the write need of the image from memory, each tool asked for by name, and its shell's
+/// `pipefail`: asked before a partition is read in pieces and before anything is cleared. In a subshell, so a tool
+/// that is not there ends the line and not the shell.
 fn tools_line(p: &PartitionImage) -> String {
     let mut tools = vec![
         "dd",
@@ -554,7 +556,9 @@ pub(crate) struct Pieced {
 
 /// `length` bytes of the partition from its MiB `from` on, to one sum, read in pieces of `PIECE_MIB`. Each piece read
 /// is said on the shell's own output (descriptor 3, the sum's pipe taking the line's), the word in halves so the
-/// shell's echo of the line is not one. `ERRORS` holds the words of the last `dd`: one that fails ends the pieces.
+/// shell's echo of the line is not one. A piece is counted in blocks, so each is read whole (`fullblock`): a short
+/// read taken for a block would end the piece early. `ERRORS` holds the words of the last `dd`: one that fails ends
+/// the pieces.
 fn pieced_line(node: &Node, from: u64, length: u64) -> Pieced {
     let Node(node) = node;
     let pieces = pieces(length);
@@ -563,7 +567,7 @@ fn pieced_line(node: &Node, from: u64, length: u64) -> Pieced {
         from => format!("$((i*{PIECE_MIB}+{from}))"),
     };
     let line = format!(
-        "[ -b {node} ] && {{ {{ i=0; while [ $i -lt {pieces} ]; do dd if={node} bs={HEAD} skip={skip} count={PIECE_MIB} 2> {ERRORS} || break; echo \"PIE\"\"CE\" >&3; i=$((i+1)); done; }} | head -c {length} | sha256sum; }} 3>&1"
+        "[ -b {node} ] && {{ {{ i=0; while [ $i -lt {pieces} ]; do dd if={node} bs={HEAD} skip={skip} count={PIECE_MIB} iflag=fullblock 2> {ERRORS} || break; echo \"PIE\"\"CE\" >&3; i=$((i+1)); done; }} | head -c {length} | sha256sum; }} 3>&1"
     );
     Pieced { line, pieces }
 }

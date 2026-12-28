@@ -15,6 +15,7 @@ use common::write::{
     boot_image, pattern, root_image, Lab, BOOT, IMAGE, MIB, SURYA, USERDATA, WAY_BACK,
 };
 use image_install::install;
+use std::io::Write;
 use std::process::{Command, Output};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -1985,6 +1986,59 @@ fn a_write_the_lease_can_never_hold_is_refused_before_the_writer_is_booted() {
     let out = image_install(&["check"], &lab.file("install-write.toml"));
     assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
     contains_all(&stderr(&out), &words);
+}
+
+/// The writer's `dd` is asked for its flags before any partition is read in pieces with them.
+#[test]
+fn a_writer_whose_dd_takes_no_fullblock_is_refused_before_a_partition_is_read() {
+    let lab = lab("no-fullblock");
+    let mut stand = booted(&lab);
+    stand.faults.missing_tool = Some("dd with iflag=fullblock");
+    let e = run(&lab, "userdata", &mut stand).expect_err("no fullblock");
+    contains_all(&e, &["NO dd with iflag=fullblock", "nothing was written"]);
+    assert!(
+        !stand.ops.iter().any(|o| o.contains("dd if=/dev/sde46 ")),
+        "{}",
+        stand.said()
+    );
+}
+
+/// A read returns short where the bytes are not all there yet. A piece is counted in blocks, so each must be read
+/// whole: a short one taken for a block ends the piece early, and a partition that is right would read as one that
+/// is not. The dry run's own line for the whole of boot, run here on a pipe that gives 4 KiB at a time.
+#[test]
+fn a_piece_is_read_in_whole_blocks_where_a_read_returns_short() {
+    let lab = lab("short-reads");
+    let image = boot_bytes();
+    let said = install::commands_for(&plan(&lab), Some("boot")).expect("the dry run");
+    let whole = format!("head -c {} |", image.len());
+    let line = said
+        .iter()
+        .filter_map(|l| l.strip_prefix("on the device: "))
+        .find(|l| l.contains("skip=$((i*16))") && l.contains(&whole))
+        .expect("the line that reads the whole of boot");
+    let node = lab.file("node");
+    let made = Command::new("mkfifo").arg(&node).status().expect("mkfifo");
+    assert!(made.success());
+    let (to, bytes) = (node.clone(), image.clone());
+    // not joined: a line that never opens the pipe leaves it waiting, and the test ends all the same
+    std::thread::spawn(move || {
+        let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(to) else {
+            return;
+        };
+        for block in bytes.chunks(4096) {
+            if pipe.write_all(block).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    let line = line
+        .replace("[ -b {boot} ] && ", "")
+        .replace("{boot}", &node)
+        .replace("/tmp/image-install.write.err", &lab.file("errors"));
+    let out = Command::new("sh").args(["-c", &line]).output().expect("sh");
+    contains_all(&stdout(&out), &[&hex_sha256(&image)]);
 }
 
 #[test]
