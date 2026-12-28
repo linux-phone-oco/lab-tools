@@ -123,7 +123,10 @@ fn what_cannot_be_read_is_said_as_not_known_never_guessed() {
     phone.put("sys/class/block/sda50/ro", "0\n");
     phone.gone("usr/share/osfact/packages");
     phone.gone("sys/kernel/notes");
+    phone.gone("proc/sys/kernel/osrelease");
     let row = line(&phone);
+    // an empty word would read as another kernel than the declared one
+    assert_eq!(row["kernel"], Value::Null, "{row}");
     assert_eq!(row["root"]["kind"], "not_known", "{row}");
     assert!(
         row["root"]["why"]

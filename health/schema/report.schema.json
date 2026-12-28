@@ -20,8 +20,11 @@
       "type": "string"
     },
     "kernel": {
-      "description": "The kernel's release (`uname -r`).",
-      "type": "string"
+      "description": "The kernel's release (`uname -r`); null where it cannot be read.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "shell": {
       "type": "string"
@@ -86,7 +89,6 @@
     "device",
     "boot",
     "at",
-    "kernel",
     "shell",
     "booted",
     "root",

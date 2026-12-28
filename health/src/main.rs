@@ -357,8 +357,8 @@ struct Facts {
     device: String,
     boot: String,
     at: String,
-    /// The kernel's release (`uname -r`).
-    kernel: String,
+    /// The kernel's release (`uname -r`); null where it cannot be read.
+    kernel: Option<String>,
     shell: String,
     booted: &'static str,
     /// What `at` rests on.
@@ -746,7 +746,8 @@ fn run(places: &Places) {
         device,
         boot: read(&places.boot_id),
         at,
-        kernel: read(places.root.join("proc/sys/kernel/osrelease")),
+        // never "": a reader takes a value that differs from the declared one for another kernel
+        kernel: Some(read(places.root.join("proc/sys/kernel/osrelease"))).filter(|r| !r.is_empty()),
         shell,
         booted: booted.as_str(),
         clock,
@@ -959,7 +960,7 @@ mod tests {
             device: "d".into(),
             boot: String::new(),
             at: String::new(),
-            kernel: String::new(),
+            kernel: None,
             shell: String::new(),
             booted: "unknown",
             clock: clock::Clock::Floor,
