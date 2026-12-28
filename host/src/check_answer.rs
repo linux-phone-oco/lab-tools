@@ -94,10 +94,12 @@ pub fn no_worse(
     }
 }
 
-/// Never held against an install: follow's own staleness (only a follow that runs can clear it) and a tool left off
-/// its pin on purpose - one found off it: one not found at all is prepare's to bring in.
+/// Never held against an install: follow's own staleness (only a follow that runs can clear it), a watcher that
+/// cannot file (the lab's records refuse it, whatever is installed) and a tool left off its pin on purpose - one
+/// found off it: one not found at all is prepare's to bring in.
 fn is_excused(line: &str, tools: &[String]) -> bool {
     line.starts_with("follow: FAIL, ")
+        || (line.starts_with("watch ") && line.contains(": FAIL, cannot file since "))
         || tools.iter().any(|t| {
             line.strip_prefix(&format!("tool {t}: FAIL, pinned "))
                 .and_then(|rest| rest.split_once(" found "))
@@ -294,6 +296,19 @@ mod tests {
             judged(&[], &["follow: FAIL, its last success was 999 min ago"]),
             Ok(vec![])
         );
+    }
+
+    #[test]
+    fn a_watcher_that_cannot_file_is_never_held_against_an_install() {
+        // source: the line host/src/watch_status.rs check_lines says
+        assert_eq!(
+            judged(
+                &[],
+                &["watch xiaomi-surya: FAIL, cannot file since 2026-12-28T09:08:00Z (3 tries): x"]
+            ),
+            Ok(vec![])
+        );
+        assert!(judged(&[], &["watch xiaomi-surya: FAIL, another fault"]).is_err());
     }
 
     #[test]

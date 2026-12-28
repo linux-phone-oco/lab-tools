@@ -11,6 +11,7 @@ pub mod lock;
 pub mod releases;
 pub mod share;
 pub mod timer;
+pub mod watch_status;
 
 mod declaration;
 mod family;

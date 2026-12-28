@@ -1,0 +1,364 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "WatchStatus",
+  "description": "Everything the watcher of one device knows.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "device": {
+      "type": "string"
+    },
+    "watching": {
+      "$ref": "#/definitions/Watching"
+    },
+    "own_system_declared": {
+      "description": "Whether the lab declares `[own_system]`: without it no start is the phone's own.",
+      "type": "boolean"
+    },
+    "since": {
+      "description": "When this record of the watch began.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/At"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "seen_at": {
+      "description": "When the watcher last looked at the phone.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/At"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "last_boot": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/SeenBoot"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "own": {
+      "$ref": "#/definitions/Tally"
+    },
+    "candidate": {
+      "$ref": "#/definitions/Tally"
+    },
+    "not_known": {
+      "$ref": "#/definitions/Tally"
+    },
+    "filing": {
+      "$ref": "#/definitions/Filing"
+    },
+    "waiting": {
+      "$ref": "#/definitions/Waiting"
+    },
+    "held_message": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Held"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "told": {
+      "description": "The unhealthy message sent, until the phone's own system is well again.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "device",
+    "watching",
+    "own_system_declared",
+    "own",
+    "candidate",
+    "not_known",
+    "filing",
+    "waiting"
+  ],
+  "definitions": {
+    "Watching": {
+      "description": "Whether this device is watched at all.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "watching"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "not_watching"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "why"
+          ]
+        }
+      ]
+    },
+    "At": {
+      "description": "A moment, in seconds since 1970; written as `YYYY-MM-DDTHH:MM:SSZ` (UTC).",
+      "type": "string"
+    },
+    "SeenBoot": {
+      "description": "One start of the phone, as the watcher saw it.",
+      "type": "object",
+      "properties": {
+        "boot_id": {
+          "type": "string"
+        },
+        "seen_at": {
+          "$ref": "#/definitions/At"
+        },
+        "system": {
+          "$ref": "#/definitions/System"
+        },
+        "why": {
+          "description": "Why it was judged so.",
+          "type": "string"
+        },
+        "verdict": {
+          "description": "The verdict line of its health report; null until the report is read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failing": {
+          "description": "Its failing checks, `component/test`, the known gaps left out.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "boot_id",
+        "seen_at",
+        "system",
+        "why",
+        "failing"
+      ]
+    },
+    "System": {
+      "description": "Which system a start of the phone was of, as its health report says it.",
+      "oneOf": [
+        {
+          "description": "The phone's own, as `[own_system]` declares it.",
+          "type": "string",
+          "const": "own"
+        },
+        {
+          "description": "Another: started from memory, or of another set or kernel.",
+          "type": "string",
+          "const": "candidate"
+        },
+        {
+          "description": "The report does not say enough to tell.",
+          "type": "string",
+          "const": "not_known"
+        }
+      ]
+    },
+    "Tally": {
+      "description": "The starts of one kind of system seen since this record began.",
+      "type": "object",
+      "properties": {
+        "boots": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "unhealthy": {
+          "description": "Of them, those whose report named a failing check.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "last": {
+          "description": "The latest of them.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SeenBoot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "boots",
+        "unhealthy"
+      ]
+    },
+    "Filing": {
+      "description": "The filing of reports into the lab's records.",
+      "type": "object",
+      "properties": {
+        "tried_at": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/At"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filed_at": {
+          "description": "When a filing last succeeded.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/At"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filed": {
+          "description": "The runs that filing filed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Failure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_try_at": {
+          "description": "When the next try is due; null where none is.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/At"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "filed"
+      ]
+    },
+    "Failure": {
+      "description": "A filing that did not succeed, and has not since.",
+      "type": "object",
+      "properties": {
+        "since": {
+          "description": "When the first of these failed tries was made.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/At"
+            }
+          ]
+        },
+        "said": {
+          "description": "What the last try said.",
+          "type": "string"
+        },
+        "times": {
+          "description": "How many tries in a row failed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "since",
+        "said",
+        "times"
+      ]
+    },
+    "Waiting": {
+      "description": "Reports gathered here that the lab's records do not hold.",
+      "type": "object",
+      "properties": {
+        "unfiled": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "base_cannot_name": {
+          "description": "Of them, those not filed because the records have no way to say which system they are of.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unfiled",
+        "base_cannot_name"
+      ]
+    },
+    "Held": {
+      "description": "A message not sent while somebody works on the phone.",
+      "type": "object",
+      "properties": {
+        "since": {
+          "$ref": "#/definitions/At"
+        },
+        "boot_id": {
+          "description": "The start it is about.",
+          "type": "string"
+        },
+        "holder": {
+          "description": "Who holds the phone's lease.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "since",
+        "boot_id",
+        "holder"
+      ]
+    }
+  }
+}

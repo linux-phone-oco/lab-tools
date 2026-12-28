@@ -603,7 +603,9 @@ without it no watcher is enabled for it, and an instance already enabled for a d
     lpoco host prepare now   write /etc/udev/rules.d/70-lpoco-CODENAME.rules and /etc/modules-load.d/lpoco.conf,
                              reload and trigger udev, modprobe, install the tools - only where they differ
     lpoco host check         the lab user opens each declared node that is present; each tool is at its pin; the phone share is started and stopped
-                             by the lab user with no password (the polkit rule's own test), its interfaces found from the device's address
+                             by the lab user with no password (the polkit rule's own test), its interfaces found from the device's address;
+                             for each device that says `watch = true`, what its watcher could not do (`devlab watch status`): filing that
+                             failed three times in a row fails (never held against a release by `follow`), a last boot of a system not known is said
     lpoco host revoke now    removes /etc/sudoers.d/lab-agent, the standing grant: refuses unless check passes, the share was measured and the
                              root prefix does not name lab-agent; `prepare now` ends with the same share check
     lpoco host follow [now]  a family release newer than lab.toml's pin: with no keeper lease held on any phone, install it (release assets, hash checked), run its own

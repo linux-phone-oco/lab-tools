@@ -888,6 +888,8 @@ dependencies = [
  "argenv-resolve",
  "glob",
  "lpoco-manifest 0.71.19",
+ "schema-from-types",
+ "schemars",
  "serde",
  "serde_json",
  "sha1",

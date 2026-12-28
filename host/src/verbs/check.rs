@@ -8,6 +8,7 @@ use crate::measure::{stray_paths, tool_plans};
 use crate::needs_report::{print_commands, print_foreign_rules, print_targets};
 use crate::share_check::share_checks;
 use crate::state::State;
+use lpoco_host::watch_status::{self, WatchStatus};
 use lpoco_host::{
     group_has_member, stale_lines, undeclared_gadgets, undeclared_line, Access, Device, KEPT_RULE,
 };
@@ -104,6 +105,12 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
             }
         }
         print_stale_pieces(&st.home, d);
+        if d.host.watch {
+            let status = WatchStatus::read(&watch_status::path(&st.home, &d.codename));
+            let (lines, fails) = watch_status::check_lines(&d.codename, status);
+            lines.iter().for_each(|l| println!("{l}"));
+            bad += i32::from(fails);
+        }
     }
     let declared: Vec<String> = st
         .devices
