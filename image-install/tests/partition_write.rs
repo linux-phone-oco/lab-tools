@@ -1322,6 +1322,7 @@ fn a_writer_that_is_not_ready_to_write_is_written_by_nothing() {
                 "a write is given 1389 s",
                 "1367 s of its lines' own limits",
                 "22 s for its two read-backs, 2 pieces of 16 MiB at 11 s each",
+                "the default for a phone nobody has measured",
             ],
         ),
         (
@@ -1977,6 +1978,8 @@ fn a_write_the_lease_can_never_hold_is_refused_before_the_writer_is_booted() {
         "the write of userdata is given 1617 s",
         "12 pieces of 16 MiB at 11 s each",
         "hard_limit` = 1610 s",
+        "the default for a phone nobody has measured",
+        "`[install.partition_write] read_back_piece_ms` is not declared",
     ];
     for partition in ["boot", "userdata"] {
         let mut stand = phone();
@@ -1988,6 +1991,89 @@ fn a_write_the_lease_can_never_hold_is_refused_before_the_writer_is_booted() {
     let out = image_install(&["check"], &lab.file("install-write.toml"));
     assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
     contains_all(&stderr(&out), &words);
+}
+
+/// Where the device's facts declare what a piece of a read-back takes, the room is reckoned from that and not from
+/// the default for a phone nobody has measured: a write the default refuses fits, and the dry run says the time.
+#[test]
+fn a_declared_read_back_time_is_what_the_room_is_reckoned_from() {
+    // 12 pieces at 2 s each are 24 s: userdata is given 1509 s of the 1610
+    let lab = tight_lab("measured", "read_back_piece_ms = 2000\n");
+    let written = lab.write_plan();
+    assert!(written.contains("read_back_piece_ms = 2000\n"), "{written}");
+    let file = lab.file("install-write.toml");
+    let out = image_install(&["check"], &file);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let listed = stdout(&image_install(
+        &["run", "now", "--dry-run", "--partition", "userdata"],
+        &file,
+    ));
+    contains_all(
+        &listed,
+        &["an uptime 1509 s short of the lease's hard limit (24 s for its two read-backs, 12 pieces of 16 MiB at 2 s each)"],
+    );
+    let mut stand = booted(&lab);
+    run(&lab, "userdata", &mut stand).expect("userdata fits");
+
+    // the room left is asked with the declared time too, and its refusal says where the time is from
+    let mut stand = booted(&lab);
+    stand.uptimes = vec![200];
+    let e = run(&lab, "userdata", &mut stand).expect_err("200 s up");
+    contains_all(
+        &e,
+        &[
+            "a write is given 1509 s",
+            "24 s for its two read-backs, 12 pieces of 16 MiB at 2 s each",
+            "`[install.partition_write] read_back_piece_ms` = 2000, declared in the device's facts",
+        ],
+    );
+
+    // a fraction of a second, and a time past the default
+    let lab = tight_lab("measured-fraction", "read_back_piece_ms = 130\n");
+    lab.write_plan();
+    let listed = stdout(&image_install(
+        &["run", "now", "--dry-run", "--partition", "userdata"],
+        &lab.file("install-write.toml"),
+    ));
+    contains_all(
+        &listed,
+        &["2 s for its two read-backs, 12 pieces of 16 MiB at 0.13 s each"],
+    );
+    let lab = tight_lab("measured-slow", "read_back_piece_ms = 20000\n");
+    let e = run(&lab, "boot", &mut phone()).expect_err("never held");
+    contains_all(
+        &e,
+        &[
+            "the write of userdata is given 1725 s",
+            "12 pieces of 16 MiB at 20 s each",
+            "`[install.partition_write] read_back_piece_ms` = 20000, declared in the device's facts",
+        ],
+    );
+}
+
+/// A time for a piece that says nothing, or that a piece may not stand still for, is refused by name. Not said, the
+/// plan does not hold the key.
+#[test]
+fn a_read_back_time_that_cannot_be_is_refused() {
+    let lab = lab("read-back-time");
+    let written = lab.write_plan();
+    assert!(!written.contains("read_back_piece_ms"), "{written}");
+    // `read_stall_wait` is 60 s where not said
+    for (value, why) in [
+        ("0", "is at least 1 millisecond"),
+        ("60001", "above `read_stall_wait` = 60 s"),
+        ("-1", "invalid value"),
+        ("0.13", "invalid type"),
+        ("\"2\"", "invalid type"),
+    ] {
+        lab.declare(&format!("{}{}", surya(), lab.table(9001)).replace(
+            "stall_wait = 60\nwait = 300\n",
+            &format!("stall_wait = 60\nwait = 300\nread_back_piece_ms = {value}\n"),
+        ));
+        let out = lab.plan();
+        assert!(!out.status.success(), "read_back_piece_ms = {value}");
+        contains_all(&stderr(&out), &["read_back_piece_ms", why]);
+    }
 }
 
 /// The writer's `dd` is asked for its flags before any partition is read in pieces with them.

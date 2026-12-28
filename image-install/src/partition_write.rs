@@ -67,6 +67,11 @@ pub(crate) fn is_read_stall_wait(wait: &u32) -> bool {
     *wait == READ_STALL_WAIT_S
 }
 
+/// Milliseconds one piece of a read-back is reckoned to take, for a phone nobody has measured: what one of 16 MiB
+/// took at the slowest read-back measured, the figure `READ_STALL_WAIT_S` is taken from (512 MiB in some 332 s on a
+/// busy host emulating the writer). The real phone read 512 MiB back in 4.0 to 4.4 s.
+pub(crate) const READ_BACK_PIECE_MS: u32 = 11_000;
+
 /// `[install.partition_write]` of a declaration and of a plan.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +98,13 @@ pub struct PartitionWrite {
     )]
     #[schemars(extend("default" = READ_STALL_WAIT_S))]
     pub read_stall_wait: u32,
+    /// Milliseconds a read-back takes over a piece of 16 MiB on this device, as a run of it was measured: what the
+    /// room under the lease's hard limit is reckoned from, for the two read-backs of a write. Not how long a piece may
+    /// stand still (`read_stall_wait`), which it is never above. 11000 where not said, for a phone nobody has
+    /// measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = READ_BACK_PIECE_MS))]
+    pub read_back_piece_ms: Option<u32>,
     /// Where a restart before anything is written goes. `bootloader`: the image from memory restarts by
     /// `restart2 --command bootloader`, looked for before anything is sent, the way back is confirmed by the
     /// bootloader's answer, and after a failed `fastboot boot` nothing is sent. Not said, the plain restart into
@@ -208,6 +220,16 @@ impl PartitionWrite {
             if seconds == 0 {
                 return Err(format!("{AT} {key} is at least 1 second"));
             }
+        }
+        match self.read_back_piece_ms {
+            Some(0) => return Err(format!("{AT} read_back_piece_ms is at least 1 millisecond")),
+            Some(ms) if u64::from(ms) > u64::from(self.read_stall_wait) * 1000 => {
+                return Err(format!(
+                    "{AT} read_back_piece_ms = {ms} is above `read_stall_wait` = {} s: a piece that takes so long is given up as standing still",
+                    self.read_stall_wait
+                ))
+            }
+            _ => {}
         }
         if let Some(text) = &self.ready_log {
             if text.is_empty() {

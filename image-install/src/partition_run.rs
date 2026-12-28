@@ -16,7 +16,9 @@
 
 use crate::install::{self, Device, HowFar, Install, Part, SendLimits};
 use crate::lease::{Keeper, Lease};
-use crate::partition_write::{self, PartitionImage, PartitionWrite, Target, BLOCK, HEAD};
+use crate::partition_write::{
+    self, PartitionImage, PartitionWrite, Target, BLOCK, HEAD, READ_BACK_PIECE_MS,
+};
 use crate::partlabel;
 use std::time::{Duration, Instant};
 
@@ -284,31 +286,31 @@ pub(crate) fn needed(w: &PartitionWrite, connect_wait: u32) -> u32 {
     .fold(0, u32::saturating_add)
 }
 
-/// Seconds one piece of a read-back is held room for under the lease's hard limit: what one of 16 MiB took at the
-/// slowest read-back measured, the figure `READ_STALL_WAIT_S` is taken from (512 MiB in some 332 s on a busy host
-/// emulating the writer). The real phone read 512 MiB back in 4.0 to 4.4 s.
-const PIECE_ROOM_S: u32 = 11;
-
 /// The room the two read-backs after the room check are held under the lease's hard limit, so that the device does
 /// not restart under one into a storage half proven: what follows the first MiB, then the whole image.
 pub(crate) struct ReadRoom {
     pieces: u64,
-    /// Seconds each piece is held: `PIECE_ROOM_S`, or `read_stall_wait` where the plan gives a piece up sooner.
-    each: u32,
+    /// Milliseconds each piece is reckoned to take: what the device's facts declare (`read_back_piece_ms`), else the
+    /// default for a phone nobody has measured, or `read_stall_wait` where the plan gives a piece up sooner.
+    each_ms: u32,
+    declared: bool,
 }
 
 impl ReadRoom {
     fn of(w: &PartitionWrite, target: &Target) -> ReadRoom {
+        let given_up_ms = w.read_stall_wait.saturating_mul(1000);
         ReadRoom {
             pieces: pieces(target.rest()) + pieces(target.image.length),
-            each: PIECE_ROOM_S.min(w.read_stall_wait),
+            each_ms: w
+                .read_back_piece_ms
+                .unwrap_or(READ_BACK_PIECE_MS.min(given_up_ms)),
+            declared: w.read_back_piece_ms.is_some(),
         }
     }
 
     fn seconds(&self) -> u32 {
-        u32::try_from(self.pieces)
-            .unwrap_or(u32::MAX)
-            .saturating_mul(self.each)
+        let ms = self.pieces.saturating_mul(self.each_ms.into());
+        u32::try_from(ms.div_ceil(1000)).unwrap_or(u32::MAX)
     }
 
     fn said(&self) -> String {
@@ -316,9 +318,29 @@ impl ReadRoom {
             "{} s for its two read-backs, {} pieces of {PIECE_MIB} MiB at {} s each",
             self.seconds(),
             self.pieces,
-            self.each
+            in_seconds(self.each_ms)
         )
     }
+
+    /// Where the time of a piece is from, as a refusal says it.
+    fn from(&self) -> String {
+        match self.declared {
+            true => format!(
+                "`[install.partition_write] read_back_piece_ms` = {}, declared in the device's facts",
+                self.each_ms
+            ),
+            false if self.each_ms < READ_BACK_PIECE_MS => {
+                "`read_stall_wait`: `[install.partition_write] read_back_piece_ms` is not declared".into()
+            }
+            false => "the default for a phone nobody has measured: `[install.partition_write] read_back_piece_ms` is not declared".into(),
+        }
+    }
+}
+
+/// Milliseconds as seconds, with only the digits they need.
+fn in_seconds(ms: u32) -> String {
+    let said = format!("{}.{:03}", ms / 1000, ms % 1000);
+    said.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// The seconds one write is given under the lease's hard limit: its lines' own totals (`needed`), and the room of
@@ -342,9 +364,10 @@ impl Room {
 
     fn said(&self) -> String {
         format!(
-            "{} s of its lines' own limits; {}",
+            "{} s of its lines' own limits; {} - {}",
             self.lines,
-            self.read_backs.said()
+            self.read_backs.said(),
+            self.read_backs.from()
         )
     }
 }
@@ -359,8 +382,12 @@ pub(crate) fn the_lease_holds_each_write(i: &Install, all: &[Target]) -> Result<
     for target in all {
         let room = Room::of(w, c.wait, target);
         if room.seconds() > lease.hard_limit {
+            let measure = match w.read_back_piece_ms {
+                Some(_) => "",
+                None => ", or declare `read_back_piece_ms` as a run's log measures it",
+            };
             return Err(format!(
-                "the write of {} is given {} s ({}), past `[install.lease] hard_limit` = {} s: no start of the image from memory holds it. Raise `hard_limit`, with the image's own, or write a smaller image",
+                "the write of {} is given {} s ({}), past `[install.lease] hard_limit` = {} s: no start of the image from memory holds it. Raise `hard_limit`, with the image's own, or write a smaller image{measure}",
                 target.partition.partlabel(),
                 room.seconds(),
                 room.said(),
@@ -1363,11 +1390,47 @@ pub(crate) fn hold(
 
 #[cfg(test)]
 mod tests {
-    use super::{past_hard_limit, Reached, Real};
+    use super::{past_hard_limit, Reached, Real, Room};
     use crate::install::{self, Device, WayBack};
     use crate::lease::{Keeper, Lease};
-    use crate::partition_write::PartitionWrite;
+    use crate::partition_write::{ImageRead, PartitionImage, PartitionWrite, Target};
     use std::time::{Duration, Instant};
+
+    /// surya's waits, as its `[install.partition_write]` declares them.
+    fn surya_write() -> PartitionWrite {
+        toml::from_str(
+            "allow = []\nport = 9001\nsend_wait = 300\nstall_wait = 60\nwait = 300\nway_back_files = []\npartition = []\n[writer]\nfile = \"writer.img\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nlease = \"writer\"\n",
+        )
+        .unwrap()
+    }
+
+    /// A root of 3 GiB is 384 pieces over its two read-backs: with surya's 1485 s of line limits and its lease's 4500,
+    /// refused at the 11 s a piece of a phone nobody has measured, and held at the 2 s its facts are to declare.
+    #[test]
+    fn three_gib_fit_surya_s_lease_only_at_a_declared_read_back_time() {
+        let partition: PartitionImage =
+            toml::from_str("write = \"rootfs\"\npartlabel = \"userdata\"\nsize = 4294967296\n")
+                .unwrap();
+        let target = Target {
+            partition: &partition,
+            file: "root.img",
+            image: ImageRead {
+                length: 3 << 30,
+                head: 1 << 20,
+                head_sha256: String::new(),
+                body_sha256: String::new(),
+                rest_sha256: String::new(),
+                sha256: String::new(),
+            },
+        };
+        let given = |declared| {
+            let mut write = surya_write();
+            write.read_back_piece_ms = declared;
+            Room::of(&write, 60, &target).seconds()
+        };
+        assert_eq!(given(None), 5709);
+        assert_eq!(given(Some(2000)), 2253);
+    }
 
     /// A phone whose shell's connection ended: nothing else is asked of it.
     struct Left;
