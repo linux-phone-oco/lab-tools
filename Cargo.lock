@@ -827,7 +827,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-attended"
-version = "0.47.67"
+version = "0.48.0"
 dependencies = [
  "argenv-resolve",
  "libc",
@@ -970,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "lpoco-promote"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "argenv-resolve",
  "chrono",
