@@ -227,10 +227,10 @@ impl Phone {
             self.root.join("usr/bin").display(),
             std::env::var("PATH").unwrap()
         );
+        // as the runner runs it (src/main.rs, run_check): the script by itself, which finds the library on its own
         let out = Command::new("sh")
-            .arg("-c")
-            .arg(". \"$1\"; . \"$2\"")
-            .args(["sh", LIB, CHECK])
+            .arg(CHECK)
+            .env("LPOCO_HEALTH_LIB", LIB)
             .env("PATH", path)
             .env("LPOCO_HEALTH_ROOT", &self.root)
             .output()
