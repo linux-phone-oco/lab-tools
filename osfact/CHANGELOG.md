@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.3](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.2...osfact-v0.65.3) - 2026-12-28
+
+### Added
+
+- *(parts)* boot/mark-when-well, a root that marks its own slot
+- *(health)* mark-when-well, the booted slot marked only after came-up says well
+- *(osfact)* a boot image says which image it is, in the word lpoco.image=
+
 ## [0.65.2](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.1...osfact-v0.65.2) - 2026-12-27
 
 ### Added
