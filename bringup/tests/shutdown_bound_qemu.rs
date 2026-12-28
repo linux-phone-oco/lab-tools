@@ -241,14 +241,15 @@ fn a_shutdown_that_hangs_in_a_drivers_shutdown_is_ended_within_the_bound_only_wi
         "the bound did not end it:\n{console}"
     );
     assert!(console.contains("verb=poweroff key=o"), "{console}");
-    // whether o alone ended it or b had to is the machine's to say: b at the latest the bound and 10 s on
-    let went_on = console.contains("verb=poweroff key=b");
-    eprintln!("poweroff: sysrq b was needed after o: {went_on}");
-    if went_on {
-        let took = stamp(console, RESTARTED_BY_SYSRQ) - stamp(console, "ARMED boot=");
-        assert!(
-            took <= (BOUND_S + 10 + MARGIN_S) as f64,
-            "restarted {took} s after it was armed:\n{console}"
-        );
-    }
+    // why a poweroff takes two keys: o powers off by another device shutdown, which waits behind the hung one, so b
+    // has to follow it, the bound and 10 s on at the latest
+    assert!(
+        console.contains("verb=poweroff key=b"),
+        "sysrq o alone ended a hung poweroff, against what the two steps rest on:\n{console}"
+    );
+    let took = stamp(console, RESTARTED_BY_SYSRQ) - stamp(console, "ARMED boot=");
+    assert!(
+        took <= (BOUND_S + 10 + MARGIN_S) as f64,
+        "restarted {took} s after it was armed:\n{console}"
+    );
 }
