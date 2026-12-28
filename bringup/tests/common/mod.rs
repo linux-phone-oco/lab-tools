@@ -309,6 +309,17 @@ pub fn run(parts: &Parts, folder: &Path, append: &str, more: &[String]) -> Seen 
 
 /// The same with `cmdline` the kernel's whole command line: a run that says no `panic=` of its own.
 pub fn run_with_cmdline(parts: &Parts, folder: &Path, cmdline: &str, more: &[String]) -> Seen {
+    run_within(240, parts, folder, cmdline, more)
+}
+
+/// The same, killed where it still runs after `seconds`: a run that is to be seen hanging.
+pub fn run_within(
+    seconds: u32,
+    parts: &Parts,
+    folder: &Path,
+    cmdline: &str,
+    more: &[String],
+) -> Seen {
     let console = folder.join("console.txt");
     let (ramdisk, cmdline) = with_early_modules(parts, folder, cmdline);
     let accel = if Path::new("/dev/kvm")
@@ -320,7 +331,9 @@ pub fn run_with_cmdline(parts: &Parts, folder: &Path, cmdline: &str, more: &[Str
         "tcg"
     };
     let status = Command::new("timeout")
-        .args(["-k", "10", "240", "qemu-system-x86_64", "-machine"])
+        .args(["-k", "10"])
+        .arg(seconds.to_string())
+        .args(["qemu-system-x86_64", "-machine"])
         .arg(format!("accel={accel}"))
         .args([
             "-cpu",
