@@ -1,0 +1,28 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# The sysrq leg of a shutdown that ends in time; the other is shutdown-ends/watchdog, and a lab takes either without
+# the other. A reboot or a poweroff from a root on storage ends within a bound known beforehand, also where a driver's
+# .shutdown never returns (walleye's ipa with its modem up): the hook systemd-shutdown runs leaves a process that
+# writes to /proc/sysrq-trigger where the shutdown has not ended. It rests on userspace still running in the kernel's
+# device shutdown and on CONFIG_MAGIC_SYSRQ; a key was seen to end walleye's hang once (kernel 7.2.2). The bound in
+# /etc/lpoco-health/shutdown-bound is seconds (10 to 300), counted from the end of all the shutdown's hooks. The hook's
+# text is health/suite/lpoco-shutdown-bound, which the health tests run (tests/shutdown_ends.rs holds the two equal).
+# What it does, what was read for it and what is not known: health/README.md, "A shutdown that ends in time".
+# systemd roots only, so it lives with the debian distribution and not in lab-tools' parts/.
+for = "a root on storage whose reboot and poweroff end within a known bound, also where a driver's shutdown hangs: by sysrq after the shutdown had its time"
+packages = ["lpoco-health"]
+health = ["shutdown-bound", "shutdown-bound-fired"]
+
+[[file]]
+path = "usr/lib/systemd/system-shutdown/lpoco-shutdown-bound"
+mode = 0o755
+content = '''
+#!/bin/sh
+# systemd-shutdown runs this from /usr/lib/systemd/system-shutdown/ with the verb (reboot, poweroff, halt, kexec),
+# once it has killed every process and unmounted what it could. What is armed, if anything, and why, is
+# lpoco-health's to say (src/shutdown_bound.rs; health/README.md, "A shutdown that ends in time").
+exec "${LPOCO_HEALTH_ROOT:-}/usr/bin/lpoco-health" shutdown-bound arm "$1"
+'''
+
+[[file]]
+path = "etc/lpoco-health/shutdown-bound"
+content = "20\n"

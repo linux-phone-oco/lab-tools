@@ -1,0 +1,27 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# The watchdog leg of a shutdown that ends in time; the other is shutdown-ends/sysrq, and a lab takes either without
+# the other. It is surya's part hung-restart-ends (surya-lab parts/hung-restart-ends.toml at 2d2c550), its file as it
+# was proven: at a restart the manager and systemd-shutdown hold the hardware watchdog with RebootWatchdogSec, so a
+# restart that hangs is ended by the watchdog's bite, with no userspace needed. It rests on the bite resetting the
+# phone: seen on surya (2026-12-25, a hang on purpose ended at 29 s), not known on walleye. A restart alone:
+# systemd disarms the watchdog at a poweroff and a halt. systemd's default, 10 min, and any time above the driver's
+# maximum are refused by the driver, and a restart that hangs then hangs for good. lpoco-health's check holds the
+# time systemd holds to the maximum the kernel tells, or to /etc/lpoco-health/watchdog-max where a lab states one
+# (surya's qcom_wdt holds 32 s at most). A phone whose watchdog holds less than 30 s places a drop-in of its own,
+# later in name, and states its maximum there. Not with shutdown-ends/sysrq at a bound that is not more than a second
+# below this time: the check refuses that order.
+# What was read: health/README.md, "A shutdown that ends in time". systemd roots only, so it lives with the debian
+# distribution and not in lab-tools' parts/.
+for = "a restart that hangs ends by itself: systemd holds the watchdog through it, with a time the driver takes"
+packages = ["lpoco-health"]
+health = ["hung-restart-ends"]
+
+[[file]]
+path = "etc/systemd/system.conf.d/surya-hung-restart-ends.conf"
+mode = 0o644
+content = '''
+# What systemd asks of the watchdog for a restart. Its default, 10 min, is more than surya's watchdog holds: refused,
+# the watchdog is disarmed, and a restart that hangs then hangs for good.
+[Manager]
+RebootWatchdogSec=30s
+'''

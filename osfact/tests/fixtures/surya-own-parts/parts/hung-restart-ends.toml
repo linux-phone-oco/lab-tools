@@ -1,0 +1,17 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/osfact-v0.65.0/osfact/schema/part.schema.json
+# Sources, read upstream. systemd 257.13: at a reboot the manager and systemd-shutdown open the watchdog with
+# RebootWatchdogSec, 10 min unless set (src/core/main.c), and close it, disarmed, when the driver refuses the time
+# (src/shared/watchdog.c, watchdog_open). surya's watchdog holds 32 s at most: 0xFFFFF ticks of the 32000 Hz sleep
+# clock (linux-phone-oco/linux at fd78d17954a8, drivers/watchdog/qcom-wdt.c and sm7150.dtsi). Not yet run on the phone.
+for = "a restart that hangs ends by itself: systemd holds the watchdog through it, with a time surya's watchdog takes"
+health = ["hung-restart-ends"]
+
+[[file]]
+path = "etc/systemd/system.conf.d/surya-hung-restart-ends.conf"
+mode = 0o644
+content = '''
+# What systemd asks of the watchdog for a restart. Its default, 10 min, is more than surya's watchdog holds: refused,
+# the watchdog is disarmed, and a restart that hangs then hangs for good.
+[Manager]
+RebootWatchdogSec=30s
+'''
