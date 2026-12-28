@@ -97,6 +97,23 @@ fn an_unhealthy_start_from_storage_ends_in_the_bootloader_by_the_word_with_the_s
     lab.rows_hold();
 }
 
+/// A run killed before its first write leaves a phone a restart brings back: the log it leaves says that before it
+/// says how to put back what was written.
+#[test]
+fn before_any_write_the_log_says_a_restart_brings_the_phone_back() {
+    let lab = lab("restart-first");
+    lab.run().assert_passed();
+    let log = std::fs::read_to_string(lab.dir.join("run.log")).unwrap();
+    let restart = log
+        .find("before image-install has written anything")
+        .unwrap_or_else(|| panic!("no word of a restart:\n{log}"));
+    assert!(log[restart..].contains("fastboot reboot now"), "{log}");
+    assert!(
+        restart < log.find("to put back what was written").unwrap(),
+        "{log}"
+    );
+}
+
 /// The way back's file with `change` made to its text.
 fn way_back_changed(lab: &Lab, change: impl FnOnce(String) -> String) {
     lab.way_back(2);

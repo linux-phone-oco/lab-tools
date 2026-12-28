@@ -298,6 +298,10 @@ fn holds(p: &Promote) -> Step {
 fn what_puts_it_back(p: &Promote) -> Result<Vec<String>, String> {
     let passed = p.passed()?;
     let mut lines = vec![
+        format!(
+            "before image-install has written anything (no `run now ... --partition` line in this log), this brings the phone back as it was, from its bootloader: {}",
+            p.phone.lab_argv(&["fastboot", "reboot", "now"]).join(" ")
+        ),
         "where the run was killed, first see that image-install has ended: `pgrep -af 'image-install run now'` names nothing".to_string(),
         "to put back what was written:".to_string(),
     ];
