@@ -866,6 +866,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lpoco-hang-shutdown"
+version = "0.1.0"
+dependencies = [
+ "argenv-resolve",
+ "sha2",
+]
+
+[[package]]
 name = "lpoco-health"
 version = "0.67.3"
 dependencies = [

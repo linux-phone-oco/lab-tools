@@ -11,6 +11,7 @@ const OWN: &[&str] = &[
     "image-install",
     "image-set",
     "lpoco-attended",
+    "lpoco-hang-shutdown",
     "lpoco-lease-petter",
     "lpoco-manifest",
     "lpoco-promote",
