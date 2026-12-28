@@ -1,6 +1,7 @@
 //! `follow [now]`: a family release newer than lab.toml's pin is installed when no phone's keeper holds the lab,
-//! judged by its own `check` and `plan`, and its pin landed; a failing check or a release that needs root puts the
-//! previous programs back and lands nothing. A declared `[follow] window` holds the install until its
+//! judged by its own `check` and `plan`, and its pin landed. The release is refused, the previous programs put back
+//! and nothing landed, when its check fails where the installed host's did not before, or it needs root; a fault the
+//! host already had is carried past and said. A declared `[follow] window` holds the install until its
 //! hours (a run that began inside it finishes after it closes). Without `now` it only says what it would do.
 //! What is installed is judged too: an installed `lpoco` older than the pin (a prepare that did not run after the
 //! pin moved) is reinstalled at the pin, checked the same way, and no pin is landed. Only `lpoco` is read of the
@@ -27,12 +28,13 @@ use crate::state::State;
 use gates::{lease_age, outside_window, tried_too_lately, waits_for_keeper};
 use install_family::{install_family, restart_watchers};
 use journal::{
-    clear_journal, restore_programs, save_programs, step_back_a_killed_follow, write_journal,
+    clear_journal, program_names, restore_programs, save_programs, step_back_a_killed_follow,
+    write_journal,
 };
-use judged::{host_program, Judged};
+use judged::{host_program, say_carried, Baseline, Judged};
 use kept::{remember_failed_try, tried_file};
 use landing::{land_pin, preflight_landing, stage_lab};
-use lpoco_host::{follow, ToolPin};
+use lpoco_host::{check_answer::no_worse, follow, ToolPin};
 use newest_release::newest_release;
 use std::fs;
 use tools::{follow_tools, moved_tools};
@@ -99,14 +101,9 @@ pub(crate) fn run(st: &State, now: bool) -> Result<i32, String> {
     };
     // a tool whose pin moved fails the check until follow installs it: that is not the host being broken
     let moved: Vec<String> = moved_tools(st).into_iter().map(|t| t.name).collect();
-    let before = Judged::before_tools(&host_program(st), &st.lab_path, &moved)?;
-    if !before.check_ok {
-        println!(
-            "waits: the host's own check fails now ({}); it is fixed before a release is followed",
-            before.check_tail
-        );
+    let Some(before) = Baseline::take(&host_program(st), &st.lab_path, "a release")? else {
         return Ok(1);
-    }
+    };
     // the baseline took time: a keeper may have come. From here every phone is kept by the follow until it ends
     // (a keeper that asks meanwhile is told the phone is kept), so no keeper meets programs of two versions.
     let _leases = match follow::take_leases(&st.home, &st.found, &lease_age) {
@@ -148,23 +145,23 @@ pub(crate) fn run(st: &State, now: bool) -> Result<i32, String> {
         Ok(skipped) => skipped,
         Err(why) => return stepped_back(why),
     };
-    // a member follow skipped is off its pin by its own account: the new check naming it is no failure
+    // a member follow skipped is off its pin by its own account and was not installed by this run
+    let mut installed = program_names();
+    installed.retain(|n| !skipped.iter().any(|s| s == n));
     let off_pin: Vec<String> = moved.iter().cloned().chain(skipped).collect();
-    let after = match Judged::before_tools(
-        &format!("{}/.local/bin/lpoco-host", st.home),
-        &staged,
-        &off_pin,
-    ) {
+    let after = match Judged::of(&format!("{}/.local/bin/lpoco-host", st.home), &staged) {
         Ok(a) => a,
         Err(why) => return stepped_back(why),
     };
-    if !after.check_ok {
-        return stepped_back(format!(
-            "lpoco-host {newest} check failed: {}",
-            after.check_tail
-        ));
-    }
-    let Some(root) = after.root.clone() else {
+    let carried = match no_worse(&before.failed, after.check, &installed, &off_pin) {
+        Ok(carried) => carried,
+        Err(why) => {
+            return stepped_back(format!(
+                "lpoco-host {newest} check failed, worse than before: {why}"
+            ))
+        }
+    };
+    let Some(root) = after.root else {
         return stepped_back(format!(
             "lpoco-host {newest} plan did not answer (no root-commands section, or it failed): not applied"
         ));
@@ -192,6 +189,7 @@ pub(crate) fn run(st: &State, now: bool) -> Result<i32, String> {
     let _ = fs::remove_file(tried_file(&st.home));
     keep_success(&st.home);
     restart_watchers(st);
+    say_carried(&format!("{was} -> {newest}"), &carried);
     if released.is_some() {
         println!("followed: lpoco {newest} is installed, checked, and its pin landed");
     } else {

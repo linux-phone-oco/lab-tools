@@ -1,18 +1,19 @@
 //! `follow` for tools of other projects: each declared tool whose pin moved is installed from its release at the pin,
 //! at once (decision 2026-11-23: a tool outside the family never drives a phone, so no keeper's lease holds it back and
 //! none is taken; only the family keeps the lease window), judged by the host's own `check` and
-//! stepped back (binary and stamp) when the install or the check fails. No pin is landed: the pin is what moved.
+//! stepped back (binary and stamp) when the install fails or the check fails where it did not before. No pin is
+//! landed: the pin is what moved.
 //! Kept in memory only: a run killed after the install and before its check leaves the new tool, unchecked.
 
 use super::gates::{outside_window, tried_too_lately};
-use super::judged::{host_program, Judged};
+use super::judged::{host_program, say_carried, Baseline, Judged};
 use super::kept::{remember_failed_try, tried_file};
 use crate::follow_success::keep_success;
 use crate::host_files::replace_file;
 use crate::measure::tool_plans;
 use crate::release_install::install_tools;
 use crate::state::State;
-use lpoco_host::{stamp_path, ToolPlan, FAMILY, OLD_NAMES};
+use lpoco_host::{check_answer::no_worse, stamp_path, ToolPlan, FAMILY, OLD_NAMES};
 use std::fs;
 
 /// `follow` for tools of other projects, as the module says.
@@ -35,14 +36,10 @@ pub(super) fn follow_tools(
         return Ok(0);
     }
     let names: Vec<String> = moved.iter().map(|t| t.name.clone()).collect();
-    let before = Judged::before_tools(&host_program(st), &st.lab_path, &names)?;
-    if !before.check_ok {
-        println!(
-            "waits: the host's own check fails now ({}); it is fixed before a tool is followed",
-            before.check_tail
-        );
+    let installed: Vec<&str> = names.iter().map(String::as_str).collect();
+    let Some(before) = Baseline::take(&host_program(st), &st.lab_path, "a tool")? else {
         return Ok(1);
-    }
+    };
     let previous = save_tools(st, &moved)?;
     println!("following: {words}");
     let stepped_back = |why: String| {
@@ -54,18 +51,21 @@ pub(super) fn follow_tools(
     if let Err(why) = install_tools(st, moved) {
         return stepped_back(why);
     }
-    match Judged::of(&host_program(st), &st.lab_path) {
-        Ok(a) if a.check_ok => {}
-        Ok(a) => {
+    let after = match Judged::of(&host_program(st), &st.lab_path) {
+        Ok(a) => a,
+        Err(why) => return stepped_back(why),
+    };
+    let carried = match no_worse(&before.failed, after.check, &installed, &[]) {
+        Ok(carried) => carried,
+        Err(why) => {
             return stepped_back(format!(
-                "the host's check fails with the new tool: {}",
-                a.check_tail
+                "the host's check failed with the new tool, worse than before: {why}"
             ))
         }
-        Err(why) => return stepped_back(why),
-    }
+    };
     let _ = fs::remove_file(tried_file(&st.home));
     keep_success(&st.home);
+    say_carried(&words, &carried);
     println!("followed: {words} is installed and checked");
     Ok(0)
 }

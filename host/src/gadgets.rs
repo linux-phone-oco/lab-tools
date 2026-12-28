@@ -18,6 +18,35 @@ pub fn undeclared_gadgets(log: &str, declared: &[String]) -> Vec<SeenGadget> {
         .collect()
 }
 
+const UNDECLARED: &str = "kernel log: FAIL, undeclared gadget serial: ";
+
+/// The line `check` prints for an enumerated gadget none of `declared` names. Follow reads it back to tell an old
+/// fault from a new one, so its two readers below stand beside it.
+pub fn undeclared_line(g: &SeenGadget, declared: &[String]) -> String {
+    format!(
+        "{UNDECLARED}{} enumerated with serial {} at {}; declared: {}",
+        g.device,
+        g.serial,
+        g.when.as_deref().unwrap_or("time not known"),
+        declared.join(", ")
+    )
+}
+
+/// The serial such a line calls undeclared; None for any other line.
+pub(crate) fn serial_called_undeclared(line: &str) -> Option<&str> {
+    let (_, rest) = line
+        .strip_prefix(UNDECLARED)?
+        .split_once(" enumerated with serial ")?;
+    Some(rest.split_once(" at ")?.0)
+}
+
+/// Whether such a line names `serial` among those declared.
+pub(crate) fn says_declared(line: &str, serial: &str) -> bool {
+    line.strip_prefix(UNDECLARED)
+        .and_then(|rest| rest.rsplit_once("; declared: "))
+        .is_some_and(|(_, declared)| declared.split(", ").any(|d| d == serial))
+}
+
 /// The gadgets (vendor 1d6b, the Linux Foundation's) a kernel log (`journalctl -k` lines) says are enumerated
 /// with a serial now: the latest serial of each `usb B-P` device, dropped at its `USB disconnect`. A root hub
 /// (`usb usbN`, which also carries 1d6b) is not a gadget.
@@ -85,6 +114,24 @@ mod tests {
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].serial, "good");
         assert_eq!(g[0].when.as_deref(), Some("Nov 18 10:02:00"));
+    }
+
+    #[test]
+    fn the_line_check_prints_is_read_back_for_its_serial_and_its_declared_ones() {
+        let g = SeenGadget {
+            device: "usb 1-2".into(),
+            serial: "standin-foreign".into(),
+            when: None,
+        };
+        let line = undeclared_line(&g, &["standin-a".into(), "standin-b".into()]);
+        assert_eq!(
+            line,
+            "kernel log: FAIL, undeclared gadget serial: usb 1-2 enumerated with serial standin-foreign at time not known; declared: standin-a, standin-b"
+        );
+        assert_eq!(serial_called_undeclared(&line), Some("standin-foreign"));
+        assert!(says_declared(&line, "standin-b"));
+        assert!(!says_declared(&line, "standin-foreign"));
+        assert_eq!(serial_called_undeclared("share: FAIL, x"), None);
     }
 
     #[test]

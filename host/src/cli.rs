@@ -3,7 +3,7 @@
 //!
 //!   lpoco-host [plan]            what the lab host needs, as a diff per file and the exact root commands; changes nothing on the host (each device clone is fetched)
 //!   lpoco-host prepare now       do it: files written, udev reloaded, modules loaded, tools installed - only where they differ
-//!   lpoco-host follow [now]      a newer family release: installed when every keeper lease is free, checked, the pin landed; stepped back on a failing check
+//!   lpoco-host follow [now]      a newer family release: installed when every keeper lease is free, checked, the pin landed; stepped back when the check got worse
 //!   lpoco-host clones [now]      the shared clones under lab.toml [clones] folders: each clean main checkout fast-forwarded to origin/main, any other left alone and named
 //!   lpoco-host releases [now]    the release PR waiting in each lab.toml [releases] repo landed with land --release (a clean main checkout of a commons place only), so no session lands it
 //!   lpoco-host check             the lab user can open each declared node that is present; each tool at its pin

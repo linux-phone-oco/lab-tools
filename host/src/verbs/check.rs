@@ -8,7 +8,9 @@ use crate::measure::{stray_paths, tool_plans};
 use crate::needs_report::{print_commands, print_foreign_rules, print_targets};
 use crate::share_check::share_checks;
 use crate::state::State;
-use lpoco_host::{group_has_member, stale_lines, undeclared_gadgets, Access, Device, KEPT_RULE};
+use lpoco_host::{
+    group_has_member, stale_lines, undeclared_gadgets, undeclared_line, Access, Device, KEPT_RULE,
+};
 use std::fs;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
@@ -120,13 +122,7 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
                 }
                 for g in bad_ones {
                     bad += 1;
-                    println!(
-                        "kernel log: FAIL, undeclared gadget serial: {} enumerated with serial {} at {}; declared: {}",
-                        g.device,
-                        g.serial,
-                        g.when.as_deref().unwrap_or("time not known"),
-                        declared.join(", ")
-                    );
+                    println!("{}", undeclared_line(&g, &declared));
                 }
             }
         }

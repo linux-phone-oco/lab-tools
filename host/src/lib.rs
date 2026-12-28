@@ -4,6 +4,7 @@
 //!
 //! One module a job; every name is re-exported here, so `lpoco_host::NAME` is the path of each.
 
+pub mod check_answer;
 pub mod clones;
 pub mod follow;
 pub mod lock;
@@ -34,7 +35,7 @@ pub use declaration::{
 };
 pub use family::{family_tag, is_member_name, stray_programs, FAMILY, FAMILY_URL, OLD_NAMES};
 pub use files::{content_hash, file_mode, files_for, FileChange, Seen};
-pub use gadgets::{gadgets_seen, undeclared_gadgets, SeenGadget};
+pub use gadgets::{gadgets_seen, undeclared_gadgets, undeclared_line, SeenGadget};
 pub use groups::{group_has_member, primary_group};
 pub use links::{net_links, LinkManager, NETWORKD_DIR, NM_DIR};
 pub use needs::{commands_of, modules_of, modules_text, targets_of, MODULES_FILE};

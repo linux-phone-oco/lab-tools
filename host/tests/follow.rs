@@ -135,8 +135,9 @@ fn publish_release(l: &Lab, version: &str, check_exit: i32, plan_text: &str) {
         let file = tag.join(format!("{p}-{SUFFIX}"));
         let body = if *p == "lpoco-host" {
             format!(
-                "#!/bin/sh\necho \"lpoco-host {version} $@\" >> {calls}\ncase \"$1\" in check) cat {out} 2>/dev/null; exit {check_exit};; plan) printf '%s\\n' '{plan_text}';; esac\n",
+                "#!/bin/sh\necho \"lpoco-host {version} $@\" >> {calls}\ncase \"$1\" in check) cat {own} 2>/dev/null || cat {out} 2>/dev/null; exit {check_exit};; plan) printf '%s\\n' '{plan_text}';; esac\n",
                 calls = l.dir.join("calls").display(),
+                own = l.dir.join(format!("check-{version}.out")).display(),
                 out = l.dir.join("check.out").display()
             )
         } else {
@@ -155,6 +156,28 @@ fn publish_release(l: &Lab, version: &str, check_exit: i32, plan_text: &str) {
         .unwrap();
     }
 }
+
+/// What the installed host and then release 0.2.1's host say to `check`, both exiting 1 as a host with a FAIL does.
+fn checks_say(l: &Lab, before: &str, after: &str) {
+    publish_release(l, "0.2.1", 1, NO_ROOT);
+    releases(l, &["0.2.1", "0.2.0"]);
+    install_old_host(l, 1, NO_ROOT);
+    fs::write(l.dir.join("check.out"), before).unwrap();
+    fs::write(l.dir.join("check-0.2.1.out"), after).unwrap();
+}
+
+/// The release was stepped back: old programs, old pin, a failing run that says why.
+fn stepped_back(l: &Lab, o: &Output) -> String {
+    let s = text(o);
+    assert!(!o.status.success() && s.contains("check failed"), "{s}");
+    assert!(installed(l, "lpoco").contains("old"), "{s}");
+    assert_eq!(landed_pin(l).0, "lpoco = \"0.2.0\"", "{s}");
+    s
+}
+
+// source: the lines host/src/verbs/check.rs prints; every serial is a stand-in
+const FOREIGN: &str = "kernel log: FAIL, undeclared gadget serial: usb 1-2 enumerated with serial standin-foreign at Dec 28 01:00:00; declared: standin-phone\n";
+const FOREIGN_LATER: &str = "kernel log: FAIL, undeclared gadget serial: usb 1-4 enumerated with serial standin-other at Dec 28 02:00:00; declared: standin-phone\n";
 
 /// The releases list the host reads: GitHub's, newest first, other programs' tags among the family's.
 fn releases(l: &Lab, versions: &[&str]) {
@@ -570,20 +593,79 @@ fn a_declared_follow_is_planned_as_a_user_timer_and_prepare_writes_and_enables_i
 }
 
 #[test]
-fn a_host_whose_own_check_fails_is_not_followed_until_it_is_fixed() {
-    let l = lab("badbase", "");
-    releases(&l, &["0.2.1", "0.2.0"]);
-    install_old_host(&l, 1, NO_ROOT);
+fn a_fault_the_host_already_had_does_not_hold_a_release_back_and_is_said() {
+    let l = lab("oldfault", "");
+    // the same check failing before and after, about another port, serial and time
+    checks_say(&l, FOREIGN, FOREIGN_LATER);
     let o = follow(&l, &["now"]);
     let s = text(&o);
-    assert!(s.contains("waits") && s.contains("own check fails"), "{s}");
-    assert!(
-        !calls(&l).contains(SUFFIX),
-        "a program was fetched: {}",
-        calls(&l)
+    assert!(o.status.success(), "{s}");
+    assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.1\"", "{s}");
+    let said = format!(
+        "follows 0.2.0 -> 0.2.1 although the host's check failed before and after: {} (not this release's)",
+        FOREIGN_LATER.trim()
     );
-    assert!(installed(&l, "lpoco").contains("old"));
-    assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.0\"");
+    assert!(s.contains(&said), "{s}");
+}
+
+#[test]
+fn a_fault_the_release_brought_puts_the_programs_back_whatever_old_one_stands() {
+    let l = lab("newfault", "");
+    let brought =
+        "google-walleye tty: FAIL, /dev/ttyACM0 does not open as this user: Permission denied";
+    checks_say(&l, FOREIGN, &format!("{FOREIGN}{brought}\n"));
+    let s = stepped_back(&l, &follow(&l, &["now"]));
+    assert!(s.contains(brought), "{s}");
+    assert!(
+        !s.contains("standin-foreign"),
+        "the old fault is not why: {s}"
+    );
+}
+
+#[test]
+fn a_second_failure_under_a_label_that_already_failed_is_the_releases_fault() {
+    let l = lab("second-share", "");
+    // source: host/src/share_check.rs prints `share: FAIL, {m}`, one a device, under one label
+    let old = "share: FAIL, the lab user could not start one phone's unit";
+    let new = "share: FAIL, the lab user could not start the other phone's unit";
+    checks_say(&l, &format!("{old}\n"), &format!("{new}\n{old}\n"));
+    let s = stepped_back(&l, &follow(&l, &["now"]));
+    assert!(s.contains(new) && !s.contains(old), "{s}");
+}
+
+#[test]
+fn a_gadget_the_host_declared_and_the_release_calls_undeclared_is_the_releases_fault() {
+    let l = lab("lost-declaration", "");
+    let lost = "kernel log: FAIL, undeclared gadget serial: usb 1-3 enumerated with serial standin-phone at Dec 28 01:00:00; declared: none-of-them";
+    checks_say(&l, FOREIGN, &format!("{FOREIGN}{lost}\n"));
+    let s = stepped_back(&l, &follow(&l, &["now"]));
+    assert!(s.contains(lost), "{s}");
+}
+
+#[test]
+fn a_note_that_only_names_the_labs_moved_pin_anew_is_the_same_fault() {
+    let l = lab("note-pin", "");
+    // source: lpoco_host::pin_misses, printed by check as `FAIL {m}`; a release may also word it anew
+    checks_say(
+        &l,
+        "FAIL /labs/x/device.toml pins lpoco 0.1, the lab has 0.2.0\n",
+        "FAIL /labs/x/device.toml wants lpoco 0.1 where the lab pins 0.2.1\n",
+    );
+    let o = follow(&l, &["now"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.1\"");
+}
+
+#[test]
+fn a_program_the_release_installed_that_is_off_its_pin_is_its_fault_though_it_was_before() {
+    let l = lab("own-program", "");
+    checks_say(
+        &l,
+        "tool lpoco-health: FAIL, pinned 0.2.0 found 0.1.9\n",
+        "tool lpoco-health: FAIL, pinned 0.2.1 found 0.1.9\n",
+    );
+    let s = stepped_back(&l, &follow(&l, &["now"]));
+    assert!(s.contains("pinned 0.2.1 found 0.1.9"), "{s}");
 }
 
 #[test]
@@ -596,6 +678,24 @@ fn a_root_command_the_host_already_lacks_is_not_blamed_on_the_release() {
     let o = follow(&l, &["now"]);
     assert!(o.status.success(), "{}", text(&o));
     assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.1\"");
+}
+
+#[test]
+fn a_closed_port_and_the_root_command_it_waits_for_do_not_hold_a_release_back() {
+    let l = lab("closed-port", "");
+    // source: host/src/verbs/check.rs prints the port's line; `plan` lists what only a person with sudo runs
+    let port = "xiaomi-surya tty: FAIL, /dev/ttyACM0 does not open as this user: Permission denied (os error 13)";
+    let pending = "root commands, through `sudo`:\n    install -m 0644 x /etc/udev/rules.d/70-lpoco-xiaomi-surya.rules\n";
+    publish_release(&l, "0.2.1", 1, pending);
+    releases(&l, &["0.2.1", "0.2.0"]);
+    install_old_host(&l, 1, pending);
+    fs::write(l.dir.join("check.out"), format!("{port}\n")).unwrap();
+    let o = follow(&l, &["now"]);
+    let s = text(&o);
+    assert!(o.status.success(), "{s}");
+    assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.1\"", "{s}");
+    assert!(s.contains(&format!("{port} (not this release's)")), "{s}");
+    assert!(!ran(&l, "root"), "follow runs nothing as root: {s}");
 }
 
 #[test]
@@ -1013,23 +1113,17 @@ fn a_new_host_that_only_could_not_measure_is_kept() {
 }
 
 #[test]
-fn a_fail_line_is_what_a_waiting_follow_names_not_the_last_lines_printed() {
+fn an_old_fault_is_said_alone_not_what_was_not_measured() {
     let l = lab("failnamed", "");
-    releases(&l, &["0.2.1", "0.2.0"]);
-    install_old_host(&l, 1, NO_ROOT);
-    fs::write(
-        l.dir.join("check.out"),
-        format!("tool land: FAIL, pinned a found b\n{NOT_MEASURED}"),
-    )
-    .unwrap();
+    let said = format!("tool land: FAIL, pinned a found b\n{NOT_MEASURED}");
+    checks_say(&l, &said, &said);
     let o = follow(&l, &["now"]);
     let s = text(&o);
     assert!(
-        s.contains("own check fails") && s.contains("tool land: FAIL"),
+        o.status.success() && s.contains("tool land: FAIL, pinned a found b (not this release's)"),
         "{s}"
     );
     assert!(!s.contains("not measured"), "{s}");
-    assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.0\"");
 }
 
 #[test]
@@ -1039,7 +1133,12 @@ fn a_check_that_errors_is_a_failure_whatever_it_printed() {
     install_old_host(&l, 2, NO_ROOT);
     fs::write(l.dir.join("check.out"), NOT_MEASURED).unwrap();
     let o = follow(&l, &["now"]);
-    assert!(text(&o).contains("own check fails"), "{}", text(&o));
+    let s = text(&o);
+    assert!(
+        s.contains("waits") && s.contains("nothing to compare a release with (exit 2"),
+        "{s}"
+    );
+    assert!(!calls(&l).contains(SUFFIX), "{}", calls(&l));
     assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.0\"");
 }
 
@@ -1412,8 +1511,9 @@ fn a_check_that_fails_only_on_a_tool_follow_installs_does_not_stop_a_family_rele
 }
 
 #[test]
-fn a_check_that_fails_on_another_thing_still_stops_it_whatever_tool_is_moved() {
+fn a_moved_tool_is_not_said_as_an_old_fault_beside_one_that_is() {
     let l = lab("moved-tool-and-more", MOVED_TOOL);
+    publish_release(&l, "0.2.1", 1, NO_ROOT);
     releases(&l, &["0.2.1", "0.2.0"]);
     install_old_host(&l, 1, NO_ROOT);
     a_moved_tool_is_installed_off_its_pin(&l);
@@ -1422,9 +1522,14 @@ fn a_check_that_fails_on_another_thing_still_stops_it_whatever_tool_is_moved() {
         format!("{MOVED_TOOL_FAIL}share: FAIL, nothing\n"),
     )
     .unwrap();
-    let s = text(&follow(&l, &["now"]));
-    assert!(s.contains("waits") && s.contains("share: FAIL"), "{s}");
-    assert!(installed(&l, "lpoco").contains("old"), "{s}");
+    let o = follow(&l, &["now"]);
+    let s = text(&o);
+    assert!(o.status.success(), "{s}");
+    assert!(
+        s.contains("share: FAIL, nothing (not this release's)"),
+        "{s}"
+    );
+    assert!(!s.contains("tool rhizoid: FAIL"), "{s}");
 }
 
 #[test]
@@ -1893,6 +1998,23 @@ fn a_family_member_whose_release_is_gone_is_reported_and_skipped_and_the_rest_in
         s.contains("lpoco-bringup") && s.contains("skipped") && s.contains("another version"),
         "the skip and the mixed versions are said: {s}"
     );
+}
+
+#[test]
+fn a_skipped_member_that_was_never_installed_is_an_old_fault_not_the_releases() {
+    let l = gh_lab("goneabsent", "exit 1");
+    releases(&l, &["0.2.1", "0.2.0"]);
+    token_log_curl(&l);
+    exe(&l.dir.join("stubs/cargo"), "exit 101");
+    fs::remove_dir_all(l.dir.join("release/lpoco-bringup-v0.2.1")).unwrap();
+    fs::remove_file(l.dir.join("home/.local/bin/lpoco-bringup")).unwrap();
+    // the old host and the new one both say it: follow installed no lpoco-bringup, so it made nothing worse
+    let line = "tool lpoco-bringup: FAIL, pinned 0.2.1 found not found";
+    fs::write(l.dir.join("check.out"), format!("{line}\n")).unwrap();
+    let o = follow(&l, &["now"]);
+    let s = text(&o);
+    assert!(o.status.success(), "{s}");
+    assert!(s.contains(&format!("{line} (not this release's)")), "{s}");
 }
 
 #[test]

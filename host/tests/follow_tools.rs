@@ -257,7 +257,7 @@ fn a_failing_check_after_the_install_puts_the_old_tool_and_its_stamp_back() {
     exe(
         &l.dir.join("home/.local/bin/lpoco-host"),
         &format!(
-            "case \"$1\" in check) grep -q new {} && exit 1; exit 0;; plan) printf '%s\\n' 'root commands, through `sudo`:' '    none';; esac",
+            "case \"$1\" in check) grep -q new {} && {{ echo 'share: FAIL, nothing'; exit 1; }}; exit 0;; plan) printf '%s\\n' 'root commands, through `sudo`:' '    none';; esac",
             l.dir.join("home/.local/bin/rhizoid").display()
         ),
     );
@@ -271,6 +271,42 @@ fn a_failing_check_after_the_install_puts_the_old_tool_and_its_stamp_back() {
         .dir
         .join("home/.local/state/devlab/xiaomi-surya/keeper.lease")
         .exists());
+}
+
+/// A host whose `check` says `line` and exits 1 whatever is installed.
+fn host_saying(l: &Lab, line: &str) {
+    exe(
+        &l.dir.join("home/.local/bin/lpoco-host"),
+        &format!(
+            "case \"$1\" in check) echo '{line}'; exit 1;; plan) printf '%s\\n' 'root commands, through `sudo`:' '    none';; esac"
+        ),
+    );
+}
+
+#[test]
+fn an_old_fault_does_not_hold_a_moved_tool_back_and_is_said() {
+    let l = lab("oldfault", 0);
+    host_saying(&l, "share: FAIL, nothing");
+    let o = follow(&l, &["now"]);
+    let s = text(&o);
+    assert!(o.status.success(), "{s}");
+    assert!(rhizoid(&l).contains("rhizoid new"), "{s}");
+    assert_eq!(stamp(&l), NEW);
+    let said = format!(
+        "follows rhizoid {OLD} -> {NEW} although the host's check failed before and after: share: FAIL, nothing (not this release's)"
+    );
+    assert!(s.contains(&said), "{s}");
+}
+
+#[test]
+fn a_tool_still_off_its_pin_after_its_install_is_put_back_though_it_failed_before() {
+    let l = lab("still-off", 0);
+    host_saying(&l, &format!("tool rhizoid: FAIL, pinned {NEW} found {OLD}"));
+    let o = follow(&l, &["now"]);
+    let s = text(&o);
+    assert!(!o.status.success() && s.contains("check failed"), "{s}");
+    assert!(rhizoid(&l).contains("rhizoid old"), "{s}");
+    assert_eq!(stamp(&l), OLD);
 }
 
 #[test]

@@ -44,7 +44,7 @@ pub(super) fn save_programs(home: &str) -> Result<Saved, String> {
 }
 
 /// The names the family's programs are installed under: each program and the second names of lpoco-lab and lpoco-tone.
-fn program_names() -> Vec<&'static str> {
+pub(super) fn program_names() -> Vec<&'static str> {
     FAMILY
         .iter()
         .copied()

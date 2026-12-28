@@ -177,28 +177,6 @@ pub fn judge_last_success(every: &str, ok: Option<u64>, now: u64) -> Option<(boo
     })
 }
 
-/// A line of the check that says it failed: `LABEL: FAIL, why` or `FAIL why`, the two shapes it prints (an ok line
-/// that has FAIL inside a path or a serial is not one).
-fn is_fail_line(l: &str) -> bool {
-    l.starts_with("FAIL ") || l.contains(": FAIL, ")
-}
-
-/// What a host's `check` said: whether it failed, and the lines that say why. Only a `FAIL` line fails the lab
-/// (practice 12: what was not measured is not known yet, never failing). An exit of 1 that has no FAIL line but does
-/// have `not measured` lines is such a check, as older hosts exited; any other exit (an error, a signal) fails.
-pub fn judge_check(exit: Option<i32>, stdout: &str) -> (bool, String) {
-    let fails: Vec<&str> = stdout.lines().filter(|l| is_fail_line(l)).collect();
-    let unmeasured = stdout.lines().any(|l| l.contains(": not measured, "));
-    let ok = fails.is_empty() && (exit == Some(0) || (exit == Some(1) && unmeasured));
-    let why = if fails.is_empty() {
-        let lines: Vec<&str> = stdout.lines().collect();
-        lines[lines.len().saturating_sub(3)..].join(" | ")
-    } else {
-        fails.join(" | ")
-    };
-    (ok, why)
-}
-
 /// The name the follow keeps each phone under while it replaces the programs.
 pub const LEASE_HOLDER: &str = "lpoco-host-follow";
 
@@ -366,51 +344,6 @@ mod tests {
         assert_eq!(parse_tried("0.2.1"), None);
         assert_eq!(parse_tried("0.2.1 soon"), None);
     }
-
-    const UNMEASURED: &str = "tool x: not measured, its pin is not known yet\n";
-
-    #[test]
-    fn exit_zero_with_only_not_measured_lines_passes() {
-        assert!(judge_check(Some(0), UNMEASURED).0);
-    }
-
-    #[test]
-    fn exit_one_passes_only_when_it_says_what_it_did_not_measure() {
-        assert!(judge_check(Some(1), UNMEASURED).0);
-        assert!(!judge_check(Some(1), "").0);
-        assert!(!judge_check(Some(1), "tool x: ok, 1\n").0);
-    }
-
-    #[test]
-    fn an_error_exit_or_a_signal_fails_whatever_was_printed() {
-        assert!(!judge_check(Some(2), UNMEASURED).0);
-        assert!(!judge_check(None, UNMEASURED).0);
-    }
-
-    #[test]
-    fn a_fail_line_fails_even_at_exit_zero_and_is_named_alone_in_order() {
-        let out = format!(
-            "tool a: FAIL, one\n{UNMEASURED}FAIL two\ncommand c: FAIL, missing from PATH\n"
-        );
-        let (ok, why) = judge_check(Some(0), &out);
-        assert!(!ok);
-        assert_eq!(
-            why,
-            "tool a: FAIL, one | FAIL two | command c: FAIL, missing from PATH"
-        );
-    }
-
-    #[test]
-    fn an_ok_line_with_fail_inside_a_path_is_not_a_failure() {
-        let out =
-            "command c: ok, /opt/FAIL/bin/c (wanted by x)\nread: /srv/FAIL.toml from origin/main\n";
-        assert!(judge_check(Some(0), out).0);
-    }
-
-    #[test]
-    fn without_a_fail_line_the_last_three_lines_are_given_in_order() {
-        assert_eq!(judge_check(Some(2), "a\nb\nc\nd\n").1, "b | c | d");
-    }
 }
 
 #[cfg(test)]
@@ -522,64 +455,6 @@ mod lease_tests {
         fs::write(format!("{h}/.local"), "a file where a folder should be").unwrap();
         let got = take_leases(&h, &[device("a-phone")], &age).err().unwrap();
         assert!(matches!(got, NotTaken::Unusable { .. }), "{got:?}");
-    }
-}
-
-/// `judge_check` for a host whose named tools are off their pins on purpose (a follow is about to move them): their
-/// `tool NAME: FAIL, ...` lines are not failures, and the exit 1 they cause is not either when nothing else failed.
-/// Nor is the `follow: FAIL, ` line (follow's own staleness): only a follow that runs can clear it.
-pub fn judge_check_without(exit: Option<i32>, stdout: &str, tools: &[String]) -> (bool, String) {
-    let ignored = |l: &str| {
-        l.starts_with("follow: FAIL, ")
-            || tools.iter().any(|t| {
-                // only a copy found off its pin: one not found at all is prepare's to bring in
-                l.strip_prefix(&format!("tool {t}: FAIL, pinned "))
-                    .and_then(|rest| rest.split_once(" found "))
-                    .is_some_and(|(_, found)| found != "not found")
-            })
-    };
-    let dropped = stdout.lines().any(ignored);
-    let kept: Vec<&str> = stdout.lines().filter(|l| !ignored(l)).collect();
-    let exit = if dropped && exit == Some(1) {
-        Some(0)
-    } else {
-        exit
-    };
-    judge_check(exit, &kept.join("\n"))
-}
-
-#[cfg(test)]
-mod without_tests {
-    use super::*;
-
-    #[test]
-    fn a_tool_off_its_pin_on_purpose_is_not_a_failure_but_another_one_is() {
-        let out = "tool rhizoid: FAIL, pinned v2 found v1\n";
-        let t = ["rhizoid".to_string()];
-        assert!(judge_check_without(Some(1), out, &t).0);
-        assert!(!judge_check(Some(1), out).0);
-        let two = format!("{out}tool lpoco: FAIL, pinned 2 found 1\n");
-        assert!(!judge_check_without(Some(1), &two, &t).0);
-        assert!(!judge_check_without(Some(2), out, &t).0);
-    }
-
-    #[test]
-    fn only_a_tool_found_off_its_pin_is_ignored_not_one_that_is_not_there_or_fails_otherwise() {
-        // source: the lines host/src/verbs/check.rs prints: `tool {}: FAIL, pinned {} found {}` where found is the
-        // installed version or ToolPlan::found_text's "not found" (host/src/plan.rs); a tool never installed
-        // is prepare's to bring in (moved_tools), so follow cannot clear it
-        let t = ["rhizoid".to_string()];
-        for out in [
-            "tool rhizoid: FAIL, pinned v2 found not found\n",
-            "tool rhizoid: FAIL, missing\n",
-            "tool rhizoid: FAIL, anything else\n",
-        ] {
-            assert!(!judge_check_without(Some(1), out, &t).0, "{out}");
-        }
-        let behind = "tool rhizoid: FAIL, pinned v2 found v1\n";
-        assert!(judge_check_without(Some(1), behind, &t).0);
-        let unstamped = "tool rhizoid: FAIL, pinned v2 found on PATH, rev not known (no stamp)\n";
-        assert!(judge_check_without(Some(1), unstamped, &t).0);
     }
 }
 
