@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.11](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.66.10...lpoco-lab-v0.66.11) - 2026-12-28
+
+### Added
+
+- *(health)* check that the restart word's program is there
+- *(parts)* name the restart word alone, boot/restart-word
+
+### Other
+
+- *(osfact)* hold what mark-and-restart resolves to, and the restart word
+
 ## [0.66.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.66.9...lpoco-lab-v0.66.10) - 2026-12-28
 
 ### Added
