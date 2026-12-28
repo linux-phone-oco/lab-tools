@@ -6,7 +6,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Root is asked for only by `prepare now`, behind sudo with the author's typed password: no standing grant.
+/// Root is asked for only by `prepare now`, behind sudo with the author's typed password at a terminal: no standing
+/// grant.
 pub const DEFAULT_ROOT: &str = "sudo";
 pub const DEFAULT_DEVICES: &str = "~/Projects/linux-phone-oco/*/device.toml";
 

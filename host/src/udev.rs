@@ -65,6 +65,23 @@ pub fn foreign_rules(files: &[(String, String)], serials: &[String]) -> Vec<(Str
     out
 }
 
+/// The rule files of this tool's that no device asks for any more (a gadget table taken out, a device gone): of
+/// `names`, those no device with a gadget is named by, sorted. Only named; prepare never removes one.
+pub fn left_rules(names: &[String], devices: &[Device]) -> Vec<String> {
+    let asked: Vec<String> = devices
+        .iter()
+        .filter(|d| !d.host.gadget.is_empty())
+        .map(|d| format!("70-lpoco-{}.rules", d.codename))
+        .collect();
+    let mut left: Vec<String> = names
+        .iter()
+        .filter(|n| n.starts_with("70-lpoco-") && n.ends_with(".rules") && !asked.contains(n))
+        .cloned()
+        .collect();
+    left.sort();
+    left
+}
+
 /// `, GROUP="g", MODE="0660"` when the lab declares a gadget group, else nothing.
 fn group_part(group: Option<&str>) -> String {
     group

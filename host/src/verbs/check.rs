@@ -5,9 +5,11 @@
 use crate::follow_success::print_follow_age;
 use crate::host_files::read_text;
 use crate::measure::{stray_paths, tool_plans};
-use crate::needs_report::{print_commands, print_foreign_rules, print_targets};
+use crate::needs_report::{print_commands, print_foreign_rules, print_left_rules, print_targets};
+use crate::root_steps;
 use crate::share_check::share_checks;
 use crate::state::State;
+use lpoco_host::check_answer::not_failing;
 use lpoco_host::watch_status::{self, WatchStatus};
 use lpoco_host::{
     group_has_member, stale_lines, undeclared_gadgets, undeclared_line, Access, Device, KEPT_RULE,
@@ -158,13 +160,24 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
             );
         }
     }
-    bad += share_checks(st).0;
+    bad += share_checks(st, true).0;
+    print_open_root_steps(st);
+    print_left_rules(st);
     bad += print_follow_age(st) as i32;
     for m in &st.missed {
         bad += 1;
         println!("FAIL {m}");
     }
     Ok(if bad == 0 { 0 } else { 1 })
+}
+
+/// The root commands the plan lists, said after the share check has recorded what it proved. None of them is a
+/// failure here: what a missing one breaks fails by its own line, and `follow` judges root by the plan.
+fn print_open_root_steps(st: &State) {
+    for c in root_steps::asked(st).cmds {
+        let said = format!("root: open, not done yet: {}", root_steps::as_typed(st, &c));
+        println!("{}", not_failing(&said));
+    }
 }
 
 /// Device nodes of `class` (block or tty) whose USB ancestor reports `serial`.

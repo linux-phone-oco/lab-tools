@@ -2,8 +2,29 @@
 
 use crate::measure::{kernel_modules_present, module_loaded};
 use lpoco_host::{
-    file_mode, share, FileChange, LinkManager, MODULES_FILE, NETWORKD_DIR, NM_DIR, UDEV_DIR,
+    file_mode, safe_word, share, FileChange, LinkManager, MODULES_FILE, NETWORKD_DIR, NM_DIR,
+    UDEV_DIR,
 };
+
+/// Whether `cmd` is, word for word, a reload or trigger `root_commands` makes: the only steps a later run may be told
+/// to run from a file.
+pub(crate) fn is_follow_up(cmd: &[String]) -> bool {
+    let words: Vec<&str> = cmd.iter().map(String::as_str).collect();
+    let link_reload = [LinkManager::NetworkManager, LinkManager::Networkd]
+        .iter()
+        .any(|m| m.reload() == cmd);
+    link_reload
+        || match words.as_slice() {
+            ["udevadm", "control", "--reload"] | ["systemctl", "daemon-reload"] => true,
+            ["udevadm", "trigger", "--action=change", "--subsystem-match=block", "--subsystem-match=tty"] => {
+                true
+            }
+            ["udevadm", "trigger", "--action=change", serial] => serial
+                .strip_prefix("--attr-match=serial=")
+                .is_some_and(|s| safe_word("gadget serial", s).is_ok()),
+            _ => false,
+        }
+}
 
 /// The root commands that make `files` real, only where they differ: the fixed list the plan prints.
 pub(crate) fn root_commands(

@@ -3,7 +3,7 @@
 //!
 //! This file is the dispatcher: the invocation parsed into a command, the lock a changing run holds, one call a
 //! verb (verbs/), each reached by its `run` only. What the verbs share is a module each: state (the declarations,
-//! read once), measure, host_files, needs_report, root_commands, share_check, follow_success, github,
+//! read once), measure, host_files, needs_report, root_commands, root_steps, share_check, follow_success, github,
 //! release_install, timer_units.
 
 mod cli;
@@ -15,6 +15,7 @@ mod measure;
 mod needs_report;
 mod release_install;
 mod root_commands;
+mod root_steps;
 mod share_check;
 mod state;
 mod timer_units;

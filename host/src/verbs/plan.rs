@@ -1,30 +1,21 @@
 //! `plan` (the default verb): what the host would change and how, from the declarations - the files, the exact root
 //! commands, the user units, the tools at their pins. It changes nothing on the host; `prepare` does what it says.
 
-use crate::host_files::{read_file, stage_dir, wrong_mode};
+use crate::host_files::wrong_mode;
 use crate::measure::{
     enabled_watchers, gadget_group, kernel_modules_present, module_loaded, stray_paths, tool_plans,
     watchers,
 };
-use crate::needs_report::{print_commands, print_foreign_rules, print_targets};
-use crate::root_commands::root_commands;
+use crate::needs_report::{print_commands, print_foreign_rules, print_left_rules, print_targets};
+use crate::root_steps;
 use crate::state::State;
 use crate::timer_units::{clones_units, follow_units, releases_units, tool_timer_units};
-use lpoco_host::{
-    files_for, modules_of, net_links, share, unasked_watchers, LinkManager, KEPT_RULE,
-};
+use lpoco_host::{modules_of, net_links, share, unasked_watchers, LinkManager, KEPT_RULE};
 use std::path::Path;
 
 pub(crate) fn run(st: &State) {
-    let files = files_for(
-        &st.devices,
-        gadget_group(st).as_deref(),
-        LinkManager::detect(&st.fs_root),
-        st.user.as_deref(),
-        &|p| read_file(st, p),
-    );
+    let root_steps::Asked { files, cmds } = root_steps::asked(st);
     let modules = modules_of(&st.devices);
-    let stage = stage_dir(&st.home);
     println!(
         "lpoco host plan (nothing on the host is changed; each declaration's clone is fetched)"
     );
@@ -57,9 +48,8 @@ pub(crate) fn run(st: &State) {
     {
         println!("\nreboot: the running kernel has no modules (/lib/modules for it is gone), so {} cannot be loaded until the host boots its installed kernel", modules.join(", "));
     }
-    let cmds = root_commands(&files, &modules, &stage, &st.fs_root);
     println!(
-        "\nwhat root is for (RootNeed; no standing grant, prepare asks sudo for your password):"
+        "\nwhat root is for (RootNeed; no standing grant, prepare asks sudo for your password at a terminal, never without one):"
     );
     for n in share::RootNeed::ALL {
         println!("    {:<32} {}", n.name(), n.when());
@@ -80,6 +70,7 @@ pub(crate) fn run(st: &State) {
     let _ = print_commands(st, false);
     let _ = print_targets(st, false);
     print_foreign_rules(st);
+    print_left_rules(st);
     if gadget_group(st).is_none() {
         println!("\ngadget group: none declared and the lab user's primary group is not known (USER unset, or not in /etc/passwd): the nodes get uaccess only");
     }

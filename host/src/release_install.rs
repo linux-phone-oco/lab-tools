@@ -10,12 +10,22 @@ use std::fs;
 use std::path::Path;
 use std::process::Command as Proc;
 
-/// Installs each tool that is off its pin, by the steps its plan names.
+/// Installs each tool that is off its pin, by the steps its plan names. Every one is tried; the error names each that
+/// failed.
 pub(crate) fn install_tools(st: &State, tools: Vec<ToolPlan>) -> Result<(), String> {
-    for t in tools.into_iter().filter(|t| !t.ok()) {
-        install_tool(st, &t).map_err(|e| e.why)?;
+    let failed: Vec<String> = tools
+        .into_iter()
+        .filter(|t| !t.ok())
+        .filter_map(|t| {
+            let e = install_tool(st, &t).err()?;
+            Some(format!("tool {}: {}", t.name, e.why))
+        })
+        .collect();
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("; "))
     }
-    Ok(())
 }
 
 /// Installs one tool by the steps its plan names.

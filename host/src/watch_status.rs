@@ -293,7 +293,7 @@ pub(crate) fn embedded(said: &str, home: &str) -> String {
     if home.len() > 1 {
         said = said.replace(home, "~");
     }
-    said = said.replace(": FAIL", ": fail");
+    said = crate::check_answer::not_failing(&said);
     let chars: Vec<char> = said.chars().collect();
     if chars.len() <= SAID_AT_MOST {
         return said;

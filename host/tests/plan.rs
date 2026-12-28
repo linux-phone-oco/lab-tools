@@ -1448,12 +1448,33 @@ esac"#,
     exe(
         &bin.join("systemctl"),
         &format!(
-            "case \"$1\" in\nstart) {start} ;;\nis-active) test -e {r}/usb0--eth0 ;;\nstop) {rm} -f {r}/usb0--eth0 ;;\nesac",
+            "echo \"systemctl $@\" >> {calls}\ncase \"$1\" in\nstart) {start} ;;\nis-active) test -e {r}/usb0--eth0 ;;\nstop) {rm} -f {r}/usb0--eth0 ;;\nesac",
+            calls = l.calls.display(),
             rm = which("rm").display(),
             r = run.display()
         ),
     );
     l
+}
+
+/// A refused sudo does not leave the share probe to raise a polkit password dialog.
+#[test]
+fn the_share_probe_never_asks_for_a_password() {
+    let l = lab_with_share("probe-no-ask", true);
+    let o = host_as(&l, "lab", &["check"]);
+    assert!(
+        out(&o).contains("started and stopped by the lab user"),
+        "{}",
+        out(&o)
+    );
+    let calls = changes(&l).unwrap();
+    for verb in ["systemctl start ", "systemctl stop "] {
+        let call = calls
+            .lines()
+            .find(|c| c.starts_with(verb))
+            .unwrap_or_else(|| panic!("{verb}: {calls}"));
+        assert!(call.ends_with(" --no-ask-password"), "{call}");
+    }
 }
 
 #[test]
@@ -1737,5 +1758,376 @@ fn a_pinned_script_tool_named_like_the_family_is_not_a_stray_and_a_directory_is_
     let s = out(&host(&l, &["plan"]));
     assert!(!s.lines().any(|x| x.contains("rm ")), "{s}");
     let s = out(&host(&l, &["check"]));
-    assert!(!s.contains("stray"), "{s}");
+    // the lab's folder is named stray-pinned, and the root lines name paths in it: the stray line by its start
+    assert!(!s.lines().any(|x| x.starts_with("stray ")), "{s}");
+}
+
+/// The lab's root stub: `body` after it records its call.
+fn root_stub(l: &Lab, name: &str, body: &str) -> PathBuf {
+    let path = l.dir.join("stubs").join(name);
+    exe(
+        &path,
+        &format!("echo \"$0 $@\" >> {}\n{body}", l.calls.display()),
+    );
+    path
+}
+
+/// A root stub that does the installs under the fake root, as sudo does on a host, and fails any udevadm call.
+fn installing_root(l: &Lab, udevadm: &str) {
+    root_stub(
+        l,
+        "root",
+        &format!(
+            "case \"$1\" in install) {mkdir} -p \"{fs}$({dirname} \"$6\")\"; {cp} \"$5\" \"{fs}$6\";; udevadm) {udevadm};; esac",
+            mkdir = which("mkdir").display(),
+            dirname = which("dirname").display(),
+            cp = which("cp").display(),
+            fs = l.dir.join("fs").display()
+        ),
+    );
+}
+
+/// The root commands the calls recorded, without the program that ran them.
+fn root_calls(l: &Lab, program: &str) -> Vec<String> {
+    let stub = format!("{} ", l.dir.join("stubs").join(program).display());
+    changes(l)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|c| c.strip_prefix(&stub).map(str::to_string))
+        .collect()
+}
+
+/// The commands the plan lists under its root commands.
+fn planned(l: &Lab) -> Vec<String> {
+    let s = out(&host(l, &["plan"]));
+    s.lines()
+        .skip_while(|x| !x.starts_with("root commands, through"))
+        .skip(1)
+        .take_while(|x| !x.trim().is_empty())
+        .map(|x| x.trim().to_string())
+        .filter(|x| x != "none")
+        .collect()
+}
+
+#[test]
+fn a_refused_root_step_ends_nothing_and_every_open_step_is_named() {
+    let l = lab("open-steps", SCRIPT_TOOLS);
+    exe(
+        &l.dir.join("stubs/git"),
+        &format!(
+            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) {mkdir} -p \"$4/bin\"; echo x > \"$4/bin/land\";; esac",
+            l.calls.display(),
+            mkdir = which("mkdir").display()
+        ),
+    );
+    let root = root_stub(&l, "root", "exit 1");
+    let steps = planned(&l);
+    assert!(steps.len() > 3, "{steps:?}");
+
+    let o = host(&l, &["prepare", "now"]);
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    // the user's work is done: the tool, the watcher
+    assert!(l.dir.join("home/.local/share/lpoco-host/rev-land").exists());
+    let calls = changes(&l).unwrap();
+    assert!(
+        calls.contains("systemctl --user enable --now devlab-watch@"),
+        "{calls}"
+    );
+    // one step tried, the rest named and not tried
+    assert_eq!(root_calls(&l, "root").len(), 1, "{calls}");
+    let want: Vec<String> = steps
+        .iter()
+        .enumerate()
+        .map(|(n, c)| {
+            let how = if n == 0 {
+                "failed (exit status: 1)"
+            } else {
+                "not tried"
+            };
+            format!("{how}: {} {c}", root.display())
+        })
+        .collect();
+    let lines: Vec<&str> = s.lines().collect();
+    let count = format!("open root steps: {}", steps.len());
+    assert_eq!(lines.last(), Some(&count.as_str()), "{s}");
+    let named: Vec<&str> = lines
+        .iter()
+        .filter(|x| x.starts_with("failed (") || x.starts_with("not tried: "))
+        .copied()
+        .collect();
+    assert_eq!(named, want, "{s}");
+    // what a person runs is there to be run, and nothing is recorded as installed
+    let staged = steps[0].split(' ').nth(4).unwrap();
+    assert!(Path::new(staged).exists(), "{staged}");
+    let record = fs::read_to_string(l.dir.join("home/.local/state/lpoco-host/installed"))
+        .unwrap_or_default();
+    assert!(!record.contains("/etc/"), "{record}");
+}
+
+#[test]
+fn without_a_terminal_sudo_is_told_never_to_ask() {
+    let l = lab("sudo-n", "");
+    let sudo = root_stub(&l, "sudo", "exit 1");
+    let o = Command::new(env!("CARGO_BIN_EXE_lpoco-host"))
+        .args(["prepare", "now"])
+        .env_clear()
+        .env("HOME", l.dir.join("home"))
+        .env("PATH", l.dir.join("stubs"))
+        .env("LPOCO_LAB", l.dir.join("lab.toml"))
+        .env("LPOCO_ROOT", &sudo)
+        .env("LPOCO_FS_ROOT", l.dir.join("fs"))
+        .output()
+        .unwrap();
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    let calls = root_calls(&l, "sudo");
+    assert!(calls[0].starts_with("-n install "), "{calls:?}");
+    // what a person at a keyboard runs asks for the password
+    assert!(
+        s.contains(&format!(
+            "failed (exit status: 1): {} install ",
+            sudo.display()
+        )),
+        "{s}"
+    );
+}
+
+#[test]
+fn another_root_prefix_is_run_as_it_is_and_reads_nothing_without_a_terminal() {
+    let l = lab("other-prefix", "");
+    root_stub(
+        &l,
+        "root",
+        &format!("read a; echo \"read:$a\" >> {}", l.calls.display()),
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lpoco-host"))
+        .args(["prepare", "now"])
+        .env_clear()
+        .env("HOME", l.dir.join("home"))
+        .env("PATH", l.dir.join("stubs"))
+        .env("LPOCO_LAB", l.dir.join("lab.toml"))
+        .env("LPOCO_ROOT", l.dir.join("stubs/root"))
+        .env("LPOCO_FS_ROOT", l.dir.join("fs"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"secret\n");
+    let o = child.wait_with_output().unwrap();
+    assert!(o.status.success(), "{}", out(&o));
+    let calls = changes(&l).unwrap();
+    assert!(!calls.contains("secret"), "{calls}");
+    assert!(root_calls(&l, "root")[0].starts_with("install "), "{calls}");
+}
+
+#[test]
+fn only_what_was_installed_is_recorded() {
+    let l = lab("half", "");
+    root_stub(&l, "root", "case \"$*\" in *modules-load*) exit 1;; esac");
+    let o = host(&l, &["prepare", "now"]);
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    let record = fs::read_to_string(l.dir.join("home/.local/state/lpoco-host/installed")).unwrap();
+    assert!(
+        record.contains("70-lpoco-google-walleye.rules") && !record.contains("lpoco.conf"),
+        "{record}"
+    );
+}
+
+#[test]
+fn a_reload_left_undone_is_named_until_it_runs_or_the_host_boots() {
+    let l = lab("kept-reload", "");
+    let boot = l.dir.join("fs/proc/sys/kernel/random");
+    fs::create_dir_all(&boot).unwrap();
+    fs::write(boot.join("boot_id"), "one\n").unwrap();
+    installing_root(&l, "exit 1");
+    let reload = "udevadm control --reload".to_string();
+    let o = host(&l, &["prepare", "now"]);
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    // the files are as declared now, and the reload is still to run: plan and check say so
+    let steps = planned(&l);
+    assert!(steps.contains(&reload), "{steps:?}");
+    assert!(
+        !steps.iter().any(|c| c.starts_with("install ")),
+        "{steps:?}"
+    );
+    let checked = out(&host(&l, &["check"]));
+    let said = format!(
+        "root: open, not done yet: {} {reload}",
+        l.dir.join("stubs/root").display()
+    );
+    assert!(checked.lines().any(|x| x == said), "{checked}");
+
+    // a second run that root refuses again keeps it
+    let o = host(&l, &["prepare", "now"]);
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert!(planned(&l).contains(&reload), "{:?}", planned(&l));
+    // it goes before the modprobes: a module that will not load starves no reload
+    let steps = planned(&l);
+    let at = |start: &str| steps.iter().position(|c| c.starts_with(start)).unwrap();
+    assert!(at("udevadm control") < at("modprobe "), "{steps:?}");
+
+    // after a boot nothing is left to reload
+    fs::write(boot.join("boot_id"), "two\n").unwrap();
+    assert!(!planned(&l).contains(&reload), "{:?}", planned(&l));
+    fs::write(boot.join("boot_id"), "one\n").unwrap();
+    assert!(planned(&l).contains(&reload));
+
+    // run by prepare, it is gone
+    installing_root(&l, ":");
+    let o = host(&l, &["prepare", "now"]);
+    let s = out(&o);
+    assert!(o.status.success(), "{s}");
+    assert_eq!(s.lines().last(), Some("open root steps: 0"), "{s}");
+    assert!(!planned(&l).contains(&reload), "{:?}", planned(&l));
+}
+
+/// The kept steps lie in a file the lab user can write: only a reload or trigger the host itself makes is taken.
+#[test]
+fn a_line_written_into_the_kept_steps_is_never_run_as_root() {
+    let l = lab("planted", "");
+    let state = l.dir.join("home/.local/state/lpoco-host");
+    fs::create_dir_all(&state).unwrap();
+    // no boot id under the fake root: the first line is empty
+    fs::write(
+        state.join("owed"),
+        "\nrm -rf /etc\nudevadm trigger --action=change --attr-match=serial=a b\nudevadm control --reload --quit\nsystemctl daemon-reload\n",
+    )
+    .unwrap();
+    let steps = planned(&l);
+    assert!(
+        !steps
+            .iter()
+            .any(|c| c.starts_with("rm ") || c.contains("--quit") || c.ends_with("=a b")),
+        "{steps:?}"
+    );
+    assert!(
+        steps.contains(&"systemctl daemon-reload".to_string()),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_tool_that_fails_holds_back_no_other_tool_no_unit_and_no_user_command() {
+    let second = SCRIPT_TOOLS.replace("land", "other");
+    let l = lab("tool-fails-units", &format!("{SCRIPT_TOOLS}{second}"));
+    exe(
+        &l.dir.join("stubs/git"),
+        &format!(
+            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) exit 1;; esac",
+            l.calls.display()
+        ),
+    );
+    let stray = l.dir.join("home/.local/bin/lpoco-attended");
+    fs::create_dir_all(l.dir.join("home/.local/bin")).unwrap();
+    exe(&stray, "echo x");
+    let o = host(&l, &["prepare", "now"]);
+    assert_eq!(o.status.code(), Some(2), "{}", out(&o));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("tool land: ") && err.contains("tool other: "),
+        "{err}"
+    );
+    // nothing is taken off while a tool is not replaced
+    assert!(stray.exists());
+    let calls = changes(&l).unwrap();
+    assert!(
+        calls.contains("systemctl --user enable --now devlab-watch@"),
+        "{calls}"
+    );
+}
+
+#[test]
+fn a_user_side_error_is_still_said_when_the_root_side_errs_too() {
+    let l = lab("both-fail", SCRIPT_TOOLS);
+    exe(
+        &l.dir.join("stubs/git"),
+        &format!(
+            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) exit 1;; esac",
+            l.calls.display()
+        ),
+    );
+    // a file where the stage folder goes
+    fs::create_dir_all(l.dir.join("home/.cache/lpoco-host")).unwrap();
+    fs::write(l.dir.join("home/.cache/lpoco-host/stage"), "").unwrap();
+    let o = host(&l, &["prepare", "now"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(err.contains("clone") && err.contains("stage"), "{err}");
+}
+
+#[test]
+fn check_says_the_open_steps_the_plan_lists_and_none_of_them_is_a_failure() {
+    let l = lab("check-open", "");
+    let steps = planned(&l);
+    let o = host(&l, &["check"]);
+    let s = out(&o);
+    let said: Vec<String> = steps
+        .iter()
+        .map(|c| {
+            format!(
+                "root: open, not done yet: {} {c}",
+                l.dir.join("stubs/root").display()
+            )
+        })
+        .collect();
+    let lines: Vec<&str> = s.lines().filter(|x| x.starts_with("root: ")).collect();
+    assert_eq!(lines, said, "{s}");
+    assert!(
+        !s.lines()
+            .any(|x| x.starts_with("root: ") && x.contains(": FAIL")),
+        "{s}"
+    );
+}
+
+#[test]
+fn the_share_check_of_a_prepare_records_nothing_while_a_root_step_is_open() {
+    let l = lab_with_share("record-open", true);
+    root_stub(&l, "root", "exit 1");
+    let _closed = ClosedPolkit::new(&l);
+    let o = host_as(&l, "lab", &["prepare", "now"]);
+    let s = out(&o);
+    assert!(s.contains("started and stopped by the lab user"), "{s}");
+    let after = out(&host_as(&l, "lab", &["plan"]));
+    assert!(
+        after.contains("50-lpoco.rules (unreadable, not known yet"),
+        "{after}"
+    );
+}
+
+#[test]
+fn a_tool_that_fails_to_install_skips_neither_root_nor_the_count_of_open_steps() {
+    let l = lab("user-fails", SCRIPT_TOOLS);
+    exe(
+        &l.dir.join("stubs/git"),
+        &format!(
+            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) exit 1;; esac",
+            l.calls.display()
+        ),
+    );
+    let o = host(&l, &["prepare", "now"]);
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(2), "{s}");
+    assert!(!root_calls(&l, "root").is_empty(), "{s}");
+    assert_eq!(s.lines().last(), Some("open root steps: 0"), "{s}");
+}
+
+#[test]
+fn a_rules_file_no_device_asks_for_is_named_with_its_rm_and_never_removed() {
+    let l = lab("left-over", "");
+    let dir = l.dir.join("fs/etc/udev/rules.d");
+    fs::create_dir_all(&dir).unwrap();
+    let gone = dir.join("70-lpoco-gone-phone.rules");
+    fs::write(&gone, "ATTRS{serial}==\"old\", TAG+=\"uaccess\"\n").unwrap();
+    let said = format!(
+        "left over: /etc/udev/rules.d/70-lpoco-gone-phone.rules: no device asks for it; named only: {} rm /etc/udev/rules.d/70-lpoco-gone-phone.rules",
+        l.dir.join("stubs/root").display()
+    );
+    for verb in [&["plan"][..], &["check"], &["prepare", "now"]] {
+        let s = out(&host(&l, verb));
+        assert!(s.lines().any(|x| x == said), "{verb:?}: {s}");
+        assert_eq!(s.matches("left over: ").count(), 1, "{verb:?}: {s}");
+    }
+    assert!(gone.exists());
+    assert!(!root_calls(&l, "root").iter().any(|c| c.starts_with("rm ")));
 }

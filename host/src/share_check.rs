@@ -6,8 +6,9 @@ use crate::measure::gadget_group;
 use crate::state::State;
 use lpoco_host::{files_for, share, FileChange, LinkManager, Seen};
 
-/// The share, exercised for each device that declares an address: (failures, devices measured ok).
-pub(crate) fn share_checks(st: &State) -> (i32, i32) {
+/// The share, exercised for each device that declares an address: (failures, devices measured ok). `record` says
+/// whether a passing share may stand as proof of the files it cannot read.
+pub(crate) fn share_checks(st: &State, record: bool) -> (i32, i32) {
     let (mut bad, mut ok) = (0, 0);
     for d in &st.devices {
         match share::probe(&d.codename, d.usb_address.as_deref(), &st.fs_root) {
@@ -23,7 +24,7 @@ pub(crate) fn share_checks(st: &State) -> (i32, i32) {
         }
     }
     // one device failing means the check failed: it records nothing
-    if bad == 0 && ok > 0 {
+    if record && bad == 0 && ok > 0 {
         record_proved_share_files(st);
     }
     (bad, ok)

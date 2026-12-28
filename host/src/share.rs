@@ -2,8 +2,9 @@
 //! the lpoco tools is declared here once, as a `RootNeed`; plan, prepare and check read the same list, so what
 //! `lpoco host plan` prints and what the lab holds cannot drift apart.
 //!
-//! There is no passwordless root: `lpoco host prepare now` runs each root command behind `sudo` with the author's
-//! typed password (the default prefix; `LPOCO_ROOT` names another), and only to install the files below.
+//! There is no passwordless root: `lpoco host prepare now` runs each root command behind `sudo` (the default
+//! prefix; `LPOCO_ROOT` names another), which asks the author's password at a terminal and is told never to ask
+//! without one, and only to install the files below.
 //! At run time root is two narrow, fixed things, both installed here:
 //!   - `lpoco-share@USB--UPLINK.service`, a system unit that shares the lab's connection with a phone on USB
 //!     while it runs, and undoes it when it stops (forwarding, one nftables table, a ufw route);
@@ -331,9 +332,11 @@ fn output(cmd: &str, args: &[&str]) -> Result<String, String> {
         .map_err(|_| format!("{cmd} {}: its output is not text (UTF-8)", args.join(" ")))
 }
 
+/// Never asks: where polkit refuses, systemctl would else raise the session's password dialog and wait.
 fn sysctl_run(args: &[&str]) -> Result<(), String> {
     let o = std::process::Command::new("systemctl")
         .args(args)
+        .arg("--no-ask-password")
         .output()
         .map_err(|e| format!("systemctl: {e}"))?;
     if o.status.success() {

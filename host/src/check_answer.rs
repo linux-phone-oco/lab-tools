@@ -19,6 +19,11 @@ fn is_fail_line(l: &str) -> bool {
     l.starts_with("FAIL ") || l.contains(": FAIL, ")
 }
 
+/// `said` as a line that is no failure carries it: without the `: FAIL` a failing line is told by.
+pub fn not_failing(said: &str) -> String {
+    said.replace(": FAIL", ": fail")
+}
+
 /// Only a `FAIL` line fails the lab (practice 12: what was not measured is not known yet, never failing). An exit of
 /// 1 that has no FAIL line but does have `not measured` lines is such a passing check, as older hosts exited; any
 /// other exit (an error, a signal) is no answer, whatever was printed.

@@ -45,7 +45,7 @@ pub use pieces::{blob_id, stale_lines, stale_pieces, Stale};
 pub use plan::{pin_matches, ArchiveHash, Step, ToolPlan, NOT_KNOWN};
 pub use release_assets::{asset_fits, family_plan, ASSET_TARGET};
 pub use tools::{pin_misses, stamp_path, tools_for};
-pub use udev::{foreign_rules, rules_text, KEPT_RULE, UDEV_DIR};
+pub use udev::{foreign_rules, left_rules, rules_text, KEPT_RULE, UDEV_DIR};
 pub use watchers::{
     unasked_watchers, watch_instances, watch_plan, watch_unit_text, WATCH_TOOL, WATCH_UNIT,
 };

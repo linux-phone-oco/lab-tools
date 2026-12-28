@@ -2,8 +2,10 @@
 //! declared command on PATH, each cross target's standard library, the rule files that are not ours.
 
 use crate::measure::on_path;
+use crate::root_steps::as_typed;
 use crate::state::State;
-use lpoco_host::{commands_of, foreign_rules, targets_of, UDEV_DIR};
+use lpoco_host::check_answer::not_failing;
+use lpoco_host::{commands_of, foreign_rules, left_rules, targets_of, UDEV_DIR};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
@@ -35,6 +37,25 @@ pub(crate) fn print_foreign_rules(st: &State) {
     }
     for (name, why) in foreign_rules(&files, &serials) {
         println!("foreign: {UDEV_DIR}/{name} is not ours and {why}; named only, prepare never edits or removes it");
+    }
+}
+
+/// Name this tool's rule files no device asks for any more, with the command that removes one; read-only.
+pub(crate) fn print_left_rules(st: &State) {
+    let names: Vec<String> = fs::read_dir(format!("{}{UDEV_DIR}", st.fs_root))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    for name in left_rules(&names, &st.found) {
+        let path = format!("{UDEV_DIR}/{name}");
+        let rm = ["rm".to_string(), path.clone()];
+        let said = format!(
+            "left over: {path}: no device asks for it; named only: {}",
+            as_typed(st, &rm)
+        );
+        println!("{}", not_failing(&said));
     }
 }
 

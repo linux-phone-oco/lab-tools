@@ -26,7 +26,7 @@ fn revoke(st: &State) -> Result<i32, String> {
     if check::run(st)? != 0 {
         return Err("the check did not pass: nothing is revoked".into());
     }
-    let (_, measured) = share_checks(st);
+    let (_, measured) = share_checks(st, true);
     if measured == 0 {
         return Err("the share was not measured on any device (is a phone attached?): nothing is revoked, the grant is the one way left to do it".into());
     }
