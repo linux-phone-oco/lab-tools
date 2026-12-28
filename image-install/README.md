@@ -298,9 +298,9 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    per partition, and across a two-write plan only as far as the plan check reckons. With surya's 1485 s of line
    limits, `hard_limit = 4500` and 11 s a piece, an image of 64 MiB is given 1573 s, one of 2 GiB 4301 s, one of 3 GiB
    5709 s and is refused; at a declared 2000 the same 3 GiB is given 2253 s. A root after a 64 MiB boot image has 44 s
-   of that boot's reading back before its own. The refusal says the time reckoned with and whether the device's facts
-   declare it. A lab that meets it measures and declares that time, raises `[install.lease] hard_limit` (the writer's
-   own limit with it), or splits what is written into smaller images.
+   of that boot's reading back before its own. The refusal, and the dry run's line about the room, say the time
+   reckoned with and whether the device's facts declare it. A lab that meets it measures and declares that time, raises
+   `[install.lease] hard_limit` (the writer's own limit with it), or splits what is written into smaller images.
 
    **At every moment a partition holds a whole image or none.** The image's first MiB is staged in the writer's RAM
    and checked there; the partition's first block is cleared by itself, then the rest of its first MiB (a write cut

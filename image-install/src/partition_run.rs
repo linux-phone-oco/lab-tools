@@ -790,9 +790,10 @@ impl Doer for Said<'_> {
     fn room(&mut self, room: Room) -> Result<(), String> {
         self.line(UPTIME);
         self.expects(format!(
-            "an uptime {} s short of the lease's hard limit ({}), the lease being written",
+            "an uptime {} s short of the lease's hard limit ({} - {}), the lease being written",
             room.seconds(),
-            room.read_backs.said()
+            room.read_backs.said(),
+            room.read_backs.from()
         ));
         Ok(())
     }

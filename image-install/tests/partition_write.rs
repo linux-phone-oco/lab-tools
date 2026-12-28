@@ -2057,7 +2057,7 @@ fn a_declared_read_back_time_is_what_the_room_is_reckoned_from() {
     ));
     contains_all(
         &listed,
-        &["an uptime 1509 s short of the lease's hard limit (24 s for its two read-backs, 12 pieces of 16 MiB at 2 s each)"],
+        &["an uptime 1509 s short of the lease's hard limit (24 s for its two read-backs, 12 pieces of 16 MiB at 2 s each - `[install.partition_write] read_back_piece_ms` = 2000, declared in the device's facts)"],
     );
     let mut stand = booted(&lab);
     run(&lab, "userdata", &mut stand).expect("userdata fits");
@@ -2085,6 +2085,17 @@ fn a_declared_read_back_time_is_what_the_room_is_reckoned_from() {
     contains_all(
         &listed,
         &["2 s for its two read-backs, 12 pieces of 16 MiB at 0.13 s each"],
+    );
+    // and where nothing is declared, the line a lab reviews says that the time is the default
+    let lab = tight_lab_at("unmeasured", 4000, "");
+    lab.write_plan();
+    let listed = stdout(&image_install(
+        &["run", "now", "--dry-run", "--partition", "userdata"],
+        &lab.file("install-write.toml"),
+    ));
+    contains_all(
+        &listed,
+        &["12 pieces of 16 MiB at 11 s each - the default for a phone nobody has measured: `[install.partition_write] read_back_piece_ms` is not declared)"],
     );
     let lab = tight_lab("measured-slow", "read_back_piece_ms = 20000\n");
     let e = run(&lab, "boot", &mut phone()).expect_err("never held");
