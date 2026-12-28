@@ -6,13 +6,14 @@ use super::{names, Met};
 /// The ports a shell answers on: the door logs in there.
 const SHELL_PORTS: [&str; 4] = ["22", "23", "ssh", "telnet"];
 
-/// Why this program with these arguments is refused, if it is one of these.
-pub fn refused(program: &str, args: &[String], met: &Met) -> Option<String> {
+/// Why this program with these arguments is refused, if it is one of these; `serial` is adb's from the
+/// environment (`ANDROID_SERIAL`).
+pub fn refused(program: &str, args: &[String], serial: Option<&str>, met: &Met) -> Option<String> {
     match program {
         "telnet" => shell_port(program, args, &["-l", "-e", "-b", "-n", "-X", "-S"], met),
         "nc" | "ncat" | "netcat" => netcat(program, args, met),
         "socat" => socat(args, met),
-        "adb" => adb(args, met),
+        "adb" => adb(args, serial, met),
         _ => None,
     }
 }
@@ -68,10 +69,10 @@ fn socat(args: &[String], met: &Met) -> Option<String> {
     })
 }
 
-/// adb to a lab phone: by its serial (`-s`), or with no device named (or `-d`, the one on USB) where a lab phone
-/// is reached by adb at all. Only the verbs the door has: a shell, a file put there, a reboot.
-fn adb(args: &[String], met: &Met) -> Option<String> {
-    let mut serial = None;
+/// adb to a lab phone: by its serial (`-s`, else `ANDROID_SERIAL`), or with no device named (or `-d`, the one on
+/// USB) where a lab phone is reached by adb at all. Only the verbs the door has: a shell, a file put there, a
+/// reboot.
+fn adb<'a>(args: &'a [String], mut serial: Option<&'a str>, met: &Met) -> Option<String> {
     let mut args = args.iter().map(String::as_str);
     let verb = loop {
         let a = args.next()?;
@@ -95,8 +96,12 @@ fn adb(args: &[String], met: &Met) -> Option<String> {
         None => String::new(),
     };
     let door = match verb {
-        "shell" | "exec-out" | "exec-in" => {
+        "shell" | "exec-out" => {
             format!("devlab phone sh{on} or devlab phone root{on} (commands on standard input)")
+        }
+        // the door feeds no data into a command: it puts the file there, and the command reads it
+        "exec-in" => {
+            format!("devlab phone put{on}, then devlab phone sh{on} or devlab phone root{on} on the file")
         }
         "push" => format!("devlab phone put{on}"),
         // into the bootloader or recovery the door has no verb

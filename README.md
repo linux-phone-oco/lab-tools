@@ -297,6 +297,24 @@ A line is read by the shell's grammar (ideal-agent's `shell-reader` crate). One 
 a form the grammar does not take, one nested too deep, one not judged within 8 s - exits 2 as well, naming the
 line: what it would run is not known, and it is never let by. So does an event of the hook that cannot be read.
 
+The scripts a line runs are read too: one named to `sh`, `bash`, `zsh`, `dash`, `source` or `.`, one fed to a
+shell by `<`, a `*.sh` run as a program, and those they run in turn (three deep, 16 files, 256 KiB each, 3 s).
+The same rules apply to the literal words in them. Where a variable stands for the program (`$SSH`) and a phone's
+address is spoken of, the guard says so to the agent beside the call - `could not read: the program is a
+variable` - and does not refuse; so it does for a script it cannot read.
+
+### What each way closes, and what it leaves open
+
+| | closes | leaves open |
+|---|---|---|
+| the hook, on the words of a call | the ssh family to a phone's address and raw fastboot, typed: in `sh -c`, `$(...)`, and after `timeout`, `env`, `sudo`, `systemd-run`, `setsid`, `taskset`; telnet, netcat, socat and adb where the door does the same | what stands in a script (next row); a program or address held in a variable; `eval`; a here-document fed to a shell; a program that is none of these; a tool call that is not Bash or Monitor |
+| the hook, on the scripts a call runs | the same, where a script says it in literal words | a variable for the program or the address; a script the same call writes or fetches; one run by `make`, `find -exec`, a unit file or a timer; a shell script run as a program with no `.sh` in its name; a program that is no shell script; what stands after a script has run itself again in a network of its own (`unshare -n ... "$0"`), as a rehearsal's does, whose virtual machine has the phone's address there |
+| ssh's own refusal (`guard ssh-config`, below), where it is installed | an OpenSSH login from an agent's session to an address devlab has met for a lab phone: from a script or behind a variable too | `-F`, `-J`, `-o ProxyCommand=...` or `ProxyJump=...`; `sudo ssh` and `env -i`, which drop `CLAUDECODE`; the phone by a name or an address devlab has not met; a client that is not OpenSSH, telnet, adb; see below for units and timers |
+
+None of these is a wall: each runs as the agent's own user, and words can walk around words. Only the phone (a key
+that runs one command, or a count of its logins) or the lab machine (a sandbox, a firewall, a second user) could
+be one; neither is built.
+
 The ways every project shares - no git push to main, no Python, the practices and the inbox at every
 session start - are the hooks of the ideal-agent plugin (https://github.com/grenudi/ideal-agent), installed
 on the lab since 2026-11-17; devlab keeps only what is its phone's.

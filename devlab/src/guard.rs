@@ -3,9 +3,10 @@
 //! comes on standard input; a refused command exits 2 and says why on standard error (Claude Code gives
 //! that to the agent and does not run it).
 //!
-//! What is refused, in a Bash command (each simple command of it, `sh -c` and `$(...)` included):
-//! `ssh`, `scp`, `sftp`, `rsync`, `sshpass` to a phone's address - the phone is changed through devlab, which
-//! holds it for each change - and `fastboot` that does more than read. A phone's addresses are the ones devlab
+//! What is refused, in a Bash or Monitor command (each simple command of it, `sh -c`, `$(...)` and the scripts
+//! it runs included, guard/scripts.rs): `ssh`, `scp`, `sftp`, `rsync`, `sshpass` to a phone's address - the phone
+//! is changed through devlab, which holds it for each change - `fastboot` that does more than read, and telnet,
+//! netcat and adb where the door does the same (guard/other_ways.rs). A phone's addresses are the ones devlab
 //! has met: every manifest it loaded leaves them in its state (STATE/CODENAME/addresses), with the Wi-Fi
 //! address it learned. A line that cannot be read, or is not judged in time, is refused too.
 //!
@@ -16,6 +17,7 @@
 //! since 2026-11-17; devlab keeps only what is its phone's.
 
 mod other_ways;
+mod scripts;
 mod ssh;
 
 use crate::command::GuardCmd;
@@ -70,19 +72,51 @@ pub fn run(event: &GuardCmd) -> Result<()> {
 fn tool() -> Result<()> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
-    if let Some(why) = refused_event(&input, met(&state_root())) {
+    let home = crate::cli::env().home.clone().unwrap_or_default();
+    let verdict = judged_event(&input, met(&state_root()), home);
+    let unjudged = verdict.unjudged.map(|what| {
+        format!(
+            "devlab guard, of what this line runs: {what}. What it does there was not judged; a lab phone is reached \
+             through the door (devlab phone sh|root|put, or devlab mcp)."
+        )
+    });
+    if let Some(why) = verdict.refused {
         eprintln!("devlab guard: {why}");
+        unjudged.iter().for_each(|note| eprintln!("{note}"));
         std::process::exit(2);
+    }
+    if let Some(note) = unjudged {
+        // said to the agent beside the call, which goes on as it would have
+        let said = serde_json::json!({
+            "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}
+        });
+        println!("{said}");
     }
     Ok(())
 }
 
-/// Why the call the hook's event tells of is refused, if it is; an event that cannot be read is.
-fn refused_event(event: &[u8], met: Met) -> Option<String> {
+/// What the guard says of a call: whether it is refused, and what of it could not be judged.
+#[derive(Debug, Default, PartialEq)]
+struct Verdict {
+    refused: Option<String>,
+    unjudged: Option<String>,
+}
+
+impl Verdict {
+    fn refusal(why: String) -> Verdict {
+        Verdict {
+            refused: Some(why),
+            unjudged: None,
+        }
+    }
+}
+
+/// The verdict on the call the hook's event tells of; an event that cannot be read is refused.
+fn judged_event(event: &[u8], met: Met, home: String) -> Verdict {
     let event: serde_json::Value = match serde_json::from_slice(event) {
         Ok(event) => event,
         Err(e) => {
-            return Some(format!(
+            return Verdict::refusal(format!(
                 "this command is refused: the guard cannot read the hook's event ({e}), so it cannot tell what \
                  would run."
             ))
@@ -90,14 +124,27 @@ fn refused_event(event: &[u8], met: Met) -> Option<String> {
     };
     // Monitor runs a command of its own; the hook is asked of it where its matcher names it (README)
     if !matches!(event["tool_name"].as_str(), Some("Bash" | "Monitor")) {
-        return None;
+        return Verdict::default();
     }
     let command = event["tool_input"]["command"].as_str().unwrap_or_default();
+    let cwd = PathBuf::from(event["cwd"].as_str().unwrap_or("."));
     let judge = {
         let command = command.to_string();
-        move || refused(&command, &met)
+        move || judged_line(&command, &cwd, &home, &met)
     };
     judged(HOOK_PATIENCE, command, judge)
+}
+
+/// The line's own words, then the scripts it runs.
+fn judged_line(command: &str, cwd: &Path, home: &str, met: &Met) -> Verdict {
+    if let Some(why) = refused(command, met) {
+        return Verdict::refusal(why.said());
+    }
+    let found = scripts::judge(command, cwd, home, met);
+    Verdict {
+        refused: found.refused,
+        unjudged: found.unjudged,
+    }
 }
 
 /// What `judge` says of the line, or a refusal of it: a judging that does not end, or crashes, has no verdict,
@@ -105,8 +152,8 @@ fn refused_event(event: &[u8], met: Met) -> Option<String> {
 fn judged(
     patience: Duration,
     command: &str,
-    judge: impl FnOnce() -> Option<String> + Send + 'static,
-) -> Option<String> {
+    judge: impl FnOnce() -> Verdict + Send + 'static,
+) -> Verdict {
     let (answer, answered) = mpsc::channel();
     // a thread that cannot start drops its sender: the same as one that crashed
     let _ = std::thread::Builder::new().spawn(move || answer.send(judge()));
@@ -115,7 +162,7 @@ fn judged(
             RecvTimeoutError::Timeout => Unread::Slow,
             RecvTimeoutError::Disconnected => Unread::Failed,
         };
-        Some(unread(command, why))
+        Verdict::refusal(unread(command, why))
     })
 }
 
@@ -150,6 +197,7 @@ pub fn phone_addresses(root: &Path) -> BTreeSet<String> {
 }
 
 /// What devlab has met of the lab's phones.
+#[derive(Clone)]
 pub struct Met {
     pub addresses: BTreeSet<String>,
     /// the serials adb reaches a phone by, each with the `[connections.NAME]` that does (none for its own)
@@ -172,12 +220,29 @@ fn met(root: &Path) -> Met {
     }
 }
 
+/// Why a command is refused, in the words the agent is told.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Why {
+    /// what it would run reaches or changes a phone outside the door
+    Reaches(String),
+    /// it cannot be read, so what it would run is not known: said of a script's line, where it refuses the call's
+    Unread(String),
+}
+
+impl Why {
+    fn said(self) -> String {
+        match self {
+            Why::Reaches(why) | Why::Unread(why) => why,
+        }
+    }
+}
+
 /// Why this command is refused, if it is. A line the shell's grammar does not take is refused: what it would
 /// run is not known, and the shell runs what stands before a syntax error.
-pub fn refused(command: &str, met: &Met) -> Option<String> {
+pub fn refused(command: &str, met: &Met) -> Option<Why> {
     match read(command) {
         Ok(line) => refused_commands(line.commands, met),
-        Err(why) => Some(unread(command, why)),
+        Err(why) => Some(Why::Unread(unread(command, why))),
     }
     .or_else(|| refused_hidden(command, met))
 }
@@ -188,7 +253,7 @@ pub fn refused(command: &str, met: &Met) -> Option<String> {
 /// is read once more with every `${` undone, so that no apostrophe stands in braces. That may break the line
 /// (an unquoted `${p%%|*}` becomes a pipe): what it runs is then not known, and it is refused if it names what
 /// a command hidden in it would be refused for.
-fn refused_hidden(line: &str, met: &Met) -> Option<String> {
+fn refused_hidden(line: &str, met: &Met) -> Option<Why> {
     // lines joined for the look alone: joined before a reading, a `\` that ends a comment or a quoted
     // here-document's line would pull the command after it in
     let joined = line.replace("\\\n", "");
@@ -201,7 +266,7 @@ fn refused_hidden(line: &str, met: &Met) -> Option<String> {
         Ok(undone) => refused_commands(undone.commands, met),
         // as written too: joined, the last word of a comment would be a part of the next line's program
         Err(why) => (names_guarded(&joined, &met.addresses) || names_guarded(line, &met.addresses))
-            .then(|| unread(line, why)),
+            .then(|| Why::Unread(unread(line, why))),
     }
 }
 
@@ -223,7 +288,7 @@ fn names_guarded(line: &str, phones: &BTreeSet<String>) -> bool {
             && phones.iter().any(|a| text.contains(a.as_str())))
 }
 
-fn refused_commands(commands: Vec<Simple>, met: &Met) -> Option<String> {
+fn refused_commands(commands: Vec<Simple>, met: &Met) -> Option<Why> {
     commands
         .into_iter()
         .find_map(|simple| refused_words(&simple.words, met))
@@ -231,7 +296,7 @@ fn refused_commands(commands: Vec<Simple>, met: &Met) -> Option<String> {
 
 /// Why one simple command is refused: as the grammar has it, or as a brace block that begins at any of its
 /// words - zsh runs `{cmd ...}`, and a block after `repeat N`, where the grammar reads the brace as a word.
-fn refused_words(words: &[String], met: &Met) -> Option<String> {
+fn refused_words(words: &[String], met: &Met) -> Option<Why> {
     let blocks = words
         .iter()
         .enumerate()
@@ -265,10 +330,15 @@ fn block(words: &[String]) -> Vec<String> {
 /// Why this command is refused. A substitution where the program stands may give nothing, or what only runs
 /// another command (`env $(cat .env | xargs) ssh ...`): the words after it are judged as a command too.
 /// A loop, not a recursion: a line may hold any number of them, and an overflowed stack would let it by.
-fn refused_command(words: &[String], met: &Met) -> Option<String> {
+fn refused_command(words: &[String], met: &Met) -> Option<Why> {
+    // which device adb takes where no `-s` names one: an assignment before the program says it
+    let serial = words
+        .iter()
+        .take_while(|w| basename(w) != "adb")
+        .find_map(|w| w.strip_prefix("ANDROID_SERIAL="));
     let mut words = unwrapped_here(words);
     loop {
-        if let Some(why) = refused_program(&words, met) {
+        if let Some(why) = refused_program(&words, serial, met) {
             return Some(why);
         }
         let substitutes = |w: &String| w.contains("$(") || w.contains('`');
@@ -279,31 +349,148 @@ fn refused_command(words: &[String], met: &Met) -> Option<String> {
     }
 }
 
-/// `unwrapped`, and the lab's one grant: `lab-agent root-exec ... -- CMD` only runs CMD.
+/// Whether taskset's own options, which stand before the mask, name a process that runs (`-p`, `--pid`).
+fn asks_of_a_process(taskset: &[String]) -> bool {
+    taskset
+        .iter()
+        .skip(1)
+        .take_while(|a| a.starts_with('-') && *a != "--")
+        .any(|a| a == "--pid" || (!a.starts_with("--") && a.contains('p')))
+}
+
+/// `unwrapped`, and what else only runs another command: the lab's one grant (`lab-agent root-exec ... -- CMD`),
+/// `systemd-run`, `setsid` and `taskset MASK CMD`.
 fn unwrapped_here(words: &[String]) -> Vec<String> {
     let mut w = unwrapped(words);
-    while w.first().is_some_and(|f| basename(f) == "lab-agent")
-        && w.get(1).is_some_and(|verb| verb == "root-exec")
-    {
-        let command = w.iter().position(|a| a == "--").map_or(w.len(), |p| p + 1);
-        w = unwrapped(&w[command..]);
+    loop {
+        let command = match w.first().map(|f| basename(f)) {
+            Some("lab-agent") if w.get(1).is_some_and(|verb| verb == "root-exec") => {
+                w.iter().position(|a| a == "--").map_or(w.len(), |p| p + 1)
+            }
+            Some("systemd-run") => after_options(&w, &SYSTEMD_RUN_VALUED),
+            Some("setsid") => after_options(&w, &[]),
+            // else a mask or a list stands before the command
+            Some("taskset") if !asks_of_a_process(&w) => after_options(&w, &[]) + 1,
+            _ => return w,
+        };
+        w = unwrapped(&w[command.min(w.len())..]);
     }
-    w
+}
+
+/// The options of `systemd-run` whose value is a word of its own.
+const SYSTEMD_RUN_VALUED: [&str; 24] = [
+    "-u",
+    "--unit",
+    "-p",
+    "--property",
+    "-E",
+    "--setenv",
+    "--slice",
+    "--description",
+    "-M",
+    "--machine",
+    "-H",
+    "--host",
+    "--uid",
+    "--gid",
+    "--nice",
+    "--service-type",
+    "--working-directory",
+    "--on-active",
+    "--on-boot",
+    "--on-startup",
+    "--on-unit-active",
+    "--on-unit-inactive",
+    "--on-calendar",
+    "--timer-property",
+];
+
+/// Where the command begins that stands after a program's options.
+fn after_options(words: &[String], valued: &[&str]) -> usize {
+    let mut i = 1;
+    while let Some(word) = words.get(i) {
+        if word == "--" {
+            return i + 1;
+        }
+        if !word.starts_with('-') {
+            break;
+        }
+        i += 1 + usize::from(valued.contains(&word.as_str()));
+    }
+    i
+}
+
+/// What a shell's words make it run.
+enum Run<'a> {
+    /// `-c TEXT`
+    Text(&'a str),
+    /// a script, and the words that are its `$1`..
+    File(&'a str, &'a [String]),
+    /// what comes on its standard input, with these words as its `$1`..
+    Input(&'a [String]),
+    /// nothing: `-n` only reads what it is given
+    Nothing,
+}
+
+/// The words of `sh`, `bash`, `zsh`, `dash` or `fish`, as the shell takes them: the options first, `c` among them
+/// (`-c`, `-xc`, `-e -c`) making the next word the text it runs.
+fn shell_run(args: &[String]) -> Run<'_> {
+    let (mut text, mut input) = (false, false);
+    let mut i = 0;
+    while let Some(word) = args.get(i) {
+        if word == "--" || word == "-" {
+            i += 1;
+            break;
+        }
+        if word.starts_with("--") {
+            text |= word == "--command";
+            // bash's, whose value is a word of its own
+            i += 1 + usize::from(matches!(word.as_str(), "--rcfile" | "--init-file"));
+            continue;
+        }
+        let Some(flags) = word
+            .strip_prefix(['-', '+'])
+            .filter(|flags| !flags.is_empty())
+        else {
+            break;
+        };
+        if word.starts_with('-') {
+            if flags.contains('n') {
+                return Run::Nothing;
+            }
+            text |= flags.contains('c');
+            input |= flags.contains('s');
+        }
+        // `-o errexit`, `-O extglob`: the next word is the option's
+        i += 1 + usize::from(flags.ends_with(['o', 'O']));
+    }
+    match args.get(i) {
+        Some(word) if text => Run::Text(word),
+        Some(file) if !input => Run::File(file, &args[i + 1..]),
+        _ => Run::Input(args.get(i..).unwrap_or_default()),
+    }
 }
 
 fn basename(program: &str) -> &str {
     program.rsplit('/').next().unwrap_or(program)
 }
 
-/// Why this program with these arguments is refused, if it is.
-fn refused_program(words: &[String], met: &Met) -> Option<String> {
+/// The word after fish's `-c`, wherever that stands: fish has options of its own, with values, before it.
+fn after_c(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|a| a == "-c" || a == "--command")?;
+    args.get(at + 1).map(String::as_str)
+}
+
+/// Why this program with these arguments is refused, if it is; `serial` is adb's from the environment.
+fn refused_program(words: &[String], serial: Option<&str>, met: &Met) -> Option<Why> {
     let (first, args) = words.split_first()?;
     let program = basename(first);
     if matches!(program, "sh" | "bash" | "zsh" | "dash" | "fish") {
-        let i = args
-            .iter()
-            .position(|a| a == "-c" || a == "-lc" || a == "-ec")?;
-        let inner = args.get(i + 1)?;
+        let inner = match shell_run(args) {
+            Run::Text(inner) => Some(inner),
+            _ if program == "fish" => after_c(args),
+            _ => None,
+        }?;
         // fish's text is not the grammar's: read by its own statements
         return if program == "fish" {
             refused_commands(fish(inner), met)
@@ -312,19 +499,19 @@ fn refused_program(words: &[String], met: &Met) -> Option<String> {
         };
     }
     if program == "fastboot" {
-        return fastboot_changes(args);
+        return fastboot_changes(args).map(Why::Reaches);
     }
     if !matches!(program, "ssh" | "scp" | "sftp" | "rsync" | "sshpass") {
-        return other_ways::refused(program, args, met);
+        return other_ways::refused(program, args, serial, met).map(Why::Reaches);
     }
     let addr = args
         .iter()
         .find_map(|a| met.addresses.iter().find(|p| names(a, p)))?;
-    Some(format!(
+    Some(Why::Reaches(format!(
         "`{program}` to the phone ({addr}) is refused: change the phone through devlab, which holds it \
          for each change - devlab phone sh|root (commands on standard input), devlab phone put, \
          devlab kernel ..., or the MCP door (devlab mcp)."
-    ))
+    )))
 }
 
 /// Raw fastboot outside devlab only reads (devices, getvar, help, --version): anything else boots,
@@ -394,7 +581,7 @@ mod tests {
     }
 
     fn says(command: &str) -> Option<String> {
-        refused(command, &phones())
+        refused(command, &phones()).map(Why::said)
     }
 
     #[test]
@@ -544,13 +731,20 @@ mod tests {
         assert!(HOOK_PATIENCE < Duration::from_secs(10));
         let long = || {
             std::thread::sleep(Duration::from_secs(60));
-            None
+            Verdict::default()
         };
-        let why = judged(Duration::from_millis(50), "true", long).expect("refused");
+        let why = judged(Duration::from_millis(50), "true", long)
+            .refused
+            .expect("refused");
         assert!(why.contains("past the deadline"), "{why}");
-        let why = judged(HOOK_PATIENCE, "true", || panic!("x")).expect("refused");
+        let why = judged(HOOK_PATIENCE, "true", || panic!("x"))
+            .refused
+            .expect("refused");
         assert!(why.contains("the reader failed"), "{why}");
-        assert_eq!(judged(HOOK_PATIENCE, "true", || None), None);
+        assert_eq!(
+            judged(HOOK_PATIENCE, "true", Verdict::default),
+            Verdict::default()
+        );
     }
 
     /// zsh, the lab's shell, runs `{cmd ...}` and a block after `repeat N` or `always`; the grammar reads the
@@ -649,11 +843,16 @@ mod tests {
             &br#"{"tool_name":"Bash","tool_input":{"command":"fastboot reboot #\ud800"}}"#[..],
             b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"fastboot reboot #\xff\"}}",
         ] {
-            let why = refused_event(event, phones()).expect("refused");
+            let why = judged_event(event, phones(), String::new())
+                .refused
+                .expect("refused");
             assert!(why.contains("cannot read"), "{why}");
         }
         let other = br#"{"tool_name":"Read","tool_input":{"file_path":"x"}}"#;
-        assert_eq!(refused_event(other, phones()), None);
+        assert_eq!(
+            judged_event(other, phones(), String::new()),
+            Verdict::default()
+        );
     }
 
     #[test]
