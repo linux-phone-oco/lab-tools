@@ -80,7 +80,7 @@ pub(crate) trait Doer {
     fn unchanged(&mut self, target: &Target) -> Result<(), String>;
     /// The lease is being written and its hard limit leaves what the write is still held to from now: `lines`, every
     /// total limit of its lines, and the two read-backs, which have none.
-    fn room(&mut self, lines: u32, read_backs: ReadRoom) -> Result<(), String>;
+    fn room(&mut self, room: Room) -> Result<(), String>;
     /// The lines from here to the next send, or the next such word, share one `wait`; a send starts another.
     fn phase(&mut self);
     /// What follows changes what the storage holds.
@@ -168,7 +168,7 @@ pub(crate) fn procedure(
     }
     stage(d, w, target)?;
     d.unchanged(target)?;
-    d.room(needed(w, connect_wait), ReadRoom::of(w, target))?;
+    d.room(Room::of(w, connect_wait, target))?;
     let again = d.find(target.partition)?;
     if again.0 != node.0 {
         return Err(format!(
@@ -306,6 +306,56 @@ impl ReadRoom {
             self.each
         )
     }
+}
+
+/// The seconds one write is given under the lease's hard limit: its lines' own totals (`needed`), and the room of
+/// the two read-backs after the room check, which have none.
+pub(crate) struct Room {
+    lines: u32,
+    read_backs: ReadRoom,
+}
+
+impl Room {
+    fn of(w: &PartitionWrite, connect_wait: u32, target: &Target) -> Room {
+        Room {
+            lines: needed(w, connect_wait),
+            read_backs: ReadRoom::of(w, target),
+        }
+    }
+
+    fn seconds(&self) -> u32 {
+        self.lines.saturating_add(self.read_backs.seconds())
+    }
+
+    fn said(&self) -> String {
+        format!(
+            "{} s of its lines' own limits; {}",
+            self.lines,
+            self.read_backs.said()
+        )
+    }
+}
+
+/// Each write of the plan fits under the lease's hard limit at all: what the room check will ask of the uptime, less
+/// the uptime itself. Asked before the writer is booted and of every partition, so none is written under a plan a
+/// later one of which never can be.
+pub(crate) fn the_lease_holds_each_write(i: &Install, all: &[Target]) -> Result<(), String> {
+    let (Some(w), Some(c), Some(lease)) = (&i.partition_write, &i.connection, &i.lease) else {
+        return Ok(());
+    };
+    for target in all {
+        let room = Room::of(w, c.wait, target);
+        if room.seconds() > lease.hard_limit {
+            return Err(format!(
+                "the write of {} is given {} s ({}), past `[install.lease] hard_limit` = {} s: no start of the image from memory holds it. Raise `hard_limit`, with the image's own, or write a smaller image",
+                target.partition.partlabel(),
+                room.seconds(),
+                room.said(),
+                lease.hard_limit
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The pieces a read of `length` bytes is made of.
@@ -644,12 +694,12 @@ impl Doer for Said<'_> {
         Ok(())
     }
 
-    fn room(&mut self, lines: u32, read_backs: ReadRoom) -> Result<(), String> {
+    fn room(&mut self, room: Room) -> Result<(), String> {
         self.line(UPTIME);
         self.expects(format!(
             "an uptime {} s short of the lease's hard limit ({}), the lease being written",
-            lines.saturating_add(read_backs.seconds()),
-            read_backs.said()
+            room.seconds(),
+            room.read_backs.said()
         ));
         Ok(())
     }
@@ -1086,7 +1136,7 @@ impl Doer for Real<'_> {
         Ok(())
     }
 
-    fn room(&mut self, lines: u32, read_backs: ReadRoom) -> Result<(), String> {
+    fn room(&mut self, room: Room) -> Result<(), String> {
         // one write of the lease that was not taken is followed by the next: waited for as long as a lease may be quiet
         let until = Instant::now() + Keeper::longest_quiet(self.limit.period);
         while let Err(why) = self.lease.holds() {
@@ -1098,11 +1148,11 @@ impl Doer for Real<'_> {
         let uptime = uptime_of(self.device)
             .map_err(|why| format!("the image from memory did not say its uptime: {why}"))?;
         let limit = u64::from(self.limit.hard_limit);
-        let seconds = lines.saturating_add(read_backs.seconds());
+        let seconds = room.seconds();
         if uptime.saturating_add(seconds.into()) > limit {
             return Err(format!(
-                "the image from memory is {uptime} s up and its lease holds no boot past {limit} s: a write is given {seconds} s ({lines} s of its lines' own limits; {}), so it could restart under it; start the image from memory again",
-                read_backs.said()
+                "the image from memory is {uptime} s up and its lease holds no boot past {limit} s: a write is given {seconds} s ({}), so it could restart under it; start the image from memory again",
+                room.said()
             ));
         }
         self.seen = Some((uptime, Instant::now()));

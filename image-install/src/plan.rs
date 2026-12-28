@@ -10,6 +10,7 @@ use crate::install::{
 };
 use crate::install_tables::{self, DeclaredInstall, Identity, InstallTables, Root};
 use crate::lease::Lease;
+use crate::partition_run;
 use crate::partition_write;
 use crate::schema;
 use crate::slot::{self, SlotStep, SlotStepText};
@@ -937,7 +938,7 @@ pub fn check_plan(file: &str, text: &str) -> Result<(), String> {
     slot::names_its_target(&p.install).map_err(|e| format!("{file}: {e}"))?;
     check_images(file, &p)?;
     partition_write::the_lab_machine_holds(&p.install)
-        .map(drop)
+        .and_then(|all| partition_run::the_lease_holds_each_write(&p.install, &all))
         .map_err(|e| format!("{file}: {e}"))
 }
 

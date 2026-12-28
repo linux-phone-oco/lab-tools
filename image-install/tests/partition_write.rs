@@ -1882,6 +1882,52 @@ fn a_plan_that_names_the_bootloader_restarts_there_and_is_confirmed_by_fastboot(
     assert!(!stand.said().contains("restart2"), "{}", stand.said());
 }
 
+/// surya's lease holding 1610 s, a root of 96 MiB, and `keys` in `[install.partition_write]`. The waits alone (1605 s
+/// with surya's values) fit under 1610, as does boot's write with its read-backs (1507 s at 11 s a piece);
+/// userdata's are six pieces each time they are read back: 1485 s of lines and 132 s, 1617 s.
+fn tight_lab(name: &str, keys: &str) -> Lab {
+    let lab = lab_with(name, |declaration| {
+        // the lease's own, not the image's `root_hard_limit` above it
+        let tight = declaration.replacen(
+            "period = 1\nhard_limit = 4500",
+            "period = 1\nhard_limit = 1610",
+            1,
+        );
+        assert_ne!(
+            tight, declaration,
+            "surya's [install.lease.surya-root] moved"
+        );
+        tight.replace(
+            "stall_wait = 60\nwait = 300\n",
+            &format!("stall_wait = 60\nwait = 300\n{keys}"),
+        )
+    });
+    lab.images(&root_image(0x5eed_0001, 96 * MIB, "debian"), &boot_bytes());
+    lab
+}
+
+/// A write no start of the image from memory can hold is refused before the writer is booted, whichever partition
+/// is asked for: not found out after an earlier one was written.
+#[test]
+fn a_write_the_lease_can_never_hold_is_refused_before_the_writer_is_booted() {
+    let lab = tight_lab("never-held", "");
+    let words = [
+        "the write of userdata is given 1617 s",
+        "12 pieces of 16 MiB at 11 s each",
+        "hard_limit` = 1610 s",
+    ];
+    for partition in ["boot", "userdata"] {
+        let mut stand = phone();
+        stand.uptimes = vec![0];
+        let e = run(&lab, partition, &mut stand).expect_err("never held");
+        contains_all(&e, &words);
+        assert!(stand.ops.is_empty(), "{}", stand.said());
+    }
+    let out = image_install(&["check"], &lab.file("install-write.toml"));
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    contains_all(&stderr(&out), &words);
+}
+
 #[test]
 fn a_writer_without_restart2_is_refused_before_anything_is_sent() {
     let lab = lab_word("no-restart2");

@@ -1288,6 +1288,7 @@ pub fn run_partition(
     let before_anything =
         |why: String| format!("before anything (what the lab machine holds) failed: {why}");
     let all = partition_write::the_lab_machine_holds(i).map_err(before_anything)?;
+    partition_run::the_lease_holds_each_write(i, &all).map_err(before_anything)?;
     let (earlier, target) = partition_write::asked(all, w, label).map_err(before_anything)?;
     let limit = i.lease.as_ref().expect("read checked");
 
