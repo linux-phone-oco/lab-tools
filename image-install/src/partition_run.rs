@@ -1363,8 +1363,79 @@ pub(crate) fn hold(
 
 #[cfg(test)]
 mod tests {
-    use super::past_hard_limit;
+    use super::{past_hard_limit, Reached, Real};
+    use crate::install::{self, Device, WayBack};
+    use crate::lease::{Keeper, Lease};
+    use crate::partition_write::PartitionWrite;
     use std::time::{Duration, Instant};
+
+    /// A phone whose shell's connection ended: nothing else is asked of it.
+    struct Left;
+
+    impl Device for Left {
+        fn boot(&mut self, _: &str) -> Result<(), String> {
+            unreachable!("nothing is asked of a phone that left")
+        }
+        fn connect(&mut self, _: u32) -> Result<(), String> {
+            unreachable!("nothing is asked of a phone that left")
+        }
+        fn shell(&mut self, _: &str, _: u32) -> Result<install::Shell, String> {
+            unreachable!("nothing is asked of a phone that left")
+        }
+        fn send(&mut self, _: u16, _: &str, _: u32) -> Result<u64, String> {
+            unreachable!("nothing is asked of a phone that left")
+        }
+        fn way_back(&mut self, _: &WayBack) -> Result<(), String> {
+            unreachable!("nothing is asked of a phone that left")
+        }
+        fn back_on(&mut self, _: &[String], _: u32) -> Result<(), String> {
+            unreachable!("nothing is asked of a phone that left")
+        }
+        fn lost(&self) -> bool {
+            true
+        }
+    }
+
+    /// What a run says of a phone that left 2 s after it said it was `uptime` s up, under a lease that holds no boot
+    /// past 4500.
+    fn said_of_a_phone_up(uptime: u64) -> String {
+        let write: PartitionWrite = toml::from_str(
+            "allow = []\nport = 9001\nsend_wait = 1\nstall_wait = 1\nwait = 1\nway_back_files = []\npartition = []\n[writer]\nfile = \"writer.img\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nlease = \"writer\"\n",
+        )
+        .unwrap();
+        let limit = Lease {
+            path: "/run/lab/lease".into(),
+            reach: 115,
+            period: 10,
+            hard_limit: 4500,
+        };
+        let mut phone = Left;
+        let lease = Keeper::of(None, &mut phone).unwrap();
+        let real = Real {
+            device: &mut phone,
+            write: &write,
+            lease: &lease,
+            limit: &limit,
+            connect_wait: 1,
+            say: &mut |_| {},
+            began: true,
+            until: Instant::now(),
+            used: Vec::new(),
+            seen: Some((uptime, Instant::now() - Duration::from_secs(2))),
+            doing: ("send", Instant::now()),
+            reached: Reached::Nothing,
+            answered: false,
+        };
+        real.stopped("userdata").expect("it left")
+    }
+
+    #[test]
+    fn a_phone_that_left_is_said_past_its_lease_s_hard_limit_once_that_time_has_passed() {
+        const PASSED: &str =
+            "its lease holds no boot past 4500 s of uptime, and that time has passed";
+        assert!(said_of_a_phone_up(4499).contains(PASSED));
+        assert!(!said_of_a_phone_up(4000).contains(PASSED));
+    }
 
     #[test]
     fn the_hard_limit_is_past_once_the_uptime_and_the_time_since_reach_it() {

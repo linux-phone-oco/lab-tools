@@ -1366,7 +1366,9 @@ fn a_writer_that_is_not_ready_to_write_is_written_by_nothing() {
 }
 
 /// The lease ends under a read-back, the phone restarting by itself: in the first, the first block is not yet written
-/// and the partition holds no image; in the last, it holds the whole image, which nothing has proven.
+/// and the partition holds no image; in the last, it holds the whole image, which nothing has proven. This pins what
+/// the report says of the partition then; that a write whose lease cannot hold its read-backs never gets there is
+/// what `a_write_the_lease_can_never_hold_is_refused_before_the_writer_is_booted` and the room check's refusal hold.
 #[test]
 fn a_phone_that_restarts_under_a_read_back_leaves_what_the_report_says() {
     let lab = lab_with("restart-in-read-back", short_reach);
