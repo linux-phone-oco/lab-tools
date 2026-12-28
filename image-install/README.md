@@ -142,6 +142,9 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    `boot_a` write nothing to it, one as large is written and read back by either way, and the slot run from is byte
    for byte untouched. Stood in there, so not shown: `adb` and `fastboot`, the bootloader's own `getvar` and `flash`,
    and Android's toybox and mksh.
+   Not covered: a slot's writes are held no time before the first. An `android-dd` or a `fastboot` step asks no room
+   under a lease's `hard_limit`, as a write by name does (below); its script is given up only where it stands still
+   (`stall_wait`), its send only past `write_wait`.
    Once an activation is read back the bootloader is asked the tries it gives the slot - `fastboot getvar
    slot-retry-count:SLOT`, `slot-unbootable:SLOT`, `slot-successful:SLOT` - and the run says them (`slot a after
    set_active: retry count 1, unbootable no, successful no`; the log holds the bootloader's own lines). They are
@@ -235,6 +238,7 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
        stall_wait = 60      # seconds a send may stand still
        wait = 300           # seconds the clearing, again what follows the send, and again a clearing anew, may take
        read_stall_wait = 60 # optional (60): seconds a long read-back may stand still; it has no total
+       read_back_piece_ms = 2000   # optional (11000): what a 16 MiB piece of a read-back takes, as measured here
        ready_log = "lpoco-lease-petter: GUARDED: "   # optional: in the kernel log before anything is written
        restart_word = "bootloader"   # optional: a failed check restarts into the bootloader
        way_back_files = [   # each puts back one partition written
@@ -266,13 +270,30 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    nothing while they run: the lines of one stage (the clearing, what follows the send, a clearing anew) share
    one total, `wait`, which the read-backs take nothing from. A failure names a limit (its whole value and what had
    used it) only where that limit is what cut the line; a shell that closed or a phone that left is said as that, and
-   past the lease's `hard_limit` the phone is said to have restarted. Measured with
+   where the uptime it said before the write and the time since are past the lease's `hard_limit`, that is said too:
+   no boot is held past it. Measured with
    512 MiB: on surya (a disk in memory) the send 13.6 s, the two read-backs 4.4 s and 4.0 s, the whole step 29 s,
    and its storage reads 512 MiB in 1.97 s; emulated, a quiet host 127, 116 and 114 s, a busy one 248, 166 and
    some 332 s, a piece then some 11 s: 60 s is more than five times that. The one total over a read-back is the
    lease's `hard_limit`, and the room under it is asked before the first write: each piece of the two read-backs
-   after that look is held 11 s (the slowest measured; `read_stall_wait` where that is less), so a write whose
-   read-backs the lease cannot hold changes nothing.
+   after that look is reckoned to take `read_back_piece_ms`, so a write whose read-backs the lease cannot hold changes
+   nothing.
+
+   **How long a piece may stand still and how long it takes are two questions.** `read_stall_wait` says when a read
+   that shows no progress is given up, and stays generous. `read_back_piece_ms` says what the whole read-back is
+   reckoned to need under the lease: it is a fact of the device. Not declared, it is 11000, for a phone nobody has
+   measured (the slowest measured, the 332 s for the 32 pieces of 512 MiB above; `read_stall_wait` where that is
+   less). A lab measures it from a real run's `install.log`, each line of which says the seconds since the run began:
+   the time from a read-back's line (`> ... while [ $i -lt N ] ... | sha256sum`) to its answer (`<`), divided by N, is
+   what a piece took. It declares some times the slowest, in milliseconds, and names the run's log as its source (on
+   surya's 4.0 to 4.4 s for 512 MiB a piece took some 0.14 s). A value of 0 or above `read_stall_wait` is refused.
+
+   A write no start of the writer could hold is refused before anything is booted, and by `check`: every partition of
+   the plan is asked, so none is written under a plan a later one of which never can be. With surya's 1485 s of line
+   limits, `hard_limit = 4500` and 11 s a piece, an image of 64 MiB is given 1573 s, one of 2 GiB 4301 s, one of 3 GiB
+   5709 s and is refused; at a declared 2000 the same 3 GiB is given 2253 s. The refusal says the time reckoned with
+   and whether the device's facts declare it. A lab that meets it measures and declares that time, raises
+   `[install.lease] hard_limit` (the writer's own limit with it), or splits what is written into smaller images.
 
    **At every moment a partition holds a whole image or none.** The image's first MiB is staged in the writer's RAM
    and checked there; the partition's first block is cleared by itself, then the rest of its first MiB (a write cut
@@ -296,10 +317,10 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    failed `fastboot boot` nothing is sent: the report says the phone is in its bootloader only where that question
    is answered, and else that where it is is not known.
    `restart2` can be looked for only once the writer runs: a writer without it is refused before anything is sent,
-   and that restart is then the plain one, 25 s later. Where the bootloader does not answer after the line, the report
-   says that it restarts plain after 25 s, so the phone may be in what its storage holds. Two cases still restart
-   plain, into the storage: a writer whose shell never answers, and one whose host is gone - its lease lapses and it
-   restarts by itself.
+   and that restart is then the plain one, 25 s later; one not heard about it is refused too, and said as not asked.
+   Where the bootloader does not answer after the line, the report says that it restarts plain after 25 s, so the
+   phone may be in what its storage holds. Two cases still restart plain, into the storage: a writer whose shell never
+   answers, and one whose host is gone - its lease lapses and it restarts by itself.
 
    **A write runs no shell line of the lab's.** It takes no receiver, and its restart is image-install's own
    (one of the two above, whatever `[install.way_back] command` says of a boot from RAM); the lease
@@ -319,8 +340,8 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    | when | what |
    |---|---|
    | the plan is made or read | a partlabel not on `allow`, one nobody writes, a path, a slot's (`_a`, `_b`), written twice, or of a size under 1 MiB; no way back file, a written partition no file puts back and that does not say `nothing_puts_it_back`, or a root with no `ext4_label`; an archive (`root.tar.gz`); the writer's own image written anywhere; no lease, or one outside `/run` and `/tmp`; `port` one a shell listens on; `[[install.step]]` beside it |
-   | before anything is booted | a plan whose declaration is not named, not there or reads differently, or that is not the plan its declaration makes now, compared whole (a plan of writes is never run unchecked, nor changed by hand - but for its image entries, which the declaration does not name: each is held to its sum, its size and what it must be); a way back file or the writer not the declared one; an image not the planned one, larger than its partition, 4 KiB or less, a `boot` that is no Android boot image, or a root not the labelled ext4; no `--partition` |
-   | before the first byte to storage | the writer not ready; with `restart_word`, no `restart2` on it; a partlabel on no partition, on two, on one of another size, no block device, mounted, held, a swap or behind a loop; an earlier partition not holding its image; the lease not being written; less left before its `hard_limit` than every total of the write's lines (seven looks of 15 s, the receiver's and the send's `wait` of the connection, `send_wait`, `stall_wait`, three times `wait`: 1485 s with surya's values; and 11 s for each piece of 16 MiB of its two read-backs: 704 s more for an image of 512 MiB); a tool the write needs not there (each asked by name, and `dd` for its flags) or the node not flushed; the port taken, or the receiver not listening |
+   | before anything is booted | a plan whose declaration is not named, not there or reads differently, or that is not the plan its declaration makes now, compared whole (a plan of writes is never run unchecked, nor changed by hand - but for its image entries, which the declaration does not name: each is held to its sum, its size and what it must be); a way back file or the writer not the declared one; an image not the planned one, larger than its partition, 4 KiB or less, a `boot` that is no Android boot image, or a root not the labelled ext4; no `--partition`; a write of any partition of the plan given more than `hard_limit` |
+   | before the first byte to storage | the writer not ready; with `restart_word`, no `restart2` on it, or its answer not heard; a partlabel on no partition, on two, on one of another size, no block device, mounted, held, a swap or behind a loop; a tool the reads or the write need not there (each asked by name, and `dd` for its flags); an earlier partition not holding its image, or not read; the lease not being written; less left before its `hard_limit` than every total of the write's lines (seven looks of 15 s, the receiver's and the send's `wait` of the connection, `send_wait`, `stall_wait`, three times `wait`: 1485 s with surya's values; and `read_back_piece_ms` for each piece of 16 MiB of its two read-backs: at its default 11 s, 704 s more for an image of 512 MiB); the node not flushed; the port taken, or the receiver not listening |
    | each write | the bytes that arrived counted (a short write is named; a look that is slow to answer is asked again); `fsync` (the storage writes its own cache to the medium) and the kernel's copy dropped before every read-back; the sha256 of what follows the first MiB, then of the first MiB behind its first block, and only then is that block written; then the whole, and `blkid` where a label is declared |
 
    A failure of the stream's receiver or of a read-back says what the device's own tools wrote to standard error (an
@@ -332,7 +353,8 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    still written, to be repaired from a shell of one's own. The run's own shell may be busy with the line that
    failed, or gone, so it is not what ends the hold: the lease's `hard_limit` does, or a lease that has not been
    taken for its `reach` (the device has then restarted by itself). Stopping image-install ends the lease, and the
-   writer then restarts within that `reach`. A run whose output nobody reads any more goes on.
+   writer then restarts within that `reach`. A run whose output nobody reads any more goes on. Where the phone left,
+   the hold says that whether it is still in the writer is not known.
 
    **A phone that left is said at once, by name** - "the phone stopped answering N s into the send of userdata":
    every wait of the write, and the send itself, gives up once the lease has not been taken for `stall_wait` (never
