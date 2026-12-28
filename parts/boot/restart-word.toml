@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# The restart word alone, for a phone without A/B slots: boot/mark-and-restart brings it beside qbootctl, which such a
+# phone has no use for. lpoco-restart2 is ours (ffs-acm's restart2): a .deb of the lpoco-health release on Debian
+# ([package_files]), an apk of the lab-tools repository on Alpine. boot/mark-and-restart names the package too and does
+# not `need` this part: what it resolves to is what images are made of (osfact/tests/boot_mark_and_restart.rs).
+# What a lab must have seen before relying on the word: parts/README.md.
+for = "the root can restart into its bootloader by a word (restart2 --command bootloader), with or without boot slots"
+packages = ["lpoco-restart2"]
+health = ["restart-word"]
