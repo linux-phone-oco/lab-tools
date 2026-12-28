@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-promote-v0.1.18...lpoco-promote-v0.2.0) - 2026-12-28
+
+### Added
+
+- *(promote)* print the table of every step that changes the phone
+- *(promote)* a slotless plan of the root alone, boot held by its sum
+- *(promote)* change a phone only through its table row
+
+### Fixed
+
+- *(promote)* before any write, the way back is a restart
+
+### Other
+
+- *(promote)* walk every row through three deaths and a lost cable
+
 ## [0.1.18](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-promote-v0.1.17...lpoco-promote-v0.1.18) - 2026-12-28
 
 ### Other
