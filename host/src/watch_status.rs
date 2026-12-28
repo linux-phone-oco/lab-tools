@@ -196,6 +196,8 @@ pub struct WatchStatus {
     pub watching: Watching,
     /// Whether the lab declares `[own_system]`: without it no start is the phone's own.
     pub own_system_declared: bool,
+    /// Why the lab's declaration could not be read when last looked for: no start is the phone's own then.
+    pub declaration_unread: Option<String>,
     /// When this record of the watch began.
     pub since: Option<At>,
     /// When the watcher last looked at the phone.
@@ -227,6 +229,7 @@ impl WatchStatus {
             device: device.to_string(),
             watching: Watching::Watching,
             own_system_declared: false,
+            declaration_unread: None,
             since: None,
             seen_at: None,
             last_boot: None,
@@ -280,21 +283,52 @@ impl WatchStatus {
 /// gathering with its landings can keep it for more than an hour.
 const STALE_AFTER: u64 = 2 * 60 * 60;
 
-/// `check`'s lines on the watcher of `codename` as it is `now`, and whether one of them fails.
+/// The longest piece of another's words a `check` line carries: its start says what failed, its end why.
+const SAID_AT_MOST: usize = 300;
+
+/// What a tool, the phone or a file said, as a `check` line carries it: one line of bounded length, the home folder
+/// written `~`, and without the `: FAIL` a failing line is told by (check_answer.rs).
+fn embedded(said: &str, home: &str) -> String {
+    let mut said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    if home.len() > 1 {
+        said = said.replace(home, "~");
+    }
+    said = said.replace(": FAIL", ": fail");
+    let chars: Vec<char> = said.chars().collect();
+    if chars.len() <= SAID_AT_MOST {
+        return said;
+    }
+    let (start, end) = (&chars[..100], &chars[chars.len() - (SAID_AT_MOST - 100)..]);
+    format!(
+        "{} ... {}",
+        start.iter().collect::<String>(),
+        end.iter().collect::<String>()
+    )
+}
+
+/// `check`'s lines on the watcher of `codename` as it is `now`, and whether one of them fails. `home` is the folder
+/// the lines do not name.
 pub fn check_lines(
     codename: &str,
     read: Result<Option<WatchStatus>, String>,
     now: At,
+    home: &str,
 ) -> (Vec<String>, bool) {
-    let line = |words: String| format!("watch {codename}: {}", words.replace('\n', " "));
+    let line = |words: String| format!("watch {codename}: {words}");
+    let said = |words: &str| embedded(words, home);
     let one = |words: String| (vec![line(words)], false);
     let status = match read {
         Ok(Some(status)) => status,
         Ok(None) => return one("not measured, no watcher has written its status here".into()),
-        Err(e) => return one(format!("not measured, its status cannot be read: {e}")),
+        Err(e) => {
+            return one(format!(
+                "not measured, its status cannot be read: {}",
+                said(&e)
+            ))
+        }
     };
     if let Watching::NotWatching { why } = &status.watching {
-        return one(format!("not measured, not watching: {why}"));
+        return one(format!("not measured, not watching: {}", said(why)));
     }
     let mut fails = false;
     let filed = status.filing.filed_at.map_or_else(
@@ -312,7 +346,7 @@ pub fn check_lines(
                     "FAIL, cannot file since {} ({} tries): {}",
                     String::from(failed.since),
                     failed.times,
-                    failed.said
+                    said(&failed.said)
                 )
             }
             (_, Some(seen)) => format!(
@@ -324,7 +358,7 @@ pub fn check_lines(
                 String::from(failed.since),
                 failed.times,
                 if failed.times == 1 { "try" } else { "tries" },
-                failed.said
+                said(&failed.said)
             ),
             // what cannot be named is never filed, however often it is tried
             (None, None) if status.waiting.base_cannot_name > 0 => format!("not measured, {filed}"),
@@ -332,19 +366,20 @@ pub fn check_lines(
         } + &waiting_words(&status.waiting),
     )];
     // nobody is pinged about such a start, so it is said here; a lab that declares no own system knows every one is
+    let declares = status.own_system_declared || status.declaration_unread.is_some();
     let unknown = status
         .last_boot
         .as_ref()
-        .filter(|boot| status.own_system_declared && boot.system == System::NotKnown);
+        .filter(|boot| declares && boot.system == System::NotKnown);
     if let Some(boot) = unknown {
         let health = match (&boot.verdict, boot.failing.len()) {
             (None, _) => "not read yet".to_string(),
             (Some(_), 0) => "healthy".to_string(),
-            (Some(_), n) => format!("{n} failed ({})", boot.failing.join(", ")),
+            (Some(_), n) => format!("{n} failed ({})", said(&boot.failing.join(", "))),
         };
         lines.push(line(format!(
             "not measured, last boot: not known which system ({}); its health: {health}",
-            boot.why
+            said(&boot.why)
         )));
     }
     (lines, fails)
@@ -406,7 +441,7 @@ mod tests {
             base_cannot_name: 2,
         };
         assert_eq!(
-            check_lines("xiaomi-surya", Ok(Some(status.clone())), At(1_798_448_880)),
+            check_lines("xiaomi-surya", Ok(Some(status.clone())), At(1_798_448_880), ""),
             (
                 vec![
                     "watch xiaomi-surya: not measured, nothing filed yet; 3 reports wait to be filed (2 the lab's test-run record cannot name)"
@@ -418,7 +453,7 @@ mod tests {
         // those that can be named are only not filed yet
         status.waiting.base_cannot_name = 0;
         assert_eq!(
-            check_lines("xiaomi-surya", Ok(Some(status)), At(1_798_448_880)).0,
+            check_lines("xiaomi-surya", Ok(Some(status)), At(1_798_448_880), "").0,
             ["watch xiaomi-surya: ok, nothing filed yet; 3 reports wait to be filed"]
         );
     }
@@ -428,7 +463,7 @@ mod tests {
         let mut status = WatchStatus::new("xiaomi-surya");
         status.filing.filed_at = Some(At(1_798_448_880));
         status.seen_at = Some(At(1_798_448_880));
-        let at = |later| check_lines("xiaomi-surya", Ok(Some(status.clone())), At(later)).0;
+        let at = |later| check_lines("xiaomi-surya", Ok(Some(status.clone())), At(later), "").0;
         assert_eq!(
             at(1_798_448_880 + STALE_AFTER),
             ["watch xiaomi-surya: ok, filed 2026-12-28T09:08:00Z"]

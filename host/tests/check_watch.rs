@@ -4,6 +4,7 @@
 //!
 //! The words of the failed filing are the ones devlab-watch@surya-lab logged on 2026-12-28.
 
+use lpoco_host::check_answer::{read_check, Checked};
 use lpoco_host::watch_status::{At, Failure, SeenBoot, System, WatchStatus};
 use std::path::PathBuf;
 use std::process::Command;
@@ -100,6 +101,37 @@ fn a_filing_that_failed_once_is_said_and_fails_nothing() {
         [format!(
             "watch xiaomi-surya: not measured, filing failed since 2026-12-28T09:08:00Z (1 try), not filed: {SAID}"
         )]
+    );
+}
+
+/// What a tool said is carried on the watcher's line: it makes no line `follow` counts as failing, names no home
+/// folder, and does not run on.
+#[test]
+fn what_a_tool_said_makes_no_failing_line() {
+    let lab = Lab::new("said");
+    let mut status = failed(1);
+    status.filing.failed.as_mut().unwrap().said = format!(
+        "tad refused: rule x: FAIL, 1 row\nsee {}/Projects/lab",
+        lab.0.join("home").display()
+    );
+    lab.wrote(&status);
+    let lines = lab.check();
+    assert_eq!(
+        lines,
+        ["watch xiaomi-surya: not measured, filing failed since 2026-12-28T09:08:00Z (1 try), not filed: tad refused: rule x: fail, 1 row see ~/Projects/lab"]
+    );
+    assert_eq!(
+        read_check(Some(0), &lines.join("\n")),
+        Checked::Ran(Vec::new())
+    );
+    status.filing.failed.as_mut().unwrap().said =
+        format!("starts here {} ends here", "word ".repeat(200));
+    lab.wrote(&status);
+    let line = lab.check().remove(0);
+    assert!(line.len() < 450, "{}: {line}", line.len());
+    assert!(
+        line.contains("starts here") && line.ends_with("ends here"),
+        "{line}"
     );
 }
 

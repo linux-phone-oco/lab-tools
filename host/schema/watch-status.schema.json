@@ -17,6 +17,13 @@
       "description": "Whether the lab declares `[own_system]`: without it no start is the phone's own.",
       "type": "boolean"
     },
+    "declaration_unread": {
+      "description": "Why the lab's declaration could not be read when last looked for: no start is the phone's own then.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "since": {
       "description": "When this record of the watch began.",
       "anyOf": [
