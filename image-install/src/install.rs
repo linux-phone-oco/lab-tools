@@ -1328,7 +1328,7 @@ pub fn run_partition(
         "write {} to the partition named {label}",
         target.partition.write()
     ));
-    let (done, written_from, reached) = {
+    let (done, written_from, reached, gone) = {
         let mut real = Real {
             device: &mut *device,
             write: w,
@@ -1347,12 +1347,19 @@ pub fn run_partition(
         let connect_wait = real.connect_wait;
         let done = partition_run::procedure(&mut real, w, connect_wait, &earlier, &target);
         // a phone that left is said first, by name
-        let done = done.map_err(|why| match real.stopped(label) {
+        let stopped = real.stopped(label);
+        let gone = stopped.is_some();
+        let done = done.map_err(|why| match stopped {
             Some(stopped) => format!("{stopped}: {why}"),
             None => why,
         });
         // what cannot be undone begins only after the device said its uptime
-        (done, real.seen.filter(|_| real.began), real.reached.clone())
+        (
+            done,
+            real.seen.filter(|_| real.began),
+            real.reached.clone(),
+            gone,
+        )
     };
     match (done, written_from) {
         (Ok(()), _) => {
@@ -1380,7 +1387,7 @@ pub fn run_partition(
                 partition_write::way_back_files_said(w, &w.partition[..=earlier.len()])
             );
             say(&report);
-            let ended = partition_run::hold(limit, &lease, device, seen, say);
+            let ended = partition_run::hold(limit, &lease, device, seen, gone, say);
             let lapsed = lease
                 .end()
                 .map_or(String::new(), |said| format!("; {said}"));

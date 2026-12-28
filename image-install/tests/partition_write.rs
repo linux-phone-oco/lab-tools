@@ -601,7 +601,7 @@ fn userdata_is_written_only_once_boot_holds_its_image() {
         &e,
         &[
             "declared before userdata",
-            "write it first",
+            "does not hold the plan's image (write it first, by its name)",
             "nothing was written by this run",
             // the restart starts what the storage holds: the earlier partition's way back is named
             "written by earlier runs where they passed: boot",
@@ -1097,7 +1097,21 @@ fn a_phone_that_leaves_during_the_write_is_said_to_by_name_within_stall_wait() {
         let mut stand = booted(&lab);
         stand.faults.leaves = Some(leaves);
         let began = Instant::now();
-        let e = run(&lab, "userdata", &mut stand).expect_err("gone");
+        let mut told = Vec::new();
+        let e = install::run_partition(&plan(&lab), "userdata", &mut stand, &mut |l| {
+            told.push(l.to_string())
+        })
+        .expect_err("gone");
+        // a phone that left is not said to be where it was
+        let holding = told
+            .iter()
+            .find(|l| l.starts_with("holding:"))
+            .expect("held");
+        contains_all(
+            holding,
+            &["whether the device is still in the image from memory is not known"],
+        );
+        assert!(!holding.contains("the device stays"), "{holding}");
         // soon after stall_wait's 15 s: a run that did not ask during the send, or while it waits for the receiver,
         // would take 60 s (the stand-in's send) or 300 (`wait`)
         assert!(
@@ -1449,6 +1463,11 @@ fn a_failure_once_the_storage_changed_sends_no_restart_and_holds_the_device() {
             .position(|l| l.contains("writing userdata failed"));
         let holding = told.iter().position(|l| l.starts_with("holding:"));
         assert!(report.is_some() && report < holding, "{told:?}");
+        // the phone answers: it is said to be where it is
+        contains_all(
+            &told[holding.expect("held")],
+            &["the device stays in the image from memory"],
+        );
     }
 }
 
@@ -1902,6 +1921,24 @@ fn a_writer_not_heard_about_restart2_is_not_said_to_lack_it() {
     assert!(!e.contains("has no `restart2`"), "{e}");
     assert!(!stand.touched(), "{}", stand.said());
     assert_eq!(stand.sent(), 0, "{}", stand.said());
+}
+
+/// An earlier partition whose read was cut was not read: it is not said to hold another image.
+#[test]
+fn an_earlier_partition_whose_read_was_cut_is_said_not_read() {
+    let lab = lab("earlier-unread");
+    let mut stand = booted(&lab);
+    stand.faults.cut = Some(("dd if=/dev/sde46 ", false));
+    let e = run(&lab, "userdata", &mut stand).expect_err("cut");
+    contains_all(
+        &e,
+        &[
+            "boot, declared before userdata, was not read, so whether it holds the plan's image is not known",
+            "the shell closed the connection",
+        ],
+    );
+    assert!(!e.contains("does not hold"), "{e}");
+    assert!(!stand.touched(), "{}", stand.said());
 }
 
 /// surya's lease holding 1610 s, a root of 96 MiB, and `keys` in `[install.partition_write]`. The waits alone (1605 s

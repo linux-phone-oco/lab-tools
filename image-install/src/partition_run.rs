@@ -158,7 +158,7 @@ pub(crate) fn procedure(
     for before in earlier {
         holds(d, before).map_err(|e| {
             format!(
-                "the partition named {}, declared before {}, does not hold the plan's image (write it first, by its name): {e}",
+                "the partition named {}, declared before {}, {e}",
                 before.partition.partlabel(),
                 target.partition.partlabel()
             )
@@ -375,15 +375,22 @@ fn pieces(length: u64) -> u64 {
     length.div_ceil(PIECE_MIB * HEAD)
 }
 
-/// A partition declared before the one to be written still reads as its image, read past the kernel's cache.
+/// A partition declared before the one to be written still reads as its image, read past the kernel's cache. Only an
+/// answer of that read says it does not: where it was not read, whether it does is not known.
 fn holds(d: &mut dyn Doer, before: &Target) -> Result<(), String> {
-    let node = d.find(before.partition)?;
-    d.must(flush_line(&node))?;
+    let unread =
+        |why| format!("was not read, so whether it holds the plan's image is not known: {why}");
+    let node = d.find(before.partition).map_err(unread)?;
+    d.must(flush_line(&node)).map_err(unread)?;
     d.read_back(
         pieced_line(&node, 0, before.image.length),
         &before.image.sha256,
         "the image",
     )
+    .map_err(|why| match d.answered() {
+        true => format!("does not hold the plan's image (write it first, by its name): {why}"),
+        false => unread(why),
+    })
 }
 
 /// The first MiB, into the writer's RAM, and held to its sum there: it is written from there, at the end.
@@ -1301,8 +1308,9 @@ fn one_partition(p: &PartitionImage, answer: &str) -> Result<Node, String> {
     Ok(Node(node.to_string()))
 }
 
-/// The device after a write that failed: its lease is still written and it stays in the image from memory, where the
-/// partition can still be repaired. The run's shell may be busy with the line that failed, or gone, while the device
+/// The device after a write that failed: its lease is still written and, unless it left (`gone`: it stopped
+/// answering, and where it is is not known), it stays in the image from memory, where the partition can still be
+/// repaired. The run's shell may be busy with the line that failed, or gone, while the device
 /// and the lease's own connection are fine: what ends the hold is the lease's hard limit, or a lease that has not
 /// been taken for its reach (the device has restarted by itself then, whatever a shell says). `seen` is the uptime
 /// the device said before the write and when: where it says none now, that and the time since stand for it. A run
@@ -1312,11 +1320,16 @@ pub(crate) fn hold(
     keeper: &Keeper,
     d: &mut dyn Device,
     seen: (u64, Instant),
+    gone: bool,
     say: &mut dyn FnMut(&str),
 ) -> String {
     let (limit, reach) = (u64::from(lease.hard_limit), u64::from(lease.reach));
+    let there = match gone {
+        false => "the device stays in the image from memory and its lease is still written - repair the partition from a shell of your own, or restart the device",
+        true => "whether the device is still in the image from memory is not known (it stopped answering); its lease is still written, so one still there can be repaired from a shell of your own, or restarted",
+    };
     say(&format!(
-        "holding: the device stays in the image from memory and its lease is still written - repair the partition from a shell of your own, or restart the device. This run ends at the lease's hard limit of {limit} s of uptime, or once the lease has not been taken for {reach} s; stopping image-install ends the lease, and the image restarts within {reach} s"
+        "holding: {there}. This run ends at the lease's hard limit of {limit} s of uptime, or once the lease has not been taken for {reach} s; stopping image-install ends the lease, and the image restarts within {reach} s"
     ));
     let mut said_at: Option<Instant> = None;
     loop {
