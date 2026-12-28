@@ -407,6 +407,16 @@ hardware watchdog with that time and no userspace is needed for the bite. **At a
 the manager disarms the watchdog there. systemd's default, 10 min, is more than surya's watchdog holds: the driver
 refuses it, the watchdog is disarmed, and a restart that hangs then hangs for good.
 
+**Seen on surya** (surya-lab, research `surya-hung-poweroff-seen`), with the test module of
+[`hang-shutdown`](../hang-shutdown/README.md) armed: a hung restart, one of one, and a hung poweroff, two of two, were
+ended by the watchdog and the phone came back by itself, 28 s hung and gone 29 s after the hook. At the poweroff the
+bite was not systemd's: it was the watchdog the lease petter leaves armed. What that does not show: the system was
+started from memory, so the petter was that image's and not a written base's; the power key's driver
+(`pm8941-pwrkey`) was unbound before the poweroff, and bound it tells the PMIC at a poweroff to switch off when the SoC
+resets, so there the same bite may end with the phone off (read in the driver, not measured); the cable was in
+throughout; and a restart was not told apart from off and started again by the cable. A hung poweroff is not the sysrq
+leg's case either. Nobody tries one unattended on a phone where these are not measured.
+
 The check `hung-restart-ends` reads what systemd holds (`busctl get-property ... RebootWatchdogUSec`) and fails where
 that is none, more than the driver's maximum, or not what the drop-in asks while no maximum is told. The maximum is
 `/sys/class/watchdog/watchdog0/max_timeout` (with `CONFIG_WATCHDOG_SYSFS`, which neither phone's kernel has now), else
