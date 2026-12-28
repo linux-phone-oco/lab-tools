@@ -47,9 +47,17 @@ pub const AS_ROOT: &str = "sudo -S -p '' sh -s";
 
 /// Which shell on the phone runs a script.
 #[derive(Clone, Copy)]
-enum Shell {
+pub enum Shell {
     User,
     Root,
+}
+
+/// The way a script goes when its output is passed on as it comes (door.rs).
+pub enum Way {
+    /// A program (ssh, through sshpass for a password; adb) that carries the script on its standard input
+    Program { command: Command, stdin: Vec<u8> },
+    /// The phone's own shell on a TCP port
+    Shell { address: String, port: u16 },
 }
 
 /// What a script's run on the phone came to: whether its status was zero, its standard output, and whether
@@ -295,6 +303,42 @@ impl Phone {
         })
     }
 
+    /// The way `script` goes to the `login` shell when its output is passed on as it comes.
+    pub fn way(&self, script: &str, login: Shell) -> Result<Way> {
+        if let Some(no) = self.device.hazard_in(script) {
+            bail!(no);
+        }
+        Ok(match &self.reach {
+            Reach::Ssh { auth } => {
+                let (how, prefix) = match login {
+                    Shell::User => (AS_USER, String::new()),
+                    Shell::Root => auth.as_root(&self.device.connection.user),
+                };
+                Way::Program {
+                    command: auth.command("ssh", ssh_args(&self.target, how)),
+                    stdin: [prefix.as_bytes(), script.as_bytes()].concat(),
+                }
+            }
+            Reach::Telnet { address, port } => Way::Shell {
+                address: address.clone(),
+                port: *port,
+            },
+            Reach::Adb { serial } => {
+                self.adb_ready(serial)?;
+                let shell = match login {
+                    Shell::User => &[],
+                    Shell::Root => self.adb_root_shell(),
+                };
+                let mut command = Command::new("adb");
+                command.args(["-s", serial, "shell"]).args(shell);
+                Way::Program {
+                    command,
+                    stdin: script.as_bytes().to_vec(),
+                }
+            }
+        })
+    }
+
     /// Whether this address answers - quietly: an address that does not is no error worth showing.
     fn answers(&self) -> bool {
         match &self.reach {
@@ -322,11 +366,6 @@ impl Phone {
     /// As `sh`, where the output is only shown to a person or only the status is read.
     pub fn sh_shown(&self, script: &str) -> Result<(bool, String)> {
         Ok(self.output(script, Shell::User)?.into_shown())
-    }
-
-    /// As the user: (succeeded, standard output as the bytes the script wrote).
-    pub fn sh_bytes(&self, script: &str) -> Result<(bool, Vec<u8>)> {
-        self.output(script, Shell::User)?.unchanged()
     }
 
     /// As root: (succeeded, standard output as text). ssh asks sudo with the password; a shell with no login
@@ -440,6 +479,152 @@ fn telnet_connect(address: &str, port: u16) -> Result<TcpStream> {
 /// How long a phone's shell may be silent before the lab gives up on it, in seconds.
 const TELNET_SILENCE: u64 = 300;
 
+/// A nonce of this run, so that nothing a script prints is taken for a mark of the door's.
+pub fn nonce() -> String {
+    format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    )
+}
+
+/// A script on its way to a phone's shell: the connection, and the markers around its output.
+struct Sent {
+    stream: TcpStream,
+    begin: String,
+    end: String,
+}
+
+fn telnet_send(address: &str, port: u16, script: &str) -> Result<Sent> {
+    let stream = telnet_connect(address, port)?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(TELNET_SILENCE)))?;
+    let nonce = nonce();
+    let (begin, end) = (format!("LPOCO-BEGIN-{nonce}"), format!("LPOCO-RC-{nonce}-"));
+    let sent = format!("stty -echo 2>/dev/null\necho {begin}\n{script}\necho {end}$?\nexit\n");
+    // written while the answer is read: a shell that echoes its input back must not wait on a full pipe
+    let mut writer = stream.try_clone()?;
+    std::thread::spawn(move || {
+        let _ = writer.write_all(sent.as_bytes());
+    });
+    Ok(Sent { stream, begin, end })
+}
+
+/// How a session on the phone's own shell ended.
+#[derive(Debug, PartialEq)]
+pub enum Shelled {
+    Status(u32),
+    /// the shell closed with no status: before the script's output began, or after
+    Closed {
+        begun: bool,
+    },
+    /// silent for [`TELNET_SILENCE`] seconds, before the script's output began, or after
+    Silent {
+        begun: bool,
+    },
+    /// a line that is not text: it is not passed on changed
+    NotText,
+}
+
+/// A telnet session's standard output, taken a line at a time as it comes. The script's own lines are
+/// passed on once their newline has come; a last one without it at the end.
+struct Passing {
+    begin: String,
+    end: String,
+    begun: bool,
+    raw: Vec<u8>,
+}
+
+impl Passing {
+    fn new(begin: String, end: String) -> Passing {
+        Passing {
+            begin,
+            end,
+            begun: false,
+            raw: Vec::new(),
+        }
+    }
+
+    /// Takes in what came and puts the script's whole lines in `out`; how the session ended, once it has.
+    fn take(&mut self, came: &[u8], out: &mut Vec<u8>) -> Option<Shelled> {
+        self.raw.extend_from_slice(came);
+        while let Some(newline) = self.raw.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.raw.drain(..=newline).collect();
+            let Stream { bytes, commands } = without_negotiation(&line);
+            if !self.begun {
+                self.begun = output_start(&bytes, &self.begin).is_some();
+                continue;
+            }
+            let end = self.end.as_bytes();
+            let marked = bytes.windows(end.len()).rposition(|w| w == end);
+            let status = marked.and_then(|at| {
+                let after = &bytes[at + end.len()..];
+                let digits = after.iter().take_while(|b| b.is_ascii_digit()).count();
+                line_end(&after[digits..])?;
+                let rc: u32 = std::str::from_utf8(&after[..digits]).ok()?.parse().ok()?;
+                Some((at, rc))
+            });
+            let body = &bytes[..status.map_or(bytes.len(), |(at, _)| at)];
+            if commands.iter().any(|&c| c <= body.len()) || std::str::from_utf8(body).is_err() {
+                return Some(Shelled::NotText);
+            }
+            out.extend_from_slice(body);
+            if let Some((_, rc)) = status {
+                return Some(Shelled::Status(rc));
+            }
+        }
+        None
+    }
+
+    /// The last line, not ended, when the session ends without its status.
+    fn rest(&mut self) -> Vec<u8> {
+        match self.begun {
+            true => without_negotiation(&std::mem::take(&mut self.raw)).bytes,
+            false => Vec::new(),
+        }
+    }
+}
+
+/// Runs `script` in the phone's shell on a TCP port as [`telnet_run`] does, and gives each line of its output
+/// to `pass` when it has come.
+pub fn telnet_pass(
+    address: &str,
+    port: u16,
+    script: &str,
+    mut pass: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Shelled> {
+    let Sent {
+        stream: mut s,
+        begin,
+        end,
+    } = telnet_send(address, port, script)?;
+    let mut passing = Passing::new(begin, end);
+    let mut chunk = [0u8; 4096];
+    loop {
+        use std::io::ErrorKind::{TimedOut, WouldBlock};
+        let (came, ended) = match s.read(&mut chunk) {
+            Ok(n) if n > 0 => {
+                let mut out = Vec::new();
+                let ended = passing.take(&chunk[..n], &mut out);
+                (out, ended)
+            }
+            Err(e) if matches!(e.kind(), TimedOut | WouldBlock) => {
+                let begun = passing.begun;
+                (passing.rest(), Some(Shelled::Silent { begun }))
+            }
+            _ => {
+                let begun = passing.begun;
+                (passing.rest(), Some(Shelled::Closed { begun }))
+            }
+        };
+        pass(&came)?;
+        if let Some(ended) = ended {
+            return Ok(ended);
+        }
+    }
+}
+
 /// Runs `script` in the phone's shell on a TCP port (telnet, no login). The script is bracketed by two
 /// markers made for this run, so what the shell echoes back of the commands (or a prompt before them) is not
 /// mistaken for their output, and the exit status of the script's last command is read from the end marker.
@@ -448,22 +633,11 @@ const TELNET_SILENCE: u64 = 300;
 /// The stream carries text only: it has commands of its own, and a tty adds a carriage return before each
 /// newline. The answer says whether its output is what the script wrote.
 fn telnet_run(address: &str, port: u16, script: &str) -> Result<Output> {
-    let mut s = telnet_connect(address, port)?;
-    s.set_read_timeout(Some(std::time::Duration::from_secs(TELNET_SILENCE)))?;
-    let nonce = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    );
-    let (begin, end) = (format!("LPOCO-BEGIN-{nonce}"), format!("LPOCO-RC-{nonce}-"));
-    let sent = format!("stty -echo 2>/dev/null\necho {begin}\n{script}\necho {end}$?\nexit\n");
-    // written while the answer is read: a shell that echoes its input back must not wait on a full pipe
-    let mut writer = s.try_clone()?;
-    std::thread::spawn(move || {
-        let _ = writer.write_all(sent.as_bytes());
-    });
+    let Sent {
+        stream: mut s,
+        begin,
+        end,
+    } = telnet_send(address, port, script)?;
     let (mut raw, mut chunk) = (Vec::new(), [0u8; 4096]);
     loop {
         let n = s.read(&mut chunk).map_err(|e| {

@@ -257,10 +257,8 @@ fn a_script_that_ends_the_telnet_shell_is_an_error_saying_so_never_a_pass() {
         "echo partial\nexit 0\n",
     );
     assert_ne!(code, 0, "{out}");
-    assert!(
-        err.contains("end marker") && err.contains("partial"),
-        "{err}"
-    );
+    assert_eq!(out, "partial\n", "passed on as it came");
+    assert!(err.contains("end marker"), "{err}");
 }
 
 #[test]
@@ -780,11 +778,12 @@ fn phone_sh_and_root_pass_the_phones_bytes_on_as_they_are() {
                 "{transport} {verb}: a script that failed has its bytes passed on too"
             );
         }
-        // telnet goes through a tty and its own commands: it carries text only, and never changed bytes as a pass
+        // telnet goes through a tty and its own commands: it carries text only, and never changed bytes as a pass.
+        // Lines that are text were passed on as they came; the one that is not, and all after it, are not.
         let (code, out, err) = run_as_bytes(&s, &telnet, &["phone", verb], EVERY_BYTE);
         assert_ne!(code, 0, "telnet {verb}: {err}");
         assert!(
-            out.is_empty(),
+            every_byte.starts_with(&out) && out.len() < 128,
             "telnet {verb}: {} bytes came out",
             out.len()
         );

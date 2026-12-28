@@ -25,6 +25,7 @@
 mod cli; // the command line, declared once with argenv
 mod command; // what it asks for, as types
 mod device;
+mod door;
 mod fastboot;
 mod flash;
 mod gather;
@@ -52,7 +53,6 @@ use anyhow::{bail, Context, Result};
 use command::{
     Cmd, FastbootCmd, GuardCmd, JobCmd, JudgeCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
 };
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 struct Cli {
@@ -145,14 +145,6 @@ fn parse() -> Cli {
         connection: C::CONNECTION.get_from(&r),
         cmd,
     }
-}
-
-/// The phone's standard output onto this program's, byte for byte: it is as often a file as words.
-fn pass_on(output: &[u8]) -> Result<()> {
-    let mut to = std::io::stdout().lock();
-    to.write_all(output)?;
-    to.flush()?;
-    Ok(())
 }
 
 /// Two reports compared and said as one JSON object; exit 1 where the later lost a check nobody expected to.
@@ -512,15 +504,11 @@ fn main() -> Result<()> {
             match action {
                 PhoneCmd::Find => println!("{}", p.target),
                 PhoneCmd::Sh | PhoneCmd::Root => {
-                    let mut script = String::new();
-                    std::io::stdin().read_to_string(&mut script)?;
-                    let (ok, out) = if matches!(action, PhoneCmd::Root) {
-                        p.root_status_bytes(&script)?
-                    } else {
-                        p.sh_bytes(&script)?
+                    let login = match action {
+                        PhoneCmd::Root => phone::Shell::Root,
+                        _ => phone::Shell::User,
                     };
-                    pass_on(&out)?;
-                    if !ok {
+                    if !door::run(&p, login)? {
                         std::process::exit(1);
                     }
                 }
