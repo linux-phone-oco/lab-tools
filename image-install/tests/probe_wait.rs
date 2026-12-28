@@ -89,22 +89,33 @@ fn a_probe_that_answers_at_7_s_is_waited_for_where_the_declaration_gives_it_20()
 }
 
 #[test]
-fn without_the_key_the_probe_is_cut_at_5_s() {
+fn without_the_key_the_probe_is_cut_at_5_s_and_the_words_name_it_and_its_bound() {
     let why = run_with_a_probe_of_7_s("not-given", "");
     assert!(
         why.starts_with("before step 1 (bring the phone to fastboot) failed: "),
         "{why}"
     );
+    assert!(
+        why.contains(
+            "the plan's probe (`sh -c sleep 7 {serial}`) did not answer with status 0 within 5 s \
+             (sh did not end within 5 s)"
+        ),
+        "{why}"
+    );
+    assert!(!why.contains("adb"), "no adb is used: {why}");
 }
 
 #[test]
-fn the_dry_run_says_the_probes_bound() {
+fn the_dry_run_says_the_probes_bound_and_names_no_system_the_plan_does_not() {
     for (more, bound) in [("", 5), ("probe_wait = 20\n", 20)] {
         let said = install::commands(&plan(&declaration(0, more, "/nonexistent"))).unwrap();
         assert!(
-            said[0].contains(&format!("ends with status 0 within {bound} s")),
+            said[0].contains(&format!(
+                "ends with status 0 within {bound} s (the running system answers)"
+            )),
             "{said:?}"
         );
+        assert!(!said[0].contains("Android"), "{said:?}");
     }
 }
 
@@ -218,7 +229,7 @@ impl Device for Waits {
 }
 
 #[test]
-fn the_wait_for_android_gives_each_try_the_declared_time() {
+fn the_wait_for_android_gives_each_try_the_declared_time_and_names_the_probe() {
     let fixed =
         "fastboot = [\"fastboot\", \"-s\", \"{serial}\", \"getvar\", \"product\"]\nwait = 60";
     assert!(WALLEYE.contains(fixed));
@@ -226,10 +237,14 @@ fn the_wait_for_android_gives_each_try_the_declared_time() {
     let mut tried = Vec::new();
     for declaration in [WALLEYE, given.as_str()] {
         let mut device = Waits::default();
-        Probe::of(declaration)
+        let why = Probe::of(declaration)
             .expect("a probe of the declaration")
             .run(&mut device)
             .expect_err("the stand-in answers nothing");
+        assert!(
+            why.starts_with("the plan's probe (`adb -s {serial} get-state`) did not answer"),
+            "{why}"
+        );
         tried.extend(device.0.iter().map(|(_, try_s)| *try_s));
     }
     assert_eq!(tried, [None, Some(20)]);

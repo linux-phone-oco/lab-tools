@@ -32,7 +32,7 @@ pub struct InstallTables {
     pub connection: Option<Connection>,
     /// The root's own ssh once its init runs (an enter by switch-root ends the telnet shell).
     pub root_connection: Option<RootConnection>,
-    /// How a phone that is in Android is brought to fastboot before the boot (adb reboot bootloader).
+    /// How a phone that runs a system is brought to fastboot before the boot (adb reboot bootloader, or the lab's own).
     pub from_android: Option<FromAndroid>,
     /// What the device's Android needs said for a declared step to be carried out from it: where an image is staged,
     /// the partitions by name, the waits. Without it the declared steps are read and no plan is made of them.

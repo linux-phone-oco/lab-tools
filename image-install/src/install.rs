@@ -61,7 +61,7 @@ pub struct Install {
     /// How the host reaches the root once its own init runs (an enter by switch-root ends the telnet shell): ssh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_connection: Option<RootConnection>,
-    /// How a phone that is in Android is brought to fastboot before step 1 (a run started in Android stops there
+    /// How a phone that runs a system is brought to fastboot before step 1 (a run started there stops at it
     /// otherwise); a phone already in fastboot is left as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_android: Option<FromAndroid>,
@@ -116,13 +116,13 @@ impl After {
     }
 }
 
-/// How a phone in Android reaches fastboot: three host commands, each as argv (`{serial}` is the device's serial),
-/// never run through a shell.
+/// How a phone that runs a system (Android, or a root of the lab's own) reaches fastboot: three host commands, each as
+/// argv (`{serial}` is the device's serial), never run through a shell.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "InstallFromAndroid")]
 pub struct FromAndroid {
-    /// Ends with status 0 while the phone answers in Android (adb get-state).
+    /// Ends with status 0 while the phone answers in the system a run starts from (adb get-state; the lab's own way in).
     pub probe: Vec<String>,
     /// Sends the phone to its bootloader (adb reboot bootloader).
     pub reboot: Vec<String>,
@@ -789,7 +789,7 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
 
     if let Some(f) = &i.from_android {
         out.push(format!(
-            "bring the phone to fastboot: if `{}` ends with status 0 within {} s (in Android) run `{}`, then wait for `{}` (until status 0, {} s); a phone already in fastboot is left",
+            "bring the phone to fastboot: if `{}` ends with status 0 within {} s (the running system answers) run `{}`, then wait for `{}` (until status 0, {} s); a phone already in fastboot is left",
             f.probe.join(" "),
             f.probe_wait.unwrap_or(LOOK_S),
             f.reboot.join(" "),
@@ -1194,23 +1194,22 @@ fn word_unconfirmed(back: &WayBack) -> &'static str {
 /// Seconds one look at where the phone is (fastboot or the probe answering) may take, where no other is declared.
 const LOOK_S: u32 = 5;
 
-/// A phone that answers fastboot is left; one that answers adb is sent to its bootloader and waited for; one that
-/// answers neither stops the run, naming both. Nothing was booted yet, so there is no way back to run.
+/// A phone that answers fastboot is left; one the probe answers on is sent to its bootloader and waited for; one that
+/// answers neither stops the run, naming both and the time each had. Nothing was booted yet, so there is no way back
+/// to run.
 pub(crate) fn reach_fastboot(f: &FromAndroid, device: &mut dyn Device) -> Result<(), String> {
     let said = |argv: &[String]| argv.join(" ");
     if device.once(&f.fastboot, LOOK_S).is_ok() {
         return Ok(());
     }
-    if device
-        .once(&f.probe, f.probe_wait.unwrap_or(LOOK_S))
-        .is_err()
-    {
-        return Err(format!(
-            "the phone answers neither fastboot (`{}`) nor adb (`{}`): put it in Android or in its bootloader",
+    let probe_wait = f.probe_wait.unwrap_or(LOOK_S);
+    device.once(&f.probe, probe_wait).map_err(|why| {
+        format!(
+            "the phone did not answer in fastboot (`{}`) within {LOOK_S} s, and the plan's probe (`{}`) did not answer with status 0 within {probe_wait} s ({why}): put it in its bootloader, or in the system the probe asks",
             said(&f.fastboot),
             said(&f.probe)
-        ));
-    }
+        )
+    })?;
     device
         .once(&f.reboot, 10)
         .map_err(|e| format!("`{}` failed: {e}", said(&f.reboot)))?;

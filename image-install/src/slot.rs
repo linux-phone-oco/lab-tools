@@ -668,7 +668,12 @@ pub(crate) fn root_in_android(
         Some(try_s) => device.host_tries(&from.probe, wait, try_s),
         None => device.host(&from.probe, wait),
     }
-    .map_err(|e| format!("Android did not answer adb within {wait} s: {e}"))?;
+    .map_err(|e| {
+        format!(
+            "the plan's probe (`{}`) did not answer with status 0 within {wait} s: {e}",
+            from.probe.join(" ")
+        )
+    })?;
     // adbd restarts as root and is waited for (lpoco-lab's adb_root does the same); one that is root already
     // says so and stays, and one that will not be root says so with status 0
     let said = asked(device, &argv::android_root(), ASK_S)?;
@@ -1735,11 +1740,11 @@ mod tests {
         ))
         .expect("the plan reads");
         let lines = crate::install::commands_for(&plan, None).expect("a dry run");
-        // what differs on purpose since: the probe's time is said
+        // what differs on purpose since: the probe's time is said, and no system is named that the plan does not
         let then = include_str!("../tests/fixtures/before-the-probe/slot-plan-dry-run.txt")
             .replace(
                 "ends with status 0 (in Android)",
-                "ends with status 0 within 5 s (in Android)",
+                "ends with status 0 within 5 s (the running system answers)",
             );
         assert_eq!(lines.join("\n") + "\n", then);
     }
