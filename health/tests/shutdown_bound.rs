@@ -786,6 +786,49 @@ fn the_check_fails_where_the_hook_or_the_trigger_is_missing() {
 }
 
 #[test]
+fn under_an_exitrd_nothing_is_armed_and_it_is_said() {
+    let phone = Phone::asking("armed-exitrd", &format!("{SHORT_S}\n"));
+    fs::create_dir_all(phone.root.join("run/initramfs")).unwrap();
+    phone.write("run/initramfs/shutdown", "");
+    let (out, took) = phone.hook("reboot");
+    assert!(!out.status.success(), "{out:?}");
+    assert!(took < Duration::from_secs(1), "took {took:?}");
+    let log = phone.read("dev/kmsg");
+    assert!(log.contains("UNBOUNDED"), "{log}");
+    assert!(log.contains("exitrd"), "{log}");
+    assert!(!log.contains("ARMED"), "{log}");
+    assert_eq!(phone.read(TRIGGER), "");
+}
+
+#[test]
+fn a_record_that_cannot_be_read_is_not_known_never_a_pass() {
+    // a folder where the count is kept: no read of it says anything
+    let count = Phone::asking("unread-count", "20\n");
+    fs::create_dir_all(count.root.join("var/lib/lpoco-health/shutdown-bound.fired")).unwrap();
+    // a record that leads to itself: the pstore holds it and it cannot be read
+    let kept = Phone::asking("unread-record", "20\n");
+    let record = "sys/fs/pstore/console-ramoops-0";
+    symlink("console-ramoops-0", kept.root.join(record)).unwrap();
+    // and with no pstore, the count before is still asked and its error still said
+    let no_pstore = Phone::asking("unread-count-no-pstore", "20\n");
+    fs::create_dir_all(
+        no_pstore
+            .root
+            .join("var/lib/lpoco-health/shutdown-bound.fired"),
+    )
+    .unwrap();
+    fs::remove_file(no_pstore.root.join("sys/module/pstore/parameters/backend")).unwrap();
+
+    for (name, phone) in [("count", &count), ("record", &kept), ("none", &no_pstore)] {
+        for test in ["shutdown-bound", "shutdown-bound-fired"] {
+            let (outcome, detail) = phone.line(test);
+            assert_eq!(outcome, "fail", "{name} {test}: {detail}");
+            assert!(detail.contains("not known"), "{name} {test}: {detail}");
+        }
+    }
+}
+
+#[test]
 fn the_bound_the_part_places_is_one_the_hook_takes() {
     let part = fs::read_to_string(PART).unwrap();
     let placed = part

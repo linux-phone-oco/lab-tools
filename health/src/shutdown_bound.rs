@@ -33,7 +33,7 @@ const SHUTDOWN_PROGRAM: &str = "systemd-shutdown";
 const COMM: usize = 15;
 /// The kernel's mark of procfs (linux include/uapi/linux/magic.h).
 const PROC_SUPER_MAGIC: u64 = 0x9fa0;
-/// Where the package installs the hook: systemd-shutdown runs what is there and executable.
+/// Where the sysrq part places the hook: systemd-shutdown runs what is there and executable.
 const HOOK: &str = "usr/lib/systemd/system-shutdown/lpoco-shutdown-bound";
 /// A key written here acts whatever kernel.sysrq says (the kernel masks only the keyboard's and the serial line's).
 const TRIGGER: &str = "proc/sysrq-trigger";
@@ -159,12 +159,6 @@ pub fn arm(places: &Places, verb: &str, watchdog_usec: Option<u64>) -> i32 {
     });
     let boot = crate::read(&places.boot_id);
     let bound = Duration::from_secs(bound_s);
-    if places.root.join(EXITRD).exists() {
-        log.say(
-            ERROR,
-            format_args!("an exitrd at /{EXITRD} may kill what bounds this shutdown"),
-        );
-    }
     match leave_a_guard(places, &log, &boot, ends, bound) {
         Ok(()) => {
             let watchdog_s = match watchdog_usec {
@@ -298,6 +292,13 @@ fn leave_a_guard(
     ends: Ends,
     bound: Duration,
 ) -> Result<(), String> {
+    // An exitrd takes the shutdown on after the hooks, with a teardown of its own: where that outlasts the bound, b cuts
+    // it in its writes, and whether what a hook left lives through the change is not known. No phone here has one.
+    if places.root.join(EXITRD).exists() {
+        return Err(format!(
+            "an exitrd at /{EXITRD} takes the shutdown on after the hooks"
+        ));
+    }
     let trigger = OpenOptions::new()
         .write(true)
         .open(places.root.join(TRIGGER))
@@ -406,9 +407,13 @@ fn press(mut trigger: &File, key: char) {
 
 /// `lpoco-health shutdown-bound check`: the health check's lines, those of the sysrq leg and the watchdog leg's.
 pub fn check(places: &Places) {
-    let ledger = takes_the_leg(places).then(|| count(places, kept(places)));
+    let ledger = takes_the_leg(places).then(|| {
+        kept(places)
+            .and_then(|seen| count(places, seen))
+            .map_err(|why| format!("not known: the record of earlier shutdowns: {why}"))
+    });
     let (outcome, detail) = match &ledger {
-        Some(ledger) => guarded(places, ledger.as_ref().ok()),
+        Some(ledger) => guarded(places, ledger),
         None => ("skip", NOT_ASKED.to_string()),
     };
     println!("{outcome} {TEST} power {detail}");
@@ -421,19 +426,19 @@ pub fn check(places: &Places) {
 }
 
 /// Whether the next shutdown is bounded, and the last ones on record were.
-fn guarded(places: &Places, ledger: Option<&Ledger>) -> (&'static str, String) {
+fn guarded(places: &Places, ledger: &Result<Ledger, String>) -> (&'static str, String) {
     let this_start = crate::read(&places.boot_id);
-    let was_not = ledger.is_some_and(|ledger| {
-        ledger
-            .iter()
-            .any(|(line, found_at)| line.said == Said::Unbounded && *found_at == this_start)
-    });
     let found = installed(places)
         .and_then(|()| {
             bound(places).map_err(|why| format!("{why}: the hook would use {DEFAULT_S} s"))
         })
         .and_then(|bound_s| before_the_bite(places, bound_s).map(|order| (bound_s, order)))
         .and_then(|found| {
+            let was_not = ledger
+                .as_ref()
+                .map_err(String::clone)?
+                .iter()
+                .any(|(line, found_at)| line.said == Said::Unbounded && *found_at == this_start);
             if was_not {
                 return Err(
                     "a shutdown before this start was not bounded (UNBOUNDED on its kernel log, which says why)"
@@ -490,8 +495,8 @@ fn installed(places: &Places) -> Result<(), String> {
     }
     if places.root.join(EXITRD).exists() {
         return Err(format!(
-            "an exitrd at /{EXITRD}: systemd-shutdown changes into it after the hooks, where what they left may be \
-             killed, and a hung shutdown is not bounded"
+            "an exitrd at /{EXITRD}: systemd-shutdown changes into it after the hooks, the hook arms nothing under one, \
+             and a hung shutdown is not bounded"
         ));
     }
     Ok(())
@@ -571,13 +576,14 @@ impl Line {
 }
 
 fn fired(places: &Places, ledger: Result<Ledger, String>) -> (&'static str, String) {
-    if let Err(why) = pstore(places) {
-        return ("skip", format!("not known: no pstore ({why})"));
-    }
+    // a record that cannot be read is said with or without a pstore: the count of before is asked for either way
     let counted = match ledger {
         Ok(counted) => counted,
         Err(why) => return ("fail", why),
     };
+    if let Err(why) = pstore(places) {
+        return ("skip", format!("not known: no pstore ({why})"));
+    }
     if counted.is_empty() {
         return (
             "skip",
@@ -618,13 +624,14 @@ fn pstore(places: &Places) -> Result<(), String> {
 }
 
 /// The hook's lines the pstore holds of earlier starts.
-fn kept(places: &Places) -> Vec<Line> {
+fn kept(places: &Places) -> Result<Vec<Line>, String> {
     let this_start = crate::read(&places.boot_id);
     let mut text = String::new();
     for folder in KEPT {
-        read_under(&places.root.join(folder), &mut text);
+        read_under(&places.root.join(folder), &mut text)?;
     }
-    text.lines()
+    Ok(text
+        .lines()
         .filter_map(|line| {
             let (_, said) = line.split_once(MARK)?;
             let value = |key: &str| {
@@ -641,23 +648,27 @@ fn kept(places: &Places) -> Vec<Line> {
             Line::of(value("boot="), value("verb="), what)
         })
         .filter(|line| line.boot != this_start)
-        .collect()
+        .collect())
 }
 
-/// The text of every file under `folder`, as far as it can be read.
-fn read_under(folder: &Path, into: &mut String) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
+/// The text of every file under `folder`; a folder that is not there holds none.
+fn read_under(folder: &Path, into: &mut String) -> Result<(), String> {
+    let unread = |e: std::io::Error| format!("cannot read {}: {e}", folder.display());
+    let entries = match fs::read_dir(folder) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        entries => entries.map_err(unread)?,
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    for entry in entries {
+        let path = entry.map_err(unread)?.path();
         if path.is_dir() {
-            read_under(&path, into);
-        } else if let Ok(bytes) = fs::read(&path) {
+            read_under(&path, into)?;
+        } else {
+            let bytes = fs::read(&path).map_err(unread)?;
             into.push_str(&String::from_utf8_lossy(&bytes));
             into.push('\n');
         }
     }
+    Ok(())
 }
 
 /// Every line counted, with the start that found it.
