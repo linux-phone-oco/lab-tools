@@ -15,13 +15,14 @@
 //! start of a session - are the ideal-agent plugin's hooks (grenudi/ideal-agent), installed on the lab
 //! since 2026-11-17; devlab keeps only what is its phone's.
 
+mod other_ways;
 mod ssh;
 
 use crate::command::GuardCmd;
 use anyhow::Result;
 use shell_reader::{fish, read, unwrapped, Simple, Unread};
 use ssh::Held;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -69,7 +70,7 @@ pub fn run(event: &GuardCmd) -> Result<()> {
 fn tool() -> Result<()> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
-    if let Some(why) = refused_event(&input, phone_addresses(&state_root())) {
+    if let Some(why) = refused_event(&input, met(&state_root())) {
         eprintln!("devlab guard: {why}");
         std::process::exit(2);
     }
@@ -77,7 +78,7 @@ fn tool() -> Result<()> {
 }
 
 /// Why the call the hook's event tells of is refused, if it is; an event that cannot be read is.
-fn refused_event(event: &[u8], phones: BTreeSet<String>) -> Option<String> {
+fn refused_event(event: &[u8], met: Met) -> Option<String> {
     let event: serde_json::Value = match serde_json::from_slice(event) {
         Ok(event) => event,
         Err(e) => {
@@ -87,13 +88,14 @@ fn refused_event(event: &[u8], phones: BTreeSet<String>) -> Option<String> {
             ))
         }
     };
-    if event["tool_name"].as_str() != Some("Bash") {
+    // Monitor runs a command of its own; the hook is asked of it where its matcher names it (README)
+    if !matches!(event["tool_name"].as_str(), Some("Bash" | "Monitor")) {
         return None;
     }
     let command = event["tool_input"]["command"].as_str().unwrap_or_default();
     let judge = {
         let command = command.to_string();
-        move || refused(&command, &phones)
+        move || refused(&command, &met)
     };
     judged(HOOK_PATIENCE, command, judge)
 }
@@ -147,14 +149,37 @@ pub fn phone_addresses(root: &Path) -> BTreeSet<String> {
     all
 }
 
+/// What devlab has met of the lab's phones.
+pub struct Met {
+    pub addresses: BTreeSet<String>,
+    /// the serials adb reaches a phone by, each with the `[connections.NAME]` that does (none for its own)
+    pub adb: BTreeMap<String, Option<String>>,
+}
+
+fn met(root: &Path) -> Met {
+    let mut adb = BTreeMap::new();
+    for dir in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if let Ok(text) = std::fs::read_to_string(dir.path().join("adb")) {
+            let mut words = text.split_whitespace();
+            if let Some(serial) = words.next() {
+                adb.insert(serial.to_string(), words.next().map(str::to_string));
+            }
+        }
+    }
+    Met {
+        addresses: phone_addresses(root),
+        adb,
+    }
+}
+
 /// Why this command is refused, if it is. A line the shell's grammar does not take is refused: what it would
 /// run is not known, and the shell runs what stands before a syntax error.
-pub fn refused(command: &str, phones: &BTreeSet<String>) -> Option<String> {
+pub fn refused(command: &str, met: &Met) -> Option<String> {
     match read(command) {
-        Ok(line) => refused_commands(line.commands, phones),
+        Ok(line) => refused_commands(line.commands, met),
         Err(why) => Some(unread(command, why)),
     }
-    .or_else(|| refused_hidden(command, phones))
+    .or_else(|| refused_hidden(command, met))
 }
 
 /// Why a line that reads as harmless is refused after all. shell-reader takes an apostrophe inside `${...}` as
@@ -163,7 +188,7 @@ pub fn refused(command: &str, phones: &BTreeSet<String>) -> Option<String> {
 /// is read once more with every `${` undone, so that no apostrophe stands in braces. That may break the line
 /// (an unquoted `${p%%|*}` becomes a pipe): what it runs is then not known, and it is refused if it names what
 /// a command hidden in it would be refused for.
-fn refused_hidden(line: &str, phones: &BTreeSet<String>) -> Option<String> {
+fn refused_hidden(line: &str, met: &Met) -> Option<String> {
     // lines joined for the look alone: joined before a reading, a `\` that ends a comment or a quoted
     // here-document's line would pull the command after it in
     let joined = line.replace("\\\n", "");
@@ -173,15 +198,15 @@ fn refused_hidden(line: &str, phones: &BTreeSet<String>) -> Option<String> {
     // but a `${` that a continuation splits is one all the same
     let undone = line.replace("$\\\n{", "${").replace("${", "$_");
     match read(&undone) {
-        Ok(undone) => refused_commands(undone.commands, phones),
+        Ok(undone) => refused_commands(undone.commands, met),
         // as written too: joined, the last word of a comment would be a part of the next line's program
-        Err(why) => (names_guarded(&joined, phones) || names_guarded(line, phones))
+        Err(why) => (names_guarded(&joined, &met.addresses) || names_guarded(line, &met.addresses))
             .then(|| unread(line, why)),
     }
 }
 
-/// Whether the line names, quotes and backslashes aside, `fastboot`, or a program of the ssh family and a
-/// phone's address: no command hidden in it could be refused without.
+/// Whether the line names, quotes and backslashes aside, `fastboot`, or a program of the ssh family or one of
+/// telnet's and netcat's and a phone's address: no command hidden in it could be refused without.
 fn names_guarded(line: &str, phones: &BTreeSet<String>) -> bool {
     let text = line.replace(['\'', '"', '\\'], "");
     // as a program is named: a word of its own or the end of a path, not a part of a longer name
@@ -190,28 +215,30 @@ fn names_guarded(line: &str, phones: &BTreeSet<String>) -> bool {
         .collect();
     let has = |name: &str| names.contains(&name);
     has("fastboot")
-        || (["ssh", "scp", "sftp", "rsync", "sshpass"]
-            .into_iter()
-            .any(has)
+        || ([
+            "ssh", "scp", "sftp", "rsync", "sshpass", "telnet", "nc", "ncat", "netcat", "socat",
+        ]
+        .into_iter()
+        .any(has)
             && phones.iter().any(|a| text.contains(a.as_str())))
 }
 
-fn refused_commands(commands: Vec<Simple>, phones: &BTreeSet<String>) -> Option<String> {
+fn refused_commands(commands: Vec<Simple>, met: &Met) -> Option<String> {
     commands
         .into_iter()
-        .find_map(|simple| refused_words(&simple.words, phones))
+        .find_map(|simple| refused_words(&simple.words, met))
 }
 
 /// Why one simple command is refused: as the grammar has it, or as a brace block that begins at any of its
 /// words - zsh runs `{cmd ...}`, and a block after `repeat N`, where the grammar reads the brace as a word.
-fn refused_words(words: &[String], phones: &BTreeSet<String>) -> Option<String> {
+fn refused_words(words: &[String], met: &Met) -> Option<String> {
     let blocks = words
         .iter()
         .enumerate()
         .filter(|(_, w)| w.starts_with('{'))
         .map(|(i, _)| block(&words[i..]));
-    refused_command(words, phones)
-        .or_else(|| blocks.into_iter().find_map(|b| refused_command(&b, phones)))
+    refused_command(words, met)
+        .or_else(|| blocks.into_iter().find_map(|b| refused_command(&b, met)))
 }
 
 /// The words of a brace block that begins at the first of these, without its braces.
@@ -238,10 +265,10 @@ fn block(words: &[String]) -> Vec<String> {
 /// Why this command is refused. A substitution where the program stands may give nothing, or what only runs
 /// another command (`env $(cat .env | xargs) ssh ...`): the words after it are judged as a command too.
 /// A loop, not a recursion: a line may hold any number of them, and an overflowed stack would let it by.
-fn refused_command(words: &[String], phones: &BTreeSet<String>) -> Option<String> {
+fn refused_command(words: &[String], met: &Met) -> Option<String> {
     let mut words = unwrapped_here(words);
     loop {
-        if let Some(why) = refused_program(&words, phones) {
+        if let Some(why) = refused_program(&words, met) {
             return Some(why);
         }
         let substitutes = |w: &String| w.contains("$(") || w.contains('`');
@@ -269,7 +296,7 @@ fn basename(program: &str) -> &str {
 }
 
 /// Why this program with these arguments is refused, if it is.
-fn refused_program(words: &[String], phones: &BTreeSet<String>) -> Option<String> {
+fn refused_program(words: &[String], met: &Met) -> Option<String> {
     let (first, args) = words.split_first()?;
     let program = basename(first);
     if matches!(program, "sh" | "bash" | "zsh" | "dash" | "fish") {
@@ -279,20 +306,20 @@ fn refused_program(words: &[String], phones: &BTreeSet<String>) -> Option<String
         let inner = args.get(i + 1)?;
         // fish's text is not the grammar's: read by its own statements
         return if program == "fish" {
-            refused_commands(fish(inner), phones)
+            refused_commands(fish(inner), met)
         } else {
-            refused(inner, phones)
+            refused(inner, met)
         };
     }
     if program == "fastboot" {
         return fastboot_changes(args);
     }
     if !matches!(program, "ssh" | "scp" | "sftp" | "rsync" | "sshpass") {
-        return None;
+        return other_ways::refused(program, args, met);
     }
     let addr = args
         .iter()
-        .find_map(|a| phones.iter().find(|p| names(a, p)))?;
+        .find_map(|a| met.addresses.iter().find(|p| names(a, p)))?;
     Some(format!(
         "`{program}` to the phone ({addr}) is refused: change the phone through devlab, which holds it \
          for each change - devlab phone sh|root (commands on standard input), devlab phone put, \
@@ -359,8 +386,11 @@ mod tests {
     use super::*;
     use shell_reader::simple_commands;
 
-    fn phones() -> BTreeSet<String> {
-        BTreeSet::from([USB_NET.to_string(), "192.168.178.182".to_string()])
+    fn phones() -> Met {
+        Met {
+            addresses: BTreeSet::from([USB_NET.to_string(), "192.168.178.182".to_string()]),
+            adb: BTreeMap::new(),
+        }
     }
 
     fn says(command: &str) -> Option<String> {
@@ -369,9 +399,8 @@ mod tests {
 
     #[test]
     fn a_quoted_heredoc_is_text_not_commands() {
-        let phones = BTreeSet::from([USB_NET.to_string()]);
-        assert!(refused("cat <<'EOF'\nssh user@172.16.42.1 true\nEOF\n", &phones).is_none());
-        assert!(refused("ssh user@172.16.42.1 true <<'EOF'\nuname\nEOF\n", &phones).is_some());
+        assert!(says("cat <<'EOF'\nssh user@172.16.42.1 true\nEOF\n").is_none());
+        assert!(says("ssh user@172.16.42.1 true <<'EOF'\nuname\nEOF\n").is_some());
     }
 
     #[test]

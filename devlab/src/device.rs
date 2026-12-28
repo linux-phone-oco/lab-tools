@@ -239,17 +239,36 @@ impl Device {
         })
     }
 
-    /// Leave the manifest's addresses in the state, so that the lab's guard knows this phone when an agent
-    /// reaches for it outside devlab (devlab guard). Best effort: a guard that knows less refuses less.
-    pub fn remember_addresses(&self) {
-        let file = self.state_dir().join("addresses");
-        let text: String = self
-            .connection
-            .addresses
+    /// Leave in the state what the lab's guard knows this phone by when an agent reaches for it outside devlab
+    /// (devlab guard): the addresses of every declared way in, and, where one of them is adb, its serial and that
+    /// way's name. Best effort: a guard that knows less refuses less.
+    pub fn remember_for_the_guard(&self) {
+        let adb = lpoco_manifest::Transport::Adb;
+        let ways = std::iter::once(&self.connection).chain(self.connections.values());
+        let addresses: std::collections::BTreeSet<&String> =
+            ways.flat_map(|c| &c.addresses).collect();
+        self.remember(
+            "addresses",
+            &addresses
+                .iter()
+                .map(|a| format!("{a}\n"))
+                .collect::<String>(),
+        );
+        let named = self
+            .connections
             .iter()
-            .map(|a| format!("{a}\n"))
-            .collect();
-        if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
+            .find(|(_, c)| c.transport == adb)
+            .map(|(name, _)| name.as_str());
+        let own = self.connection.transport == adb;
+        if let (true, Ok(serial)) = (own || named.is_some(), self.adb_serial()) {
+            let on = named.filter(|_| !own).unwrap_or_default();
+            self.remember("adb", &format!("{serial} {on}\n"));
+        }
+    }
+
+    fn remember(&self, name: &str, text: &str) {
+        let file = self.state_dir().join(name);
+        if std::fs::read_to_string(&file).ok().as_deref() != Some(text) {
             let _ = std::fs::create_dir_all(self.state_dir());
             let _ = std::fs::write(file, text);
         }

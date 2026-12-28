@@ -288,6 +288,11 @@ outside devlab is refused when it is tried, not remembered: a Bash command that 
 scp, sftp, rsync or sshpass exits 2, saying why. So does raw `fastboot` with any verb but `devices`, `getvar` and
 `help` (and `-w` or `--set-active` with any): it would change whichever phone it reaches. It needs no manifest.
 
+The other ways in are refused where the door has a verb that does the same, and the refusal names it: `telnet`,
+netcat and `socat` to a phone's address on its shell's port (22, 23; `nc -z` and `-l` pass), and `adb shell`,
+`exec-out`, `exec-in`, `push` and a plain `reboot` to a lab phone's serial, or with no serial named where a lab
+phone is reached by adb at all. `adb devices`, `pull`, `logcat` and the rest pass, and so does fastboot's reading.
+
 A line is read by the shell's grammar (ideal-agent's `shell-reader` crate). One it cannot read - a syntax error,
 a form the grammar does not take, one nested too deep, one not judged within 8 s - exits 2 as well, naming the
 line: what it would run is not known, and it is never let by. So does an event of the hook that cannot be read.
@@ -302,12 +307,13 @@ on the lab since 2026-11-17; devlab keeps only what is its phone's.
 
 A phone that boots more than one system declares a connection for each (decision 2026-11-26-a-phone-that-boots-more-than-one-system-declares): `[connection]` stays the default, `[connections.NAME]` (same keys, a plain-word NAME) are the others, e.g. walleye's telnet `[connection]` for its test images and `[connections.android]` with `transport = "adb"`, `user = "shell"` for its stock Android. `lpoco lab phone find|sh|root|put --connection NAME` (and `lpoco lab suite ...`, `health`, `watch`) reaches the phone by that one (a name the device does not declare is refused, a silent one fails saying `connection NAME`); over adb, `root` on a named connection is `adb -s SERIAL shell su -c sh` unless its `user = "root"` (adbd already root); the default connection is unchanged. In a procedure, `phone_on("android")` is that connection and `phone()` the default; the install steps take it as their first argument (`read_slot(phone_on("android"))`).
 
-A phone's addresses are the ones devlab has met: every manifest it loads leaves its addresses in
-`~/.local/state/devlab/CODENAME/addresses`, beside the Wi-Fi address it learned. In the lab's
-`~/.claude/settings.json`:
+A phone's addresses are the ones devlab has met: every manifest it loads leaves the addresses of its ways in in
+`~/.local/state/devlab/CODENAME/addresses`, beside the Wi-Fi address it learned, and in `adb` there the serial
+adb reaches it by. In the lab's `~/.claude/settings.json` (the matcher names `Monitor` too, which runs a command
+of its own):
 
     "hooks": {
-      "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "~/.local/bin/devlab guard tool", "timeout": 10}]}]
+      "PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": "~/.local/bin/devlab guard tool", "timeout": 10}]}]
     }
 
 ### ssh's own refusal: `lpoco lab guard ssh-config`

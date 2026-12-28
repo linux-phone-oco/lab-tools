@@ -90,7 +90,7 @@ fn usage_error(found: &cli::Found, said: &str) -> ! {
 /// The device of this command line, on the connection it names, and the file it was read from.
 fn load_device(file: Option<&Path>, connection: Option<&str>) -> Result<(device::Device, PathBuf)> {
     let (device, file) = device::Device::load(file, &std::env::current_dir()?)?;
-    device.remember_addresses();
+    device.remember_for_the_guard();
     Ok((device.on(connection)?, file))
 }
 
