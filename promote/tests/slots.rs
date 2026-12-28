@@ -540,3 +540,181 @@ fn a_phone_whose_slots_may_not_be_switched_is_refused_before_anything() {
     run.assert_failed_saying("slot_switch = true");
     assert!(lab.calls().is_empty(), "{:?}", lab.calls());
 }
+
+const NOT_SEEN: &str = "its own restart was not seen";
+
+/// Once the written slot's mark is read back the default is settled: Ctrl-C or a hang-up writes nothing more, and the
+/// next run only looks.
+#[test]
+fn a_run_cut_after_the_mark_was_read_back_writes_nothing_more_and_the_next_only_looks() {
+    for (name, point, signal, code, at) in [
+        ("cut-before-restart", "start", "INT", 130, "fastboot"),
+        ("cut-in-restart", "middle", "HUP", 129, "root"),
+    ] {
+        let lab = lab(name);
+        lab.declare();
+        let run = lab.run_cut(
+            json!({"stop": {"row": "marked-restart", "point": point}}),
+            signal,
+        );
+        assert_eq!(run.code, code, "{}", run.said);
+        assert_eq!(lab.changes(), [WRITE, ACTIVATE], "{}", run.said);
+        assert!(run.said.contains(NOT_SEEN), "{}", run.said);
+        let phone = lab.phone();
+        assert_eq!(phone["current"], "a", "{phone}");
+        assert_eq!(phone["successful"]["a"], true, "{phone}");
+        assert_eq!(phone["partitions"]["system_a"], "candidate", "{phone}");
+        assert_eq!(phone["at"], at, "{phone}");
+
+        lab.faults(json!({}));
+        if at == "fastboot" {
+            // it sends nothing: a person starts the marked slot, and the run after that sees it
+            let look = lab.run_with(&[]);
+            look.assert_failed_saying("fastboot reboot now");
+            assert_eq!(lab.changes(), [""; 0], "{}", look.said);
+            assert_eq!(lab.phone()["at"], "fastboot", "{}", look.said);
+            lab.set_phone(|p| p["at"] = json!("root"));
+        }
+        let look = lab.run_with(&[]);
+        look.assert_passed();
+        assert_eq!(lab.changes(), [""; 0], "{}", look.said);
+        assert!(look.said.contains("default = "), "{}", look.said);
+        // seen: the run after that one is a promotion again
+        let again = lab.run_with(&[]);
+        assert_eq!(
+            lab.changes().first().map(String::as_str),
+            Some(KEEP),
+            "{}",
+            again.said
+        );
+    }
+}
+
+/// What an earlier run marked counts only while the phone starts it: somebody who made the kept slot current since
+/// is said so, nothing sent, and the run after promotes anew.
+#[test]
+fn an_earlier_mark_the_phone_no_longer_starts_is_dropped() {
+    let lab = lab("mark-dropped");
+    lab.declare();
+    let run = lab.run_cut(
+        json!({"stop": {"row": "marked-restart", "point": "start"}}),
+        "INT",
+    );
+    assert_eq!(run.code, 130, "{}", run.said);
+    lab.faults(json!({}));
+    lab.set_phone(|p| p["current"] = json!("b"));
+    let look = lab.run_with(&[]);
+    look.assert_failed_saying("not the marked slot a");
+    assert_eq!(lab.changes(), [""; 0], "{}", look.said);
+    let again = lab.run_with(&[]);
+    assert!(lab.changes().contains(&WRITE.to_string()), "{}", again.said);
+}
+
+/// A marked slot has no tries left to fall through: a default that does not come up is not settled, and the way back
+/// is taken where the phone can be told something, else it is a person's.
+#[test]
+fn a_marked_default_that_does_not_come_up_is_not_settled() {
+    let hung = lab("marked-hangs");
+    hung.declare();
+    hung.faults(json!({"marked_default": "hangs"}));
+    let run = hung.run_with(&[]);
+    run.assert_failed_saying("not settled");
+    assert!(run.said.contains("HANDS: hold volume down"), "{}", run.said);
+    assert_eq!(hung.changes(), [WRITE, ACTIVATE], "{}", run.said);
+
+    let back = lab("marked-drops-back");
+    back.faults(json!({"marked_default": "drops_back"}));
+    let run = back.run();
+    run.assert_failed_saying("not settled");
+    put_back(&back);
+    // nothing is left for a next run to only look at
+    back.faults(json!({}));
+    let again = back.run_with(&[]);
+    again.assert_passed();
+    assert!(
+        back.changes().contains(&WRITE.to_string()),
+        "{}",
+        again.said
+    );
+}
+
+/// A step that only a person can end is said before anything, and the run goes on only with a word that somebody is
+/// there.
+#[test]
+fn without_somebody_at_the_phone_a_write_that_may_need_hands_is_refused_before_anything() {
+    let lab = lab("no-hands");
+    lab.declare();
+    lab.prepare();
+    let log = lab.dir.join("run.log");
+    let out = lab.command_alone(&log).output().unwrap();
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.status.success(), "{said}");
+    for words in [
+        "--hands",
+        "written-start",
+        "marked-restart",
+        "HANDS: hold volume down",
+    ] {
+        assert!(said.contains(words), "no {words:?} in:\n{said}");
+    }
+    assert!(lab.untouched(), "{:?}", lab.calls());
+    // said before the table of the steps
+    assert!(
+        said.find("--hands") < said.find("written-start: "),
+        "{said}"
+    );
+    // a dry run says it and passes: nothing is written by it
+    let dry = lab.command_alone(&log).arg("--dry-run").output().unwrap();
+    let said = String::from_utf8_lossy(&dry.stdout).into_owned();
+    assert!(dry.status.success(), "{said}");
+    assert!(said.contains("--hands"), "{said}");
+}
+
+/// The put-back is said before it begins, and a second Ctrl-C, or the cable, while it runs changes what the table says
+/// they change: the signal nothing, the cable what a cut write leaves.
+#[test]
+fn a_second_ctrl_c_and_a_lost_cable_during_the_put_back() {
+    for (name, cable) in [("put-back-again", false), ("put-back-cable", true)] {
+        let lab = lab(name);
+        lab.declare();
+        let mut faults = json!({"write_waits": true});
+        if cable {
+            faults["cable_gone_in"] = json!("previous-write");
+        } else {
+            faults["stop"] = json!({"row": "previous-write", "point": "middle"});
+        }
+        lab.faults(faults);
+        lab.prepare();
+        let mut run = lab.spawn();
+        lab.wait_for(&mut run, "writing");
+        run.signal("INT");
+        std::fs::write(lab.stand("go"), "").unwrap();
+        if !cable {
+            lab.wait_for(&mut run, "holding");
+            run.signal("INT");
+            std::fs::write(lab.stand("go-on"), "").unwrap();
+        }
+        let run = run.end();
+        assert_eq!(run.code, 130, "{}", run.said);
+        let log = std::fs::read_to_string(lab.dir.join("run.log")).unwrap();
+        let said = log.find("PUT-BACK begins").expect("the put-back is said");
+        // the signal came before the written slot was made active: the put-back's first change is its write
+        let first = log.find(" row previous-write: ").expect("its first change");
+        assert!(said < first, "{log}");
+        if cable {
+            assert!(run.said.contains("was NOT written back"), "{}", run.said);
+            assert_eq!(lab.phone()["at"], "gone");
+        } else {
+            // the kept slot was never made another, so nothing of it is written or marked
+            assert_eq!(lab.changes(), [WRITE, PREVIOUS, ACTIVATE], "{}", run.said);
+            let phone = lab.phone();
+            assert_eq!(phone["current"], "a", "{phone}");
+            assert_eq!(phone["successful"]["a"], true, "{phone}");
+            assert_eq!(phone["partitions"]["system_a"], "previous", "{phone}");
+        }
+    }
+}

@@ -176,6 +176,8 @@ pub enum Way {
     KeptThenPrevious,
     /// without slots: the lab's put-back command, from the bootloader
     PutBack,
+    /// only a person at the phone, by the lab's `hands`
+    Hands,
     /// no way back is known
     Unknown,
 }
@@ -189,6 +191,7 @@ impl Way {
             Way::Kept => "KEPT",
             Way::KeptThenPrevious => "KEPT+PREVIOUS",
             Way::PutBack => "PUT-BACK",
+            Way::Hands => "HANDS",
             Way::Unknown => "NOT KNOWN",
         }
     }
@@ -294,6 +297,8 @@ pub struct Cell {
     pub back: Way,
     /// the write tool runs on where the run was killed here: the way back begins when it has ended
     pub wait_for_writer: bool,
+    /// what at this moment only a person at the phone can end: a run goes on only with somebody there
+    pub hands: Option<String>,
     pub shown: Shown,
 }
 
@@ -309,6 +314,8 @@ pub enum Ends {
     Previous,
     /// in the bootloader, the storage holding what was written
     Bootloader,
+    /// with slots: the written slot current and marked, the default; its own restart not seen, the next run only looks
+    Marked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -318,7 +325,10 @@ pub struct Row {
     pub does: String,
     /// start, middle, end
     pub cells: Vec<Cell>,
+    /// where Ctrl-C or a hang-up leaves the phone: an interruption
     pub ctrl_c: Ends,
+    /// where the step fails, not interrupted: the way back, where it is another than an interruption's
+    pub failure: Option<Way>,
     /// what else is known of this step
     pub note: Option<String>,
 }
@@ -451,8 +461,41 @@ struct Data {
     does: &'static str,
     cells: [CellData; 3],
     ctrl_c: Ends,
+    failure: Option<Way>,
+    /// the moments only a person can end, and what it is there
+    hands: &'static [(Moment, &'static str)],
     note: Option<&'static str>,
 }
+
+/// What a start of what this run wrote can do that nothing on the phone has been shown to end.
+const HANGS: &[(Moment, &str)] = &[(
+    Moment::Middle,
+    "what starts here may hang, and nothing shown on a phone restarts it",
+)];
+const HANGS_FROM_STORAGE: &[(Moment, &str)] = &[
+    (
+        Moment::Start,
+        "what was written starts by itself and may hang: nothing shown on a phone restarts it",
+    ),
+    (
+        Moment::Middle,
+        "what was written starts by itself and may hang: nothing shown on a phone restarts it",
+    ),
+];
+const NO_TRIES_LEFT: &[(Moment, &str)] = &[(
+    Moment::Middle,
+    "a marked slot has no tries left to fall through: a root that does not come up stays up to a person",
+)];
+const BOOT_WRITTEN: &[(Moment, &str)] = &[
+    (
+        Moment::Middle,
+        "a torn boot partition goes to the bootloader by a bootloader's source only: else a person's",
+    ),
+    (
+        Moment::End,
+        "the new boot image may hang, and nothing shown on a phone restarts it",
+    ),
+];
 
 fn slot(does: &'static str, ctrl_c: Ends, cells: [C; 3]) -> Data {
     Data {
@@ -461,6 +504,8 @@ fn slot(does: &'static str, ctrl_c: Ends, cells: [C; 3]) -> Data {
             (at, target, None, Some(current), restart, back)
         }),
         ctrl_c,
+        failure: None,
+        hands: &[],
         note: None,
     }
 }
@@ -471,12 +516,24 @@ fn named(does: &'static str, ctrl_c: Ends, cells: [N; 3]) -> Data {
         cells: cells
             .map(|N(at, boot, root, restart, back)| (at, boot, Some(root), None, restart, back)),
         ctrl_c,
+        failure: None,
+        hands: &[],
         note: None,
     }
 }
 
 fn noted(mut data: Data, note: &'static str) -> Data {
     data.note = Some(note);
+    data
+}
+
+fn needs_a_person(mut data: Data, hands: &'static [(Moment, &'static str)]) -> Data {
+    data.hands = hands;
+    data
+}
+
+fn fails_to(mut data: Data, way: Way) -> Data {
+    data.failure = Some(way);
     data
 }
 
@@ -494,7 +551,7 @@ fn data(plan: Plan, change: Change) -> Data {
         AsFound as F, Either as E, Kept as K, KeptEitherMark as Kk, KeptUnmarked as Ku,
         Written as W, WrittenMarkUnread as Wu, WrittenMarked as Wm,
     };
-    use Ends::{AsFound, Bootloader, Kept, Previous};
+    use Ends::{AsFound, Bootloader, Kept, Marked, Previous};
     use Starts::*;
     use Way::{KeptThenPrevious as KP, Nothing as No, PutBack as PF, Restart as Rs};
     let kept = Way::Kept;
@@ -617,17 +674,20 @@ fn data(plan: Plan, change: Change) -> Data {
             ),
             "the run goes on only where the bootloader then says W unmarked, with tries: a marked W would start for good",
         ),
-        Do::WrittenStart => noted(
-            slot(
-                "fastboot reboot, one counted start of slot W",
-                Previous,
-                [
-                    C(B, New, W, Written, KP),
-                    C(G, New, W, Written, KP),
-                    C(R, New, W, Written, KP),
-                ],
+        Do::WrittenStart => needs_a_person(
+            noted(
+                slot(
+                    "fastboot reboot, one counted start of slot W",
+                    Previous,
+                    [
+                        C(B, New, W, Written, KP),
+                        C(G, New, W, Written, KP),
+                        C(R, New, W, Written, KP),
+                    ],
+                ),
+                "the bootloader goes to K only where W's start ends in a restart. A start that hangs is ended by what the candidate carries, as its run of a hanging root showed in a virtual machine; on a phone that is not shown: else HANDS",
             ),
-            "the bootloader goes to K only where W's start ends in a restart. A start that hangs is ended by what the candidate carries, as its run of a hanging root showed in a virtual machine; on a phone that is not shown: else HANDS",
+            HANGS,
         ),
         Do::WrittenMark => slot(
             "mark: the written root marks slot W successful",
@@ -638,23 +698,35 @@ fn data(plan: Plan, change: Change) -> Data {
                 C(R, New, Wu, WrittenIfMarked, No),
             ],
         ),
-        Do::MarkedToBootloader => slot(
-            "the written root is told to go to the bootloader",
-            Previous,
-            [
-                C(R, New, Wu, WrittenIfMarked, No),
-                C(G, New, Wu, WrittenIfMarked, Rs),
-                C(B, New, Wu, WrittenIfMarked, Rs),
-            ],
+        Do::MarkedToBootloader => noted(
+            slot(
+                "the written root is told to go to the bootloader",
+                Previous,
+                [
+                    C(R, New, Wu, WrittenIfMarked, No),
+                    C(G, New, Wu, WrittenIfMarked, Rs),
+                    C(B, New, Wu, WrittenIfMarked, Rs),
+                ],
+            ),
+            "once the bootloader has said W marked, Ctrl-C or a hang-up ends as in the next step: nothing more is written",
         ),
-        Do::MarkedRestart => slot(
-            "fastboot reboot, into slot W for good",
-            Previous,
-            [
-                C(B, New, Wm, WrittenForGood, Rs),
-                C(G, New, Wm, WrittenForGood, No),
-                C(R, New, Wm, WrittenForGood, No),
-            ],
+        Do::MarkedRestart => fails_to(
+            needs_a_person(
+                noted(
+                    slot(
+                        "fastboot reboot, into slot W for good",
+                        Marked,
+                        [
+                            C(B, New, Wm, WrittenForGood, Rs),
+                            C(G, New, Wm, WrittenForGood, No),
+                            C(R, New, Wm, WrittenForGood, No),
+                        ],
+                    ),
+                    "the mark is read back: W is the default. A failure is that it does not come up, and it is not settled: a marked slot has no tries left to fall through",
+                ),
+                NO_TRIES_LEFT,
+            ),
+            Way::KeptThenPrevious,
         ),
         Do::BackToBootloader => slot(
             "way back: the system that answers is told to go to the bootloader",
@@ -737,14 +809,17 @@ fn data(plan: Plan, change: Change) -> Data {
                 C(B, Prev, W, Written, KP),
             ],
         ),
-        Do::PreviousStart => slot(
-            "way back: fastboot reboot, one counted start of slot W",
-            Previous,
-            [
-                C(B, Prev, W, Written, KP),
-                C(G, Prev, W, Written, KP),
-                C(R, Prev, W, Written, KP),
-            ],
+        Do::PreviousStart => needs_a_person(
+            slot(
+                "way back: fastboot reboot, one counted start of slot W",
+                Previous,
+                [
+                    C(B, Prev, W, Written, KP),
+                    C(G, Prev, W, Written, KP),
+                    C(R, Prev, W, Written, KP),
+                ],
+            ),
+            HANGS,
         ),
         Do::PreviousMark => slot(
             "way back: mark, the previous root marks slot W successful",
@@ -764,14 +839,17 @@ fn data(plan: Plan, change: Change) -> Data {
                 C(B, Prev, Wu, WrittenIfMarked, Rs),
             ],
         ),
-        Do::PreviousRestart => slot(
-            "way back: fastboot reboot, into slot W for good",
-            Previous,
-            [
-                C(B, Prev, Wm, WrittenForGood, Rs),
-                C(G, Prev, Wm, WrittenForGood, No),
-                C(R, Prev, Wm, WrittenForGood, No),
-            ],
+        Do::PreviousRestart => needs_a_person(
+            slot(
+                "way back: fastboot reboot, into slot W for good",
+                Previous,
+                [
+                    C(B, Prev, Wm, WrittenForGood, Rs),
+                    C(G, Prev, Wm, WrittenForGood, No),
+                    C(R, Prev, Wm, WrittenForGood, No),
+                ],
+            ),
+            NO_TRIES_LEFT,
         ),
         Do::RestartUnwritten => named(
             "fastboot reboot: nothing was written",
@@ -782,17 +860,20 @@ fn data(plan: Plan, change: Change) -> Data {
                 N(S, Old, Old, Before, No),
             ],
         ),
-        Do::WriteBoot => noted(
-            named(
-                "image-install writes the boot partition; its lease lapses and the phone starts it",
-                Bootloader,
-                [
-                    N(B, Old, Old, Before, PF),
-                    N(X, Part, Old, NoValidBoot, PF),
-                    N(G, New, Old, WrittenBoot, PF),
-                ],
+        Do::WriteBoot => needs_a_person(
+            noted(
+                named(
+                    "image-install writes the boot partition; its lease lapses and the phone starts it",
+                    Bootloader,
+                    [
+                        N(B, Old, Old, Before, PF),
+                        N(X, Part, Old, NoValidBoot, PF),
+                        N(G, New, Old, WrittenBoot, PF),
+                    ],
+                ),
+                "the first block is cleared first and written last: a cut leaves no header. The new boot image enters no root that is not ours; with an earlier default's root it enters that one, a pair never judged. The boot partition is written FIRST, because more of the states half way through that order have something shown to bring the phone to the bootloader (a new boot image before an old root, or before a root in part). Open: a boot partition torn by a cut - here, and in the order root first at its second write - goes to the bootloader by a bootloader's source only, not shown in either order",
             ),
-            "the first block is cleared first and written last: a cut leaves no header. The new boot image enters no root that is not ours; with an earlier default's root it enters that one, a pair never judged",
+            BOOT_WRITTEN,
         ),
         Do::BootToBootloader => named(
             "an earlier default's root, entered by the new boot image, is told to go to the bootloader",
@@ -812,18 +893,21 @@ fn data(plan: Plan, change: Change) -> Data {
                 N(Found, Old, Old, Before, No),
             ],
         ),
-        Do::FromMemory => named(
-            "fastboot boot: the boot image started from memory",
-            if plan == Plan::RootOnly {
-                AsFound
-            } else {
-                Bootloader
-            },
-            [
-                N(B, boot, Old, root_before, if plan == Plan::RootOnly { Rs } else { PF }),
-                N(G, boot, Old, root_before, if plan == Plan::RootOnly { Rs } else { PF }),
-                N(BR, boot, Old, root_before, if plan == Plan::RootOnly { Rs } else { PF }),
-            ],
+        Do::FromMemory => needs_a_person(
+            named(
+                "fastboot boot: the boot image started from memory",
+                if plan == Plan::RootOnly {
+                    AsFound
+                } else {
+                    Bootloader
+                },
+                [
+                    N(B, boot, Old, root_before, if plan == Plan::RootOnly { Rs } else { PF }),
+                    N(G, boot, Old, root_before, if plan == Plan::RootOnly { Rs } else { PF }),
+                    N(BR, boot, Old, root_before, if plan == Plan::RootOnly { Rs } else { PF }),
+                ],
+            ),
+            HANGS,
         ),
         Do::MemoryToBootloader => named(
             "a root the image from memory entered is told to go to the bootloader",
@@ -850,17 +934,20 @@ fn data(plan: Plan, change: Change) -> Data {
             ),
             "a cut write of the root leaves the boot image standing: it enters no broken root and gives the bootloader word (shown in a virtual machine and from memory, not after a cut write on a phone)",
         ),
-        Do::StartWritten => noted(
-            named(
-                "nothing is sent: the start of what was written, from storage",
-                Bootloader,
-                [
-                    N(G, boot, New, NewRoot, PF),
-                    N(G, boot, New, NewRoot, PF),
-                    N(R, boot, New, NewRoot, PF),
-                ],
+        Do::StartWritten => needs_a_person(
+            noted(
+                named(
+                    "nothing is sent: the start of what was written, from storage",
+                    Bootloader,
+                    [
+                        N(G, boot, New, NewRoot, PF),
+                        N(G, boot, New, NewRoot, PF),
+                        N(R, boot, New, NewRoot, PF),
+                    ],
+                ),
+                "a start that hangs is ended by what the candidate carries, as its run of a hanging root showed in a virtual machine; on a phone that is not shown: else HANDS. The root is judged after this: until the run says its checks passed it is not judged",
             ),
-            "a start that hangs is ended by what the candidate carries, as its run of a hanging root showed in a virtual machine; on a phone that is not shown: else HANDS. The root is judged after this: until the run says its checks passed it is not judged",
+            HANGS_FROM_STORAGE,
         ),
         Do::BootSumAfter => noted(
             named(
@@ -920,6 +1007,11 @@ pub fn row(plan: Plan, change: Change, lab: &Lab) -> Row {
                     pointer: None,
                 },
             };
+            let hands = data
+                .hands
+                .iter()
+                .find(|(m, _)| *m == moment)
+                .map(|(_, what)| what.to_string());
             Cell {
                 moment,
                 at,
@@ -929,17 +1021,36 @@ pub fn row(plan: Plan, change: Change, lab: &Lab) -> Row {
                 restart,
                 back,
                 wait_for_writer: writing,
+                hands,
                 shown,
             }
         })
         .collect();
+    // a way back that writes is the lab's declared one; with none declared, a person's
+    let failure = data.failure.map(|way| match way {
+        Way::KeptThenPrevious if !lab.previous => Way::Hands,
+        way => way,
+    });
     Row {
         change,
         does: data.does.to_string(),
         cells,
         ctrl_c: data.ctrl_c,
+        failure,
         note: data.note.map(str::to_string),
     }
+}
+
+/// The moments of `rows` that only a person at the phone can end, as `STEP/MOMENT`.
+pub fn needing_hands(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .flat_map(|row| {
+            row.cells
+                .iter()
+                .filter(|c| c.hands.is_some())
+                .map(|c| format!("{}/{}", row.id(), said_of(&c.moment)))
+        })
+        .collect()
 }
 
 /// Every row of a plan.
@@ -1112,6 +1223,9 @@ impl Names {
                 format!("the previous composition on slot {w}, started and marked")
             }
             Ends::Bootloader => "the bootloader, the storage holding what was written".into(),
+            Ends::Marked => format!(
+                "marked, its own restart not seen: slot {w} stays the default, nothing more is written; the next run only looks"
+            ),
         }
     }
 
@@ -1140,9 +1254,21 @@ impl Names {
                 "         killed:  ",
                 &format!("{wait}way back {}", cell.back.name()),
             ));
+            if let Some(what) = &cell.hands {
+                out.push(wrapped("         HANDS:   ", &self.slots(what)));
+            }
             out.push(wrapped("         shown:   ", &Self::shown(&cell.shown)));
         }
         out.push(wrapped("  Ctrl-C ends:    ", &self.ends(row.ctrl_c)));
+        if let Some(way) = row.failure {
+            out.push(wrapped(
+                "  a failure ends: ",
+                &format!(
+                    "not settled: way back {}, taken by the run where the phone answers or is in its bootloader, else by HANDS first",
+                    way.name()
+                ),
+            ));
+        }
         if let Some(note) = &row.note {
             out.push(wrapped("  note:           ", &self.slots(note)));
         }
@@ -1177,5 +1303,27 @@ mod tests {
             evidence,
         };
         assert!(passes(&rows(Plan::Slots, &lab)).is_err());
+    }
+
+    /// The way back of a marked default that fails writes the lab's declared pack; with none declared it is a
+    /// person's. And every plan has a moment only a person can end.
+    #[test]
+    fn a_marked_default_that_fails_needs_the_declared_way_back_or_hands() {
+        for (previous, way) in [(true, Way::KeptThenPrevious), (false, Way::Hands)] {
+            let lab = Lab {
+                previous,
+                evidence: Vec::new(),
+            };
+            let row = row(Plan::Slots, Change::MarkedRestart, &lab);
+            assert_eq!(row.ctrl_c, Ends::Marked);
+            assert_eq!(row.failure, Some(way));
+        }
+        let lab = Lab {
+            previous: true,
+            evidence: Vec::new(),
+        };
+        for plan in [Plan::Slots, Plan::BootAndRoot, Plan::RootOnly] {
+            assert!(!needing_hands(&rows(plan, &lab)).is_empty(), "{plan:?}");
+        }
     }
 }

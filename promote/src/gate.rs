@@ -64,12 +64,21 @@ pub fn pass(p: &Phone) -> Result<Passed, String> {
     the_images_are_the_plans(&plan)?;
     let previous = the_previous(p, &plan)?;
     // a step that cannot be passed refuses here, before anything is changed
-    crate::rows::passes(&crate::rows::rows(p.d.plan_kind(), &p.d.lab_says())).map_err(|e| {
+    let rows = crate::rows::rows(p.d.plan_kind(), &p.d.lab_says());
+    crate::rows::passes(&rows).map_err(|e| {
         match (&p.d.shape, &previous) {
             (Shape::Slots(_), None) => format!("{e} (the write of a slot destroys the composition it holds: [procedures.promote] previous_plan names the pack that writes it back)"),
             _ => e,
         }
     })?;
+    let needing = crate::rows::needing_hands(&rows);
+    if !needing.is_empty() && !p.run.hands {
+        return Err(format!(
+            "nobody is said to be at the phone (no --hands), and only a person there can end these moments: {}. HANDS: {}. Give --hands where somebody is there for the whole run",
+            needing.join(", "),
+            p.d.table.hands
+        ));
+    }
     let report = the_candidate(p, &plan, &mut said)?;
     let memory_report = (report.clone(), Sha256::of_file(&report)?);
     // after a write by name the writer still holds the phone for its lease's reach: the start from storage follows

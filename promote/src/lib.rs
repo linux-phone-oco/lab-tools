@@ -18,6 +18,7 @@ mod entered;
 mod gate;
 mod health;
 mod join;
+mod marked;
 mod partitions;
 mod phone;
 mod plan;
@@ -79,6 +80,8 @@ struct State {
     bootloader_awaited: bool,
     /// the kept slot is being made the default again (a phone with slots): a signal here leaves it unmarked
     keeping: bool,
+    /// the written slot's mark was read back: its composition is the default, and a signal undoes nothing
+    marked: bool,
     /// the slot current when this run first asked the bootloader (a phone with slots)
     found: Option<declared::Slot>,
     /// a system this run started did not come up: nothing of this run restarts the phone into one again
@@ -244,8 +247,17 @@ impl Promote {
             d.writes.join(", ")
         );
         let names = d.names();
-        for row in rows::rows(d.plan_kind(), &d.lab_says()) {
-            say!("{}", self.phone.mask(&names.row(&row)));
+        let rows = rows::rows(d.plan_kind(), &d.lab_says());
+        let hands = rows::needing_hands(&rows);
+        if !hands.is_empty() {
+            say!(
+                "HANDS: only a person at the phone can end these moments of this run: {}. HANDS: {}. Nothing is written without --hands, which says somebody is at the phone for the whole run",
+                hands.join(", "),
+                d.table.hands
+            );
+        }
+        for row in &rows {
+            say!("{}", self.phone.mask(&names.row(row)));
         }
         self.say_the_plan();
     }

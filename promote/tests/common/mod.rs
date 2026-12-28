@@ -9,8 +9,10 @@ use image_install::plan::Images;
 use lpoco_promote::rows::{At, Cell, Content, Current, Row, Starts};
 use serde_json::{json, Value};
 use std::io::Write as _;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 pub const SERIAL: &str = "SERIAL0001";
 /// The lab's name of the stand-in phone.
@@ -185,6 +187,51 @@ pub struct Run {
     pub said: String,
 }
 
+/// A run under way ([`Lab::spawn`]).
+pub struct Spawned {
+    child: Child,
+    said: PathBuf,
+}
+
+impl Spawned {
+    fn words(&self) -> String {
+        std::fs::read_to_string(&self.said).unwrap_or_default()
+    }
+
+    /// `signal` to the run's process group, as a terminal sends it; then time for the run to take it.
+    pub fn signal(&self, signal: &str) {
+        let sent = Command::new("kill")
+            .args([
+                &format!("-{signal}"),
+                "--",
+                &format!("-{}", self.child.id()),
+            ])
+            .status()
+            .unwrap();
+        assert!(sent.success(), "kill -{signal}");
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
+    /// How it ended, waited for no longer than a run of the stand-in takes.
+    pub fn end(mut self) -> Run {
+        let until = Instant::now() + Duration::from_secs(120);
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() > until {
+                let _ = self.child.kill();
+                panic!("the run did not end:\n{}", self.words());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        Run {
+            code: status.code().unwrap_or(-1),
+            said: self.words(),
+        }
+    }
+}
+
 impl Run {
     pub fn assert_passed(&self) {
         assert_eq!(self.code, 0, "{}", self.said);
@@ -246,6 +293,8 @@ impl Lab {
 
     /// The stand-in phone as it stands before the run.
     pub fn stand_phone(&self) {
+        // a phone stood anew has no run behind it
+        let _ = std::fs::remove_dir_all(self.dir.join("state"));
         let slots = self.kind == Kind::Slots;
         let phone = json!({
             "at": match self.kind {
@@ -789,8 +838,15 @@ impl Lab {
         }
     }
 
-    /// The procedure as the lab runs it, logging to `log`.
+    /// The procedure as the lab runs it, logging to `log`, somebody at the phone.
     pub fn command_logged(&self, log: &Path) -> Command {
+        let mut command = self.command_alone(log);
+        command.arg("--hands");
+        command
+    }
+
+    /// As [`Lab::command_logged`] with nobody at the phone: no `--hands`.
+    pub fn command_alone(&self, log: &Path) -> Command {
         let path = format!(
             "{}:{}",
             self.dir.join("bin").display(),
@@ -808,9 +864,50 @@ impl Lab {
             .env("STAND_IN", self.dir.join("stand"))
             .env("STAND_IN_LOG", log)
             .env("LPOCO_ATTENDED_NOTIFY", "/nonexistent/no-notify")
+            .env("XDG_STATE_HOME", self.dir.join("state"))
             .env_remove("LPOCO_ATTENDED_DEVLAB")
             .stdin(Stdio::null());
         command
+    }
+
+    /// The run held at the row and point `stop` names (`faults` what else goes wrong in it), `signal` sent to its
+    /// process group there, and let on: how it ended.
+    pub fn run_cut(&self, faults: Value, signal: &str) -> Run {
+        self.faults(faults);
+        self.prepare();
+        let mut run = self.spawn();
+        self.wait_for(&mut run, "holding");
+        run.signal(signal);
+        std::fs::write(self.stand("go-on"), "").unwrap();
+        run.end()
+    }
+
+    /// The run started in its own process group, its words kept in a file: a pipe nobody drains would hold it.
+    pub fn spawn(&self) -> Spawned {
+        let said = self.dir.join("said");
+        let out = std::fs::File::create(&said).unwrap();
+        let child = self
+            .command()
+            .stdout(out.try_clone().unwrap())
+            .stderr(out)
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        Spawned { child, said }
+    }
+
+    /// Waits until the stand-in says `said` ("holding", "writing"): the run is in that call.
+    pub fn wait_for(&self, run: &mut Spawned, said: &str) {
+        let until = Instant::now() + Duration::from_secs(90);
+        while !self.stand(said).exists() {
+            assert!(
+                run.child.try_wait().unwrap().is_none(),
+                "the run ended before {said}:\n{}",
+                run.words()
+            );
+            assert!(Instant::now() < until, "no {said}:\n{}", run.words());
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// The procedure as the lab runs it, its log in the lab's folder.

@@ -265,6 +265,13 @@ fn ends_as_said(lab: &Lab, ends: Ends) {
                 && phone["partitions"]["boot_a"] == "previous"
         }
         Ends::Bootloader => phone["at"] == "fastboot",
+        Ends::Marked => {
+            (phone["at"] == "fastboot" || phone["at"] == "root")
+                && phone["current"] == "a"
+                && phone["successful"]["a"] == true
+                && phone["partitions"]["system_a"] == "candidate"
+                && phone["partitions"]["boot_a"] == "candidate"
+        }
     };
     assert!(
         ok,
@@ -394,6 +401,8 @@ fn takes_back(lab: &Lab, cell: &Cell) {
             restart(lab);
         }
         Way::Unknown => panic!("a plan passed through a cell whose way back is not known"),
+        // a row's `failure` alone may name a person: no death the walk makes is a failure of a step
+        Way::Hands => panic!("a cell's way back is a person's alone"),
     }
     let phone = now(lab);
     assert!(
@@ -420,7 +429,7 @@ fn takes_back(lab: &Lab, cell: &Cell) {
             assert_eq!(phone["partitions"]["system_a"], "previous", "{phone}");
             assert_eq!(phone["partitions"]["boot_a"], "previous", "{phone}");
         }
-        Way::PutBack | Way::Unknown => {}
+        Way::PutBack | Way::Hands | Way::Unknown => {}
     }
 }
 

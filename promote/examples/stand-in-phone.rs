@@ -446,6 +446,14 @@ fn devlab(phone: &mut Phone, argv: &[String]) -> i32 {
             // the kept system, its slot marked, does not come up: always, or once something was written
             let lost = &read_json("faults.json")["kept_does_not_come_back"];
             let marked_kept = phone.current == "b" && phone.successful.get("b") == Some(&true);
+            // the candidate's root, its slot just marked, does not come up: it hangs, or comes back to the bootloader
+            let marked_new = phone.successful.get(&phone.current) == Some(&true)
+                && phone.holds(&format!("system_{}", phone.current)) == "candidate";
+            match read_json("faults.json")["marked_default"].as_str() {
+                Some("hangs") if marked_new => phone.at = "dead".into(),
+                Some("drops_back") if marked_new => phone.at = "fastboot".into(),
+                _ => {}
+            }
             // or it starts, fails and leaves the phone in its bootloader again
             if marked_kept && *lost == json!("drops_back") {
                 phone.at = "fastboot".into();

@@ -5,9 +5,10 @@
 //! Every change takes its row of the table ([`crate::rows`]).
 
 use crate::declared::{Slot, Slots};
+use crate::plan::Plan;
 use crate::rows::Change;
-use crate::{health, Promote};
-use lpoco_attended::{group, run_group, say, signalled, Kind, Step};
+use crate::{health, marked, Promote};
+use lpoco_attended::{ended_by, group, record, run_group, say, signalled, Kind, Step};
 
 const KEPT: &str = "the kept slot is current";
 const WRITTEN: &str = "the other slot is written";
@@ -43,6 +44,15 @@ const AFTER_A_FAILURE: Keep = Keep {
 };
 
 pub fn run(p: &Promote, slots: &Slots) {
+    // a dry run reads nothing an earlier run left
+    let plan = (!p.phone.run.dry).then(|| crate::plan::read(&p.phone.d).ok());
+    if let Some(plan) = plan.flatten().filter(|plan| marked::is_of(p, &plan.sha256)) {
+        run_group(group(
+            "an earlier run marked the written slot: only looked at, nothing is written",
+            [look(p, slots, plan)],
+        ));
+        return;
+    }
     run_group(
         group("before the write", [p.gate(), on_the_kept_slot(p, slots)])
             .way_back(as_it_was_found(p, slots)),
@@ -62,6 +72,54 @@ pub fn run(p: &Promote, slots: &Slots) {
         .way_back(put_back(p, slots)),
     );
     run_group(group("the default holds", [holds(p)]).settling());
+}
+
+/// The run after one that read the mark back and did not see the marked default's own restart: what the phone holds is
+/// read, and nothing is written or sent. The default is seen to hold, or what a person does is said.
+fn look(p: &Promote, slots: &Slots, plan: Plan) -> Step {
+    let kept = slots.kept;
+    let written = kept.other();
+    p.step(
+        Kind::Check,
+        "the marked default, looked at: nothing is written or sent",
+        move |p| {
+            let w = written.letter();
+            let hands = &p.phone.d.table.hands;
+            let to_kept = make_active_by_hand(p, kept.letter());
+            if p.phone.in_fastboot()? {
+                p.phone.is_this_phone()?;
+                let current = p.phone.current_slot()?;
+                if current != written {
+                    marked::forget(p);
+                    return Err(format!(
+                        "slot {} is current, not the marked slot {w}: what an earlier run marked is not what the phone starts now. Nothing was sent; run this again to promote",
+                        current.letter()
+                    ));
+                }
+                let restart = p.phone.lab_argv(&["fastboot", "reboot", "now"]).join(" ");
+                let said = match p.phone.slot_is_good(written) {
+                    Ok(()) => format!("slot {w} is current and marked, the phone in its bootloader: its own restart was not seen. `{restart}` starts it; run this again once it is up, it only looks. Where it does not come up, `{to_kept}` gives the phone its kept system. Nothing was sent"),
+                    Err(why) => format!("slot {w} is current and was read back marked, and the bootloader does not say so now: {why}. `{to_kept}` gives the phone its kept system, and a run again then promotes anew. Nothing was sent"),
+                };
+                return Err(p.phone.mask(&said));
+            }
+            if let Some((probe, _)) = &plan.android {
+                if p.phone.probe(probe)? {
+                    marked::forget(p);
+                    return Err("the Android system answers, not the marked default: what an earlier run marked is not what the phone runs now. Nothing was sent; run this again to promote".into());
+                }
+            }
+            p.phone.wait_for_root().map_err(|e| {
+                p.phone.mask(&format!(
+                    "the marked default does not come up: {e}. The default is not settled, and a marked slot has no tries left to fall through. HANDS: {hands}; with the phone in its bootloader `{to_kept}` gives it its kept system"
+                ))
+            })?;
+            marked::forget(p);
+            say!("seen: the marked default on slot {w} runs");
+            p.did("the default holds");
+            Ok(())
+        },
+    )
 }
 
 /// Whether the kept slot's system (or the written slot's Android) answers by the plan's own probe.
@@ -377,6 +435,8 @@ fn write(p: &Promote, slots: &Slots) -> Step {
     p.step(Kind::Do, &name, move |p| {
         let passed = p.passed()?;
         p.after(KEPT)?;
+        // the slot an earlier mark was about is written anew
+        marked::forget(p);
         let entered = p.change(Change::Write)?;
         p.state.borrow_mut().write_sent = true;
         p.phone.image_install(&entered, &passed.plan, &[])?;
@@ -492,6 +552,8 @@ struct Mark {
     mark: Change,
     bootloader: Change,
     restart: Change,
+    /// the plan's sha256 where the mark makes this run's composition the default: read back, it is settled
+    settles: Option<String>,
 }
 
 /// The root that runs marks its slot, the mark read back from the bootloader, and the slot started again.
@@ -509,6 +571,10 @@ fn mark_and_start(p: &Promote, slots: &Slots, steps: Mark) -> Result<(), String>
             slots.mark
         ));
     }
+    if let Some(sha256) = &steps.settles {
+        p.state.borrow_mut().marked = true;
+        marked::keep(p, sha256);
+    }
     let entered = p.change(steps.restart)?;
     p.phone.restart_from_fastboot(&entered)
 }
@@ -522,6 +588,7 @@ fn mark(p: &Promote, slots: &Slots) -> Step {
     );
     p.step(Kind::Do, &name, move |p| {
         p.after(COMPARED)?;
+        let settles = Some(p.passed()?.plan.sha256.clone());
         mark_and_start(
             p,
             &slots,
@@ -529,6 +596,7 @@ fn mark(p: &Promote, slots: &Slots) -> Step {
                 mark: Change::WrittenMark,
                 bootloader: Change::MarkedToBootloader,
                 restart: Change::MarkedRestart,
+                settles,
             },
         )?;
         p.did(MARKED);
@@ -540,6 +608,7 @@ fn holds(p: &Promote) -> Step {
     p.step(Kind::Check, "the marked default answers again", |p| {
         p.after(MARKED)?;
         p.phone.wait_for_root()?;
+        marked::forget(p);
         p.did("the default holds");
         Ok(())
     })
@@ -569,6 +638,7 @@ fn the_previous_again(p: &Promote, slots: &Slots) -> Result<(), String> {
             mark: Change::PreviousMark,
             bootloader: Change::PreviousMarkedToBootloader,
             restart: Change::PreviousRestart,
+            settles: None,
         },
     )?;
     p.phone.wait_for_root()
@@ -588,8 +658,47 @@ fn on_the_kept_again(p: &Promote, slots: &Slots) -> Result<(), String> {
     start_the_kept_system(p, Change::BackRestart).map_err(|e| did_not_come_up(p, slots.kept, &e))
 }
 
+/// Said before the put-back begins: what it writes, where, and how long it may take.
+fn say_the_put_back(p: &Promote, slots: &Slots) -> Result<(), String> {
+    let passed = p.passed()?;
+    // without one the step that writes it says so
+    let Some(previous) = &passed.previous else {
+        return Ok(());
+    };
+    let mut bytes = 0;
+    for file in [&previous.boot.file, &previous.rootfs.file] {
+        bytes += std::fs::metadata(file).map_err(|e| e.to_string())?.len();
+    }
+    let line = p.phone.mask(&format!(
+        "PUT-BACK begins: image-install writes the previous composition ({} MiB, {}) to slot {}, which is then started, judged and marked. How long the write takes is not measured, and it is not cut short; each start is waited for up to {} s. Leave the phone and the cable: another Ctrl-C changes nothing, a third leaves the put-back unfinished",
+        bytes.div_ceil(1 << 20),
+        previous.file.display(),
+        slots.kept.other().letter(),
+        p.phone.d.table.root_wait
+    ));
+    say!("{line}");
+    record("say", "put-back", &line);
+    Ok(())
+}
+
+/// Whether the put-back has anything to do after the mark was read back: a signal leaves the settled default alone, a
+/// failure says that it is not settled and takes the way back.
+fn after_the_mark(p: &Promote, slots: &Slots) -> bool {
+    let w = slots.kept.other().letter();
+    if let Some(signal) = ended_by() {
+        let restart = p.phone.lab_argv(&["fastboot", "reboot", "now"]).join(" ");
+        say!("{}", p.phone.mask(&format!(
+            "{signal} came after the mark of slot {w} was read back: the default is settled, and nothing more is written or sent. Marked, its own restart was not seen: run this again, it only looks. Where the phone stays in its bootloader, `{restart}` starts it"
+        )));
+        return false;
+    }
+    marked::forget(p);
+    say!("the default is not settled: slot {w} is marked and did not come up, and a marked slot has no tries left to fall through. The way back is taken, by HANDS first where the phone answers nothing: {}", p.phone.d.table.hands);
+    true
+}
+
 /// After a failure: where nothing was written by this run, nothing; else the kept slot again, and then the previous
-/// composition on the written one.
+/// composition on the written one. After the written slot's mark was read back, a signal leaves all as it is.
 fn put_back(p: &Promote, slots: &Slots) -> Step {
     let slots = slots.clone();
     let name = format!(
@@ -605,6 +714,11 @@ fn put_back(p: &Promote, slots: &Slots) -> Step {
             say!("nothing was changed by this run: the phone is left as it is");
             return Ok(());
         }
+        let marked = p.state.borrow().marked;
+        if marked && !after_the_mark(p, &slots) {
+            return Ok(());
+        }
+        say_the_put_back(p, &slots)?;
         on_the_kept_again(p, &slots)?;
         the_previous_again(p, &slots).map_err(|why| {
             let active = make_active_by_hand(p, kept);

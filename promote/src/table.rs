@@ -105,13 +105,18 @@ fn ways(plans: &[PlanTable], names: &Names, lab: &Commands) -> Vec<WayWords> {
             "{ENDED}; with the phone in its bootloader (HANDS: {hands}): `{}`, which writes the dumps the plan names",
             lab.put_back
         ),
+        Way::Hands => format!("a person at the phone brings it to its bootloader or a system (HANDS: {hands}); from there the way back is as the row's other cells say"),
         Way::Unknown => "no way back is known: a plan through this cell is refused".to_string(),
     }
     };
     let mut used: Vec<Way> = Vec::new();
-    for cell in plans.iter().flat_map(|p| &p.rows).flat_map(|r| &r.cells) {
-        if !used.contains(&cell.back) {
-            used.push(cell.back);
+    let backs = plans
+        .iter()
+        .flat_map(|p| &p.rows)
+        .flat_map(|r| r.cells.iter().map(|c| c.back).chain(r.failure));
+    for way in backs {
+        if !used.contains(&way) {
+            used.push(way);
         }
     }
     used.into_iter()
@@ -186,8 +191,9 @@ fn words(table: &Table, names: &Names) -> String {
          the start, the middle and the end of the step: where the phone is NOW, what a RESTART would start, the way \
          back where the run was KILLED, and where that was SHOWN. A write tool under way runs on where the run is \
          killed: once it has ended the phone may hold the whole write. After Ctrl-C or a hang-up the run waits for it, \
-         takes its own way back and ends as the step's last line says. A word in <> is what the lab declares under that \
-         name in [procedures.promote].",
+         takes its own way back and ends as the step's last line says; a second changes nothing while the way back \
+         runs, a third ends the run there. HANDS under a moment: only a person at the phone can end it, and a run \
+         writes nothing without --hands. A word in <> is what the lab declares under that name in [procedures.promote].",
     )];
     for plan in &table.plans {
         out.push(String::new());

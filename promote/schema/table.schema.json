@@ -105,7 +105,23 @@
           }
         },
         "ctrl_c": {
-          "$ref": "#/definitions/Ends"
+          "description": "where Ctrl-C or a hang-up leaves the phone: an interruption",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Ends"
+            }
+          ]
+        },
+        "failure": {
+          "description": "where the step fails, not interrupted: the way back, where it is another than an interruption's",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Way"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "note": {
           "description": "what else is known of this step",
@@ -268,6 +284,13 @@
         "wait_for_writer": {
           "description": "the write tool runs on where the run was killed here: the way back begins when it has ended",
           "type": "boolean"
+        },
+        "hands": {
+          "description": "what at this moment only a person at the phone can end: a run goes on only with somebody there",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "shown": {
           "$ref": "#/definitions/Shown"
@@ -507,6 +530,11 @@
           "const": "put-back"
         },
         {
+          "description": "only a person at the phone, by the lab's `hands`",
+          "type": "string",
+          "const": "hands"
+        },
+        {
           "description": "no way back is known",
           "type": "string",
           "const": "unknown"
@@ -566,6 +594,11 @@
           "description": "in the bootloader, the storage holding what was written",
           "type": "string",
           "const": "bootloader"
+        },
+        {
+          "description": "with slots: the written slot current and marked, the default; its own restart not seen, the next run only looks",
+          "type": "string",
+          "const": "marked"
         }
       ]
     },

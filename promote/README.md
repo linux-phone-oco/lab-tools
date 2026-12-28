@@ -20,7 +20,14 @@ Every step that changes the phone has a row, and a step cannot run without one: 
 takes a token that only entering a row gives (`src/entered.rs`, `src/rows.rs`); that it is the right row, the tests
 on the stand-in check. The reads take none, and a check of `checks` runs what the lab wrote. A row says, for the
 start, the middle and the end of the step: where the phone is now, what a restart would start, the way back where
-the run was killed there, and where that was shown. It also says how the run ends after Ctrl-C or a hang-up.
+the run was killed there, and where that was shown; `HANDS` where only a person at the phone can end that moment. It
+also says how the run ends after Ctrl-C or a hang-up, and, where it is another, the way back of a step that fails
+(`failure`).
+
+**Hands.** Every plan has such moments: a written system may hang, and a marked slot has no tries left to fall
+through. The run says them before anything, and the gate refuses without `--hands` - the word that somebody is at
+the phone for the whole run and can use its buttons (`hands` in the declaration says what they do). Nothing is
+written without it; a run nobody attends, at night, has no hands.
 
     lpoco-promote table [--device FILE]          # in words; --device: that lab's plan, its slots and words
     lpoco-promote table --json [--device FILE]   # the same, of schema/table.schema.json
@@ -80,7 +87,16 @@ refused where the slot is still marked successful; one start from storage by the
 comparison; `mark`, read back as `slot-successful`; a start again. A failure after the write began puts back in two
 parts: `set_active` of the kept slot and `mark_kept`, both read back; then the **previous composition** is written back
 to the other slot from the pack `previous_plan` names, started once, marked and started again. Without that pack, its
-sums right, nothing is written.
+sums right, nothing is written. The put-back is said in one line before it begins: what it writes, where, and that
+how long its write takes is not measured.
+
+**Once the written slot's mark is read back, the default is settled.** Ctrl-C or a hang-up from there on writes and
+sends nothing more: the run ends as "marked, its own restart not seen", and the next run of the same plan only looks
+(the default answers: it holds; the phone in its bootloader with the slot current and marked: it says the command
+that starts it). A failure there is another thing - the marked default does not come up - and is not settled: the
+way back above is taken, by hands first where the phone answers nothing. What the next run knows of the mark is a
+file of this computer (`$XDG_STATE_HOME/lpoco-promote/LANE.marked`, `~/.local/state` where unset); where it is lost,
+the next run begins as any other, on the kept slot, and writes the composition again.
 
 A phone **without slots**: image-install writes the boot partition; the written image from memory comes to the
 bootloader; image-install writes the root; its writer's lease lapses and the phone starts from storage; the verdict and
@@ -108,7 +124,8 @@ A write that began is finished and read back, or its way back runs.
 - **Ctrl-C, Ctrl-\, a hang-up, `kill`, mid-write.** image-install runs in a process group of its own, so none of them
   reaches it. The run says it waits, lets the write come to its end by image-install's own waits, then runs the way
   back (exit 128 and the signal's number). Once the way back runs, more of them do not cut it; a third Ctrl-C ends one
-  that hangs (`attended/README.md`). No further write is begun after a signal.
+  that hangs (`attended/README.md`). After a signal no further write is begun but the way back's own, and none at all
+  once the written slot's mark was read back.
 - **A signal while the phone is between two states.** A kept slot being made the default again is finished by the way
   back (made active, its system started, marked); a phone on its way to the bootloader is waited for there; a system
   still starting is waited for before the put-back tells it anything; and a wait for a system that the signal ended
