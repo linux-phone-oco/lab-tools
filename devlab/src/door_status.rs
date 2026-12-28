@@ -57,7 +57,9 @@ impl Ending {
 
     pub const fn when(self) -> &'static str {
         match self {
-            Ending::NoPhone => "nothing answers, or the session ended before the script began",
+            Ending::NoPhone => {
+                "nothing answers, or the session ended before word that the script began"
+            }
             Ending::Refused => {
                 "the login, sudo or adb root said no, or the script names a forbidden word"
             }

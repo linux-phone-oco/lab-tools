@@ -87,13 +87,14 @@ Secrets and what is learned at run time stay outside repositories: `~/.config/de
 ### `phone sh` and `phone root`: as a command typed by hand
 
 The phone's standard output is passed on as it comes: byte for byte over ssh and adb, line by line over
-telnet, which carries text only (a line that is not text ends the session, the lines before it already out).
+telnet, which carries text only (from the first line that is not text none is passed on; the script still runs
+to its end, and the door says so: `door-failed`).
 Standard error is the transport's own. The exit status is the command's own, 0 to 239 and 250 to 255, so a
 command's 1 is 1 and a command killed by signal 15 is 143. An ending that is the door's and not the command's
 has a number of its own, said on standard error too:
 
 ```
-  240  no-phone         nothing answers, or the session ended before the script began
+  240  no-phone         nothing answers, or the session ended before word that the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
   242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
@@ -105,7 +106,9 @@ has a number of its own, said on standard error too:
 it. Nothing that ends before the script began is `cut`. The door sends one line before the script (the phone
 prints a mark that the script began) and one after it (the phone prints the command's status), each with a
 nonce of the run, and takes both marks out of standard output; a line number in an error of the phone's shell
-is so one higher. Over telnet a script that ends the shell itself (`exit`) reads as `cut`.
+is so one higher. Over telnet a script that ends the shell itself (`exit`) reads as `cut`, and one silent for
+5 minutes as `timeout`. A link that dies just as the script begins can lose the phone's word that it did: after
+`no-phone`, a script that changes the phone may have run, so look before running it again.
 
 `--within SECONDS` bounds the whole verb from its start: finding the phone, waiting for another change, the
 script. At the bound the door ends its session and exits 242, the lines read until then already out. Ending the
@@ -115,7 +118,7 @@ status. (`timeout` around the whole `lpoco lab` command says 124, which is also 
 
 A command that says nothing for minutes is not cut: over ssh the door asks the phone's sshd after 5 s of
 silence and gives up after 6 unanswered asks (about 30 s), and sshd answers them whatever the command does.
-Shown with OpenSSH 10.6 against an sshd on the same machine, not yet with a phone: a command silent for 45 s ran
+Over telnet the connection asks the same way (TCP keepalive), so a phone that restarts reads as `cut`. Shown with OpenSSH 10.6 against an sshd on the same machine, not yet with a phone: a command silent for 45 s ran
 to its end with its status; a session whose sshd was stopped dead ended as `cut` 32 s later; one whose sshd was
 killed ended as `cut` at once.
 

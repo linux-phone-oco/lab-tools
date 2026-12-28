@@ -142,13 +142,24 @@ pub struct Ended {
 
 impl Door {
     pub fn start(s: &Scratch, manifest: &str, args: &[&str], script: &str) -> Door {
-        let f = s.0.join("device.toml");
-        std::fs::write(&f, manifest).unwrap();
         let path = format!(
             "{}:{}",
             s.0.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
+        Door::start_on_path(s, manifest, args, script, &path)
+    }
+
+    /// The same, with exactly `path` as the programs the door finds.
+    pub fn start_on_path(
+        s: &Scratch,
+        manifest: &str,
+        args: &[&str],
+        script: &str,
+        path: &str,
+    ) -> Door {
+        let f = s.0.join("device.toml");
+        std::fs::write(&f, manifest).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_lpoco-lab"))
             .arg("--device")
             .arg(&f)
@@ -204,6 +215,25 @@ impl Door {
     /// What it has said on standard error so far.
     pub fn said(&self) -> String {
         String::from_utf8_lossy(&self.err.lock().unwrap()).into_owned()
+    }
+
+    /// The reader of its standard output goes away, and the door is waited for: its status.
+    pub fn hang_up(self) -> i32 {
+        let Door {
+            mut child, lines, ..
+        } = self;
+        drop(lines);
+        let began = std::time::Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status.code().unwrap_or(-1);
+            }
+            if began.elapsed() > PATIENCE {
+                let _ = child.kill();
+                panic!("the door did not end");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     pub fn end(mut self) -> Ended {

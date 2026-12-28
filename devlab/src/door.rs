@@ -5,7 +5,7 @@
 use crate::device::Device;
 use crate::door_marks::Marks;
 use crate::door_status::{exit_for, Ending};
-use crate::phone::{nonce, telnet_pass, Phone, Shell, Shelled, Unreached, Way};
+use crate::phone::{nonce, telnet_pass, Passed, Phone, Shell, Shelled, Unreached, Way};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -91,7 +91,12 @@ fn leave(outcome: Result<u32, Ended>) -> ! {
 }
 
 fn say(end: &Ended) {
-    eprintln!("lpoco-lab: {}: {}", end.ending.name(), end.said);
+    note(&format!("{}: {}", end.ending.name(), end.said));
+}
+
+/// A line on standard error. One that cannot be written changes no status.
+fn note(words: &str) {
+    let _ = writeln!(std::io::stderr(), "lpoco-lab: {words}");
 }
 
 /// The command's status, or the door's ending.
@@ -175,12 +180,16 @@ fn carried(mut command: Command, stdin: Vec<u8>, mut marks: Marks) -> Result<u32
     let program = command.get_program().to_string_lossy().into_owned();
     let failed =
         |what: &str, e: std::io::Error| ended(Ending::DoorFailed, format!("{what} {program}: {e}"));
-    let mut child = command
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|e| failed("starting (sshpass is needed for a password login)", e))?;
+        .stderr(Stdio::inherit());
+    // not while the bound is ending the door: a session started after that would outlive it
+    let spawned = {
+        let _not_ending = ENDING.lock();
+        command.spawn()
+    };
+    let mut child = spawned.map_err(|e| failed("starting", e))?;
     let mut to = child.stdin.take().expect("piped");
     // written while the answer is read: a long script whose commands print must not wait on a full pipe
     std::thread::spawn(move || {
@@ -212,7 +221,11 @@ fn carried(mut command: Command, stdin: Vec<u8>, mut marks: Marks) -> Result<u32
 /// Ends what the door started (ssh, sshpass, adb): by a signal that sshpass passes on to its ssh.
 fn end_programs() {
     let us = std::process::id().to_string();
-    let _ = Command::new("pkill").args(["-TERM", "-P", &us]).status();
+    if let Err(e) = Command::new("pkill").args(["-TERM", "-P", &us]).status() {
+        note(&format!(
+            "the session's program may still run: starting pkill: {e}"
+        ));
+    }
 }
 
 /// What a session over ssh or adb came to, from what the phone's shells said and how the program ended. A
@@ -253,22 +266,37 @@ fn session_end(
 fn shelled(address: &str, port: u16, script: &str) -> Result<u32, Ended> {
     let passed = telnet_pass(address, port, script, pass_on)
         .map_err(|e| ended(Ending::NoPhone, format!("{e:#}")))??;
-    match passed {
-        Shelled::Status(status) => Ok(status),
-        Shelled::Closed { begun: true } => Err(ended(
+    shell_end(passed)
+}
+
+const NOT_TEXT: &str = "the phone's output is not text, and telnet carries text only: from the first such line none is passed on changed (over ssh or adb it comes byte for byte; over telnet encode it on the phone, e.g. with base64)";
+
+/// What a session on the phone's own shell came to. Output left out is the door's failure where the status
+/// came; where it did not, that it did not is said, and the lines left out beside it.
+fn shell_end(passed: Passed) -> Result<u32, Ended> {
+    let Passed {
+        ended: how,
+        left_out,
+    } = passed;
+    let failed = match how {
+        Shelled::Status(status) if !left_out => return Ok(status),
+        Shelled::Status(_) => return Err(ended(Ending::DoorFailed, NOT_TEXT)),
+        Shelled::Closed { begun: true } => ended(
             Ending::Cut,
             "the phone's shell closed before the script's end marker (a script that exits the shell, or reads standard input, reads so over telnet)",
-        )),
-        Shelled::Closed { begun: false } => Err(ended(
+        ),
+        Shelled::Silent { begun: true } => {
+            ended(Ending::Timeout, "the phone's shell went silent")
+        }
+        Shelled::Closed { begun: false } | Shelled::Silent { begun: false } => ended(
             Ending::NoPhone,
-            "the phone's shell closed before the script began",
-        )),
-        Shelled::Silent { .. } => Err(ended(Ending::Timeout, "the phone's shell went silent")),
-        Shelled::NotText => Err(ended(
-            Ending::DoorFailed,
-            "the phone's output is not text, and telnet carries text only: it is not passed on changed (over ssh or adb it comes byte for byte; over telnet encode it on the phone, e.g. with base64)",
-        )),
+            "the phone's shell closed or said nothing before the script began",
+        ),
+    };
+    if left_out {
+        note(NOT_TEXT);
     }
+    Err(failed)
 }
 
 #[cfg(test)]
@@ -292,6 +320,26 @@ mod tests {
             3,
             "the status was said before the session failed"
         );
+    }
+
+    #[test]
+    fn a_shell_that_went_silent_is_a_timeout_only_once_the_script_began() {
+        let came_to = |how, left_out| {
+            shell_end(Passed {
+                ended: how,
+                left_out,
+            })
+            .map_err(|e| e.ending)
+        };
+        for (begun, silent) in [(true, Ending::Timeout), (false, Ending::NoPhone)] {
+            assert_eq!(came_to(Shelled::Silent { begun }, false), Err(silent));
+        }
+        assert_eq!(
+            came_to(Shelled::Closed { begun: true }, true),
+            Err(Ending::Cut),
+            "lines left out do not hide that the status never came"
+        );
+        assert_eq!(came_to(Shelled::Status(0), true), Err(Ending::DoorFailed));
     }
 
     #[test]

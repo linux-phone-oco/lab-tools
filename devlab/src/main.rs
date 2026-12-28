@@ -68,13 +68,15 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// A usage mistake: said with the usage of what was meant, exit 2; of `phone sh|root`, whose exit is a
 /// command's status, the door's own number.
 fn usage_error(found: &cli::Found, said: &str) -> ! {
-    eprintln!("lpoco-lab: {said}\n\n{}", cli::usage(found));
-    let status = match found {
+    let usage = cli::usage(found);
+    let (ending, status) = match found {
         cli::Found::Leaf(n) if door_status::is_door(n.path) => {
-            door_status::Ending::DoorFailed.number().into()
+            let failed = door_status::Ending::DoorFailed;
+            (format!("{}: ", failed.name()), failed.number().into())
         }
-        _ => 2,
+        _ => (String::new(), 2),
     };
+    eprintln!("lpoco-lab: {ending}{said}\n\n{usage}");
     std::process::exit(status);
 }
 

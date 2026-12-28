@@ -154,7 +154,7 @@ Options:
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
-  240  no-phone         nothing answers, or the session ended before the script began
+  240  no-phone         nothing answers, or the session ended before word that the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
   242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
@@ -180,7 +180,7 @@ Options:
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
-  240  no-phone         nothing answers, or the session ended before the script began
+  240  no-phone         nothing answers, or the session ended before word that the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
   242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
@@ -206,7 +206,7 @@ Options:
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
-  240  no-phone         nothing answers, or the session ended before the script began
+  240  no-phone         nothing answers, or the session ended before word that the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
   242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back
@@ -232,7 +232,7 @@ Options:
   -h, --help                 Print this usage and stop.
 
 Exit status: the command's own (0 to 239, 250 to 255). The door's own endings:
-  240  no-phone         nothing answers, or the session ended before the script began
+  240  no-phone         nothing answers, or the session ended before word that the script began
   241  refused          the login, sudo or adb root said no, or the script names a forbidden word
   242  timeout          --within passed, or a telnet shell stayed silent
   243  cut              the script began and its status never came back

@@ -15,6 +15,8 @@ anyhow = "1"
 argenv-resolve = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# TCP keepalive on a telnet session (the standard library has none); already built for tokio
+socket2 = { version = "0.6", features = ["all"] }
 toml = "0.8"
 lpoco-manifest = { path = "../manifest" }
 # the tables osfact and image-install own in device.toml are read and checked by each alone (manifest check calls them)

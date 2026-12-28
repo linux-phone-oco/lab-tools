@@ -37,6 +37,11 @@ const SSH_OPTS: [&str; 8] = [
 /// hearing nothing and ends after 6 unanswered asks. sshd answers them however long the command is silent.
 pub const KEEPALIVE: [&str; 4] = ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=6"];
 
+/// `command` for a POSIX shell to run, whatever the login shell that ssh hands it to: fish takes no `$?`.
+fn in_sh(command: &str) -> String {
+    format!("exec sh -c '{}'", command.replace('\'', r"'\''"))
+}
+
 /// The ssh arguments to reach `target` and run `remote`.
 pub fn ssh_args(target: &str, remote: &str) -> Vec<String> {
     let mut a: Vec<String> = SSH_OPTS.iter().map(|s| s.to_string()).collect();
@@ -79,6 +84,16 @@ enum Answer {
     No,
     /// it is there and will not let the lab in: in its own words
     Refused(String),
+    /// this machine could not ask: a program it does not have
+    Broken(String),
+}
+
+/// What adb's words of a command that failed say of the phone: there and refusing this computer, or nothing.
+fn adb_refusal(said: &str) -> Answer {
+    match said.contains("unauthorized") {
+        true => Answer::Refused("adb says this computer is unauthorized".into()),
+        false => Answer::No,
+    }
 }
 
 /// What a login that was refused said, from the status and standard error of `ssh ... true`: sshpass names a
@@ -230,6 +245,7 @@ impl Phone {
         match p.answers() {
             Answer::Yes => return Ok(p),
             Answer::Refused(why) => bail!(Unreached::Refused(why)),
+            Answer::Broken(why) => bail!(why),
             Answer::No => {}
         }
         if let Some(no) = p.root_refusal() {
@@ -261,6 +277,7 @@ impl Phone {
                 Answer::Refused(why) => {
                     refused.get_or_insert(why);
                 }
+                Answer::Broken(why) => bail!(why),
                 Answer::No => {}
             }
             if let Some(no) = p.root_refusal() {
@@ -369,7 +386,7 @@ impl Phone {
                     Shell::Root => auth.as_root(&self.device.connection.user),
                 };
                 let mut args: Vec<String> = KEEPALIVE.iter().map(|s| s.to_string()).collect();
-                args.extend(ssh_args(&self.target, &format!("{how}; {after}")));
+                args.extend(ssh_args(&self.target, &in_sh(&format!("{how}; {after}"))));
                 Way::Program {
                     command: auth.command("ssh", args),
                     stdin: [prefix.as_str(), before.as_str(), script].concat().into(),
@@ -403,14 +420,18 @@ impl Phone {
     fn answers(&self) -> Answer {
         match &self.reach {
             Reach::Ssh { auth } => {
-                let asked = auth
-                    .command("ssh", ssh_args(&self.target, "true"))
-                    .stdin(Stdio::null())
+                let mut ask = auth.command("ssh", ssh_args(&self.target, "true"));
+                ask.stdin(Stdio::null())
                     .stdout(Stdio::null())
-                    .stderr(Stdio::piped())
-                    .output();
-                let Ok(said) = asked else {
-                    return Answer::No;
+                    .stderr(Stdio::piped());
+                let said = match ask.output() {
+                    Ok(said) => said,
+                    Err(e) => {
+                        let program = ask.get_program().to_string_lossy();
+                        return Answer::Broken(format!(
+                            "starting {program} (is it installed?): {e}"
+                        ));
+                    }
                 };
                 if said.status.success() {
                     return Answer::Yes;
@@ -425,15 +446,21 @@ impl Phone {
                 Err(_) => Answer::No,
             },
             Reach::Adb { serial } => {
-                if self.adb_ready(serial).is_err() {
-                    return Answer::No;
+                if let Err(e) = self.adb_ready(serial) {
+                    return match self.rooted.get() {
+                        Some(Err(RootFail::Broken(why))) => Answer::Broken(why.clone()),
+                        _ => adb_refusal(&e.to_string()),
+                    };
                 }
                 match adb_shell(serial, &[], "true\n", Stdio::piped()) {
                     Ok(said) if said.status.success() => Answer::Yes,
-                    Ok(said) if String::from_utf8_lossy(&said.stderr).contains("unauthorized") => {
-                        Answer::Refused("adb says this computer is unauthorized".into())
-                    }
-                    _ => Answer::No,
+                    Ok(said) => adb_refusal(&String::from_utf8_lossy(&said.stderr)),
+                    Err(e) => match e.downcast_ref::<std::io::Error>() {
+                        Some(io) if io.kind() == std::io::ErrorKind::NotFound => {
+                            Answer::Broken(format!("{e:#}"))
+                        }
+                        _ => Answer::No,
+                    },
                 }
             }
         }
@@ -571,6 +598,17 @@ pub fn nonce() -> String {
     )
 }
 
+/// Has a silent connection ask whether the phone is still there, as [`KEEPALIVE`] does for ssh: a phone that
+/// restarts sends no close, and the session would read as silent for [`TELNET_SILENCE`] seconds.
+fn keep_alive(stream: &TcpStream) -> std::io::Result<()> {
+    let every = std::time::Duration::from_secs(5);
+    let asking = socket2::TcpKeepalive::new()
+        .with_time(every)
+        .with_interval(every)
+        .with_retries(6);
+    socket2::SockRef::from(stream).set_tcp_keepalive(&asking)
+}
+
 /// A script on its way to a phone's shell: the connection, and the markers around its output.
 struct Sent {
     stream: TcpStream,
@@ -604,17 +642,19 @@ pub enum Shelled {
     Silent {
         begun: bool,
     },
-    /// a line that is not text: it is not passed on changed
-    NotText,
 }
 
 /// A telnet session's standard output, taken a line at a time as it comes. The script's own lines are
-/// passed on once their newline has come; a last one without it at the end.
+/// passed on once their newline has come; a last one without it at the end. From the first line that is not
+/// text none is passed on: the session is still read to its end, since a telnet shell ends with its connection.
 struct Passing {
     begin: String,
     end: String,
     begun: bool,
     raw: Vec<u8>,
+    /// how much of `raw` is known to hold no newline
+    scanned: usize,
+    left_out: bool,
 }
 
 impl Passing {
@@ -624,14 +664,17 @@ impl Passing {
             end,
             begun: false,
             raw: Vec::new(),
+            scanned: 0,
+            left_out: false,
         }
     }
 
     /// Takes in what came and puts the script's whole lines in `out`; how the session ended, once it has.
     fn take(&mut self, came: &[u8], out: &mut Vec<u8>) -> Option<Shelled> {
         self.raw.extend_from_slice(came);
-        while let Some(newline) = self.raw.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.raw.drain(..=newline).collect();
+        while let Some(newline) = self.raw[self.scanned..].iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.raw.drain(..=self.scanned + newline).collect();
+            self.scanned = 0;
             let Stream { bytes, commands } = without_negotiation(&line);
             if !self.begun {
                 self.begun = output_start(&bytes, &self.begin).is_some();
@@ -647,24 +690,39 @@ impl Passing {
                 Some((at, rc))
             });
             let body = &bytes[..status.map_or(bytes.len(), |(at, _)| at)];
-            if commands.iter().any(|&c| c <= body.len()) || std::str::from_utf8(body).is_err() {
-                return Some(Shelled::NotText);
+            self.left_out |=
+                commands.iter().any(|&c| c <= body.len()) || std::str::from_utf8(body).is_err();
+            if !self.left_out {
+                out.extend_from_slice(body);
             }
-            out.extend_from_slice(body);
             if let Some((_, rc)) = status {
                 return Some(Shelled::Status(rc));
             }
         }
+        self.scanned = self.raw.len();
         None
     }
 
     /// The last line, not ended, when the session ends without its status.
     fn rest(&mut self) -> Vec<u8> {
-        match self.begun {
-            true => without_negotiation(&std::mem::take(&mut self.raw)).bytes,
-            false => Vec::new(),
+        let last = std::mem::take(&mut self.raw);
+        self.scanned = 0;
+        if !self.begun || self.left_out {
+            return Vec::new();
+        }
+        let Stream { bytes, commands } = without_negotiation(&last);
+        self.left_out = !commands.is_empty() || std::str::from_utf8(&bytes).is_err();
+        match self.left_out {
+            true => Vec::new(),
+            false => bytes,
         }
     }
+}
+
+/// How a telnet session ended, and whether lines of its output were left out as no text.
+pub struct Passed {
+    pub ended: Shelled,
+    pub left_out: bool,
 }
 
 /// Runs `script` in the phone's shell on a TCP port as [`telnet_run`] does, and gives each line of its output
@@ -675,23 +733,24 @@ pub fn telnet_pass<E>(
     port: u16,
     script: &str,
     mut pass: impl FnMut(&[u8]) -> Result<(), E>,
-) -> Result<Result<Shelled, E>> {
+) -> Result<Result<Passed, E>> {
     let Sent {
         stream: mut s,
         begin,
         end,
     } = telnet_send(address, port, script)?;
+    keep_alive(&s)?;
     let mut passing = Passing::new(begin, end);
     let mut chunk = [0u8; 4096];
     loop {
-        use std::io::ErrorKind::{TimedOut, WouldBlock};
         let (came, ended) = match s.read(&mut chunk) {
             Ok(n) if n > 0 => {
                 let mut out = Vec::new();
                 let ended = passing.take(&chunk[..n], &mut out);
                 (out, ended)
             }
-            Err(e) if matches!(e.kind(), TimedOut | WouldBlock) => {
+            // the read's own bound; a keepalive nothing answered reads as `TimedOut`, the session then gone
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 let begun = passing.begun;
                 (passing.rest(), Some(Shelled::Silent { begun }))
             }
@@ -704,7 +763,8 @@ pub fn telnet_pass<E>(
             return Ok(Err(e));
         }
         if let Some(ended) = ended {
-            return Ok(Ok(ended));
+            let left_out = passing.left_out;
+            return Ok(Ok(Passed { ended, left_out }));
         }
     }
 }
@@ -865,16 +925,18 @@ fn telnet_answer(raw: &[u8], begin: &str, end: &str) -> Option<Output> {
 /// What adbd says when it will not run as root (adb root on a production build).
 const REFUSAL: &str = "cannot run as root";
 
-/// Why `adb root` did not leave the phone ready: adbd refused (its words), or anything else.
+/// Why `adb root` did not leave the phone ready: adbd refused (its words), a program this machine could not
+/// start, or anything else.
 #[derive(Clone, Debug)]
 enum RootFail {
     Refused(String),
+    Broken(String),
     Other(String),
 }
 
 impl std::fmt::Display for RootFail {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Refused(w) | Self::Other(w)) = self;
+        let (Self::Refused(w) | Self::Broken(w) | Self::Other(w)) = self;
         f.write_str(w)
     }
 }
@@ -882,7 +944,7 @@ impl std::fmt::Display for RootFail {
 /// `adb -s SERIAL root`, then `adb -s SERIAL wait-for-device` (bounded, 30 s); adb's refusal in its own words.
 fn adb_root(serial: &str) -> Result<(), RootFail> {
     let no_adb =
-        |e: std::io::Error| RootFail::Other(format!("starting adb (is it installed?): {e}"));
+        |e: std::io::Error| RootFail::Broken(format!("starting adb (is it installed?): {e}"));
     let said = Command::new("adb")
         .args(["-s", serial, "root"])
         .stdin(Stdio::null())
@@ -904,7 +966,7 @@ fn adb_root(serial: &str) -> Result<(), RootFail> {
         .args(["30", "adb", "-s", serial, "wait-for-device"])
         .stdin(Stdio::null())
         .status()
-        .map_err(|e| RootFail::Other(format!("starting timeout: {e}")))?;
+        .map_err(|e| RootFail::Broken(format!("starting timeout: {e}")))?;
     if !waited.success() {
         return Err(RootFail::Other(format!(
             "adb wait-for-device on {serial} failed or ran past 30 s after adb root"

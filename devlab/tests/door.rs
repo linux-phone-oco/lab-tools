@@ -405,6 +405,174 @@ fn within_takes_whole_seconds_of_one_or_more() {
     );
 }
 
+/// A telnet shell is hung up with its connection: a line that cannot be carried must not end the script.
+#[test]
+fn output_that_telnet_cannot_carry_does_not_stop_the_script() {
+    let s = Scratch::new("not-text-runs-on");
+    let manifest = telnet_device(serve_a_shell());
+    let went_on = s.0.join("went-on");
+    let script = format!(
+        "echo a\nprintf '\\200\\n'\nsleep 1\necho b\ntouch {}\n",
+        went_on.display()
+    );
+    let ended = run(&s, &manifest, &["phone", "sh"], &script);
+    is(&ended, Ending::DoorFailed);
+    assert_eq!(ended.out, b"a\n");
+    assert!(went_on.exists(), "the script ran to its end");
+}
+
+/// A phone that restarts sends no close: the connection itself has to ask.
+#[test]
+fn a_telnet_session_asks_after_a_silent_phone() {
+    let s = Scratch::new("telnet-keepalive");
+    let port = serve_a_shell();
+    let mut door = Door::start(
+        &s,
+        &telnet_device(port),
+        &["phone", "sh"],
+        "echo up\nsleep 2\n",
+    );
+    assert_eq!(door.line(), "up\n", "{}", door.said());
+    // /proc/net/tcp: the far address, the state (01 established) and the timer running on it (02 keepalive)
+    let table = std::fs::read_to_string("/proc/net/tcp").unwrap();
+    let far = format!(":{port:04X}");
+    let timers: Vec<&str> = table
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let ours = fields.get(2)?.ends_with(&far) && fields.get(3) == Some(&"01");
+            ours.then(|| fields.get(5).copied()).flatten()
+        })
+        .collect();
+    assert!(
+        timers.len() == 1 && timers[0].starts_with("02:"),
+        "{timers:?}"
+    );
+    assert_eq!(door.end().code, 0);
+}
+
+#[test]
+fn an_ssh_session_asks_after_a_silent_phone_and_runs_in_a_posix_shell_whatever_the_login_shell() {
+    let s = Scratch::new("ssh-words");
+    s.stand_ins();
+    let calls = s.0.join("calls");
+    s.stand_in(
+        "ssh",
+        &format!(
+            "for last; do :; done\nprintf '%s\\n' \"$*\" >> {}\nexec sh -c \"$last\"",
+            calls.display()
+        ),
+    );
+    let ended = run(&s, &key_device(&s), &["phone", "sh"], "echo x\n");
+    assert_eq!(ended.code, 0, "{}", ended.err);
+    let said = std::fs::read_to_string(&calls).unwrap();
+    let session = said.lines().find(|l| !l.ends_with(" true")).unwrap();
+    assert!(
+        session.contains("-o ServerAliveInterval=5 -o ServerAliveCountMax=6"),
+        "{session}"
+    );
+    assert!(session.contains("lab@10.9.9.8 exec sh -c '"), "{session}");
+}
+
+/// The process whose number `file` holds is gone, or goes within a moment.
+fn is_gone(file: &std::path::Path) {
+    let pid = std::fs::read_to_string(file).unwrap().trim().to_string();
+    let began = Instant::now();
+    while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "process {pid} is left running"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn what_the_door_started_is_ended_with_it() {
+    let s = Scratch::new("left");
+    s.stand_ins();
+    let pid = s.0.join("pid");
+    // ssh that writes its number and then says nothing more, or goes on printing
+    let ssh = |then: &str| {
+        format!(
+            "for last; do :; done\n[ \"$last\" = true ] && exit 0\necho $$ > {}\n{then}",
+            pid.display()
+        )
+    };
+    s.stand_in("ssh", &ssh("exec sleep 20 >/dev/null 2>&1"));
+    let ended = run(
+        &s,
+        &key_device(&s),
+        &["phone", "sh", "--within", "1"],
+        "true\n",
+    );
+    is(&ended, Ending::Timeout);
+    is_gone(&pid);
+
+    // the reader of the door's output goes away
+    std::fs::remove_file(&pid).unwrap();
+    s.stand_in("ssh", &ssh("while echo x; do sleep 0.05; done 2>/dev/null"));
+    let mut door = Door::start(&s, &key_device(&s), &["phone", "sh"], "true\n");
+    door.line();
+    assert_eq!(door.hang_up(), i32::from(Ending::DoorFailed.number()));
+    is_gone(&pid);
+}
+
+#[test]
+fn an_adb_that_is_not_allowed_is_refused_for_the_user_root_too() {
+    let s = Scratch::new("adb-unauthorized-root");
+    s.stand_in("adb", "echo 'error: device unauthorized.' >&2\nexit 1");
+    let root = adb_device().replace("user = \"shell\"", "user = \"root\"");
+    is(
+        &run(&s, &root, &["phone", "root"], "true\n"),
+        Ending::Refused,
+    );
+}
+
+#[test]
+fn a_program_this_machine_does_not_have_is_the_doors_failure_not_a_missing_phone() {
+    let s = Scratch::new("no-program");
+    let bare = s.0.join("bin").display().to_string();
+    let root = adb_device().replace("user = \"shell\"", "user = \"root\"");
+    for manifest in [key_device(&s), adb_device(), root] {
+        let ended = Door::start_on_path(&s, &manifest, &["phone", "sh"], "true\n", &bare).end();
+        is(&ended, Ending::DoorFailed);
+    }
+}
+
+#[test]
+fn a_usage_mistake_says_which_ending_it_is() {
+    let s = Scratch::new("usage");
+    let ended = run(&s, &key_device(&s), &["phone", "sh", "--bogus"], "true\n");
+    is(&ended, Ending::DoorFailed);
+}
+
+/// Standard error that takes nothing (a full disk, a reader gone) changes no status.
+#[test]
+fn a_standard_error_that_cannot_be_written_leaves_the_status_as_it_is() {
+    let s = Scratch::new("full");
+    s.stand_in("ssh", "exit 255");
+    let manifest = s.0.join("device.toml");
+    std::fs::write(&manifest, key_device(&s)).unwrap();
+    let path = format!(
+        "{}:{}",
+        s.0.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let status = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "\"$0\" --device \"$1\" phone sh </dev/null 2>/dev/full",
+        ])
+        .arg(env!("CARGO_BIN_EXE_lpoco-lab"))
+        .arg(&manifest)
+        .env("HOME", s.0.join("home"))
+        .env("PATH", path)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(i32::from(Ending::NoPhone.number())));
+}
+
 #[test]
 fn help_and_the_readme_say_the_statuses_as_the_door_has_them() {
     let s = Scratch::new("help");

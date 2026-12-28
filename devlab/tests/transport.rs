@@ -396,7 +396,10 @@ fn root_over_a_key_is_the_login_itself_for_root_and_sudo_dash_n_for_another_user
     let (code, _, err) = run(&s, &key_device(&key), &["phone", "root"], "true\n");
     assert_eq!(code, 0, "{err}");
     let said = std::fs::read_to_string(&calls).unwrap();
-    assert!(!said.contains("sudo") && said.contains(" sh -s"), "{said}");
+    assert!(
+        !said.contains("sudo") && said.contains("exec sh -c 'sh -s;"),
+        "{said}"
+    );
     std::fs::remove_file(&calls).unwrap();
     let (code, _, err) = run(
         &s,
@@ -793,11 +796,7 @@ fn phone_sh_and_root_pass_the_phones_bytes_on_as_they_are() {
         // Lines that are text were passed on as they came; the one that is not, and all after it, are not.
         let (code, out, err) = run_as_bytes(&s, &telnet, &["phone", verb], EVERY_BYTE);
         assert_ne!(code, 0, "telnet {verb}: {err}");
-        assert!(
-            every_byte.starts_with(&out) && out.len() < 128,
-            "telnet {verb}: {} bytes came out",
-            out.len()
-        );
+        assert_eq!(out, (0..=b'\n').collect::<Vec<u8>>(), "telnet {verb}");
         assert!(err.contains("not text"), "telnet {verb}: {err}");
         for (transport, manifest) in [
             ("ssh", ssh.as_str()),
