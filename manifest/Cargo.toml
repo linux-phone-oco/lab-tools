@@ -18,3 +18,5 @@ argenv-resolve = "0.4"
 osfact = { path = "../osfact" }
 # [install] is image-install's to read and check (its types are the schema's); it depends on no lpoco crate
 image-install = { path = "../image-install" }
+# a sha256 in [own_system] is image-set's word for one; it depends on no lpoco crate
+image-set = { path = "../image-set" }

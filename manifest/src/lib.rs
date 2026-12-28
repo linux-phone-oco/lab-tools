@@ -5,6 +5,7 @@
 
 pub mod images;
 pub mod kernel_build;
+pub mod own_system;
 pub mod static_build;
 
 use image_install::lease::Lease;
@@ -16,6 +17,7 @@ use std::collections::BTreeMap;
 // re-exported here so device.toml stays one file with one schema
 pub use images::{Image, Images, ProcValue};
 pub use kernel_build::KernelBuild;
+pub use own_system::OwnSystem;
 // the boot image format `[boot]` describes, so that who packs or reads an image of it needs no pin of osfact
 pub use osfact::android_bootimg;
 pub use osfact::boot::{self, Boot, BootGadget, Console, ShellWord, ToBootloader};
@@ -71,6 +73,8 @@ pub struct Manifest {
     /// What the lab host needs for this device
     #[serde(default)]
     pub host: HostTable,
+    /// What the phone's own system is: only a health report that says these is of it (lpoco-lab's watch)
+    pub own_system: Option<OwnSystem>,
     /// The header facts of the phone's boot image
     pub boot: Option<Boot>,
     /// The device layer: what each package format is generated from
@@ -202,6 +206,9 @@ impl Manifest {
         }
         images::validate_procedures(&m.procedures)?;
         m.health.validate()?;
+        if let Some(own) = &m.own_system {
+            own.validate()?;
+        }
         if let Some(k) = &m.kernels {
             k.validate()?;
             k.validate_boot(&m)?;
