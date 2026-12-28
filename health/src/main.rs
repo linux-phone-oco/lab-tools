@@ -25,6 +25,7 @@
 //!   lpoco-health came-up      did this start come up well from storage: the one judge (src/came_up.rs)
 //!   lpoco-health mark-when-well [check]   the booted slot marked successful on that judge's well alone, one beat of
 //!                           lpoco-mark.timer (src/mark.rs, part boot/mark-when-well)
+//!   lpoco-health restart-word check   the restart word's program is there (src/restart_word.rs, part boot/restart-word)
 
 mod after_boot;
 mod awake;
@@ -36,6 +37,7 @@ mod latest;
 mod mark;
 mod places;
 mod restart_watchdog;
+mod restart_word;
 mod shutdown_bound;
 mod suspend;
 mod switches;
@@ -536,7 +538,7 @@ fn main() {
     }
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake, up [check], came-up, mark-when-well [check], shutdown-bound arm VERB|check."));
+        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake, up [check], came-up, mark-when-well [check], shutdown-bound arm VERB|check, restart-word check."));
         return;
     }
     if cli::Contract::VERSION.get_from(&r).unwrap_or(false) {
@@ -601,6 +603,14 @@ fn main() {
                 }
             }
         }
+        Some(cli::Command::RestartWord) => match cli::Contract::VERB.get_from(&r).as_deref() {
+            Some("check") => return restart_word::check(&places),
+            other => {
+                let said = other.unwrap_or_default();
+                eprintln!("lpoco-health: restart-word {said}? restart-word check");
+                std::process::exit(2);
+            }
+        },
         Some(cli::Command::List) => return list(&places),
         Some(cli::Command::Conditions) => return print!("{}", conditions(&places)),
         Some(cmd @ (cli::Command::Off | cli::Command::On)) => {

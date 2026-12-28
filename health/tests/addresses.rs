@@ -142,6 +142,10 @@ const CHECKS: &[(&str, &[(&str, &str)])] = &[
         &[("boot-slot-mark", "skip")],
     ),
     (
+        "checks/base/99-restart-word.sh",
+        &[("restart-word", "skip")],
+    ),
+    (
         "checks/shell/10-sound-output.sh",
         &[("default-output", "pass")],
     ),
@@ -211,12 +215,12 @@ esac"#,
     ),
     ("iw", "echo '\tssid stand-in-net'"),
     ("curl", "echo 100000 5000.000 0.100"),
-    // `up check`, `mark-when-well check` and `shutdown-bound check` are the runner's own readings of the made-up
-    // phone; the rest is a data plan's answer
+    // `up check`, `mark-when-well check`, `shutdown-bound check` and `restart-word check` are the runner's own
+    // readings of the made-up phone; the rest is a data plan's answer
     (
         "lpoco-health",
         concat!(
-            r#"case "$*" in "up check" | "mark-when-well check" | "shutdown-bound check") LPOCO_HEALTH_ROOT=%ROOT% exec '"#,
+            r#"case "$*" in "up check" | "mark-when-well check" | "shutdown-bound check" | "restart-word check") LPOCO_HEALTH_ROOT=%ROOT% exec '"#,
             env!("CARGO_BIN_EXE_lpoco-health"),
             r#"' "$@" ;; esac
 echo '{"month":"2026-12","used_bytes":1000,"over":false,"weekly":false,"download_bytes":100000}'"#

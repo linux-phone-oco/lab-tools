@@ -69,6 +69,11 @@ workflow attached them have none):
 | `lpoco-console-scale_X.Y.Z_arm64.deb` | the console-scale step and its unit; depends on `kbd` (`packaging/deb/lpoco-console-scale.nfpm.yaml`) |
 | `lpoco-restart2_X.Y.Z_arm64.deb` | `restart2`, which restarts the phone into its bootloader by the word; no unit (`packaging/deb/lpoco-restart2.nfpm.yaml`) |
 
+**The health check** `restart-word` (`lpoco-health restart-word check`, part `boot/restart-word`) passes when
+`/usr/bin/restart2` is there and executable, and runs nothing. It fails where the root composes the part and has no
+such program; a root that was not given it is skipped. It does not say the word reaches the bootloader
+([`parts/README.md`](../parts/README.md)).
+
 Each has its sum beside it as `NAME.deb.sha256`. The run that attaches them packed them and installed them in an arm64
 trixie, by the `osfact-deb-arm64` part of `make land-check` that CI runs. All are ours, 0BSD. neard, which that run
 also packs, is not attached: it is upstream's, GPL-2.0-only, and its binary is passed on only with its source beside it

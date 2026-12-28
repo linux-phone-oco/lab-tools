@@ -18,6 +18,7 @@
 //!   lpoco-health mark-when-well [check]      the booted slot marked successful on came-up's well alone: exit 0 marked or no slots, 4 not marked, 2 the write did not take
 //!   lpoco-health shutdown-bound arm VERB     run by systemd-shutdown's hook: end this reboot or poweroff by sysrq where it has not ended in the bound; exit 0 armed or nothing to arm, 1 nothing bounds it
 //!   lpoco-health shutdown-bound check        the health check's three lines: is the next shutdown bounded, what the pstore says of the last ones, and the watchdog's time at a restart
+//!   lpoco-health restart-word check          the health check's line: the restart word's program is there (nothing is run)
 
 use argenv_resolve::*;
 
@@ -44,6 +45,8 @@ pub enum Command {
     MarkWhenWell,
     #[serde(rename = "shutdown-bound")]
     ShutdownBound,
+    #[serde(rename = "restart-word")]
+    RestartWord,
 }
 
 impl Command {
@@ -63,6 +66,7 @@ impl Command {
         "came-up",
         "mark-when-well",
         "shutdown-bound",
+        "restart-word",
     ];
 }
 
@@ -84,6 +88,7 @@ impl FromRaw for Command {
             "came-up" => Command::CameUp,
             "mark-when-well" => Command::MarkWhenWell,
             "shutdown-bound" => Command::ShutdownBound,
+            "restart-word" => Command::RestartWord,
             _ => return None,
         })
     }
@@ -130,9 +135,9 @@ contract! {
     VERB: String, Command = Input {
         key: "verb",
         ty: Type::String,
-        subcommands: &[Command::Suspend, Command::Up, Command::MarkWhenWell, Command::ShutdownBound],
+        subcommands: &[Command::Suspend, Command::Up, Command::MarkWhenWell, Command::ShutdownBound, Command::RestartWord],
         arg: Some(Arg::positional(0)),
-        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up and mark-when-well: check (the health check's line), or none for one beat. shutdown-bound: arm (what its hook runs) or check (the health check's lines).",
+        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up and mark-when-well: check (the health check's line), or none for one beat. shutdown-bound: arm (what its hook runs) or check (the health check's lines). restart-word: check.",
         ..Input::EMPTY
     };
 
