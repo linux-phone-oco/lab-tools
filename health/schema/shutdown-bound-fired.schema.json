@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Record",
+  "description": "The detail of the line `shutdown-bound-fired`: earlier starts, counted from what the kernel kept of them over a\nrestart and from what was counted before. Each count is the least there was: a lost record counts nothing, and\nwhat was counted before lasts as long as the root keeps its writes.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "armed": {
+      "description": "Starts whose armed or fired shutdown is on record: those of them not counted in `fired` ended by themselves.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "fired": {
+      "description": "Starts whose shutdown the bound had to end.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "poweroffs_ended_as_restart": {
+      "description": "Those of them that were a poweroff and were restarted.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "armed",
+    "fired",
+    "poweroffs_ended_as_restart"
+  ]
+}

@@ -35,6 +35,8 @@ mod data;
 mod latest;
 mod mark;
 mod places;
+mod restart_watchdog;
+mod shutdown_bound;
 mod suspend;
 mod switches;
 mod tone;
@@ -534,7 +536,7 @@ fn main() {
     }
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake, up [check], came-up, mark-when-well [check]."));
+        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake, up [check], came-up, mark-when-well [check], shutdown-bound arm VERB|check."));
         return;
     }
     if cli::Contract::VERSION.get_from(&r).unwrap_or(false) {
@@ -558,6 +560,20 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("lpoco-health: {e}");
+                std::process::exit(2);
+            }
+        },
+        Some(cli::Command::ShutdownBound) => match cli::Contract::VERB.get_from(&r).as_deref() {
+            Some("arm") => std::process::exit(shutdown_bound::arm(
+                &places,
+                &cli::Contract::SHUTDOWN_VERB
+                    .get_from(&r)
+                    .unwrap_or_default(),
+                cli::Contract::WATCHDOG_USEC.get_from(&r).unwrap_or(0),
+            )),
+            Some("check") => return shutdown_bound::check(&places),
+            _ => {
+                eprintln!("lpoco-health: shutdown-bound arm VERB, or shutdown-bound check");
                 std::process::exit(2);
             }
         },

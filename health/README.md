@@ -315,6 +315,138 @@ Tried on made-up phones only (`health/tests/mark_when_well.rs`).
   timing, read from few starts: nothing here rests on it;
 - surya has no slots, and has not yet started a root from its own storage.
 
+## A shutdown that ends in time: `lpoco-health shutdown-bound` (parts shutdown-ends/sysrq and shutdown-ends/watchdog)
+
+A `systemctl reboot` or `poweroff` from a root on storage ends in the kernel's `device_shutdown`, where a driver's
+`.shutdown` that never returns leaves the phone standing until a watchdog bites, or until its battery is empty. Two
+legs end it, two parts in the debian distribution (`osfact/distributions/debian/parts/shutdown-ends/`: they place what
+only systemd reads). A root takes either without the other.
+
+| part | what ends the hang | rests on | seen to end one | ends |
+|---|---|---|---|---|
+| `shutdown-ends/sysrq` | a process left by a shutdown hook writes to sysrq | userspace running during `device_shutdown`; `CONFIG_MAGIC_SYSRQ` | walleye: sysrq `b` ended a hung `ipa_remove` once, on 7.2.2 | a reboot and a poweroff |
+| `shutdown-ends/watchdog` | the hardware watchdog's bite, at `RebootWatchdogSec` | the bite resetting the phone; a time the driver takes | surya, 2026-12-25, a shutdown hook that held the restart 60 s: gone at 29 s with it, 63 s without | a reboot only |
+
+### The sysrq leg
+
+**How**: the part places the hook `/usr/lib/systemd/system-shutdown/lpoco-shutdown-bound`
+([`suite/lpoco-shutdown-bound`](suite/lpoco-shutdown-bound)) and `/etc/lpoco-health/shutdown-bound`. The hook runs
+`lpoco-health shutdown-bound arm VERB`, which arms nothing unless that file is there. It forks a process that stands
+alone (no input or output of its caller's, its pages held in memory) and returns at once. That process waits until the
+other hooks are done too, and systemd-shutdown goes on to reboot(2). A shutdown that ends by itself is the kernel's
+clean one, and the process goes with it. Where the start still stands after the bound:
+
+| verb | at the bound | 10 s after | said on the kernel log |
+|---|---|---|---|
+| `reboot` | sysrq `s`, 1 s, sysrq `b` | | `FIRED ... key=b` |
+| `poweroff` | sysrq `s`, 1 s, sysrq `o` | sysrq `b` | `FIRED ... key=o`, then `key=b`: the poweroff ends as a restart |
+| `halt`, `kexec` | nothing is armed | | |
+
+**The bound** is the file's one number, in seconds, from 10 to 300; the part places 20, the petter's own for a hung
+device shutdown. A file that holds anything else is refused on the kernel log and by the health check, and 20 is
+used. It is counted from the end of all hooks, so it covers only the kernel's end of the shutdown: the services' stop,
+the unmounts and a slow hook beside ours are behind it. The one measure of that stretch on a phone is walleye's, 3.7 s
+with its modem's shutdown (google-walleye-lab, research `proven-8-run-79`), and 10 s is the least taken. A bound that
+is too short shows as `ARMED ... bound=N`, then `FIRED` and `sysrq: Resetting` in a serial log where a clean restart
+says `reboot: Restarting system`. The hook's armed and fired lines are written at an error's priority, so a kernel
+started `quiet` still prints them. **A root with an exitrd** (`/run/initramfs/shutdown`) is not bounded:
+systemd-shutdown changes into it after the hooks, where what they left may be killed; the health check fails there.
+
+### The watchdog leg
+
+The part places `/etc/systemd/system.conf.d/surya-hung-restart-ends.conf` with `RebootWatchdogSec=30s`: surya's own
+part as it was proven, its file byte for byte, so surya drops its copy for this one, and with it its own device check
+`hung-restart-ends` (until then its report carries both lines). At a restart systemd holds the
+hardware watchdog with that time and no userspace is needed for the bite. **At a poweroff or a halt there is none**:
+the manager disarms the watchdog there. systemd's default, 10 min, is more than surya's watchdog holds: the driver
+refuses it, the watchdog is disarmed, and a restart that hangs then hangs for good.
+
+The check `hung-restart-ends` reads what systemd holds (`busctl get-property ... RebootWatchdogUSec`) and fails where
+that is none, more than the driver's maximum, or not what the drop-in asks while no maximum is told. The maximum is
+`/sys/class/watchdog/watchdog0/max_timeout` (with `CONFIG_WATCHDOG_SYSFS`, which neither phone's kernel has now), else
+`/etc/lpoco-health/watchdog-max`, a number of seconds a lab's own part may place (surya's `qcom_wdt` holds 32 s at
+most). A phone whose watchdog holds less than 30 s places a drop-in of its own, later in name, **and states that
+maximum** in `watchdog-max`: without one the check holds systemd's time to the part's 30 s. With the sysrq leg it
+takes a bound below that time too. The check does not say that the bite resets the phone: only a hang on purpose
+shows that.
+
+### Both together: the order
+
+With the hook at 20 s and the watchdog at 30 s, the hook's `b` comes first. The watchdog counts from just before the
+hooks run (systemd-shutdown lets go of it without disarming), the bound from after them, and `b` follows its `s` by a
+second: so this holds while the hooks take under 9 s. So **a healthy restart that needs 21 to 30 s of device shutdown
+is cut by the hook, not by the bite**; the bite stands behind it for a hang that leaves no userspace to write the key.
+The hook's armed line says the order (`bound=20s watchdog=30s ... first while they take under 9s, then the bite`),
+from `WATCHDOG_USEC` as systemd-shutdown hands it to its hooks: what systemd asks, not that the driver took it. Where a
+root takes both and the watchdog leg's line passes, the check `shutdown-bound` fails on a bound that is not more than
+a second below the watchdog's time.
+
+### What was read for it
+
+1. **systemd-shutdown's order** (systemd v257.9, `src/shutdown/shutdown.c`, `src/shared/exec-util.c`; systemd-shutdown(8)).
+   It is PID 1; it syncs, sends every process SIGTERM then SIGKILL, unmounts or remounts read-only what it can, and
+   detaches swap, loop, MD and DM. Only then it runs the hooks, in parallel, each with the verb, from a process of its
+   own that waits for them all (90 s at most) and ends: the one our process waits for. No second kill follows: what a
+   hook forked lives on. It syncs once more and calls reboot(2). Where an exitrd is at `/run/initramfs/shutdown` it
+   changes into that first.
+2. **Userspace runs while reboot(2) is in `device_shutdown`** (linux, walleye's `int/walleye/proven/v7.3/6`:
+   `kernel/reboot.c` `kernel_restart`, `drivers/base/core.c` `device_shutdown`): the tasks are not frozen, only the
+   caller is busy. The petter's way back rests on the same (lease-petter/src/way_back.rs).
+3. **`/proc/sysrq-trigger`** (`drivers/tty/sysrq.c`): a write there is not masked by `kernel.sysrq`, but there is no
+   such file without `CONFIG_MAGIC_SYSRQ`; the hook then says `UNBOUNDED` and the health check fails. `b` is
+   `emergency_restart()`: no `device_shutdown`, no notifiers. `o` is `kernel_power_off()`, which runs
+   `device_shutdown` again and, as read, waits on the locks the hung pass holds: hence the `b` after it.
+4. **Why `s` first**: `b` does not sync. By the time of the hooks the filesystems are unmounted or read-only and
+   systemd syncs again before its reboot(2), so nothing is left dirty in the ordinary run; `s` costs the one second
+   and covers a mount that could not be made read-only.
+5. **The watchdog** (systemd v257.9): the manager sets `RebootWatchdogSec` for a restart (and
+   `KExecWatchdogSec` for a kexec) and gives any other shutdown 0, which disarms it (`src/core/main.c`,
+   `become_shutdown`; `src/shared/watchdog.c`), and hands the time on as `WATCHDOG_USEC`. systemd-shutdown closes the
+   device without disarming it before it runs the hooks, and the kernel then pings it once
+   (`drivers/watchdog/watchdog_dev.c`, `watchdog_release`). A time the driver refuses disarms the watchdog; systemd
+   opens `/dev/watchdog0` unless told another, and cannot open one that something else holds. surya's maximum:
+   `drivers/watchdog/qcom-wdt.c` and `sm7150.dtsi` at its `fd78d17954a8`.
+
+### Was it fired: the next start
+
+A line of the hook lives only in the kernel's memory, and at that time no filesystem can be written. What can keep it
+over a restart is the pstore (ramoops' console and message records). The check `shutdown-bound-fired` reads
+`/sys/fs/pstore` and `/var/lib/systemd/pstore` (where systemd-pstore moves them), counts each start whose lines say it
+fired, keeps what it has counted in `/var/lib/lpoco-health/shutdown-bound.fired`, and passes with one line of JSON
+([`schema/shutdown-bound-fired.schema.json`](schema/shutdown-bound-fired.schema.json)): `armed` (starts on record;
+those not in `fired` ended by themselves), `fired`, `poweroffs_ended_as_restart`. **A firing does not fail the health
+report**: a failed line would keep the slot from being marked over a shutdown that is past. It skips, `not known`, where
+the kernel has no pstore, or where nothing is held and nothing was counted. A bite of the watchdog is not counted here.
+
+**What the counts are not**: they are the least there were. A kernel that hard-resets its memory, a power loss, or a
+`poweroff` that sysrq `o` did end leaves no record, and such a start is not counted at all. No note written before the
+unmounts would help: after it, a clean poweroff and a key press look the same as a restart by this bound. They add up
+only as far as the root keeps its writes: on a root whose writes go to memory (the storage root's overlay), each start
+counts the one before it, and who reads the reports adds them.
+
+The check `shutdown-bound` says whether the next shutdown is bounded: it fails where the leg's file is there and the
+hook is not executable or is missing, where there is no `/proc/sysrq-trigger`, or where the bound is refused. A root
+without a leg is skipped on its lines.
+
+### Shown, and not known
+
+Shown: on made-up roots (`health/tests/shutdown_bound.rs`); the two parts composed, the watchdog leg's file equal to
+surya's (`osfact/tests/shutdown_ends.rs`); and the sysrq leg in QEMU with the host's systemd-shutdown as PID 1 and a
+disk whose driver's shutdown does not return in time (`bringup/tests/shutdown_bound_qemu.rs`: scsi_debug's late flush,
+not walleye's `ipa`). There a `WATCHDOG_USEC` given to systemd-shutdown, as the manager gives it, reaches the hook,
+and at a poweroff sysrq `o` did not end the hang, the `b` after it did. The watchdog leg is not run in QEMU: surya's
+hang on purpose is its proof.
+
+Not known, only a phone can show it:
+
+- walleye: whether sysrq `b` restarts it from a hung `ipa_remove` on the kernel it now runs (seen once, on 7.2.2,
+  google-walleye-lab, research `walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa`; not yet on 7.3, proven-6);
+- walleye: whether a `qcom_wdt` bite resets it at all, so it takes the watchdog leg only after a trial shows that;
+- walleye: whether its ramoops survives that restart (research `walleye-pstore-warm-reset-how-it-stands`): where it
+  does not, `shutdown-bound-fired` says `not known`;
+- surya: a hang inside `device_shutdown` itself, and a hung poweroff (the watchdog leg does nothing there);
+- both: which watchdog is `/dev/watchdog0` where a PMIC watchdog is there too.
+
 ## Reports carry no addresses
 
 A check says that an address is there, or a count, never the value - an address of any kind, a network's name, a

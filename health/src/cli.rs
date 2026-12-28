@@ -16,6 +16,8 @@
 //!   lpoco-health up [check]                  one beat of the root's own lease: written while the root is well (exit 0; 3 not well; 1 cannot tell, nothing written); check: the health check's line
 //!   lpoco-health came-up                     did this start come up well from storage: one line of JSON, exit 0 well, 3 not well, 4 not yet, 2 cannot tell
 //!   lpoco-health mark-when-well [check]      the booted slot marked successful on came-up's well alone: exit 0 marked or no slots, 4 not marked, 2 the write did not take
+//!   lpoco-health shutdown-bound arm VERB     run by systemd-shutdown's hook: end this reboot or poweroff by sysrq where it has not ended in the bound; exit 0 armed or nothing to arm, 1 nothing bounds it
+//!   lpoco-health shutdown-bound check        the health check's three lines: is the next shutdown bounded, what the pstore says of the last ones, and the watchdog's time at a restart
 
 use argenv_resolve::*;
 
@@ -40,6 +42,8 @@ pub enum Command {
     CameUp,
     #[serde(rename = "mark-when-well")]
     MarkWhenWell,
+    #[serde(rename = "shutdown-bound")]
+    ShutdownBound,
 }
 
 impl Command {
@@ -58,6 +62,7 @@ impl Command {
         "up",
         "came-up",
         "mark-when-well",
+        "shutdown-bound",
     ];
 }
 
@@ -78,6 +83,7 @@ impl FromRaw for Command {
             "up" => Command::Up,
             "came-up" => Command::CameUp,
             "mark-when-well" => Command::MarkWhenWell,
+            "shutdown-bound" => Command::ShutdownBound,
             _ => return None,
         })
     }
@@ -89,7 +95,7 @@ contract! {
         ty: Type::Enum,
         allowed: Command::TOKENS,
         arg: Some(Arg::positional(0)),
-        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read. up: exit 0 the lease written, 3 the root is not well, 1 it cannot tell; the last two write nothing. came-up: did this start come up well from storage (one line of JSON; exit 0 well, 3 not well, 4 not yet, 2 cannot tell; writes nothing). mark-when-well: on came-up's well alone, mark the booted slot successful by its letter (one line of JSON; exit 0 marked or no slots, 4 not marked, 2 the write did not take).",
+        summary: "What to do (run when none is said). verdict: exit 0 healthy, 3 unhealthy, 4 no report of this start yet, 2 the report cannot be read. brought-up: exit 0 the root brings up one change at most, 3 more than one, 2 its composition cannot be read. up: exit 0 the lease written, 3 the root is not well, 1 it cannot tell; the last two write nothing. came-up: did this start come up well from storage (one line of JSON; exit 0 well, 3 not well, 4 not yet, 2 cannot tell; writes nothing). mark-when-well: on came-up's well alone, mark the booted slot successful by its letter (one line of JSON; exit 0 marked or no slots, 4 not marked, 2 the write did not take). shutdown-bound: a reboot or poweroff ended by sysrq where it has not ended in the bound of /etc/lpoco-health/shutdown-bound.",
         ..Input::EMPTY
     };
 
@@ -124,9 +130,27 @@ contract! {
     VERB: String, Command = Input {
         key: "verb",
         ty: Type::String,
-        subcommands: &[Command::Suspend, Command::Up, Command::MarkWhenWell],
+        subcommands: &[Command::Suspend, Command::Up, Command::MarkWhenWell, Command::ShutdownBound],
         arg: Some(Arg::positional(0)),
-        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up and mark-when-well: check (the health check's line), or none for one beat.",
+        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up and mark-when-well: check (the health check's line), or none for one beat. shutdown-bound: arm (what its hook runs) or check (the health check's lines).",
+        ..Input::EMPTY
+    };
+
+    SHUTDOWN_VERB: String, Command = Input {
+        key: "shutdown",
+        ty: Type::String,
+        subcommands: &[Command::ShutdownBound],
+        arg: Some(Arg::positional(1)),
+        summary: "shutdown-bound arm: the shutdown under way, as systemd-shutdown names it to its hooks (reboot or poweroff; any other is left alone).",
+        ..Input::EMPTY
+    };
+
+    WATCHDOG_USEC: u64, Command = Input {
+        key: "watchdog_usec",
+        ty: Type::Uint,
+        subcommands: &[Command::ShutdownBound],
+        env: Some(Env::new("WATCHDOG_USEC")),
+        summary: "shutdown-bound arm: the watchdog's time at this shutdown in microseconds, as systemd-shutdown hands it to its hooks (0 at a poweroff); the armed line says it.",
         ..Input::EMPTY
     };
 

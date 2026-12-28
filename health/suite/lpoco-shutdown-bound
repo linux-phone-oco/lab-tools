@@ -1,0 +1,5 @@
+#!/bin/sh
+# systemd-shutdown runs this from /usr/lib/systemd/system-shutdown/ with the verb (reboot, poweroff, halt, kexec),
+# once it has killed every process and unmounted what it could. What is armed, if anything, and why, is
+# lpoco-health's to say (src/shutdown_bound.rs; health/README.md, "A shutdown that ends in time").
+exec "${LPOCO_HEALTH_ROOT:-}/usr/bin/lpoco-health" shutdown-bound arm "$1"
