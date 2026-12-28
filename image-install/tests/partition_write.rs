@@ -1042,6 +1042,8 @@ fn a_tool_that_is_not_there_refuses_before_anything_changes() {
         "tee",
         "sha256sum",
         "mkfifo",
+        "cat",
+        "head with -c",
         "dd with iflag=fullblock",
     ] {
         let mut stand = phone();
@@ -2243,6 +2245,26 @@ fn a_read_that_fails_is_said_by_the_line_itself() {
     let out = read_whole_of_boot(&lab, &folder);
     contains_all(&stdout(&out), &["UNREAD"]);
     assert!(!out.status.success());
+}
+
+/// A line cut from inside (the loop's shell or `sha256sum` killed) says no `UNREAD`, and the sum it printed is of
+/// part of the partition: its status says so.
+#[test]
+fn a_read_that_ends_badly_is_said_not_read_whatever_sum_it_printed() {
+    let lab = lab("read-killed");
+    let mut stand = booted(&lab);
+    stand.faults.read_killed = Some("/dev/sde46");
+    let e = run(&lab, "userdata", &mut stand).expect_err("boot not read");
+    contains_all(
+        &e,
+        &[
+            "boot, declared before userdata, was not read, so whether it holds the plan's image is not known",
+            "was not read whole: it ended with status 137",
+            "nothing was written",
+        ],
+    );
+    assert!(!e.contains("does not hold"), "{e}");
+    assert!(!stand.touched(), "{}", stand.said());
 }
 
 /// Such a read is not an image that differs: an earlier partition is not said to hold another, which a lab would

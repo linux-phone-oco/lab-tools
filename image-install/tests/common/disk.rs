@@ -198,6 +198,8 @@ pub struct Faults {
     /// A `dd` of a long read of this node fails at its first piece: the line says so, sums nothing and ends with
     /// status 1, as the line does in a shell (`a_read_that_fails_is_said_by_the_line_itself`).
     pub read_fails: Option<&'static str>,
+    /// The loop of a long read of this node is killed: a sum of nothing, no word of it, status 137 (`pipefail`).
+    pub read_killed: Option<&'static str>,
 }
 
 /// When a device leaves.
@@ -465,6 +467,7 @@ impl Stand {
             let missing = self.faults.missing_tool.filter(|t| {
                 line.contains(&format!("command -v {t} "))
                     || (*t == "dd with iflag=fullblock" && line.contains("iflag=fullblock"))
+                    || (*t == "head with -c" && line.contains("head -c 1 "))
             });
             return match missing {
                 Some(tool) => said(1, format!("NO {tool}\n")),
@@ -549,6 +552,9 @@ impl Stand {
             let body = line.contains(" bs=4096 skip=1 count=255 ");
             if !body && self.faults.read_fails == Some(self.disks[at].node) {
                 return said(1, format!("UNREAD\n{}  -\n", hex_sha256(&[])));
+            }
+            if !body && self.faults.read_killed == Some(self.disks[at].node) {
+                return said(137, format!("{}  -\n", hex_sha256(&[])));
             }
             // the long reads go in pieces of 16 MiB, each said: enough of them for every byte asked
             if !body {

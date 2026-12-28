@@ -528,6 +528,7 @@ fn tools_line(p: &PartitionImage) -> String {
         "head",
         "sha256sum",
         "mkfifo",
+        "cat",
     ];
     if p.ext4_label().is_some() {
         tools.push("blkid");
@@ -536,9 +537,9 @@ fn tools_line(p: &PartitionImage) -> String {
         .iter()
         .map(|t| format!("command -v {t} > /dev/null || {{ echo NO {t}; exit 1; }}; "))
         .collect();
-    // and that `dd` takes the flags the stream is written with: found out here, not after the clearing
+    // and that `head` takes `-c` and `dd` the flags of the stream: found out here, not after the clearing
     format!(
-        "( {}dd if=/dev/null of=/dev/null bs=4096 count=0 conv=notrunc iflag=fullblock 2> /dev/null || {{ echo NO dd with iflag=fullblock; exit 1; }}; set -o pipefail )",
+        "( {}head -c 1 < /dev/null > /dev/null 2>&1 || {{ echo NO head with -c; exit 1; }}; dd if=/dev/null of=/dev/null bs=4096 count=0 conv=notrunc iflag=fullblock 2> /dev/null || {{ echo NO dd with iflag=fullblock; exit 1; }}; set -o pipefail )",
         each.concat()
     )
 }
@@ -1120,6 +1121,14 @@ impl Doer for Real<'_> {
         if said.shown().contains("UNREAD") {
             return Err(NotShown::Unread(format!(
                 "`{line}` was not read whole: a `dd` failed{}",
+                self.device_words()
+            )));
+        }
+        // no word of it, and yet not whole: the loop or `sha256sum` killed leaves the sum of a part (`pipefail`)
+        if said.status != 0 {
+            return Err(NotShown::Unread(format!(
+                "`{line}` was not read whole: it ended with status {}{}",
+                said.status,
                 self.device_words()
             )));
         }
