@@ -45,6 +45,14 @@ pub fn read_check(exit: Option<i32>, stdout: &str) -> Checked {
     }
 }
 
+/// A failure the host already had under the same label before an install. Only a line that is there again word for
+/// word is known to be the old fault; in other words it is not judged whose it is.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Carried {
+    Same(String),
+    Reworded { before: String, now: String },
+}
+
 /// The FAIL lines of `after` that the host already had `before` an install, or why the install made it worse.
 /// `installed` names the programs the run put in place: a line about one is its own fault, whatever stood before.
 /// `excused` names the tools follow leaves off their pins on purpose.
@@ -53,7 +61,7 @@ pub fn no_worse(
     after: Checked,
     installed: &[&str],
     excused: &[String],
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<Carried>, String> {
     let mut lines = match after {
         Checked::Ran(lines) => lines,
         Checked::NoAnswer(why) => return Err(why),
@@ -61,10 +69,24 @@ pub fn no_worse(
     lines.retain(|l| !is_excused(l, excused));
     // the unchanged lines claim their old one first, so what is left unclaimed is what is new
     lines.sort_by_key(|l| !before.contains(l));
-    let mut unclaimed: Vec<&str> = before.iter().map(|b| subject(b)).collect();
-    let (carried, worse): (Vec<String>, Vec<String>) = lines.into_iter().partition(|l| {
-        claims(&mut unclaimed, l) && !is_about_tool(l, installed) && !drops_a_declaration(l, before)
-    });
+    let mut unclaimed: Vec<&str> = before.iter().map(String::as_str).collect();
+    let mut carried = Vec::new();
+    let mut worse = Vec::new();
+    for now in lines {
+        match claim(&mut unclaimed, &now) {
+            Some(old) if !is_about_tool(&now, installed) && !drops_a_declaration(&now, before) => {
+                carried.push(if old == now {
+                    Carried::Same(now)
+                } else {
+                    Carried::Reworded {
+                        before: old.to_string(),
+                        now,
+                    }
+                });
+            }
+            _ => worse.push(now),
+        }
+    }
     if worse.is_empty() {
         Ok(carried)
     } else {
@@ -102,17 +124,20 @@ fn subject(line: &str) -> &str {
     }
 }
 
-/// Whether `line` has an old line of its own left among `unclaimed`: each covers one, so a second failure under one
-/// label is not taken for the first. The kernel log's lines count cables, not faults: one covers any number.
-fn claims(unclaimed: &mut Vec<&str>, line: &str) -> bool {
+/// The old line among `unclaimed` that `line` answers to: itself when it is there word for word, else one under the
+/// same subject. Each answers once, so a second failure under one label is not taken for the first; the kernel log's
+/// lines count cables, not faults, and one answers any number.
+fn claim<'a>(unclaimed: &mut Vec<&'a str>, line: &str) -> Option<&'a str> {
     let of = subject(line);
-    let Some(old) = unclaimed.iter().position(|s| *s == of) else {
-        return false;
-    };
+    let at = unclaimed
+        .iter()
+        .position(|old| *old == line)
+        .or_else(|| unclaimed.iter().position(|old| subject(old) == of))?;
+    let old = unclaimed[at];
     if of != "kernel log" {
-        unclaimed.swap_remove(old);
+        unclaimed.remove(at);
     }
-    true
+    Some(old)
 }
 
 /// The one change of cause under an unchanged label that the lines themselves prove: a gadget the host's check called
@@ -185,15 +210,33 @@ mod tests {
         assert_eq!(read_check(Some(0), out), Checked::Ran(vec![]));
     }
 
-    fn judged(before: &[&str], after: &[&str]) -> Result<Vec<String>, String> {
+    fn judged(before: &[&str], after: &[&str]) -> Result<Vec<Carried>, String> {
         no_worse(&lines(before), Checked::Ran(lines(after)), &["lpoco"], &[])
+    }
+
+    fn same(line: &str) -> Carried {
+        Carried::Same(line.into())
+    }
+
+    fn reworded(before: &str, now: &str) -> Carried {
+        Carried::Reworded {
+            before: before.into(),
+            now: now.into(),
+        }
     }
 
     #[test]
     fn a_label_that_failed_before_is_carried_and_one_that_passed_is_worse() {
         assert_eq!(
             judged(&["share: FAIL, one"], &["share: FAIL, two"]),
-            Ok(lines(&["share: FAIL, two"]))
+            Ok(vec![reworded("share: FAIL, one", "share: FAIL, two")])
+        );
+        assert_eq!(
+            judged(
+                &["share: FAIL, one", "share: FAIL, two"],
+                &["share: FAIL, two"]
+            ),
+            Ok(vec![same("share: FAIL, two")])
         );
         assert_eq!(
             judged(
@@ -212,7 +255,10 @@ mod tests {
             Err("share: FAIL, b".into())
         );
         let cables = ["kernel log: FAIL, one", "kernel log: FAIL, two"];
-        assert_eq!(judged(&cables[..1], &cables), Ok(lines(&cables)));
+        assert_eq!(
+            judged(&cables[..1], &cables),
+            Ok(vec![same(cables[0]), reworded(cables[0], cables[1])])
+        );
     }
 
     #[test]

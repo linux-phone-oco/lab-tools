@@ -2,7 +2,7 @@
 //! lists as root commands. The installed host gives the baseline; the one just installed is set against it.
 
 use crate::state::State;
-use lpoco_host::check_answer::{read_check, Checked};
+use lpoco_host::check_answer::{read_check, Carried, Checked};
 use lpoco_host::follow;
 use std::path::Path;
 use std::process::Command as Proc;
@@ -60,9 +60,15 @@ impl Baseline {
 }
 
 /// Each fault follow carried past, one line each, so none is followed over in silence.
-pub(super) fn say_carried(followed: &str, carried: &[String]) {
-    for line in carried {
-        println!("follows {followed} although the host's check failed before and after: {line} (not this release's)");
+pub(super) fn say_carried(followed: &str, carried: &[Carried]) {
+    let said = format!("follows {followed} although the host's check failed before and after");
+    for fault in carried {
+        match fault {
+            Carried::Same(line) => println!("{said}: {line} (not this release's)"),
+            Carried::Reworded { before, now } => println!(
+                "{said}; same check, different words - not judged: before: {before}; now: {now}"
+            ),
+        }
     }
 }
 

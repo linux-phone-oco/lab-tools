@@ -1,6 +1,7 @@
 //! `lpoco host follow` (decision 2026-11-19-host-follows-releases (b)): a user timer sees a newer family release,
 //! waits for a window where every phone's keeper lease is free, installs it, runs the new host's check, steps back
-//! on a failing check or a release that needs root, and lands the lab.toml pin bump. The lab is a real git
+//! when it fails where the installed host's did not before or the release needs a new root command, says each old
+//! fault it carried past, and lands the lab.toml pin bump. The lab is a real git
 //! repository (a bare origin and a clone) so the landed pin can be read back from main; curl, root, cargo, systemctl
 //! and `land` are stubs; the installed `lpoco-host` of a release is a script whose answers the test sets.
 
@@ -595,17 +596,23 @@ fn a_declared_follow_is_planned_as_a_user_timer_and_prepare_writes_and_enables_i
 #[test]
 fn a_fault_the_host_already_had_does_not_hold_a_release_back_and_is_said() {
     let l = lab("oldfault", "");
-    // the same check failing before and after, about another port, serial and time
-    checks_say(&l, FOREIGN, FOREIGN_LATER);
+    // one gadget stays as it was; another appears on the same check, about another port, serial and time
+    checks_say(&l, FOREIGN, &format!("{FOREIGN}{FOREIGN_LATER}"));
     let o = follow(&l, &["now"]);
     let s = text(&o);
     assert!(o.status.success(), "{s}");
     assert_eq!(landed_pin(&l).0, "lpoco = \"0.2.1\"", "{s}");
-    let said = format!(
-        "follows 0.2.0 -> 0.2.1 although the host's check failed before and after: {} (not this release's)",
-        FOREIGN_LATER.trim()
+    let (old, new) = (FOREIGN.trim(), FOREIGN_LATER.trim());
+    let same = format!(
+        "follows 0.2.0 -> 0.2.1 although the host's check failed before and after: {old} (not this release's)"
     );
-    assert!(s.contains(&said), "{s}");
+    assert!(s.contains(&same), "{s}");
+    // other words under the same check: both are shown, and nothing is claimed of whose they are
+    let other = format!(
+        "follows 0.2.0 -> 0.2.1 although the host's check failed before and after; same check, different words - not judged: before: {old}; now: {new}"
+    );
+    assert!(s.contains(&other), "{s}");
+    assert!(!s.contains(&format!("{new} (not this release's)")), "{s}");
 }
 
 #[test]
