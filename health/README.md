@@ -381,9 +381,13 @@ Where the start still stands after the bound:
 device shutdown. A file that is missing or holds anything else is said on the kernel log and failed by the health
 check, and 20 is used: the part places the file, so its absence is a fault, not a choice. It is counted from the end of
 all hooks, so it covers only the kernel's end of the shutdown: the services' stop, the unmounts and a slow hook beside
-ours are behind it. **The least taken, 10 s, rests on one measurement**: walleye's device shutdown with its modem's,
-3.7 s from the call to the reset (google-walleye-lab, research `proven-8-run-79`). That is one restart of one phone on
-one kernel with nothing hung, so it is no measured worst case: how slow a healthy shutdown gets is not known, on
+ours are behind it. A test that holds the shutdown in a hook therefore shows nothing of the bound: systemd-shutdown's
+own limit on its hooks (90 s) is what ends that, and the restart comes when the hook ends, plus a healthy device
+shutdown (walleye, a hook held 60 s beside ours: 63.9 s, research `debian-7-run-80`). Only a hang after the hooks, in
+the kernel's device shutdown, is the bound's to end. **The least taken, 10 s, rests on two measurements**: walleye's
+device shutdown with its modem's, 3.7 s from the call to the reset (google-walleye-lab, research `proven-8-run-79`),
+and 3.9 s from `systemctl reboot` to the host's USB disconnect (research `debian-7-run-80`). Those are two restarts of
+one phone on one kernel with nothing hung, so no measured worst case: how slow a healthy shutdown gets is not known, on
 walleye or elsewhere. A bound that is too short shows as `ARMED ... bound=N`, then `FIRED` and `sysrq: Resetting` in a
 serial log where a clean restart says `reboot: Restarting system`. The hook's armed and fired lines are written at an
 error's priority, so a kernel started `quiet` still prints them.
@@ -500,8 +504,19 @@ did).
 **Read only, seen nowhere**: that systemd disarms the watchdog at a poweroff or a halt, and that the manager hands
 `WATCHDOG_USEC` on (v257.9). The watchdog leg is not run in QEMU: surya's hang on purpose is its proof.
 
+**Seen on walleye** (google-walleye-lab, 2026-12-28, a root with `shutdown-ends/sysrq` and the bound at 20, started
+from memory, timed on the host from `systemctl reboot` to the USB disconnect): a healthy restart took 3.9 s (research
+`debian-7-run-80`); with a test module whose shutdown does not return, loaded so that the hang is inside
+`device_shutdown`, the restart came after 24.3 s (research `debian-7-run-81`), where an unbounded one does not come.
+In that start the lease petter held `/dev/watchdog0` until systemd-shutdown's kill sweep ended it, and never closes a
+watchdog it holds; with a hook held 60 s no watchdog bite was seen in those 60 s (`debian-7-run-80`). Why not is not
+known: that systemd takes over or disarms the watchdog there is read from its source, not seen. So in a start from
+memory the petter's watchdog is not to be counted on behind a hung shutdown.
+
 Not known, only a phone can show it:
 
+- walleye: the `ARMED` and `FIRED` lines themselves, which a start from memory that ends in Android cannot hand
+  back, so that the 24.3 s was the hook's `b` rests on its timing; and a hung poweroff;
 - walleye: whether a `qcom_wdt` bite resets it at all, so it takes the watchdog leg only after a trial shows that;
 - surya: a hang inside `device_shutdown` itself, and a hung poweroff (the watchdog leg does nothing there);
 - both: which watchdog is `/dev/watchdog0` where a PMIC watchdog is there too.
@@ -511,14 +526,17 @@ the host kernel's.
 
 ### Before the part goes on a phone
 
-For `shutdown-ends/sysrq` on walleye, each to be seen on the phone, none yet:
+For `shutdown-ends/sysrq` on walleye, each to be seen on the phone; none wholly yet, and what a start from memory has
+shown is said at each:
 
 - on 7.3, sysrq `b` ends the hung `ipa_remove` (seen once, on 7.2.2: google-walleye-lab, research
-  `walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa`; not yet on 7.3, proven-6);
+  `walleye-modem-way-back-slow-read-reboot-f-hangs-with-ipa`; on its present kernel the hook ended a test module's
+  hang in `device_shutdown`, research `debian-7-run-81`; the `ipa` hang itself not yet);
 - ramoops keeps the `ARMED` and `FIRED` lines across that `b` (research `walleye-pstore-warm-reset-how-it-stands`):
   where it does not, `shutdown-bound-fired` says `not known`;
 - a healthy reboot and a healthy poweroff each log `ARMED` and never `FIRED`, and from that line to the reset or the
-  power off take well under the bound: measured, and the figure written here (**not measured yet**);
+  power off take well under the bound: measured, and the figure written here (a healthy reboot: 3.9 s on the host's
+  clock, research `debian-7-run-80`; its `ARMED` line not read, a poweroff **not measured yet**);
 - the installed lpoco-health has the verb (a release after 0.66.9): the check prints its lines and
   `lpoco-health shutdown-bound check did not run` is not among them.
 
