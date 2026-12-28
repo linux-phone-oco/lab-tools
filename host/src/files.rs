@@ -40,12 +40,17 @@ pub fn files_for(
     for d in devices {
         if !d.host.gadget.is_empty() {
             let dst = format!("{UDEV_DIR}/70-lpoco-{}.rules", d.codename);
-            files.push(FileChange {
-                seen: read(&dst),
-                content: rules_text(d, group),
-                serials: d.host.gadget.iter().map(|g| g.serial.clone()).collect(),
-                dst,
-            });
+            let (seen, content) = (read(&dst), rules_text(d, group));
+            // a gadget that asks no access and no name gives no rule: no root step for a file that would hold
+            // none; one the host already holds is still brought to what is declared
+            if holds_a_rule(&content) || seen != Seen::Absent {
+                files.push(FileChange {
+                    seen,
+                    content,
+                    serials: d.host.gadget.iter().map(|g| g.serial.clone()).collect(),
+                    dst,
+                });
+            }
         }
         for m in &d.host.modules {
             if !modules.contains(m) {
@@ -88,6 +93,13 @@ pub fn files_for(
         });
     }
     files
+}
+
+/// Whether a rule file's text holds anything but comments.
+fn holds_a_rule(text: &str) -> bool {
+    text.lines()
+        .map(str::trim)
+        .any(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
 /// NetworkManager refuses a keyfile that is not root's and private; every other file we write is world-readable.
@@ -175,5 +187,34 @@ mod tests {
             serials: vec![],
         };
         assert!(!f.changed() && f.diff().is_empty());
+    }
+
+    fn device(gadget: &str) -> Device {
+        let text = format!("[device]\ncodename = \"some-phone\"\n[[host.gadget]]\nserial = \"some-serial\"\n{gadget}");
+        crate::declaration::parse_device(std::path::Path::new("device.toml"), &text).unwrap()
+    }
+
+    fn rule_files(d: Device, seen: Seen) -> Vec<FileChange> {
+        files_for(&[d], None, None, None, &|_| seen.clone())
+    }
+
+    #[test]
+    fn a_gadget_that_asks_no_access_and_no_name_gives_no_rule_file() {
+        assert!(rule_files(device("access = []\n"), Seen::Absent).is_empty());
+    }
+
+    #[test]
+    fn a_gadget_that_asks_access_gives_its_rule_file() {
+        let files = rule_files(device("access = [\"tty\"]\n"), Seen::Absent);
+        assert_eq!(files.len(), 1);
+        assert!(files[0].content.contains("ATTRS{serial}==\"some-serial\""));
+    }
+
+    #[test]
+    fn a_rule_file_the_host_holds_is_still_brought_to_a_declaration_that_asks_none() {
+        let held = Seen::Text("ACTION!=\"remove\", ATTRS{serial}==\"some-serial\"\n".into());
+        let files = rule_files(device("access = []\n"), held);
+        assert_eq!(files.len(), 1);
+        assert!(files[0].changed() && !holds_a_rule(&files[0].content));
     }
 }
