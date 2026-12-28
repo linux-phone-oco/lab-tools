@@ -962,26 +962,6 @@ impl HowFar {
     }
 }
 
-#[cfg(test)]
-mod how_far {
-    use super::{HowFar, TELL};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_slow_line_is_said_every_ten_seconds_and_a_quick_one_not_at_all() {
-        let began = Instant::now();
-        let after = |s| began + Duration::from_secs(s);
-        let mut far = HowFar::of("read-back of the whole image", 32, began);
-        assert_eq!(far.heard(32, after(4)), None);
-        assert_eq!(
-            far.heard(1, began + TELL).as_deref(),
-            Some("read-back of the whole image: 1 of 32 pieces of 16 MiB done")
-        );
-        assert_eq!(far.heard(2, after(19)), None);
-        assert!(far.heard(3, after(20)).is_some());
-    }
-}
-
 /// How long a send may take: for the port to answer, standing still, and from its first byte to its last.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SendLimits {
@@ -2038,4 +2018,24 @@ pub(crate) fn path(v: &str) -> Result<String, String> {
         );
     }
     word(v)
+}
+
+#[cfg(test)]
+mod how_far {
+    use super::{HowFar, TELL};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_slow_line_is_said_every_ten_seconds_and_a_quick_one_not_at_all() {
+        let began = Instant::now();
+        let after = |s| began + Duration::from_secs(s);
+        let mut far = HowFar::of("read-back of the whole image", 32, began);
+        assert_eq!(far.heard(32, after(4)), None);
+        assert_eq!(
+            far.heard(1, began + TELL).as_deref(),
+            Some("read-back of the whole image: 1 of 32 pieces of 16 MiB done")
+        );
+        assert_eq!(far.heard(2, after(19)), None);
+        assert!(far.heard(3, after(20)).is_some());
+    }
 }
