@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.67.4...lpoco-health-v0.67.5) - 2026-12-28
+
+### Added
+
+- *(image-install)* the declaration says how long the plan's probe may take, `probe_wait`
+
+### Fixed
+
+- *(image-install)* a probe that fails is named with its time, and no system or adb is assumed
+
 ## [0.67.4](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.67.3...lpoco-health-v0.67.4) - 2026-12-28
 
 ### Added
