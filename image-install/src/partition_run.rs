@@ -64,6 +64,8 @@ pub(crate) trait Doer {
     fn must(&mut self, line: String) -> Result<(), String>;
     /// A line that must end with status 0, one short look of its own.
     fn quick(&mut self, line: String) -> Result<(), String>;
+    /// The status a line ended with, one short look of its own; an error where it was not answered.
+    fn status(&mut self, line: String) -> Result<i32, String>;
     /// The whole partition of `node` discarded, or said why not where the line ran and failed: what is cleared after
     /// is cleared either way. A line that did not answer may still be discarding: that fails the write.
     fn discard(&mut self, line: String) -> Result<(), String>;
@@ -150,11 +152,7 @@ pub(crate) fn procedure(
         d.ready(ready_line(text)?)?;
     }
     if w.restart_word.is_some() {
-        d.quick(partition_write::RESTART_WORD_TOOL.into()).map_err(|e| {
-            format!(
-                "the image from memory has no `restart2`, which `[install.partition_write] restart_word = \"bootloader\"` restarts by; the restart that follows cannot go by the word: it restarts plain 25 s later, into what the storage holds, and `fastboot` answers only if that is the bootloader: {e}"
-            )
-        })?;
+        the_word_can_be_said(d)?;
     }
     let node = d.find(target.partition)?;
     for before in earlier {
@@ -251,6 +249,20 @@ fn first_block(d: &mut dyn Doer, target: &Target, node: &Node) -> Result<(), Str
         &target.image.sha256,
         "the whole image",
     )
+}
+
+/// The image from memory has `restart2`, which a plan's word restarts by; said to lack it only where it answered so.
+fn the_word_can_be_said(d: &mut dyn Doer) -> Result<(), String> {
+    let line = partition_write::RESTART_WORD_TOOL;
+    match d.status(line.into()) {
+        Ok(0) => Ok(()),
+        Ok(status) => Err(format!(
+            "the image from memory has no `restart2`, which `[install.partition_write] restart_word = \"bootloader\"` restarts by; the restart that follows cannot go by the word: it restarts plain 25 s later, into what the storage holds, and `fastboot` answers only if that is the bootloader: `{line}` ended with status {status}"
+        )),
+        Err(why) => Err(format!(
+            "the image from memory could not be asked whether it has `restart2`, which `[install.partition_write] restart_word = \"bootloader\"` restarts by: {why}"
+        )),
+    }
 }
 
 /// The seconds one write is given, from the look at the device's uptime: each total a line is held to, summed -
@@ -643,6 +655,11 @@ impl Doer for Said<'_> {
         self.must(line)
     }
 
+    fn status(&mut self, line: String) -> Result<i32, String> {
+        self.line(&line);
+        Ok(0)
+    }
+
     fn discard(&mut self, line: String) -> Result<(), String> {
         self.line(&line);
         Ok(())
@@ -970,6 +987,13 @@ impl Doer for Real<'_> {
 
     fn quick(&mut self, line: String) -> Result<(), String> {
         self.held(&line)
+    }
+
+    fn status(&mut self, line: String) -> Result<i32, String> {
+        let said = self
+            .line(&line, LOOK_S)
+            .map_err(|why| self.short_look(why))?;
+        Ok(said.status)
     }
 
     fn discard(&mut self, line: String) -> Result<(), String> {

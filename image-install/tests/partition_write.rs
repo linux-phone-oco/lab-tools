@@ -1882,6 +1882,28 @@ fn a_plan_that_names_the_bootloader_restarts_there_and_is_confirmed_by_fastboot(
     assert!(!stand.said().contains("restart2"), "{}", stand.said());
 }
 
+/// `restart2` is said to be missing only where the writer answered that it is.
+#[test]
+fn a_writer_not_heard_about_restart2_is_not_said_to_lack_it() {
+    let lab = lab_word("restart2-unheard");
+    let mut stand = faulty(Faults {
+        cut: Some(("command -v restart2", false)),
+        ..Faults::default()
+    });
+    let e = run(&lab, "boot", &mut stand).expect_err("unheard");
+    contains_all(
+        &e,
+        &[
+            "could not be asked",
+            "the shell closed the connection",
+            "nothing was written",
+        ],
+    );
+    assert!(!e.contains("has no `restart2`"), "{e}");
+    assert!(!stand.touched(), "{}", stand.said());
+    assert_eq!(stand.sent(), 0, "{}", stand.said());
+}
+
 /// surya's lease holding 1610 s, a root of 96 MiB, and `keys` in `[install.partition_write]`. The waits alone (1605 s
 /// with surya's values) fit under 1610, as does boot's write with its read-backs (1507 s at 11 s a piece);
 /// userdata's are six pieces each time they are read back: 1485 s of lines and 132 s, 1617 s.
@@ -1939,7 +1961,7 @@ fn a_writer_without_restart2_is_refused_before_anything_is_sent() {
     contains_all(
         &e,
         &[
-            "restart2",
+            "has no `restart2`",
             "restart_word = \"bootloader\"",
             "nothing was written",
             "it restarts plain 25 s later",
