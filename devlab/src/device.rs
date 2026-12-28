@@ -36,6 +36,8 @@ pub struct Device {
     pub user_config: Vec<lpoco_manifest::UserConfig>,
     /// The images a procedure starts the phone from ([images])
     pub images: Option<lpoco_manifest::Images>,
+    /// What the phone's own system is ([own_system]): the watch tells its reports from a candidate's by it
+    pub own_system: Option<lpoco_manifest::OwnSystem>,
 }
 
 /// What `lpoco-lab manifest check` found in a manifest it reads.
@@ -176,6 +178,7 @@ impl Device {
             gadgets: m.host.gadget,
             user_config: m.user_config,
             images: m.images,
+            own_system: m.own_system,
         })
     }
 

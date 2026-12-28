@@ -31,3 +31,7 @@ path = "src/main.rs"
 [[bin]]
 name = "devlab"
 path = "src/main.rs"
+
+[dev-dependencies]
+# the classifier's tests make the digest words a lab declares
+image-set = { path = "../image-set" }

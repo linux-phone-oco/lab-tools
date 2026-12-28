@@ -1,17 +1,25 @@
 //! Watching the phone from the lab machine. After every new boot the phone measures its own health
-//! (lpoco-health.timer); the watch waits for that report and says the phone's own verdict in its journal -
-//! silent while all is well, one line naming what is unhealthy when not, one when well again, each also one message to the author's ntfy topic when a notify file says where - and
-//! gathers, once the phone has gone QUIET without a new boot: the reports brought to the lab and filed
-//! into the picture's database through tad, both
-//! landed, so the face is drawn again. Nobody asks for any of it.
+//! (lpoco-health.timer); the watch waits for that report, brings it to the lab at once (a root in memory keeps it
+//! only while it runs), judges which system wrote it (which_system.rs) and says the phone's own verdict in its
+//! journal - silent while all is well, one line naming what is unhealthy when not, one when well again, each also
+//! one message to the author's ntfy topic when a notify file says where - and gathers, once the phone has gone QUIET
+//! without a new boot: the reports filed into the picture's database through tad, and landed, so the face is drawn
+//! again. A filing that fails is tried again, ever later. Nobody asks for any of it.
+//!
+//! What it has seen and done is kept in the device's state (lpoco_host::watch_status), across its own restarts:
+//! `watch status` answers from it, and `lpoco host check` reads it.
 
 use crate::device::Device;
 use crate::notify::Notify;
 use crate::phone::Phone;
-use crate::{gather, suite};
+use crate::{gather, reports, suite, which_system};
 use anyhow::Result;
-use std::path::Path;
-use std::time::{Duration, Instant};
+use lpoco_host::watch_status::{
+    self, At, Failure, Filing, SeenBoot, System, Waiting, WatchStatus, Watching,
+};
+use lpoco_manifest::OwnSystem;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// What names a failure in the phone's verdict: its failing checks, not the run stamp, the evidence path
 /// or the conditions around them (health prints `STAMP: UNHEALTHY: N failing of M - CHECKS; evidence in PATH [conditions: ..]`).
@@ -50,50 +58,364 @@ impl Alerting {
     }
 }
 
+/// Why a phone with no login is not watched.
+const NO_LOGIN: &str = "the lab declares no login";
+
 pub fn watch(device: &Device, manifest_dir: &Path) -> Result<()> {
+    let codename = &device.device.codename;
+    let path = kept_at(device);
+    let mut status = remembered(&path, codename);
+    status.own_system_declared = device.own_system.is_some();
     if let Some(said) = suite::not_applicable(device) {
         // nothing to wait for: a phone with no login carries no suite, so asking after one each minute is noise
+        status.watching = Watching::NotWatching {
+            why: NO_LOGIN.into(),
+        };
+        keep(&status, &path);
         println!("lpoco-lab watch: {said}");
         return Ok(());
     }
-    let codename = &device.device.codename;
-    let mut last_boot: Option<String> = None;
-    let mut alerting = Alerting::default();
     let notify = notify_at_start(&crate::cli::env().notify_path());
-    let mut due: Option<Instant> = None;
+    start(&mut status, At::now());
     println!(
         "lpoco-lab watch: {codename} - after every boot, its own health report, gathered and landed"
     );
     loop {
-        if let Ok(phone) = Phone::find(device) {
-            let boot = phone.boot_id();
-            if boot.is_some() && boot != last_boot {
-                match suite::of_this_boot(&phone) {
-                    Ok(Some(ran)) => {
-                        let text = alert_text(codename, ran.well, &ran.verdict);
-                        if let Some(said) = alerting.observe(text) {
-                            say(&said, codename, notify.as_ref());
-                        }
-                        // gathered once the phone is quiet: a burst of boots is one landing
-                        due = Some(Instant::now() + QUIET);
-                        last_boot = boot;
-                    }
-                    Ok(None) => {
-                        println!(
-                            "lpoco-lab watch: the suite is not on the phone - lpoco-lab suite put now"
-                        );
-                        last_boot = boot;
-                    }
-                    // no report yet: asked again at the next turn
-                    Err(e) => eprintln!("lpoco-lab watch: {e:#}"),
-                }
+        look(device, manifest_dir, &mut status, notify.as_ref());
+        file_when_due(device, manifest_dir, &mut status);
+        status.seen_at = Some(At::now());
+        keep(&status, &path);
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
+/// What `watch status` answers, as lines or as data: the watcher's own record, and why there is none.
+pub fn status(device: &Device, json: bool) -> Result<String> {
+    let kept = WatchStatus::read(&kept_at(device)).map_err(anyhow::Error::msg)?;
+    let mut status = kept.unwrap_or_else(|| {
+        let mut none = WatchStatus::new(&device.device.codename);
+        none.watching = Watching::NotWatching {
+            why: "no watcher has written its status on this machine".into(),
+        };
+        none
+    });
+    status.own_system_declared = device.own_system.is_some();
+    if suite::not_applicable(device).is_some() {
+        status.watching = Watching::NotWatching {
+            why: NO_LOGIN.into(),
+        };
+    }
+    if json {
+        status.json().map_err(anyhow::Error::msg)
+    } else {
+        Ok(words(&status))
+    }
+}
+
+/// The status as a person reads it.
+fn words(status: &WatchStatus) -> String {
+    let at = |at: Option<At>| at.map_or_else(|| "never".to_string(), String::from);
+    let watching = match &status.watching {
+        Watching::Watching => format!(
+            "watching since {}, last looked {}",
+            at(status.since),
+            at(status.seen_at)
+        ),
+        Watching::NotWatching { why } => format!("not watching: {why}"),
+    };
+    let own = if status.own_system_declared {
+        "own system: declared"
+    } else {
+        "no own system declared: no start is the phone's own"
+    };
+    let health = |boot: &SeenBoot| match (&boot.verdict, boot.failing.len()) {
+        (None, _) => "not read".to_string(),
+        (Some(_), 0) => "healthy".to_string(),
+        (Some(_), n) => format!("{n} failed ({})", boot.failing.join(", ")),
+    };
+    let last = status.last_boot.as_ref().map_or_else(
+        || "last boot: none seen".to_string(),
+        |b| {
+            format!(
+                "last boot: {} ({}), seen {}; its health: {}",
+                system_words(b.system),
+                b.why,
+                String::from(b.seen_at),
+                health(b)
+            )
+        },
+    );
+    let tallies = [
+        ("own", &status.own),
+        ("candidate", &status.candidate),
+        ("not known", &status.not_known),
+    ]
+    .map(|(name, tally)| {
+        let last = tally
+            .last
+            .as_ref()
+            .map_or_else(String::new, |b| format!(", the latest {}", health(b)));
+        format!(
+            "{name} {} ({} unhealthy{last})",
+            tally.boots, tally.unhealthy
+        )
+    })
+    .join(", ");
+    let filed = match status.filing.filed_at {
+        Some(t) => format!(
+            "filed {}: {}",
+            String::from(t),
+            status.filing.filed.join(" ")
+        ),
+        None => "never filed".to_string(),
+    };
+    let failed = status.filing.failed.as_ref().map_or_else(
+        || "no failure".to_string(),
+        |f| {
+            format!(
+                "FAILED since {} ({} times), next try {}: {}",
+                String::from(f.since),
+                f.times,
+                at(status.filing.next_try_at),
+                f.said
+            )
+        },
+    );
+    let held = status.held_message.as_ref().map_or_else(String::new, |h| {
+        format!(
+            "held: a message about boot {} since {}, while {} keeps the phone\n",
+            h.boot_id,
+            String::from(h.since),
+            h.holder
+        )
+    });
+    format!(
+        "{}: {watching}\n{own}\n{last}\nboots seen: {tallies}\nfiling: {filed}; {failed}\n\
+         waiting: {} unfiled ({} the records cannot name)\n{held}",
+        status.device, status.waiting.unfiled, status.waiting.base_cannot_name
+    )
+}
+
+/// What a system is called where it is said.
+fn system_words(system: System) -> &'static str {
+    match system {
+        System::Own => "the phone's own system",
+        System::Candidate => "a candidate",
+        System::NotKnown => "not known which system",
+    }
+}
+
+/// The file the watcher of this device keeps its status in.
+fn kept_at(device: &Device) -> PathBuf {
+    device.state_dir().join(watch_status::FILE)
+}
+
+/// What the watcher kept before it started, else nothing yet; a file it cannot read is said, and started over.
+fn remembered(path: &Path, codename: &str) -> WatchStatus {
+    match WatchStatus::read(path) {
+        Ok(Some(status)) => {
+            // written again it is this release's shape
+            let mut status = status;
+            status.schema = watch_status::SCHEMA.to_string();
+            status
+        }
+        Ok(None) => WatchStatus::new(codename),
+        Err(e) => {
+            eprintln!("lpoco-lab watch: its status is started over: {e}");
+            WatchStatus::new(codename)
+        }
+    }
+}
+
+/// A watch starts, or starts again: what failed or waits is tried at once.
+fn start(status: &mut WatchStatus, now: At) {
+    status.watching = Watching::Watching;
+    status.since.get_or_insert(now);
+    status.filing.next_try_at = Some(now);
+}
+
+/// Kept for the next start and for whoever asks; a status that cannot be written never stops the watch.
+fn keep(status: &WatchStatus, path: &Path) {
+    if let Err(e) = status.write(path) {
+        eprintln!("lpoco-lab watch: its status is not written: {e}");
+    }
+}
+
+/// A boot not seen yet: its report read, brought to the lab, judged, recorded and said.
+fn look(device: &Device, manifest_dir: &Path, status: &mut WatchStatus, notify: Option<&Notify>) {
+    let Ok(phone) = Phone::find(device) else {
+        return;
+    };
+    let Some(boot_id) = phone.boot_id() else {
+        return;
+    };
+    if status
+        .last_boot
+        .as_ref()
+        .is_some_and(|b| b.boot_id == boot_id)
+    {
+        return;
+    }
+    let ran = match suite::of_this_boot(&phone) {
+        Ok(ran) => ran,
+        // no report yet: asked again at the next turn
+        Err(e) => return eprintln!("lpoco-lab watch: {e:#}"),
+    };
+    let lab = as_now(device, manifest_dir);
+    status.own_system_declared = lab.own.is_some();
+    let now = At::now();
+    let report = ran
+        .as_ref()
+        .map(|r| (r.report.as_str(), r.verdict.as_str()));
+    let boot = seen(boot_id, now, report, &lab);
+    let Some(ran) = ran else {
+        println!("lpoco-lab watch: the suite is not on the phone - lpoco-lab suite put now");
+        return saw(status, boot);
+    };
+    bring_reports(device, &phone, manifest_dir);
+    println!(
+        "lpoco-lab watch: a new boot of {} ({}): {}",
+        system_words(boot.system),
+        boot.why,
+        ran.verdict
+    );
+    saw(status, boot);
+    // gathered once the phone is quiet: a burst of boots is one landing
+    status.filing.next_try_at = Some(At(now.0 + QUIET.as_secs()));
+    tell(
+        status,
+        &device.device.codename,
+        ran.well,
+        &ran.verdict,
+        notify,
+    );
+}
+
+/// What the lab says of the phone as its manifest reads now: what its own system is, and its known gaps.
+struct AsNow {
+    own: Option<OwnSystem>,
+    gaps: Vec<String>,
+}
+
+/// Read anew at each boot: a lab that declares another system is heard without the watch starting again.
+fn as_now(device: &Device, manifest_dir: &Path) -> AsNow {
+    let file = manifest_dir.join(crate::device::MANIFEST);
+    match Device::load(Some(&file), manifest_dir) {
+        Ok((now, _)) => AsNow {
+            gaps: now.health.gaps.components(),
+            own: now.own_system,
+        },
+        Err(e) => {
+            eprintln!("lpoco-lab watch: judged by the manifest it started with: {e:#}");
+            AsNow {
+                gaps: device.health.gaps.components(),
+                own: device.own_system.clone(),
             }
         }
-        if due.is_some_and(|d| Instant::now() >= d) {
-            due = None;
-            gather_landed(device, manifest_dir);
+    }
+}
+
+/// One boot as it is recorded: `report` is its health report and the phone's verdict line, none where the phone
+/// has no suite.
+fn seen(boot_id: String, now: At, report: Option<(&str, &str)>, lab: &AsNow) -> SeenBoot {
+    let Some((report, verdict)) = report else {
+        return SeenBoot {
+            boot_id,
+            seen_at: now,
+            system: System::NotKnown,
+            why: "the suite is not on the phone".into(),
+            verdict: None,
+            failing: Vec::new(),
+        };
+    };
+    let rows = suite::rows(report);
+    let judged = which_system::judge(report, lab.own.as_ref());
+    SeenBoot {
+        boot_id,
+        seen_at: now,
+        system: judged.system,
+        why: judged.why,
+        verdict: Some(verdict.to_string()),
+        failing: rows
+            .into_iter()
+            .filter(|r| r.outcome == "fail" && !lab.gaps.contains(&r.component))
+            .map(|r| format!("{}/{}", r.component, r.test))
+            .collect(),
+    }
+}
+
+/// The boot counted among those of its system, and held as the last.
+fn saw(status: &mut WatchStatus, boot: SeenBoot) {
+    let tally = status.tally_mut(boot.system);
+    tally.boots += 1;
+    tally.unhealthy += u32::from(!boot.failing.is_empty());
+    tally.last = Some(boot.clone());
+    status.last_boot = Some(boot);
+}
+
+/// The phone's reports brought to the lab; one that fails is said, and the next gathering brings them.
+fn bring_reports(device: &Device, phone: &Phone, manifest_dir: &Path) {
+    let in_git = manifest_dir.join("tests/results");
+    if let Err(e) = reports::fetch(phone, &reports::dir(device), &in_git) {
+        eprintln!("lpoco-lab watch: its reports are not brought yet: {e:#}");
+    }
+}
+
+/// Says a change of health once, also after a restart.
+fn tell(
+    status: &mut WatchStatus,
+    codename: &str,
+    well: bool,
+    verdict: &str,
+    notify: Option<&Notify>,
+) {
+    let mut alerting = Alerting(status.told.take());
+    if let Some(said) = alerting.observe(alert_text(codename, well, verdict)) {
+        say(&said, codename, notify);
+    }
+    status.told = alerting.0;
+}
+
+/// Gathers where a try is due, and records how it went.
+fn file_when_due(device: &Device, manifest_dir: &Path, status: &mut WatchStatus) {
+    let now = At::now();
+    if status.filing.next_try_at.is_none_or(|due| due > now) {
+        return;
+    }
+    let gathered = gather_landed(device, manifest_dir, &mut status.waiting);
+    filed(&mut status.filing, At::now(), gathered);
+}
+
+/// How long the longest wait between two tries of a filing that fails is.
+const LONGEST_WAIT: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// A filing tried: the runs it filed, or why it did not go through - and then when it is tried again, twice as
+/// late each time.
+fn filed(filing: &mut Filing, now: At, gathered: std::result::Result<Vec<String>, String>) {
+    filing.tried_at = Some(now);
+    match gathered {
+        Ok(runs) => {
+            if !runs.is_empty() {
+                filing.filed_at = Some(now);
+                filing.filed = runs;
+            }
+            filing.failed = None;
+            filing.next_try_at = None;
         }
-        std::thread::sleep(Duration::from_secs(60));
+        Err(said) => {
+            let (since, times) = filing
+                .failed
+                .take()
+                .map_or((now, 1), |f| (f.since, f.times + 1));
+            let wait = (QUIET.as_secs() << (times - 1).min(8)).min(LONGEST_WAIT.as_secs());
+            filing.next_try_at = Some(At(now.0 + wait));
+            filing.failed = Some(Failure {
+                since,
+                // a tool's refusal can run to pages: its start says which
+                said: said.chars().take(600).collect(),
+                times,
+            });
+        }
     }
 }
 
@@ -131,19 +453,28 @@ pub const QUIET: Duration = Duration::from_secs(15 * 60);
 /// from main as it then is, this many times in all.
 pub const TRIES: u32 = 3;
 
-fn gather_landed(device: &Device, manifest_dir: &Path) {
+fn gather_landed(
+    device: &Device,
+    manifest_dir: &Path,
+    waiting: &mut Waiting,
+) -> std::result::Result<Vec<String>, String> {
+    let mut last = String::new();
     for attempt in 1..=TRIES {
-        match gather::gather(device, manifest_dir, None, true) {
-            Ok(said) => {
-                println!("lpoco-lab watch: {said}");
-                return;
+        match gather::gather(device, manifest_dir, None, true, waiting) {
+            Ok(gathered) => {
+                println!("lpoco-lab watch: {}", gathered.said);
+                return Ok(gathered.filed);
             }
-            Err(e) => eprintln!(
-                "lpoco-lab watch: gathering did not go through (try {attempt} of {TRIES}): {e:#}"
-            ),
+            Err(e) => {
+                last = format!("{e:#}");
+                eprintln!(
+                    "lpoco-lab watch: gathering did not go through (try {attempt} of {TRIES}): {last}"
+                );
+            }
         }
     }
-    eprintln!("lpoco-lab watch: left for the next quiet period - what is unfiled is filed then");
+    eprintln!("lpoco-lab watch: tried again later - what is unfiled is filed then");
+    Err(last)
 }
 
 #[cfg(test)]
@@ -227,6 +558,128 @@ mod change_tests {
             a.observe(bad("r: UNHEALTHY: 1 failing - touch/y")),
             Some(Said::Unhealthy(t)) if t.contains("touch/y")
         ));
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    const MORNING: At = At(1_798_448_880);
+
+    fn boot(id: &str, system: System, failing: &[&str]) -> SeenBoot {
+        SeenBoot {
+            boot_id: id.into(),
+            seen_at: MORNING,
+            system,
+            why: "a test's".into(),
+            verdict: Some("r: healthy: 1 pass".into()),
+            failing: failing.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_boot_is_counted_among_those_of_its_system() {
+        let mut status = WatchStatus::new("xiaomi-surya");
+        saw(&mut status, boot("a", System::Candidate, &[]));
+        saw(
+            &mut status,
+            boot("b", System::NotKnown, &["wifi/interface"]),
+        );
+        saw(
+            &mut status,
+            boot("c", System::Candidate, &["audio/sound-card"]),
+        );
+        assert_eq!(
+            (status.candidate.boots, status.candidate.unhealthy),
+            (2, 1),
+            "{status:?}"
+        );
+        assert_eq!((status.not_known.boots, status.own.boots), (1, 0));
+        assert_eq!(status.last_boot.map(|b| b.boot_id).as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn a_filing_that_fails_waits_twice_as_long_each_time_up_to_six_hours() {
+        let mut filing = Filing::default();
+        let waits: Vec<u64> = (0..7)
+            .map(|_| {
+                filed(&mut filing, MORNING, Err("refused".into()));
+                (filing.next_try_at.unwrap().0 - MORNING.0) / 60
+            })
+            .collect();
+        assert_eq!(waits, [15, 30, 60, 120, 240, 360, 360]);
+        let failed = filing.failed.clone().unwrap();
+        assert_eq!((failed.since, failed.times), (MORNING, 7));
+        filed(&mut filing, MORNING, Ok(vec!["20261228-090000".into()]));
+        assert_eq!((filing.failed, filing.next_try_at), (None, None));
+        assert_eq!(filing.filed_at, Some(MORNING));
+    }
+
+    #[test]
+    fn a_try_that_had_nothing_to_file_does_not_say_it_filed() {
+        let mut filing = Filing::default();
+        filed(&mut filing, MORNING, Ok(Vec::new()));
+        assert_eq!((filing.tried_at, filing.filed_at), (Some(MORNING), None));
+    }
+
+    #[test]
+    fn a_restart_tries_at_once_and_does_not_say_again_what_was_said() {
+        let dir = std::env::temp_dir().join(format!("devlab-watch-state-{}", std::process::id()));
+        let path = dir.join(watch_status::FILE);
+        let mut status = remembered(&path, "xiaomi-surya");
+        start(&mut status, MORNING);
+        let verdict = "r: UNHEALTHY: 1 failing of 34 - wifi/x (d)";
+        tell(&mut status, "xiaomi-surya", false, verdict, None);
+        let told = status.told.clone();
+        saw(&mut status, boot("a", System::NotKnown, &["wifi/x"]));
+        keep(&status, &path);
+
+        let mut again = remembered(&path, "xiaomi-surya");
+        start(&mut again, At(MORNING.0 + 60));
+        assert_eq!(again.since, Some(MORNING), "one record, not a new one");
+        assert_eq!(again.filing.next_try_at, Some(At(MORNING.0 + 60)));
+        assert_eq!(again.told, told);
+        assert!(told.is_some());
+        assert_eq!(again.last_boot.map(|b| b.boot_id).as_deref(), Some("a"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_boot_holds_its_failing_checks_without_the_known_gaps() {
+        // the captured line of which_system.rs's tests, its one check as a failure and as a gap's
+        let report = include_str!("../tests/fixtures/which-system/written.jsonl")
+            .replace("\"outcome\":\"pass\"", "\"outcome\":\"fail\"");
+        let lab = |gaps: &[&str]| AsNow {
+            own: None,
+            gaps: gaps.iter().map(|g| g.to_string()).collect(),
+        };
+        let failing =
+            |gaps: &[&str]| seen("a".into(), MORNING, Some((&report, "r: x")), &lab(gaps)).failing;
+        assert_eq!(failing(&[]), ["kernel/made-up"]);
+        assert_eq!(failing(&["kernel"]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_status_is_said_in_words() {
+        let mut status = WatchStatus::new("xiaomi-surya");
+        saw(
+            &mut status,
+            boot("a", System::NotKnown, &["wifi/interface"]),
+        );
+        filed(
+            &mut status.filing,
+            MORNING,
+            Err("tad render refused".into()),
+        );
+        let said = words(&status);
+        for part in [
+            "no own system declared",
+            "last boot: not known which system (a test's), seen 2026-12-28T09:08:00Z; its health: 1 failed (wifi/interface)",
+            "FAILED since 2026-12-28T09:08:00Z (1 times), next try 2026-12-28T09:23:00Z: tad render refused",
+        ] {
+            assert!(said.contains(part), "{part} not in:\n{said}");
+        }
     }
 }
 

@@ -16,7 +16,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -54,7 +54,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -975,11 +975,15 @@ Options:
 $ lpoco-lab watch --help
 exit 0
 --- stdout
-Usage: lpoco-lab watch [OPTIONS] 
+Usage: lpoco-lab watch [OPTIONS] [status]
 
-Watch the phone: health after every boot, silent when well, a journal line when not
+Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
+
+Arguments:
+  [status]                   The word `status`: what this device's watcher last saw and filed, and whether that failed, instead of watching.
 
 Options:
+  --json                     With status: as data (its $schema names host/schema/watch-status.schema.json), not as lines.
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
@@ -988,11 +992,15 @@ Options:
 $ lpoco-lab watch -h
 exit 0
 --- stdout
-Usage: lpoco-lab watch [OPTIONS] 
+Usage: lpoco-lab watch [OPTIONS] [status]
 
-Watch the phone: health after every boot, silent when well, a journal line when not
+Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
+
+Arguments:
+  [status]                   The word `status`: what this device's watcher last saw and filed, and whether that failed, instead of watching.
 
 Options:
+  --json                     With status: as data (its $schema names host/schema/watch-status.schema.json), not as lines.
   --connection <NAME>        The named connection to reach the phone by ([connections.NAME] in device.toml); none: the default [connection].
   --device <DEVICE>          The device manifest (default: device.toml here or in a folder above).
   -h, --help                 Print this usage and stop.
@@ -1641,7 +1649,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -1705,7 +1713,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -1746,7 +1754,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -1810,7 +1818,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -1851,7 +1859,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -2988,7 +2996,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)
@@ -3026,7 +3034,7 @@ Commands:
   gather     Gather (say `now`): every report the phone keeps that this machine lacks, into its state (~/.local/state/devlab/DEVICE/reports, never a repository), and every run of them not yet filed, into test_runs and test_results of the lab's own base (it has a devicebase.toml), else of docs
   suite      The phone's own health suite: put it on the phone, run it, read its latest report
   mcp        lpoco-lab's door for agents: an MCP server on standard input and output
-  watch      Watch the phone: health after every boot, silent when well, a journal line when not
+  watch      Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed
   fastboot   The phone over fastboot, by its manifest's serial: read it, boot an image from memory, reboot - nothing written by lpoco-lab, the slots' flags said before and after
   keeper     The phone's keeper: the one session that owns its flow - a lease, so two keepers never run
   job        A long job on the lab, as a user unit of its own that outlives the session and holds the lab awake only while it runs (needs no manifest)

@@ -359,6 +359,25 @@ contract! {
         ..Input::EMPTY
     };
 
+    WATCH_ASK: String, Command = Input {
+        key: "watch_ask",
+        ty: Type::String,
+        subcommands: &[Command::Watch],
+        arg: Some(Arg { value_name: "[status]", ..Arg::positional(0) }),
+        summary: "The word `status`: what this device's watcher last saw and filed, and whether that failed, instead of watching.",
+        ..Input::EMPTY
+    };
+
+    JSON: bool, Command = Input {
+        key: "json",
+        ty: Type::Bool,
+        subcommands: &[Command::Watch],
+        default: Some(false),
+        arg: Some(Arg::long("json")),
+        summary: "With status: as data (its $schema names host/schema/watch-status.schema.json), not as lines.",
+        ..Input::EMPTY
+    };
+
     LAND: bool, Command = Input {
         key: "land",
         ty: Type::Bool,
@@ -1006,10 +1025,15 @@ pub const TREE: &[Node] = &[
     ),
     leaf(
         &["watch"],
-        "Watch the phone: health after every boot, silent when well, a journal line when not",
-        &[],
-        &[C::CONNECTION.key],
-        |_| Ok(Cmd::Watch),
+        "Watch the phone: health after every boot, silent when well, a journal line when not; `status` says what it last saw and filed",
+        &[C::WATCH_ASK.key],
+        &[C::JSON.key, C::CONNECTION.key],
+        |g| {
+            Ok(Cmd::Watch {
+                ask: g.opt(&C::WATCH_ASK),
+                json: g.flag(&C::JSON),
+            })
+        },
     ),
     group(
         "fastboot",

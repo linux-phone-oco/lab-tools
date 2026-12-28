@@ -49,7 +49,7 @@ cmd_enums! {
         },
         Suite { action: SuiteCmd },
         Mcp,
-        Watch,
+        Watch { ask: Option<String>, json: bool },
         Fastboot { action: FastbootCmd },
         Job { action: JobCmd },
         Keeper { action: KeeperCmd },

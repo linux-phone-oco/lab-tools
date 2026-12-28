@@ -1,0 +1,1 @@
+{"at":"2026-12-28T09:48:48Z","boot":"405ec4f0-4afd-43eb-a93c-15c5aae053fe","booted":"unknown","component":"kernel","detail":"the partition under / (tmpfs) could not be measured","device":"xiaomi-surya","kernel":"7.1.0-sm7150-proven-3","layer":"base","outcome":"skip","run":"20261228-094848","shell":"none","test":"root-fills-its-partition"}

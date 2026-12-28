@@ -906,6 +906,7 @@ dependencies = [
  "hound",
  "ideal-agent",
  "image-install 0.6.0",
+ "image-set 0.1.0",
  "lpoco-host",
  "lpoco-manifest 0.71.19",
  "lpoco-tone",

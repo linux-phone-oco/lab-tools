@@ -13,6 +13,9 @@ pub const SCHEMA: &str = concat!(
     "/host/schema/watch-status.schema.json"
 );
 
+/// The status's file in the device's state folder.
+pub const FILE: &str = "watch.json";
+
 /// Filings failed in a row from which `check` fails: one or two can be the network's.
 const FAILING_FROM: u32 = 3;
 
@@ -202,7 +205,7 @@ pub fn path(home: &str, codename: &str) -> PathBuf {
     Path::new(home)
         .join(".local/state/devlab")
         .join(codename)
-        .join("watch.json")
+        .join(FILE)
 }
 
 impl WatchStatus {
@@ -298,7 +301,7 @@ pub fn check_lines(
             ),
             (None, Some(at)) => format!("ok, filed {}", String::from(at)),
             (None, None) => "ok, nothing filed yet".to_string(),
-        },
+        } + &waiting_words(&status.waiting),
     )];
     // nobody is pinged about such a start, so it is said here; a lab that declares no own system knows every one is
     let unknown = status
@@ -317,6 +320,19 @@ pub fn check_lines(
         )));
     }
     (lines, fails)
+}
+
+/// `; N reports wait to be filed`, where some do, and how many of them the records have no way to name.
+fn waiting_words(waiting: &Waiting) -> String {
+    let cannot = match waiting.base_cannot_name {
+        0 => String::new(),
+        n => format!(" ({n} the lab's test-run record cannot name)"),
+    };
+    match waiting.unfiled {
+        0 => String::new(),
+        1 => format!("; 1 report waits to be filed{cannot}"),
+        n => format!("; {n} reports wait to be filed{cannot}"),
+    }
 }
 
 #[cfg(test)]
@@ -352,6 +368,25 @@ mod tests {
             assert_eq!(At::try_from(words.to_string()), Ok(At(seconds)));
         }
         assert!(At::try_from("yesterday".to_string()).is_err());
+    }
+
+    #[test]
+    fn reports_that_wait_are_said() {
+        let mut status = WatchStatus::new("xiaomi-surya");
+        status.waiting = Waiting {
+            unfiled: 3,
+            base_cannot_name: 2,
+        };
+        assert_eq!(
+            check_lines("xiaomi-surya", Ok(Some(status))),
+            (
+                vec![
+                    "watch xiaomi-surya: ok, nothing filed yet; 3 reports wait to be filed (2 the lab's test-run record cannot name)"
+                        .to_string()
+                ],
+                false
+            )
+        );
     }
 
     #[test]

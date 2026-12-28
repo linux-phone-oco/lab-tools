@@ -46,6 +46,7 @@ mod reports;
 mod suite;
 mod usb_timeline;
 mod watch;
+mod which_system;
 
 use anyhow::{bail, Context, Result};
 use command::{
@@ -374,7 +375,8 @@ fn main() -> Result<()> {
             if now != "now" {
                 bail!("usage: lpoco-lab gather now [--docs DIR] [--land] - it writes into this lab (and docs without a base)");
             }
-            println!("{}", gather::gather(&dev, &here, docs, land)?);
+            let waiting = &mut Default::default();
+            println!("{}", gather::gather(&dev, &here, docs, land, waiting)?.said);
         }
         Cmd::Suite { action } => {
             let p = phone::Phone::find(&dev)?;
@@ -422,7 +424,11 @@ fn main() -> Result<()> {
             }
         }
         Cmd::Mcp => mcp::serve(dev)?,
-        Cmd::Watch => watch::watch(&dev, &here)?,
+        Cmd::Watch { ask, json } => match ask.as_deref() {
+            None if !json => watch::watch(&dev, &here)?,
+            Some("status") => print!("{}", watch::status(&dev, json)?),
+            _ => bail!("usage: lpoco-lab watch [status [--json]]"),
+        },
         Cmd::Fastboot { action } => match action {
             FastbootCmd::State => print!("{}", fastboot::state(&dev)?),
             FastbootCmd::Getvar { name } => println!("{}", fastboot::getvar(&dev, &name)?),

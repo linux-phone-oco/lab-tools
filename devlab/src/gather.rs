@@ -7,6 +7,7 @@
 use crate::phone::Phone;
 use crate::reports;
 use anyhow::{bail, Context, Result};
+use lpoco_host::watch_status::Waiting;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -76,9 +77,8 @@ pub fn derivations(docs: &Path) -> Vec<String> {
     v
 }
 
-/// Files every run in `results` that the picture's database does not hold yet, through tad; then its
-/// pages are rendered again, as its checks ask. The runs filed.
-pub fn file(results: &Path, docs: &Path, gaps: &[String]) -> Result<Vec<String>> {
+/// The reports in `results` whose run the picture's database does not hold yet, the oldest first.
+fn pending(results: &Path, docs: &Path) -> Result<Vec<PathBuf>> {
     let have = filed(docs);
     let mut reports: Vec<PathBuf> = std::fs::read_dir(results)
         .with_context(|| format!("reading {}", results.display()))?
@@ -88,18 +88,27 @@ pub fn file(results: &Path, docs: &Path, gaps: &[String]) -> Result<Vec<String>>
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| reports::run_of(n).is_some())
         })
+        .filter(|p| !have.contains(&run_name(p)))
         .collect();
     reports.sort();
+    Ok(reports)
+}
+
+/// The name a kept report is filed under.
+fn run_name(report: &Path) -> String {
+    report
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Files every run in `results` that the picture's database does not hold yet, through tad; then its
+/// pages are rendered again, as its checks ask. The runs filed.
+pub fn file(results: &Path, docs: &Path, gaps: &[String]) -> Result<Vec<String>> {
     let mut done = Vec::new();
-    for p in reports {
-        let run = p
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        if have.contains(&run) {
-            continue;
-        }
+    for p in pending(results, docs)? {
+        let run = run_name(&p);
         let p = p.canonicalize()?;
         let args = filing(&run, &p, gaps);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -137,15 +146,25 @@ pub fn target(here: &Path, docs: Option<PathBuf>) -> Target {
     }
 }
 
+/// What one gathering did.
+pub struct Gathered {
+    /// In words.
+    pub said: String,
+    /// The runs it filed.
+    pub filed: Vec<String>,
+}
+
 /// Gathering, whole: the phone's reports brought into the lab machine's state, every unfiled run of them filed through
 /// tad - into the lab's own base when it is one, else into docs. With `land`, in devlab's own clone(s) - the lab for a
-/// base, docs otherwise - each through `land`. What it did, in words.
+/// base, docs otherwise - each through `land`. `waiting` is left at what the records do not hold, whether it went
+/// through or not.
 pub fn gather(
     device: &crate::device::Device,
     here: &Path,
     docs: Option<PathBuf>,
     land: bool,
-) -> Result<String> {
+    waiting: &mut Waiting,
+) -> Result<Gathered> {
     let target = target(here, docs);
     let under = device.state_dir().join("places");
     let lab = if land {
@@ -180,6 +199,7 @@ pub fn gather(
             Vec::new(),
         ),
     };
+    waiting.unfiled = pending(&kept, &picture_dir)?.len() as u32;
     let filed = file(&kept, &picture_dir, &device.health.gaps.components())?;
     // the base files a run by its name and holds no boot id: a report whose name is filed already is kept, not filed,
     // though it may be another start's - so it is said
@@ -228,7 +248,9 @@ pub fn gather(
             }
         }
     }
-    Ok(said)
+    // only now are they the records': a filing whose landing failed leaves them waiting
+    waiting.unfiled -= filed.len() as u32;
+    Ok(Gathered { said, filed })
 }
 
 /// A place devlab lands into: its own clone, never one a person or an agent works in - two hands in one
