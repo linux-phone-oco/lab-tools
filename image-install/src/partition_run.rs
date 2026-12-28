@@ -75,7 +75,7 @@ pub(crate) trait Doer {
     fn sum(&mut self, line: String, sha256: &str, of: &str) -> Result<(), String>;
     /// `sum` of a long read (`pieced_line`): no total holds it, only standing still, and what it takes is not taken
     /// from the phase's `wait`.
-    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), String>;
+    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), NotShown>;
     /// `blkid` of the node says one ext4 filesystem of this label.
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String>;
     /// A receiver started, seen listening, fed and ended.
@@ -95,6 +95,22 @@ pub(crate) trait Doer {
     fn reached(&mut self, reached: Reached);
     /// Whether the device answered the last line: a failure it said, not one not heard.
     fn answered(&self) -> bool;
+}
+
+/// Why a long read did not show the image asked for.
+pub(crate) enum NotShown {
+    /// The bytes were read whole, and their sum is another.
+    Differs(String),
+    /// They were not read whole: whether the partition holds the image is not known.
+    Unread(String),
+}
+
+impl From<NotShown> for String {
+    fn from(not: NotShown) -> String {
+        match not {
+            NotShown::Differs(why) | NotShown::Unread(why) => why,
+        }
+    }
 }
 
 /// How far a write got: what the partition can hold where it failed.
@@ -252,6 +268,7 @@ fn first_block(d: &mut dyn Doer, target: &Target, node: &Node) -> Result<(), Str
         &target.image.sha256,
         "the whole image",
     )
+    .map_err(String::from)
 }
 
 /// The image from memory has `restart2`, which a plan's word restarts by; said to lack it only where it answered so.
@@ -420,8 +437,8 @@ fn pieces(length: u64) -> u64 {
     length.div_ceil(PIECE_MIB * HEAD)
 }
 
-/// A partition declared before the one to be written still reads as its image, read past the kernel's cache. Only an
-/// answer of that read says it does not: where it was not read, whether it does is not known.
+/// A partition declared before the one to be written still reads as its image, read past the kernel's cache. Only a
+/// whole read with another sum says it does not: where it was not read, whether it does is not known.
 fn holds(d: &mut dyn Doer, before: &Target) -> Result<(), String> {
     let unread =
         |why| format!("was not read, so whether it holds the plan's image is not known: {why}");
@@ -432,9 +449,11 @@ fn holds(d: &mut dyn Doer, before: &Target) -> Result<(), String> {
         &before.image.sha256,
         "the image",
     )
-    .map_err(|why| match d.answered() {
-        true => format!("does not hold the plan's image (write it first, by its name): {why}"),
-        false => unread(why),
+    .map_err(|not| match not {
+        NotShown::Differs(why) => {
+            format!("does not hold the plan's image (write it first, by its name): {why}")
+        }
+        NotShown::Unread(why) => unread(why),
     })
 }
 
@@ -602,7 +621,9 @@ pub(crate) struct Pieced {
 /// is said on the shell's own output (descriptor 3, the sum's pipe taking the line's), the word in halves so the
 /// shell's echo of the line is not one. A piece is counted in blocks, so each is read whole (`fullblock`): a short
 /// read taken for a block would end the piece early. `ERRORS` holds the words of the last `dd`: one that fails ends
-/// the pieces.
+/// the pieces, says `UNREAD` and ends the line with status 1 (`pipefail`), so the sum of what was read before it is
+/// not taken for the partition's. What `dd` reads past `length` is taken and dropped (`cat`): left unread, the pipe
+/// would close under the last `dd` and fail it.
 fn pieced_line(node: &Node, from: u64, length: u64) -> Pieced {
     let Node(node) = node;
     let pieces = pieces(length);
@@ -611,7 +632,7 @@ fn pieced_line(node: &Node, from: u64, length: u64) -> Pieced {
         from => format!("$((i*{PIECE_MIB}+{from}))"),
     };
     let line = format!(
-        "[ -b {node} ] && {{ {{ i=0; while [ $i -lt {pieces} ]; do dd if={node} bs={HEAD} skip={skip} count={PIECE_MIB} iflag=fullblock 2> {ERRORS} || break; echo \"PIE\"\"CE\" >&3; i=$((i+1)); done; }} | head -c {length} | sha256sum; }} 3>&1"
+        "[ -b {node} ] && ( set -o pipefail; {{ {{ i=0; while [ $i -lt {pieces} ]; do dd if={node} bs={HEAD} skip={skip} count={PIECE_MIB} iflag=fullblock 2> {ERRORS} || {{ echo \"UN\"\"READ\" >&3; exit 1; }}; echo \"PIE\"\"CE\" >&3; i=$((i+1)); done; }} | {{ head -c {length}; cat > /dev/null; }} | sha256sum; }} 3>&1 )"
     );
     Pieced { line, pieces }
 }
@@ -726,8 +747,8 @@ impl Doer for Said<'_> {
         Ok(())
     }
 
-    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), String> {
-        self.sum(read.line, sha256, of)
+    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), NotShown> {
+        self.sum(read.line, sha256, of).map_err(NotShown::Differs)
     }
 
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String> {
@@ -1070,7 +1091,7 @@ impl Doer for Real<'_> {
         self.says_sum(&line, &said, sha256, of)
     }
 
-    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), String> {
+    fn read_back(&mut self, read: Pieced, sha256: &str, of: &str) -> Result<(), NotShown> {
         let Pieced { line, pieces } = read;
         let (lease, after) = (self.lease, gone_after(self.write, self.limit));
         let still = self.write.read_stall_wait;
@@ -1087,15 +1108,26 @@ impl Doer for Real<'_> {
         self.answered = said.is_ok();
         self.until += started.elapsed();
         let said = said.map_err(|why| {
-            self.cut_by_limit(
+            NotShown::Unread(self.cut_by_limit(
                 why,
                 &format!(
                     "its limit: `[install.partition_write] read_stall_wait` = {still} s without a further piece of {PIECE_MIB} MiB, of {pieces}; a read-back has no total; it ran {} s",
                     started.elapsed().as_secs()
                 ),
-            )
+            ))
         })?;
-        self.says_sum(&line, &said, sha256, of)
+        if said.shown().contains("UNREAD") {
+            return Err(NotShown::Unread(format!(
+                "`{line}` was not read whole: a `dd` failed{}",
+                self.device_words()
+            )));
+        }
+        self.says_sum(&line, &said, sha256, of).map_err(|why| {
+            match install::digest_in(&said.shown()) {
+                Some(_) => NotShown::Differs(why),
+                None => NotShown::Unread(why),
+            }
+        })
     }
 
     fn label(&mut self, node: &Node, label: &str) -> Result<(), String> {

@@ -2138,15 +2138,11 @@ fn a_writer_whose_dd_takes_no_fullblock_is_refused_before_a_partition_is_read() 
 fn a_piece_is_read_in_whole_blocks_where_a_read_returns_short() {
     let lab = lab("short-reads");
     let image = boot_bytes();
-    let said = install::commands_for(&plan(&lab), Some("boot")).expect("the dry run");
-    let whole = format!("head -c {} |", image.len());
-    let line = said
-        .iter()
-        .filter_map(|l| l.strip_prefix("on the device: "))
-        .find(|l| l.contains("skip=$((i*16))") && l.contains(&whole))
-        .expect("the line that reads the whole of boot");
     let node = lab.file("node");
-    let made = Command::new("mkfifo").arg(&node).status().expect("mkfifo");
+    let made = Command::new("mkfifo")
+        .arg(&node)
+        .status()
+        .expect("needs mkfifo");
     assert!(made.success());
     let (to, bytes) = (node.clone(), image.clone());
     // not joined: a line that never opens the pipe leaves it waiting, and the test ends all the same
@@ -2161,12 +2157,87 @@ fn a_piece_is_read_in_whole_blocks_where_a_read_returns_short() {
             std::thread::sleep(Duration::from_millis(1));
         }
     });
-    let line = line
+    contains_all(
+        &stdout(&read_whole_of_boot(&lab, &node)),
+        &[&hex_sha256(&image)],
+    );
+}
+
+/// The dry run's own line for the whole of boot, run here on `node`. In bash: the writer's shell has `pipefail`, and
+/// the `sh` of a machine may not.
+fn read_whole_of_boot(lab: &Lab, node: &str) -> Output {
+    let said = install::commands_for(&plan(lab), Some("boot")).expect("the dry run");
+    let whole = format!("head -c {}", boot_bytes().len());
+    let line = said
+        .iter()
+        .filter_map(|l| l.strip_prefix("on the device: "))
+        .find(|l| l.contains("skip=$((i*16))") && l.contains(&whole))
+        .expect("the line that reads the whole of boot")
         .replace("[ -b {boot} ] && ", "")
-        .replace("{boot}", &node)
+        .replace("{boot}", node)
         .replace("/tmp/image-install.write.err", &lab.file("errors"));
-    let out = Command::new("sh").args(["-c", &line]).output().expect("sh");
+    Command::new("bash")
+        .args(["-c", &line])
+        .output()
+        .expect("needs bash")
+}
+
+/// A `dd` that fails is said by the line and ends it with a status of its own: the sum beside it is of part of the
+/// partition and says nothing of what it holds. A read that is whole says neither, the partition being longer than
+/// the image: what `dd` reads past it is taken and dropped, not a `dd` that fails for a closed pipe.
+#[test]
+fn a_read_that_fails_is_said_by_the_line_itself() {
+    let lab = lab("read-fault");
+    let image = boot_bytes();
+    let node = lab.file("node");
+    let mut partition = image.clone();
+    partition.resize(image.len() + 20 * MIB, 0xaa);
+    std::fs::write(&node, partition).expect("the node");
+    let out = read_whole_of_boot(&lab, &node);
     contains_all(&stdout(&out), &[&hex_sha256(&image)]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(!stdout(&out).contains("UNREAD"), "{}", stdout(&out));
+
+    // `dd` opens a folder and cannot read it
+    let folder = lab.file("folder");
+    std::fs::create_dir(&folder).expect("the folder");
+    let out = read_whole_of_boot(&lab, &folder);
+    contains_all(&stdout(&out), &["UNREAD"]);
+    assert!(!out.status.success());
+}
+
+/// Such a read is not an image that differs: an earlier partition is not said to hold another, which a lab would
+/// answer by writing it again, and the read-back after a write says what was not done.
+#[test]
+fn a_read_that_fails_is_said_not_read_and_never_another_image() {
+    let lab = lab("read-fault-said");
+    let mut stand = booted(&lab);
+    stand.faults.read_fails = Some("/dev/sde46");
+    let e = run(&lab, "userdata", &mut stand).expect_err("boot not read");
+    contains_all(
+        &e,
+        &[
+            "boot, declared before userdata, was not read, so whether it holds the plan's image is not known",
+            "was not read whole: a `dd` failed",
+            "nothing was written",
+        ],
+    );
+    assert!(!e.contains("does not hold"), "{e}");
+    assert!(!stand.touched(), "{}", stand.said());
+
+    // the storage changed: the run holds the phone until the lease's hard limit
+    let mut stand = booted(&lab);
+    stand.faults.read_fails = Some("/dev/sda16");
+    stand.uptimes = vec![100, 4400];
+    let e = run(&lab, "userdata", &mut stand).expect_err("userdata not read back");
+    contains_all(
+        &e,
+        &[
+            "was not read whole: a `dd` failed",
+            "userdata is not proven: it holds no image or part of one",
+        ],
+    );
+    assert!(!e.contains("says sha256"), "{e}");
 }
 
 #[test]

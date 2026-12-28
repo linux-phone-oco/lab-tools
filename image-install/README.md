@@ -266,8 +266,10 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
 
    **A limit notices something that stopped.** A long read-back (an earlier partition's, what follows the first
    MiB, the whole) reads in pieces of 16 MiB and says each, so it has no total and `read_stall_wait` gives it up
-   once no further piece is finished, whatever else it prints; how far it is is said every 10 s while it goes on. A flush, a discard, a clearing, the first block's write and the short reads say
-   nothing while they run: the lines of one stage (the clearing, what follows the send, a clearing anew) share
+   once no further piece is finished, whatever else it prints; how far it is is said every 10 s while it goes on. A
+   `dd` that fails ends the read, which is said as not read, with the device's own words, and never as another image:
+   whether the partition holds its image is then not known, and a read fault is no reason to write it again. A flush,
+   a discard, a clearing, the first block's write and the short reads say nothing while they run: the lines of one stage (the clearing, what follows the send, a clearing anew) share
    one total, `wait`, which the read-backs take nothing from. A failure names a limit (its whole value and what had
    used it) only where that limit is what cut the line; a shell that closed or a phone that left is said as that, and
    where the uptime it said before the write and the time since are past the lease's `hard_limit`, that is said too:

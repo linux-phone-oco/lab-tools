@@ -195,6 +195,9 @@ pub struct Faults {
     pub restarts_in_read_back: Option<(&'static str, bool)>,
     /// The first line holding these words is cut short: by its own limit (true), or because the shell closed.
     pub cut: Option<(&'static str, bool)>,
+    /// A `dd` of a long read of this node fails at its first piece: the line says so, sums nothing and ends with
+    /// status 1, as the line does in a shell (`a_read_that_fails_is_said_by_the_line_itself`).
+    pub read_fails: Option<&'static str>,
 }
 
 /// When a device leaves.
@@ -537,10 +540,16 @@ impl Stand {
 
         if line.starts_with("[ -b ") && line.contains("| sha256sum") {
             let at = self.index_of(after(line, "[ -b "));
-            let length: u64 = after(line, "head -c ").parse().unwrap();
+            let length: u64 = after(line, "head -c ")
+                .trim_end_matches(';')
+                .parse()
+                .unwrap();
             // what follows the first MiB, the first MiB behind its first block, or the whole
             let rest = line.contains(" skip=$((i*16+1)) ");
             let body = line.contains(" bs=4096 skip=1 count=255 ");
+            if !body && self.faults.read_fails == Some(self.disks[at].node) {
+                return said(1, format!("UNREAD\n{}  -\n", hex_sha256(&[])));
+            }
             // the long reads go in pieces of 16 MiB, each said: enough of them for every byte asked
             if !body {
                 assert!(line.contains(" bs=1048576 "), "{line}");
