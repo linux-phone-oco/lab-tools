@@ -55,6 +55,7 @@ use anyhow::{bail, Context, Result};
 use command::{
     Cmd, FastbootCmd, GuardCmd, JobCmd, JudgeCmd, KeeperCmd, KernelCmd, PhoneCmd, SuiteCmd,
 };
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 struct Cli {
@@ -72,7 +73,9 @@ fn usage_error(found: &cli::Found, said: &str) -> ! {
     match found {
         cli::Found::Leaf(n) if door_status::is_door(n.path) => {
             let failed = door_status::Ending::DoorFailed;
-            eprintln!(
+            // a standard error that takes nothing changes no status
+            let _ = writeln!(
+                std::io::stderr(),
                 "lpoco-lab: {}: {said}\n\n{usage}\n{}",
                 failed.name(),
                 failed.line()

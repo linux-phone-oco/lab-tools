@@ -616,8 +616,7 @@ struct Sent {
     end: String,
 }
 
-fn telnet_send(address: &str, port: u16, script: &str) -> Result<Sent> {
-    let stream = telnet_connect(address, port)?;
+fn telnet_send(stream: TcpStream, script: &str) -> Result<Sent> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(TELNET_SILENCE)))?;
     let nonce = nonce();
     let (begin, end) = (format!("LPOCO-BEGIN-{nonce}"), format!("LPOCO-RC-{nonce}-"));
@@ -726,20 +725,25 @@ pub struct Passed {
 }
 
 /// Runs `script` in the phone's shell on a TCP port as [`telnet_run`] does, and gives each line of its output
-/// to `pass` when it has come.
+/// to `pass` when it has come. `opened` has the connection before the script is sent on it, so that the caller
+/// can end the session.
 /// The outer error is the connection's, the inner one `pass`'s.
 pub fn telnet_pass<E>(
     address: &str,
     port: u16,
     script: &str,
+    opened: impl FnOnce(&TcpStream) -> std::io::Result<()>,
     mut pass: impl FnMut(&[u8]) -> Result<(), E>,
 ) -> Result<Result<Passed, E>> {
+    let stream = telnet_connect(address, port)?;
+    // before the script is sent: where this fails, no script runs
+    keep_alive(&stream)?;
+    opened(&stream)?;
     let Sent {
         stream: mut s,
         begin,
         end,
-    } = telnet_send(address, port, script)?;
-    keep_alive(&s)?;
+    } = telnet_send(stream, script)?;
     let mut passing = Passing::new(begin, end);
     let mut chunk = [0u8; 4096];
     loop {
@@ -781,7 +785,7 @@ fn telnet_run(address: &str, port: u16, script: &str) -> Result<Output> {
         stream: mut s,
         begin,
         end,
-    } = telnet_send(address, port, script)?;
+    } = telnet_send(telnet_connect(address, port)?, script)?;
     let (mut raw, mut chunk) = (Vec::new(), [0u8; 4096]);
     loop {
         let n = s.read(&mut chunk).map_err(|e| {

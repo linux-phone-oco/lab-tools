@@ -13,6 +13,7 @@ use common::{
     Scratch,
 };
 use door_status::Ending;
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 /// The script's first line, then a wait for the test's word, then the second: a door that keeps the output for
@@ -311,6 +312,11 @@ fn output_that_telnet_cannot_carry_is_the_doors_failure() {
     let ended = run(&s, &manifest, &["phone", "sh"], "printf '\\200\\n'\n");
     is(&ended, Ending::DoorFailed);
     assert!(ended.err.contains("not text"), "{}", ended.err);
+    assert!(
+        ended.err.contains("the command ended with 0"),
+        "what a script that changes the phone came to is not lost: {}",
+        ended.err
+    );
 }
 
 #[test]
@@ -357,12 +363,13 @@ fn within_ends_a_command_that_takes_longer_with_its_lines_already_out() {
     let s = Scratch::new("within");
     s.stand_ins();
     for manifest in [key_device(&s), adb_device(), telnet_device(port)] {
-        let script = "echo started\nexec >/dev/null 2>&1\nsleep 10\n";
+        let script = "echo started\nprintf unfinished\nexec >/dev/null 2>&1\nsleep 10\n";
         let began = Instant::now();
         let mut door = Door::start(&s, &manifest, &["phone", "sh", "--within", "2"], script);
         assert_eq!(door.line(), "started\n", "{manifest}: {}", door.said());
         let ended = door.end();
         is(&ended, Ending::Timeout);
+        assert_eq!(ended.out, b"unfinished", "{manifest}");
         assert!(began.elapsed() < Duration::from_secs(8), "{manifest}");
     }
 }
@@ -564,9 +571,12 @@ fn what_the_door_started_is_ended_with_it() {
     is(&ended, Ending::Timeout);
     is_gone(&pid);
 
-    // the reader of the door's output goes away
+    // the reader of the door's output goes away, and ssh stays though its own output can no longer be written
     std::fs::remove_file(&pid).unwrap();
-    s.stand_in("ssh", &ssh("while echo x; do sleep 0.05; done 2>/dev/null"));
+    s.stand_in(
+        "ssh",
+        &ssh("trap '' PIPE\nwhile echo x; do sleep 0.05; done 2>/dev/null\nexec sleep 60 >/dev/null 2>&1"),
+    );
     let mut door = Door::start(&s, &key_device(&s), &["phone", "sh"], "true\n");
     door.line();
     is(&door.hang_up(), Ending::DoorFailed);
@@ -602,30 +612,64 @@ fn a_usage_mistake_says_which_ending_it_is() {
     is(&ended, Ending::DoorFailed);
 }
 
-/// Standard error that takes nothing (a full disk, a reader gone) changes no status.
-#[test]
-fn a_standard_error_that_cannot_be_written_leaves_the_status_as_it_is() {
-    let s = Scratch::new("full");
-    s.stand_in("ssh", "exit 255");
+/// The door with a standard error that takes nothing, and the script's file on its standard input.
+fn with_a_full_standard_error(s: &Scratch, words: &str, script: &str) -> Child {
     let manifest = s.0.join("device.toml");
-    std::fs::write(&manifest, key_device(&s)).unwrap();
+    std::fs::write(&manifest, key_device(s)).unwrap();
+    let input = s.0.join("script");
+    std::fs::write(&input, script).unwrap();
     let path = format!(
         "{}:{}",
         s.0.join("bin").display(),
         std::env::var("PATH").unwrap()
     );
-    let status = std::process::Command::new("sh")
+    Command::new("sh")
         .args([
             "-c",
-            "\"$0\" --device \"$1\" phone sh </dev/null 2>/dev/full",
+            &format!("exec \"$0\" --device \"$1\" {words} 2>/dev/full"),
         ])
         .arg(env!("CARGO_BIN_EXE_lpoco-lab"))
         .arg(&manifest)
         .env("HOME", s.0.join("home"))
         .env("PATH", path)
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(i32::from(Ending::NoPhone.number())));
+        .stdin(std::fs::File::open(&input).unwrap())
+        .spawn()
+        .unwrap()
+}
+
+/// Standard error that takes nothing (a full disk, a reader gone) changes no status.
+#[test]
+fn a_standard_error_that_cannot_be_written_leaves_the_status_as_it_is() {
+    let s = Scratch::new("full");
+    s.stand_in("ssh", "exit 255");
+    for (words, ending) in [
+        ("phone sh", Ending::NoPhone),
+        ("phone sh --bogus", Ending::DoorFailed),
+    ] {
+        let status = with_a_full_standard_error(&s, words, "").wait().unwrap();
+        assert_eq!(status.code(), Some(i32::from(ending.number())), "{words}");
+    }
+}
+
+/// The word that a change waits for another is lost with such a standard error; the script still runs.
+#[test]
+fn a_change_that_waits_runs_though_its_standard_error_takes_nothing() {
+    let s = Scratch::new("full-wait");
+    s.stand_ins();
+    let go = s.0.join("go");
+    let holds = format!(
+        "echo held\nwhile [ ! -e {} ]; do sleep 0.05; done\n",
+        go.display()
+    );
+    let mut first = Door::start(&s, &key_device(&s), &["phone", "root"], &holds);
+    assert_eq!(first.line(), "held\n", "{}", first.said());
+    let mut second = with_a_full_standard_error(&s, "phone root", "(exit 7)\n");
+    // long enough for it to find the phone and wait at the lock
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(second.try_wait().unwrap().is_none(), "it waits its turn");
+    std::fs::write(&go, "").unwrap();
+    assert_eq!(second.wait().unwrap().code(), Some(7));
+    assert_eq!(first.end().code, 0);
 }
 
 #[test]

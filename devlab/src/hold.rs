@@ -10,6 +10,7 @@
 use crate::device::Device;
 use anyhow::Result;
 use std::fs::{File, OpenOptions};
+use std::io::Write;
 use std::path::Path;
 
 pub fn hold(device: &Device) -> Result<File> {
@@ -25,7 +26,11 @@ fn hold_in(dir: &Path) -> Result<File> {
         .write(true)
         .open(dir.join("phone.lock"))?;
     if f.try_lock().is_err() {
-        eprintln!("devlab: another change to the phone is under way - waiting for it to end");
+        // said for who is watching; a standard error that takes nothing is no reason not to wait
+        let _ = writeln!(
+            std::io::stderr(),
+            "devlab: another change to the phone is under way - waiting for it to end"
+        );
         f.lock()?;
     }
     Ok(f)

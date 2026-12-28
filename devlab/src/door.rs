@@ -7,6 +7,7 @@ use crate::door_marks::Marks;
 use crate::door_status::{exit_for, reserved_line, Ending};
 use crate::phone::{nonce, telnet_pass, Passed, Phone, Shell, Shelled, Unreached, Way};
 use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream};
 use std::path::Path;
 use std::process::{ChildStdout, Command, Stdio};
 use std::sync::{Mutex, PoisonError, TryLockError};
@@ -25,10 +26,13 @@ pub struct Asked<'a> {
 static ENDING: Mutex<()> = Mutex::new(());
 /// The command's status, once the session has said it.
 static SAID: Mutex<Option<u32>> = Mutex::new(None);
-/// Held while the session's program runs: it writes on this program's standard error.
+/// Held while a session is open: its program writes on this program's standard error, and the last of its
+/// output is still to be passed on.
 static SESSION: Mutex<()> = Mutex::new(());
+/// The connection to a telnet shell: no program stands between, so the bound hangs it up itself.
+static LINE: Mutex<Option<TcpStream>> = Mutex::new(None);
 
-/// How long a program the door ended is waited for.
+/// How long a session the door ended is waited for.
 const GOING: Duration = Duration::from_secs(5);
 
 /// An ending that is the door's own, with what it says of it.
@@ -67,6 +71,7 @@ fn bound(within: Option<&str>) -> Result<(), Ended> {
         std::thread::sleep(Duration::from_secs(seconds));
         let _ending = ENDING.lock();
         end_programs();
+        hang_up_the_shell();
         wait_for_the_session_to_go();
         // a command that ended keeps its status, though something it left behind holds the session open
         let status = *SAID.lock().unwrap_or_else(PoisonError::into_inner);
@@ -75,7 +80,15 @@ fn bound(within: Option<&str>) -> Result<(), Ended> {
     Ok(())
 }
 
-/// What the session's program says as it goes is said before the door's last line.
+/// Ends a telnet session: its reading is then over.
+fn hang_up_the_shell() {
+    if let Some(line) = LINE.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        // one the phone has already closed cannot be shut down again, and needs no end
+        let _ = line.shutdown(Shutdown::Both);
+    }
+}
+
+/// What the session's program says as it goes, and the last of its output, come before the door's last line.
 fn wait_for_the_session_to_go() {
     let began = Instant::now();
     while matches!(SESSION.try_lock(), Err(TryLockError::WouldBlock)) && began.elapsed() < GOING {
@@ -300,7 +313,15 @@ fn session_end(
 
 /// Through the phone's own shell on a port: each line is passed on as it is read.
 fn shelled(address: &str, port: u16, script: &str) -> Result<u32, Ended> {
-    let passed = telnet_pass(address, port, script, pass_on)
+    let mut running = None;
+    let opened = |line: &TcpStream| {
+        // not while the bound is ending the door: a script sent after that would run with no bound on it
+        let _not_ending = ENDING.lock();
+        running = Some(SESSION.lock());
+        *LINE.lock().unwrap_or_else(PoisonError::into_inner) = Some(line.try_clone()?);
+        Ok(())
+    };
+    let passed = telnet_pass(address, port, script, opened, pass_on)
         .map_err(|e| ended(Ending::NoPhone, format!("{e:#}")))??;
     shell_end(passed)
 }
@@ -316,7 +337,10 @@ fn shell_end(passed: Passed) -> Result<u32, Ended> {
     } = passed;
     let failed = match how {
         Shelled::Status(status) if !left_out => return Ok(status),
-        Shelled::Status(_) => return Err(ended(Ending::DoorFailed, NOT_TEXT)),
+        Shelled::Status(status) => {
+            let said = format!("{NOT_TEXT}; the command ended with {status}");
+            return Err(ended(Ending::DoorFailed, said));
+        }
         Shelled::Closed { begun: true } => ended(
             Ending::Cut,
             "the phone's shell closed before the script's end marker (a script that exits the shell, or reads standard input, reads so over telnet)",
