@@ -92,6 +92,10 @@ pub(crate) struct Config {
     pub(crate) export: bool,
     pub(crate) until_first_prompt: bool,
     pub(crate) stage: Option<String>,
+    /// `--hands`: somebody is at the phone and can use its buttons
+    pub(crate) hands: bool,
+    /// where a procedure keeps what its next run must know
+    pub(crate) state_home: std::path::PathBuf,
     /// start at the step of this name; the steps before it are skipped
     pub(crate) from: Option<String>,
     /// the device.toml of the procedure's device, the one devlab is handed

@@ -19,6 +19,10 @@ pub struct RunInfo {
     /// `--stage NAME`, where the run was asked for a part of its procedure. Reading it here is not looking at it as
     /// the entry file does ([`crate::stage`]): a procedure with no stages still refuses the flag
     pub stage: Option<String>,
+    /// `--hands`: somebody is at the phone for the whole run and can use its buttons
+    pub hands: bool,
+    /// where what the next run on this computer must know is kept (`XDG_STATE_HOME`, else `~/.local/state`)
+    pub state_home: PathBuf,
 }
 
 /// Ask it after `procedure(..)`.
@@ -30,7 +34,15 @@ pub fn run_info() -> RunInfo {
         devlab: c.devlab.clone(),
         log: c.log.clone(),
         stage: c.stage.clone(),
+        hands: c.hands,
+        state_home: c.state_home.clone(),
     }
+}
+
+/// The signal this run is ending by, as a way back asks it: it came before the way backs began. None where they run
+/// for a step that failed, and before they have begun.
+pub fn ended_by() -> Option<&'static str> {
+    crate::stop::ended_by()
 }
 
 /// A line of the run's log, under `kind` (a word) and `name`.

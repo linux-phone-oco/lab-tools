@@ -1,7 +1,7 @@
 //! The invocation surface every attended procedure has, declared once with argenv: its arguments and the
 //! environment variables the library reads. A lane's entry file declares none of it.
 //!
-//!   PROCEDURE [--dry-run] [--log FILE] [--device DEVICE] [--until FIRST_PROMPT] [--stage NAME]
+//!   PROCEDURE [--dry-run] [--log FILE] [--device DEVICE] [--until FIRST_PROMPT] [--stage NAME] [--hands]
 //!   PROCEDURE --help
 
 use argenv_resolve::*;
@@ -22,6 +22,23 @@ contract! {
         default: Some(false),
         arg: Some(Arg::long("export")),
         summary: "Walk every step as a dry run does, but run each check so the scripts it sends the phone are logged (`script` lines) and not sent: what `lpoco attended export` reads. Reaches no phone.",
+        ..Input::EMPTY
+    };
+
+    HANDS: bool = Input {
+        key: "hands",
+        ty: Type::Bool,
+        default: Some(false),
+        arg: Some(Arg::long("hands")),
+        summary: "Somebody is at the phone for the whole run and can use its buttons. A procedure with a step that only a person can end changes nothing without it.",
+        ..Input::EMPTY
+    };
+
+    STATE_HOME: String = Input {
+        key: "state_home",
+        ty: Type::String,
+        env: Some(Env::new("XDG_STATE_HOME")),
+        summary: "Where a procedure keeps what its next run on this computer must know (~/.local/state when none is given).",
         ..Input::EMPTY
     };
 

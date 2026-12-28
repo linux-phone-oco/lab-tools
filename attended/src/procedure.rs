@@ -7,7 +7,7 @@ use crate::{call, cli, device, notify, outside, prompt, stop};
 use argenv_resolve::{InputResolveExt, OnProblems};
 use std::fs::OpenOptions;
 
-/// Begin the procedure: read the arguments (`--dry-run`, `--log FILE`, `--device FILE`, `--until FIRST_PROMPT`, `--stage NAME`, `--from STEP`, `--help`), load the device's manifest, open the log. Call it once,
+/// Begin the procedure: read the arguments (`--dry-run`, `--log FILE`, `--device FILE`, `--until FIRST_PROMPT`, `--stage NAME`, `--from STEP`, `--hands`, `--help`), load the device's manifest, open the log. Call it once,
 /// first, and keep what it returns until the end of main. Exits 0 for `--help`; 1 for a wrong argument (as
 /// argenv does in every lpoco program); 2 when the device's device.toml is missing, invalid or another phone's (even in a dry run; only its schema and codename are checked, devlab judges the rest), when the log cannot be written, or when `--stage` names a part the procedure has not got (a run stopped by `--until` exits 0 and leaves the log without an `end` line); 3 when a third signal (a hang-up is not counted) ended a way back that hung (the run ends at once, naming the way back left unfinished).
 pub fn procedure(name: &str, device: &str) -> Run {
@@ -44,6 +44,13 @@ pub fn procedure(name: &str, device: &str) -> Run {
     let until_first_prompt = cli::Contract::UNTIL.get_from(&r).as_deref() == Some("FIRST_PROMPT");
     let stage = cli::Contract::STAGE.get_from(&r);
     let from = cli::Contract::FROM.get_from(&r);
+    let hands = cli::Contract::HANDS.get_from(&r).unwrap_or(false);
+    let state_home = cli::Contract::STATE_HOME
+        .get_from(&r)
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/state")
+        });
     let devlab = cli::Contract::DEVLAB
         .get_from(&r)
         .unwrap_or_else(|| "devlab".into());
@@ -103,6 +110,8 @@ pub fn procedure(name: &str, device: &str) -> Run {
         export,
         until_first_prompt,
         stage,
+        hands,
+        state_home,
         from,
         device: device_file,
         log: std::path::PathBuf::from(&path),

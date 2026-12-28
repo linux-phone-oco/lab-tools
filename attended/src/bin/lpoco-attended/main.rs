@@ -86,6 +86,9 @@ fn passed_on(r: &Resolution) -> Vec<String> {
     if Contract::DRY_RUN.get_from(r).unwrap_or(false) {
         a.push("--dry-run".to_string());
     }
+    if Contract::HANDS.get_from(r).unwrap_or(false) {
+        a.push("--hands".to_string());
+    }
     for (flag, v) in [
         ("--log", Contract::LOG.get_from(r)),
         ("--device", Contract::DEVICE.get_from(r)),

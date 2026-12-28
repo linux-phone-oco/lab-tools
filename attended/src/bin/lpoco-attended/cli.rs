@@ -1,7 +1,7 @@
 //! lpoco-attended's invocation surface, declared once with argenv. Run as `lpoco attended ...`.
 //!
 //!   lpoco-attended new NAME [--device FILE]          write procedures/NAME.rs for the repo's device, ready to run
-//!   lpoco-attended run NAME [--dry-run] [--log FILE] [--device FILE] [--until FIRST_PROMPT] [--stage NAME] [--call-limit SECONDS] [--tail-limit SECONDS]
+//!   lpoco-attended run NAME [--dry-run] [--log FILE] [--device FILE] [--until FIRST_PROMPT] [--stage NAME] [--call-limit SECONDS] [--tail-limit SECONDS] [--hands]
 //!                                                    run procedures/NAME.rs; the options go to the procedure as given
 //!   lpoco-attended check [--host]                    dry-run every procedure; exit 1 naming each that fails;
 //!                                                    --host also runs the installed devlab on the manifest (read-only, cut after 30 s)
@@ -104,6 +104,15 @@ contract! {
         allowed: &["FIRST_PROMPT"],
         arg: Some(Arg { value_name: "POINT", ..Arg::long("until") }),
         summary: "run: stop cleanly at the first ask_author, never answering it.",
+        ..Input::EMPTY
+    };
+
+    HANDS: bool = Input {
+        key: "hands",
+        ty: Type::Bool,
+        default: Some(false),
+        arg: Some(Arg::long("hands")),
+        summary: "run: somebody is at the phone for the whole run and can use its buttons; a procedure with a step only a person can end changes nothing without it.",
         ..Input::EMPTY
     };
 

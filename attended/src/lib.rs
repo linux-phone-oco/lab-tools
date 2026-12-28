@@ -67,7 +67,7 @@ pub use group::{group, run_group, Group, Item};
 pub use out::{say_err_line, say_line, terminal_err, terminal_out, Terminal};
 pub use phone::{phone, phone_on, Phone};
 pub use procedure::{procedure, refuse_renamed_flags, Run};
-pub use program::{host, record, record_synced, run_info, signalled, RunInfo};
+pub use program::{ended_by, host, record, record_synced, run_info, signalled, RunInfo};
 pub use run::run_step;
 pub use step::{Kind, Outcome, Step};
 pub use values::Val;

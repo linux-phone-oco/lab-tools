@@ -24,6 +24,7 @@ const SIGNALS: [(i32, &str); 4] = [
 
 static CAME: OnceLock<Vec<Arc<AtomicBool>>> = OnceLock::new();
 static LEAVING: AtomicBool = AtomicBool::new(false);
+static ENDED_BY: OnceLock<&'static str> = OnceLock::new();
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// The signals in all that end a way back that hangs: the one that stopped the run, one ignored, and the escape.
@@ -79,9 +80,18 @@ pub(crate) fn came() -> Option<(i32, &'static str)> {
         .map(|(s, _)| *s)
 }
 
-/// The way backs begin: no signal ends the run from here, and calls leave the run's process group.
+/// The way backs begin: no signal ends the run from here, and calls leave the run's process group. The signal that
+/// came before, if one did, is what the run ends by.
 pub(crate) fn leaving() {
+    if let Some((_, name)) = came() {
+        let _ = ENDED_BY.set(name);
+    }
     LEAVING.store(true, Ordering::SeqCst);
+}
+
+/// The signal that had come when the way backs began.
+pub(crate) fn ended_by() -> Option<&'static str> {
+    ENDED_BY.get().copied()
 }
 
 /// While the way backs run, a thread waits for the signal that escapes a way back that hangs (the third one in
