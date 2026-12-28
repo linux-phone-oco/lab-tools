@@ -106,7 +106,8 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    `write_wait` holds each send whole (`adb push`, `fastboot flash`: neither says how far it is). A script on the
    phone that hashes, writes or reads back has no total: it says each 16 MiB it has done, is given up once it
    finishes no further one for `stall_wait` seconds (60 where not said; the measure is under the writes below), and
-   how far it is is said every 10 s while it goes on.
+   how far it is is said every 10 s while it goes on. At its default neither this key nor `read_stall_wait` is
+   written into a plan, so a plan that says nothing of them is byte for byte one without them.
    Before anything of an image is sent, the device says how large the partition is - `blockdev --getsize64` in
    Android for `android-dd`, `fastboot getvar partition-size:NAME` in the bootloader for `fastboot` - and an image
    larger than that is refused with both sizes and the partition named, nothing written to it; one as large as the

@@ -143,21 +143,16 @@ fn the_plans_and_what_is_said_of_them_are_the_ones_from_before_the_cut() {
         let made = |name: &str| {
             without_declaration(&read(&dir.join(name)), &dir).replace(here, CAPTURED_FOLDER)
         };
-        // since the capture a slot plan says how long a script on the phone may stand still (its default)
-        let since = |name: &str| {
-            captured(&format!("plans/{name}.txt"))
-                .replace("write_wait = 600\n", "write_wait = 600\nstall_wait = 60\n")
-        };
         for plan in ["install", "install-steps"] {
             assert_eq!(
                 made(&format!("{plan}.toml")),
-                since(&format!("{case}-{plan}")),
+                captured(&format!("plans/{case}-{plan}.txt")),
                 "{case}: {plan}.toml"
             );
         }
         assert_eq!(
             made("install-steps-left-to-itself.toml"),
-            since("left-to-itself"),
+            captured("plans/left-to-itself.txt"),
             "{case}: the start left to itself"
         );
         assert_eq!(

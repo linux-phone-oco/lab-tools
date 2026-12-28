@@ -204,9 +204,22 @@ fn the_scripts_on_the_phone_are_held_to_standing_still_and_the_sends_to_write_wa
     {
         assert!(line.contains("echo PIECE >&3"), "{line}");
     }
+    // at its default the key is not written: the plan is byte for byte the one a tool without the key reads
     let text = work.plan_text();
-    assert!(text.contains("stall_wait = 60\n"), "{text}");
-    let none = text.replace("stall_wait = 60\n", "stall_wait = 0\n");
+    assert!(!text.contains("stall_wait"), "{text}");
+    let said = |wait: u32| {
+        let written = "write_wait = 1800\n";
+        let declared = declaration().replace(written, &format!("{written}stall_wait = {wait}\n"));
+        assert!(declared.contains("stall_wait"), "{declared}");
+        match steps_plan_text(&declared, &work.packed()) {
+            Ok(StepsPlan::Plan(text)) => text,
+            other => panic!("pack made no plan of the declared steps: {other:?}"),
+        }
+    };
+    assert_eq!(said(60), text);
+    let other = said(90);
+    assert!(other.contains("stall_wait = 90\n"), "{other}");
+    let none = other.replace("stall_wait = 90\n", "stall_wait = 0\n");
     let why = install::read(&none).err().expect("a wait of none was read");
     assert!(why.contains("stall_wait"), "{why}");
 }

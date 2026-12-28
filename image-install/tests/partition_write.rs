@@ -1714,6 +1714,11 @@ fn a_read_back_is_held_to_standing_still_and_takes_nothing_from_the_shared_wait(
             "stall_wait = 60\nread_stall_wait = 90\n",
         )
     });
+    // at its default the key is not written: the plan is byte for byte the one a tool without the key reads
+    let written = lab_default.write_plan();
+    assert!(!written.contains("read_stall_wait"), "{written}");
+    let written = lab_said.write_plan();
+    assert!(written.contains("read_stall_wait = 90\n"), "{written}");
     for (lab, still) in [(&lab_default, 60), (&lab_said, 90)] {
         let mut stand = booted(lab);
         stand.faults.reads_take = Some(Duration::from_secs(2));

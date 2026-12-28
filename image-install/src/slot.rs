@@ -44,7 +44,11 @@ pub struct Android {
     pub write_wait: u32,
     /// Seconds a script on the device that writes or reads back may take over a further piece of 16 MiB, whatever
     /// else it prints, before it is given up: it has no total, and says each piece it has done. 60 where not said.
-    #[serde(default = "crate::partition_write::read_stall_wait")]
+    #[serde(
+        default = "crate::partition_write::read_stall_wait",
+        skip_serializing_if = "crate::partition_write::is_read_stall_wait"
+    )]
+    #[schemars(extend("default" = crate::partition_write::READ_STALL_WAIT_S))]
     pub stall_wait: u32,
 }
 

@@ -61,6 +61,12 @@ pub(crate) fn read_stall_wait() -> u32 {
     READ_STALL_WAIT_S
 }
 
+/// A wait at its default is not written into a plan: the plan stays byte for byte what it was, and a tool that does
+/// not know the key reads it.
+pub(crate) fn is_read_stall_wait(wait: &u32) -> bool {
+    *wait == READ_STALL_WAIT_S
+}
+
 /// `[install.partition_write]` of a declaration and of a plan.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -81,7 +87,11 @@ pub struct PartitionWrite {
     pub wait: u32,
     /// Seconds a long read-back may take over a further piece of 16 MiB, whatever else it prints, before it is given
     /// up: it has no total, and says each piece it has read. 60 where not said.
-    #[serde(default = "read_stall_wait")]
+    #[serde(
+        default = "read_stall_wait",
+        skip_serializing_if = "is_read_stall_wait"
+    )]
+    #[schemars(extend("default" = READ_STALL_WAIT_S))]
     pub read_stall_wait: u32,
     /// Where a restart before anything is written goes. `bootloader`: the image from memory restarts by
     /// `restart2 --command bootloader`, looked for before anything is sent, the way back is confirmed by the
