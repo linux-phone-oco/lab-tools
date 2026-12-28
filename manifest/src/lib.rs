@@ -633,6 +633,22 @@ pub struct Health {
     /// skips - the phone declares no composed base
     #[serde(default)]
     pub composed_kernel_mark: Option<String>,
+    /// The day the phone is asked to hold by itself, in seconds (lpoco-health day): the length `day start` takes
+    /// when a run states none of its own
+    #[serde(default)]
+    pub day_s: Option<u64>,
+    /// The lowest MemAvailable of the day may not fall below this percent of the first; unsaid, not judged
+    #[serde(default)]
+    pub day_memory_min_percent: Option<u32>,
+    /// `[health.day_temp_max_c]`: sensor -> the highest degrees Celsius it may read in the day. A sensor is a
+    /// thermal zone's type, an IIO temperature channel as DEVICE/LABEL, or a power supply's name, as the day's
+    /// samples name them; unsaid, temperature is not judged
+    #[serde(default)]
+    pub day_temp_max_c: std::collections::BTreeMap<String, u32>,
+    /// How many points a battery's capacity may fall below the day's first reading, on the cable; unsaid, the
+    /// level is not judged: the number is what the lab has seen a full battery do
+    #[serde(default)]
+    pub day_capacity_fall_max: Option<u32>,
 }
 
 /// `[health] gaps`: the phone's known gaps, each a docs component id.
@@ -727,7 +743,62 @@ impl Health {
                 .join(" ")),
             q(&self.awake_gates.join(" ")),
             q(self.composed_kernel_mark.as_deref().unwrap_or("")),
-        )
+        ) + &self.day_env(q)
+    }
+
+    /// The day's lines, only those declared: a lab keeps a copy of health.env and a phone that declares no day
+    /// is told what it was told before.
+    fn day_env(&self, q: impl Fn(&str) -> String) -> String {
+        let temps: Vec<String> = self
+            .day_temp_max_c
+            .iter()
+            .map(|(sensor, max)| format!("{sensor}:{max}"))
+            .collect();
+        [
+            ("DAY_S", self.day_s.map(|n| n.to_string())),
+            (
+                "DAY_MEMORY_MIN_PERCENT",
+                self.day_memory_min_percent.map(|n| n.to_string()),
+            ),
+            (
+                "DAY_TEMP_MAX_C",
+                (!temps.is_empty()).then(|| temps.join(" ")),
+            ),
+            (
+                "DAY_CAPACITY_FALL_MAX",
+                self.day_capacity_fall_max.map(|n| n.to_string()),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|v| format!("{key}={}\n", q(&v))))
+        .collect()
+    }
+
+    fn validate_day(&self) -> Result<(), String> {
+        if self.day_s == Some(0) {
+            return Err("health: day_s is 0: a day of no length holds nothing".into());
+        }
+        if self
+            .day_memory_min_percent
+            .is_some_and(|n| !(1..=100).contains(&n))
+        {
+            return Err("health: day_memory_min_percent is a percent, 1 to 100".into());
+        }
+        if self.day_capacity_fall_max.is_some_and(|n| n > 100) {
+            return Err(
+                "health: day_capacity_fall_max is in points of capacity, at most 100".into(),
+            );
+        }
+        match self
+            .day_temp_max_c
+            .keys()
+            .find(|s| s.is_empty() || s.contains(char::is_whitespace))
+        {
+            Some(sensor) => Err(format!(
+                "health.day_temp_max_c: {sensor:?}: a sensor's name is one word"
+            )),
+            None => Ok(()),
+        }
     }
 }
 
@@ -994,6 +1065,7 @@ pub enum BatterySource {
 impl Health {
     fn validate(&self) -> Result<(), String> {
         self.gaps.validate()?;
+        self.validate_day()?;
         match (self.battery_floor_mv, self.battery_source) {
             (Some(_), None) => {
                 Err("health: battery_floor_mv needs battery_source (how it is read)".into())

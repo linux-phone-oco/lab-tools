@@ -1687,6 +1687,46 @@
             "null"
           ],
           "default": null
+        },
+        "day_s": {
+          "description": "The day the phone is asked to hold by itself, in seconds (lpoco-health day): the length `day start` takes\nwhen a run states none of its own",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "default": null
+        },
+        "day_memory_min_percent": {
+          "description": "The lowest MemAvailable of the day may not fall below this percent of the first; unsaid, not judged",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "default": null
+        },
+        "day_temp_max_c": {
+          "description": "`[health.day_temp_max_c]`: sensor -> the highest degrees Celsius it may read in the day. A sensor is a\nthermal zone's type, an IIO temperature channel as DEVICE/LABEL, or a power supply's name, as the day's\nsamples name them; unsaid, temperature is not judged",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": {}
+        },
+        "day_capacity_fall_max": {
+          "description": "How many points a battery's capacity may fall below the day's first reading, on the cable; unsaid, the\nlevel is not judged: the number is what the lab has seen a full battery do",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "default": null
         }
       },
       "additionalProperties": false
