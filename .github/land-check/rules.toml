@@ -72,11 +72,21 @@ path = "health/tests/fixtures/"
 readers = ["lpoco-bringup:root_qemu"]
 by = "bringup/tests/root_qemu.rs puts the stand-ins and the captured report into the root it judges"
 
+[[runs]]
+programs = ["lpoco-health"]
+readers = ["lpoco-bringup:shutdown_bound_qemu"]
+by = "bringup/tests/shutdown_bound_qemu.rs builds it and lets its hook end a hung shutdown in a virtual machine"
+
+[[reads]]
+path = "health/suite/lpoco-shutdown-bound"
+readers = ["lpoco-bringup:shutdown_bound_qemu"]
+by = "bringup/tests/shutdown_bound_qemu.rs places the hook as the part does"
+
 # run whatever changed
 
 [[always]]
 package = "lpoco-bringup"
-targets = ["handover_qemu", "start_qemu"]
+targets = ["handover_qemu", "start_qemu", "shutdown_bound_qemu"]
 why = "boot a virtual machine"
 
 [[always]]
@@ -137,7 +147,7 @@ targets = ["rust_script_step"]
 
 [[alone]]
 package = "lpoco-bringup"
-targets = ["handover_qemu", "start_qemu"]
+targets = ["handover_qemu", "start_qemu", "shutdown_bound_qemu"]
 why = "virtual machines with time limits; handover_qemu builds into this target folder"
 
 [[alone]]
