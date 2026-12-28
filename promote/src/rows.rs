@@ -722,7 +722,7 @@ fn data(plan: Plan, change: Change) -> Data {
                             C(R, New, Wm, WrittenForGood, No),
                         ],
                     ),
-                    "the mark is read back: W is the default. A failure is that it does not come up, and it is not settled: a marked slot has no tries left to fall through",
+                    "the mark is read back: W is the default. A failure is that it does not come up, and it is not settled: a marked slot has no tries left to fall through. A restart that could not be sent is no failure of the default: it stays marked, as after an interruption",
                 ),
                 NO_TRIES_LEFT,
             ),
@@ -1261,12 +1261,16 @@ impl Names {
         }
         out.push(wrapped("  Ctrl-C ends:    ", &self.ends(row.ctrl_c)));
         if let Some(way) = row.failure {
-            out.push(wrapped(
-                "  a failure ends: ",
-                &format!(
-                    "not settled: way back {}, taken by the run where the phone answers or is in its bootloader, else by HANDS first",
+            let how = match way {
+                Way::Hands => "no way back is declared: a person's".to_string(),
+                way => format!(
+                    "way back {}, taken by the run where the phone answers or is in its bootloader, else by HANDS first",
                     way.name()
                 ),
+            };
+            out.push(wrapped(
+                "  a failure ends: ",
+                &format!("not settled: {how}"),
             ));
         }
         if let Some(note) = &row.note {

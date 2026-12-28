@@ -72,6 +72,8 @@ pub fn run(p: &Promote, slots: &Slots) {
         .way_back(put_back(p, slots)),
     );
     run_group(group("the default holds", [holds(p)]).settling());
+    // only now is no way back owed: a signal can no longer be told that a run again only looks
+    marked::forget(p);
 }
 
 /// The run after one that read the mark back and did not see the marked default's own restart: what the phone holds is
@@ -99,7 +101,7 @@ fn look(p: &Promote, slots: &Slots, plan: Plan) -> Step {
                 let restart = p.phone.lab_argv(&["fastboot", "reboot", "now"]).join(" ");
                 let said = match p.phone.slot_is_good(written) {
                     Ok(()) => format!("slot {w} is current and marked, the phone in its bootloader: its own restart was not seen. `{restart}` starts it; run this again once it is up, it only looks. Where it does not come up, `{to_kept}` gives the phone its kept system. Nothing was sent"),
-                    Err(why) => format!("slot {w} is current and was read back marked, and the bootloader does not say so now: {why}. `{to_kept}` gives the phone its kept system, and a run again then promotes anew. Nothing was sent"),
+                    Err(why) => format!("slot {w} is current and was read back marked, and the bootloader does not say so now: {why}. `{to_kept}` gives the phone its kept system; then run this again. Nothing was sent"),
                 };
                 return Err(p.phone.mask(&said));
             }
@@ -110,16 +112,42 @@ fn look(p: &Promote, slots: &Slots, plan: Plan) -> Step {
                 }
             }
             p.phone.wait_for_root().map_err(|e| {
+                if let Some(signal) = signalled() {
+                    return format!(
+                        "{signal} ended the wait for the marked default: nothing is known against it, and nothing was sent. Run this again, it only looks"
+                    );
+                }
                 p.phone.mask(&format!(
                     "the marked default does not come up: {e}. The default is not settled, and a marked slot has no tries left to fall through. HANDS: {hands}; with the phone in its bootloader `{to_kept}` gives it its kept system"
                 ))
             })?;
+            // a root answers: its slot's boot partition says whether it is the composition that was marked, or one
+            // written by hand since
+            the_slot_boots_the_plans(p, written, &plan)?;
             marked::forget(p);
             say!("seen: the marked default on slot {w} runs");
             p.did("the default holds");
             Ok(())
         },
     )
+}
+
+/// The boot partition of `slot` begins with the plan's boot image, read by the root the phone runs.
+fn the_slot_boots_the_plans(p: &Promote, slot: Slot, plan: &Plan) -> Result<(), String> {
+    let image = &plan.boot;
+    let length = std::fs::metadata(&image.file)
+        .map_err(|e| format!("cannot read {}: {e}", image.file.display()))?
+        .len();
+    let partition = format!("boot_{}", slot.letter());
+    let sum = p.phone.partition_sum(&partition, length)?;
+    if sum == image.sha256 {
+        return Ok(());
+    }
+    marked::forget(p);
+    Err(format!(
+        "a root answers, and {partition} begins with {sum}, not the plan's boot image {}: the phone does not run what an earlier run marked. Nothing was sent; run this again to promote",
+        image.sha256
+    ))
 }
 
 /// Whether the kept slot's system (or the written slot's Android) answers by the plan's own probe.
@@ -244,6 +272,7 @@ fn what_puts_it_back(p: &Promote, slots: &Slots) -> Result<Vec<String>, String> 
     let lab = |words: &[&str]| p.phone.lab_argv(words).join(" ");
     let lines = [
         "where the run was killed, first see that image-install has ended: `pgrep -af 'image-install run now'` names nothing".to_string(),
+        format!("before any of the lines below, remove what a run again would trust: `rm -f {}`", marked::file(p).display()),
         format!("to put the phone back on slot {kept} where a run ended without saying how ({{serial}} is [fastboot] serial of device.toml):"),
         format!("  with the phone in its bootloader: {}", lab(&["fastboot", "set-active", "now", kept])),
         format!("  then: {}", lab(&["fastboot", "reboot", "now"])),
@@ -572,11 +601,17 @@ fn mark_and_start(p: &Promote, slots: &Slots, steps: Mark) -> Result<(), String>
         ));
     }
     if let Some(sha256) = &steps.settles {
-        p.state.borrow_mut().marked = true;
-        marked::keep(p, sha256);
+        let kept = marked::keep(p, sha256);
+        let mut state = p.state.borrow_mut();
+        state.marked = true;
+        state.marker_kept = kept;
     }
     let entered = p.change(steps.restart)?;
-    p.phone.restart_from_fastboot(&entered)
+    p.phone.restart_from_fastboot(&entered)?;
+    if steps.settles.is_some() {
+        p.state.borrow_mut().restart_sent = true;
+    }
+    Ok(())
 }
 
 fn mark(p: &Promote, slots: &Slots) -> Step {
@@ -608,7 +643,6 @@ fn holds(p: &Promote) -> Step {
     p.step(Kind::Check, "the marked default answers again", |p| {
         p.after(MARKED)?;
         p.phone.wait_for_root()?;
-        marked::forget(p);
         p.did("the default holds");
         Ok(())
     })
@@ -658,37 +692,56 @@ fn on_the_kept_again(p: &Promote, slots: &Slots) -> Result<(), String> {
     start_the_kept_system(p, Change::BackRestart).map_err(|e| did_not_come_up(p, slots.kept, &e))
 }
 
-/// Said before the put-back begins: what it writes, where, and how long it may take.
-fn say_the_put_back(p: &Promote, slots: &Slots) -> Result<(), String> {
-    let passed = p.passed()?;
-    // without one the step that writes it says so
-    let Some(previous) = &passed.previous else {
-        return Ok(());
+/// Said before the put-back begins: what it writes, where, and how long it may take. It is only said: nothing of the
+/// put-back waits on it.
+fn say_the_put_back(p: &Promote, slots: &Slots) {
+    // without a previous composition the step that writes it says so
+    let Some(previous) = p.passed().ok().and_then(|passed| passed.previous.clone()) else {
+        return;
     };
-    let mut bytes = 0;
-    for file in [&previous.boot.file, &previous.rootfs.file] {
-        bytes += std::fs::metadata(file).map_err(|e| e.to_string())?.len();
-    }
+    let bytes: Result<u64, _> = [&previous.boot.file, &previous.rootfs.file]
+        .into_iter()
+        .map(|file| std::fs::metadata(file).map(|m| m.len()))
+        .sum();
+    let size = bytes.map_or("size not read".to_string(), |b| {
+        format!("{} MiB", b.div_ceil(1 << 20))
+    });
     let line = p.phone.mask(&format!(
-        "PUT-BACK begins: image-install writes the previous composition ({} MiB, {}) to slot {}, which is then started, judged and marked. How long the write takes is not measured, and it is not cut short; each start is waited for up to {} s. Leave the phone and the cable: another Ctrl-C changes nothing, a third leaves the put-back unfinished",
-        bytes.div_ceil(1 << 20),
+        "PUT-BACK begins: image-install writes the previous composition ({size}, {}) to slot {}, which is then started, judged and marked. How long the write takes is not measured, and it is not cut short; each start is waited for up to {} s and judged for up to {} s. Leave the phone and the cable: another Ctrl-C changes nothing, a third leaves the put-back unfinished",
         previous.file.display(),
         slots.kept.other().letter(),
-        p.phone.d.table.root_wait
+        p.phone.d.table.root_wait,
+        p.phone.d.table.verdict_wait
     ));
     say!("{line}");
     record("say", "put-back", &line);
-    Ok(())
 }
 
-/// Whether the put-back has anything to do after the mark was read back: a signal leaves the settled default alone, a
-/// failure says that it is not settled and takes the way back.
+/// Whether the put-back has anything to do after the mark was read back. A signal leaves the settled default alone,
+/// and so does a restart that could not be sent: the default was not tried. One that was started and does not answer
+/// is not settled, and the way back is taken.
 fn after_the_mark(p: &Promote, slots: &Slots) -> bool {
     let w = slots.kept.other().letter();
-    if let Some(signal) = ended_by() {
+    let (restart_sent, kept) = {
+        let state = p.state.borrow();
+        (state.restart_sent, state.marker_kept)
+    };
+    let why = match ended_by() {
+        Some(signal) => Some(format!(
+            "{signal} came after the mark of slot {w} was read back"
+        )),
+        None => (!restart_sent)
+            .then(|| format!("slot {w} is marked, and the restart could not be sent")),
+    };
+    if let Some(why) = why {
         let restart = p.phone.lab_argv(&["fastboot", "reboot", "now"]).join(" ");
+        let again = if kept {
+            "run this again, it only looks"
+        } else {
+            "DO NOT run this again before the default is seen to run: that the mark was read back could not be kept, and a run again writes anew"
+        };
         say!("{}", p.phone.mask(&format!(
-            "{signal} came after the mark of slot {w} was read back: the default is settled, and nothing more is written or sent. Marked, its own restart was not seen: run this again, it only looks. Where the phone stays in its bootloader, `{restart}` starts it"
+            "{why}: the default is settled, and nothing more is written or sent. Marked, its own restart was not seen: {again}. Where the phone stays in its bootloader, `{restart}` starts it"
         )));
         return false;
     }
@@ -718,14 +771,15 @@ fn put_back(p: &Promote, slots: &Slots) -> Step {
         if marked && !after_the_mark(p, &slots) {
             return Ok(());
         }
-        say_the_put_back(p, &slots)?;
-        on_the_kept_again(p, &slots)?;
-        the_previous_again(p, &slots).map_err(|why| {
-            let active = make_active_by_hand(p, kept);
-            format!(
-                "what slot {written} held before was NOT written back: {why}. The phone is where this stopped, and slot {kept} is never written: `{active}` brings its system back. What writes slot {written} back is in the log (`put-back`)"
-            )
-        })?;
+        say_the_put_back(p, &slots);
+        on_the_kept_again(p, &slots)
+            .and_then(|()| the_previous_again(p, &slots))
+            .map_err(|why| {
+                let active = make_active_by_hand(p, kept);
+                format!(
+                    "what slot {written} held before was NOT written back: {why}. The phone is where this stopped, and slot {kept} is never written: `{active}` brings its system back. What writes slot {written} back is in the log (`put-back`)"
+                )
+            })?;
         say!("put back: the previous composition is on slot {written}, started and marked");
         Ok(())
     })

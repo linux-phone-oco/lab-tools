@@ -82,6 +82,10 @@ struct State {
     keeping: bool,
     /// the written slot's mark was read back: its composition is the default, and a signal undoes nothing
     marked: bool,
+    /// that record for the next run is on the disk ([`marked`])
+    marker_kept: bool,
+    /// the marked default was told to start
+    restart_sent: bool,
     /// the slot current when this run first asked the bootloader (a phone with slots)
     found: Option<declared::Slot>,
     /// a system this run started did not come up: nothing of this run restarts the phone into one again

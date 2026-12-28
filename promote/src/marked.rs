@@ -8,7 +8,8 @@ use lpoco_attended::say;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-fn file(p: &Promote) -> PathBuf {
+/// Where it is kept.
+pub fn file(p: &Promote) -> PathBuf {
     let lane: String = p
         .phone
         .d
@@ -30,8 +31,9 @@ fn file(p: &Promote) -> PathBuf {
         .join(format!("{lane}.marked"))
 }
 
-/// Keeps that the mark of the plan `sha256` was read back. It never fails a run: the phone is as far as it is.
-pub fn keep(p: &Promote, sha256: &str) {
+/// Keeps that the mark of the plan `sha256` was read back, and says whether it is kept. It never fails a run: the
+/// phone is as far as it is.
+pub fn keep(p: &Promote, sha256: &str) -> bool {
     let file = file(p);
     let written = || -> std::io::Result<()> {
         let dir = file.parent().unwrap_or(&file);
@@ -43,12 +45,14 @@ pub fn keep(p: &Promote, sha256: &str) {
         std::fs::rename(&part, &file)?;
         std::fs::File::open(dir)?.sync_all()
     };
-    if let Err(e) = written() {
+    let written = written();
+    if let Err(e) = &written {
         say!(
             "that the mark was read back could not be kept in {}: {e}. A run again would not only look: it would begin anew",
             file.display()
         );
     }
+    written.is_ok()
 }
 
 /// Whether an earlier run left the mark of the plan `sha256` read back and its restart unseen.

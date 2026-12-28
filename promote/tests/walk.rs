@@ -363,7 +363,9 @@ fn takes_back(lab: &Lab, cell: &Cell) {
     let _ = std::fs::remove_file(lab.stand("armed"));
     let started = lab.start();
     match cell.back {
-        Way::Nothing | Way::Restart => restart(lab),
+        // nothing is done: the phone must be in a system, or starting one, as it is
+        Way::Nothing => lab.set_phone(|p| p["booting"] = json!(0)),
+        Way::Restart => restart(lab),
         Way::Kept => kept_again(lab),
         Way::KeptThenPrevious => {
             kept_again(lab);

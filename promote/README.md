@@ -92,8 +92,9 @@ how long its write takes is not measured.
 
 **Once the written slot's mark is read back, the default is settled.** Ctrl-C or a hang-up from there on writes and
 sends nothing more: the run ends as "marked, its own restart not seen", and the next run of the same plan only looks
-(the default answers: it holds; the phone in its bootloader with the slot current and marked: it says the command
-that starts it). A failure there is another thing - the marked default does not come up - and is not settled: the
+(a root answers and the written slot's boot partition holds the plan's boot image: the default holds; the phone in
+its bootloader with the slot current and marked: it says the command that starts it). A restart that could not be
+sent ends the same way: the default was not tried. A failure there is another thing - the marked default does not come up - and is not settled: the
 way back above is taken, by hands first where the phone answers nothing. What the next run knows of the mark is a
 file of this computer (`$XDG_STATE_HOME/lpoco-promote/LANE.marked`, `~/.local/state` where unset); where it is lost,
 the next run begins as any other, on the kept slot, and writes the composition again.

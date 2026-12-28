@@ -437,6 +437,14 @@ fn devlab(phone: &mut Phone, argv: &[String]) -> i32 {
             if !fastboot_only(phone) {
                 return 1;
             }
+            // the word to restart the slot just marked does not reach the bootloader
+            if fault("marked_reboot_refused")
+                && phone.successful.get(&phone.current) == Some(&true)
+                && phone.holds(&format!("system_{}", phone.current)) == "candidate"
+            {
+                eprintln!("fastboot: usb write failed");
+                return 1;
+            }
             phone.at = phone.start();
             let asks = match phone.at.as_str() {
                 "android" => "kept_boot_asks",
@@ -791,7 +799,15 @@ fn write_slot(phone: &mut Phone, of: &str) -> i32 {
             eprintln!("image-install: the write of {name} failed");
             return 1;
         }
-        phone.partitions.insert(name, holds.into());
+        phone.partitions.insert(name.clone(), holds.into());
+        if partition == "boot" {
+            // the bytes a root reads of it
+            let pack = if of == "previous" { "previous" } else { "set" };
+            std::fs::create_dir_all(home().join("parts"))
+                .expect("the stand-in's folder is written");
+            std::fs::copy(format!("{pack}/boot.img"), home().join("parts").join(&name))
+                .expect("the pack's boot image");
+        }
         snapshot(phone, "a write ended");
     }
     0

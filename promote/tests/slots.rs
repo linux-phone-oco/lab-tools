@@ -610,6 +610,91 @@ fn an_earlier_mark_the_phone_no_longer_starts_is_dropped() {
     assert!(lab.changes().contains(&WRITE.to_string()), "{}", again.said);
 }
 
+/// A restart of the marked slot that could not be sent is no failure of the default: nothing is written over it.
+#[test]
+fn a_restart_of_the_marked_slot_that_cannot_be_sent_writes_nothing_more() {
+    let lab = lab("restart-refused");
+    lab.declare();
+    lab.faults(json!({"marked_reboot_refused": true}));
+    let run = lab.run_with(&[]);
+    run.assert_failed_saying("the restart could not be sent");
+    assert_eq!(lab.changes(), [WRITE, ACTIVATE], "{}", run.said);
+    let phone = lab.phone();
+    assert_eq!(phone["at"], "fastboot", "{phone}");
+    assert_eq!(phone["successful"]["a"], true, "{phone}");
+    lab.faults(json!({}));
+    let look = lab.run_with(&[]);
+    look.assert_failed_saying("fastboot reboot now");
+}
+
+/// The composition written back by hand after a killed run, as the logged lines say: the next run does not take it
+/// for what was marked, whether or not the record of the mark was removed.
+#[test]
+fn a_record_of_a_mark_is_not_believed_over_what_the_phone_runs() {
+    let lab = lab("mark-stale");
+    lab.declare();
+    let run = lab.run_cut(
+        json!({"stop": {"row": "marked-restart", "point": "middle"}}),
+        "INT",
+    );
+    assert_eq!(run.code, 130, "{}", run.said);
+    assert!(run.said.contains("rm -f "), "{}", run.said);
+    std::fs::copy(lab.file("previous/boot.img"), lab.stand("parts/boot_a")).unwrap();
+    lab.faults(json!({}));
+    let look = lab.run_with(&[]);
+    look.assert_failed_saying("does not run what an earlier run marked");
+    assert_eq!(lab.changes(), [""; 0], "{}", look.said);
+}
+
+/// A signal that ends the look's wait says nothing against the default.
+#[test]
+fn a_signal_during_the_look_says_nothing_against_the_default() {
+    let lab = lab("look-cut");
+    lab.declare();
+    let run = lab.run_cut(
+        json!({"stop": {"row": "marked-restart", "point": "middle"}}),
+        "INT",
+    );
+    assert_eq!(run.code, 130, "{}", run.said);
+    lab.faults(json!({"root_does_not_answer": true}));
+    lab.prepare();
+    let run = lab.spawn();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while lab.calls().is_empty() {
+        assert!(std::time::Instant::now() < until, "the look asked nothing");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // past the looks at the bootloader and the Android system, into the wait for the root
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    run.signal("INT");
+    let run = run.end();
+    assert_eq!(run.code, 130, "{}", run.said);
+    assert!(run.said.contains("ended the wait"), "{}", run.said);
+    assert!(!run.said.contains("does not come up:"), "{}", run.said);
+}
+
+/// The line said before the put-back never stops it: a pack gone since the gate still brings the kept slot back.
+#[test]
+fn a_previous_pack_gone_since_the_gate_still_brings_the_kept_slot_back() {
+    let lab = lab("pack-gone");
+    lab.declare();
+    lab.faults(json!({"write_waits": true, "unhealthy": true}));
+    lab.prepare();
+    let mut run = lab.spawn();
+    lab.wait_for(&mut run, "writing");
+    // the stand-in's write tool does not read the file the size is taken of, so the put-back goes on past it
+    std::fs::remove_file(lab.file("previous/rootfs.img")).unwrap();
+    std::fs::write(lab.stand("go"), "").unwrap();
+    let run = run.end();
+    assert!(run.said.contains("size not read"), "{}", run.said);
+    assert!(
+        lab.changes().contains(&MARK_KEPT.to_string()),
+        "{}",
+        run.said
+    );
+    assert_eq!(lab.phone()["successful"]["b"], true, "{}", run.said);
+}
+
 /// A marked slot has no tries left to fall through: a default that does not come up is not settled, and the way back
 /// is taken where the phone can be told something, else it is a person's.
 #[test]
@@ -618,14 +703,15 @@ fn a_marked_default_that_does_not_come_up_is_not_settled() {
     hung.declare();
     hung.faults(json!({"marked_default": "hangs"}));
     let run = hung.run_with(&[]);
-    run.assert_failed_saying("not settled");
-    assert!(run.said.contains("HANDS: hold volume down"), "{}", run.said);
+    run.assert_failed_saying("the default is not settled: slot a");
+    assert!(run.said.contains("PUT-BACK begins"), "{}", run.said);
+    assert!(run.said.contains("was NOT written back"), "{}", run.said);
     assert_eq!(hung.changes(), [WRITE, ACTIVATE], "{}", run.said);
 
     let back = lab("marked-drops-back");
     back.faults(json!({"marked_default": "drops_back"}));
     let run = back.run();
-    run.assert_failed_saying("not settled");
+    run.assert_failed_saying("the default is not settled: slot a");
     put_back(&back);
     // nothing is left for a next run to only look at
     back.faults(json!({}));
@@ -654,9 +740,9 @@ fn without_somebody_at_the_phone_a_write_that_may_need_hands_is_refused_before_a
     );
     assert!(!out.status.success(), "{said}");
     for words in [
-        "--hands",
-        "written-start",
-        "marked-restart",
+        "nobody is said to be at the phone",
+        "written-start/middle",
+        "marked-restart/middle",
         "HANDS: hold volume down",
     ] {
         assert!(said.contains(words), "no {words:?} in:\n{said}");

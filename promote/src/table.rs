@@ -191,8 +191,8 @@ fn words(table: &Table, names: &Names) -> String {
          the start, the middle and the end of the step: where the phone is NOW, what a RESTART would start, the way \
          back where the run was KILLED, and where that was SHOWN. A write tool under way runs on where the run is \
          killed: once it has ended the phone may hold the whole write. After Ctrl-C or a hang-up the run waits for it, \
-         takes its own way back and ends as the step's last line says; a second changes nothing while the way back \
-         runs, a third ends the run there. HANDS under a moment: only a person at the phone can end it, and a run \
+         takes its own way back and ends as the step's \"Ctrl-C ends\" line says; a second changes nothing while the \
+         way back runs, a third ends the run there. HANDS under a moment: only a person at the phone can end it, and a run \
          writes nothing without --hands. A word in <> is what the lab declares under that name in [procedures.promote].",
     )];
     for plan in &table.plans {
