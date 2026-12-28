@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: 0BSD
 /*
  * A test fault, never part of a system: a platform device whose .shutdown, when
  * armed, never returns, so device_shutdown() hangs. It shows whether a bound on
@@ -136,4 +136,4 @@ module_init(hang_init);
 module_exit(hang_exit);
 
 MODULE_DESCRIPTION("Test fault: a device shutdown that never returns");
-MODULE_LICENSE("GPL");
+MODULE_LICENSE("Dual BSD/GPL");

@@ -10,7 +10,9 @@ phone, surya, made it shared.
 It takes the source by `git archive` (no branch of the clone is switched), builds out of tree with clang, refuses a
 module whose vermagic is not the kernel's or that asks a symbol the System.map does not export, strips the debug
 sections and prints the sha256 and the path. The bytes depend on `--out`: a lab holds the module it built by its
-sha256. Needs `git`, `make`, clang/LLVM and `modinfo`; no phone.
+sha256. Needs `git`, `make`, clang/LLVM and `modinfo`; no phone. The crate's tests need no cross compiler and no
+kernel tree: they read captured `nm` and System.map lines, so none of them is skipped anywhere. Building a module is the
+program's work, not a test's.
 
 ## The module
 
