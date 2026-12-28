@@ -569,7 +569,7 @@ fn main() {
                 &cli::Contract::SHUTDOWN_VERB
                     .get_from(&r)
                     .unwrap_or_default(),
-                cli::Contract::WATCHDOG_USEC.get_from(&r).unwrap_or(0),
+                cli::Contract::WATCHDOG_USEC.get_from(&r),
             )),
             Some("check") => return shutdown_bound::check(&places),
             _ => {

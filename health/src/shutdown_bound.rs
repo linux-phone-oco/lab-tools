@@ -3,7 +3,8 @@
 //! runs the hook (suite/lpoco-shutdown-bound) once it has killed every process and unmounted what it could; the hook
 //! runs [`arm`], which leaves a process of its own and returns at once. That process waits until the other hooks are
 //! done too, and systemd-shutdown goes on to reboot(2). Where that call has not ended the start in the bound, the
-//! process left ends it through /proc/sysrq-trigger. The other leg is the hardware watchdog
+//! process left ends it through /proc/sysrq-trigger. [`arm`] does this only where PID 1 is systemd-shutdown: run by
+//! hand on a running system, its keys would restart it under its users. The other leg is the hardware watchdog
 //! ([`crate::restart_watchdog`]); where a root takes both, the check holds the bound below the watchdog's time.
 //!
 //! What was read for this, and what is not known: README.md, "A shutdown that ends in time".
@@ -14,16 +15,24 @@ use lpoco_lease_petter::klog::PRIORITY;
 use lpoco_lease_petter::way_back::{in_a_process_of_its_own, SHUTDOWN_S};
 use schemars::JsonSchema;
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Where a root asks for a bound, in seconds: without this file the hook arms nothing.
+/// Where a root says its bound, in seconds; the part places it with the hook.
 const BOUND: &str = "etc/lpoco-health/shutdown-bound";
+/// The program PID 1 runs while systemd shuts down.
+const SHUTDOWN_PROGRAM: &str = "systemd-shutdown";
+/// The bytes of a program's name the kernel keeps in `comm` (linux include/linux/sched.h, TASK_COMM_LEN less its end).
+const COMM: usize = 15;
+/// The kernel's mark of procfs (linux include/uapi/linux/magic.h).
+const PROC_SUPER_MAGIC: u64 = 0x9fa0;
 /// Where the package installs the hook: systemd-shutdown runs what is there and executable.
 const HOOK: &str = "usr/lib/systemd/system-shutdown/lpoco-shutdown-bound";
 /// A key written here acts whatever kernel.sysrq says (the kernel masks only the keyboard's and the serial line's).
@@ -57,7 +66,8 @@ const EXITRD: &str = "run/initramfs/shutdown";
 
 const TEST: &str = "shutdown-bound";
 const FIRED_TEST: &str = "shutdown-bound-fired";
-const NOT_ASKED: &str = "this root bounds no shutdown (no /etc/lpoco-health/shutdown-bound)";
+const NOT_ASKED: &str =
+    "this root takes no shutdown bound (no hook and no /etc/lpoco-health/shutdown-bound)";
 /// The firings seen, a line each, in the reports' folder.
 const COUNTED: &str = "shutdown-bound.fired";
 /// Where the kernel shows what its pstore kept of earlier starts, and where systemd-pstore moves it.
@@ -112,8 +122,8 @@ impl Ends {
     }
 }
 
-/// What the armed line says of the watchdog behind the hook: its time as systemd-shutdown hands it to its hooks,
-/// counted from before them, and which of the two comes first.
+/// What the armed line says of the watchdog behind the hook: its time, counted from before the hooks, and which of the
+/// two comes first.
 fn behind(watchdog_s: u64, bound_s: u64) -> (String, String) {
     match watchdog_s {
         0 => ("none".to_string(), String::new()),
@@ -124,21 +134,26 @@ fn behind(watchdog_s: u64, bound_s: u64) -> (String, String) {
                 s - bound_s - SYNC_S
             ),
         ),
-        s => (format!("{s}s"), "; the bite comes first".to_string()),
+        s => (
+            format!("{s}s"),
+            "; the bite comes first: the bound is not below the watchdog's time".to_string(),
+        ),
     }
 }
 
-/// `lpoco-health shutdown-bound arm VERB`, what the hook runs, with WATCHDOG_USEC as the hook was handed it. Exit 0:
-/// armed, or nothing to arm; 1: a bound was asked and nothing holds it.
-pub fn arm(places: &Places, verb: &str, watchdog_usec: u64) -> i32 {
+/// `lpoco-health shutdown-bound arm VERB`, what the hook runs, with WATCHDOG_USEC where the hook was handed it, as
+/// systemd-shutdown hands it on. Exit 0: armed, or a shutdown that is left alone; 1: nothing bounds it, or no shutdown
+/// is under way, where nothing at all is written.
+pub fn arm(places: &Places, verb: &str, watchdog_usec: Option<u64>) -> i32 {
     let Some(ends) = Ends::of(verb) else {
         return 0;
     };
-    let Some(asked) = asked(places) else {
-        return 0;
-    };
+    if let Err(who) = under_way(places) {
+        eprintln!("lpoco-health: shutdown-bound: no shutdown is under way ({who}): nothing armed");
+        return 1;
+    }
     let log = Log::open(places);
-    let bound_s = asked.unwrap_or_else(|why| {
+    let bound_s = bound(places).unwrap_or_else(|why| {
         log.say(WARNING, format_args!("refused: {why}; using {DEFAULT_S} s"));
         DEFAULT_S
     });
@@ -152,7 +167,13 @@ pub fn arm(places: &Places, verb: &str, watchdog_usec: u64) -> i32 {
     }
     match leave_a_guard(places, &log, &boot, ends, bound) {
         Ok(()) => {
-            let (watchdog, order) = behind(watchdog_usec / 1_000_000, bound_s);
+            let watchdog_s = match watchdog_usec {
+                Some(usec) => usec / 1_000_000,
+                // handed none: what the drop-in asks for a restart; the manager disarms at a poweroff
+                None if ends == Ends::Reboot => restart_watchdog::asks(places).unwrap_or(0),
+                None => 0,
+            };
+            let (watchdog, order) = behind(watchdog_s, bound_s);
             let verb = ends.verb();
             log.say(
                 ERROR,
@@ -164,26 +185,79 @@ pub fn arm(places: &Places, verb: &str, watchdog_usec: u64) -> i32 {
             0
         }
         Err(why) => {
+            let verb = ends.verb();
             log.say(
                 ERROR,
-                format_args!("UNBOUNDED boot={boot} verb={}: {why}", ends.verb()),
+                format_args!("UNBOUNDED boot={boot} verb={verb} nothing bounds it: {why}"),
             );
             1
         }
     }
 }
 
-/// The bound the root asks: none where it asks none, else the seconds, or why what it says is no bound.
-fn asked(places: &Places) -> Option<Result<u64, String>> {
+/// Whether a shutdown is under way: PID 1 is systemd-shutdown, by its `exe`, by its `comm` where that cannot be read.
+/// Otherwise who it is, or why that is not known. The /proc asked is the made-up root's only where the trigger is a
+/// file of that root: the kernel's own trigger is armed on the kernel's own word.
+fn under_way(places: &Places) -> Result<(), String> {
+    let proc = if on_procfs(&places.root.join(TRIGGER)) {
+        PathBuf::from("/proc")
+    } else {
+        places.root.join("proc")
+    };
+    let pid1 = proc.join("1");
+    Err(match fs::read_link(pid1.join("exe")) {
+        Ok(exe) => {
+            let exe = exe.to_string_lossy();
+            // a program replaced on disk, as by an upgrade, is still the one that runs
+            let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
+            if Path::new(exe).file_name() == Some(SHUTDOWN_PROGRAM.as_ref()) {
+                return Ok(());
+            }
+            format!("PID 1 runs {exe}")
+        }
+        Err(link) => match fs::read_to_string(pid1.join("comm")) {
+            Ok(comm) if comm.trim_end() == &SHUTDOWN_PROGRAM[..COMM] => return Ok(()),
+            Ok(comm) => format!("PID 1 is {}", comm.trim_end()),
+            Err(e) => format!("who PID 1 is cannot be read: exe: {link}; comm: {e}"),
+        },
+    })
+}
+
+/// Whether the file at `path` is one of procfs, wherever it is mounted: the kernel's own.
+fn on_procfs(path: &Path) -> bool {
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: statfs is plain numbers, and statfs(2) reads the path and writes the one structure given.
+    let (status, found) = unsafe {
+        let mut found: libc::statfs = std::mem::zeroed();
+        (libc::statfs(path.as_ptr(), &mut found), found)
+    };
+    // its type differs between C libraries and machines
+    #[allow(clippy::unnecessary_cast)]
+    let kind = found.f_type as u64;
+    status == 0 && kind == PROC_SUPER_MAGIC
+}
+
+/// Whether the root takes the sysrq leg: the hook its part places, or a bound it says.
+fn takes_the_leg(places: &Places) -> bool {
+    places.root.join(HOOK).exists() || places.root.join(BOUND).exists()
+}
+
+/// The bound the root says, in seconds, or why there is none to take. The part places the file with the hook: one
+/// that is not there is a fault, not a choice.
+fn bound(places: &Places) -> Result<u64, String> {
     match fs::read_to_string(places.root.join(BOUND)) {
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => Some(Err(format!("/{BOUND} cannot be read: {e}"))),
-        Ok(text) => Some(match text.trim().parse::<u64>() {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            Err(format!("no /{BOUND}, which the part places"))
+        }
+        Err(e) => Err(format!("/{BOUND} cannot be read: {e}")),
+        Ok(text) => match text.trim().parse::<u64>() {
             Ok(s) if (LEAST_S..=MOST_S).contains(&s) => Ok(s),
             _ => Err(format!(
                 "/{BOUND} holds no number of seconds from {LEAST_S} to {MOST_S}"
             )),
-        }),
+        },
     }
 }
 
@@ -332,21 +406,42 @@ fn press(mut trigger: &File, key: char) {
 
 /// `lpoco-health shutdown-bound check`: the health check's lines, those of the sysrq leg and the watchdog leg's.
 pub fn check(places: &Places) {
-    let (outcome, detail) = guarded(places);
+    let ledger = takes_the_leg(places).then(|| count(places, kept(places)));
+    let (outcome, detail) = match &ledger {
+        Some(ledger) => guarded(places, ledger.as_ref().ok()),
+        None => ("skip", NOT_ASKED.to_string()),
+    };
     println!("{outcome} {TEST} power {detail}");
-    let (outcome, detail) = fired(places);
+    let (outcome, detail) = match ledger {
+        Some(ledger) => fired(places, ledger),
+        None => ("skip", NOT_ASKED.to_string()),
+    };
     println!("{outcome} {FIRED_TEST} power {detail}");
     restart_watchdog::check(places);
 }
 
-/// Whether the next shutdown is bounded.
-fn guarded(places: &Places) -> (&'static str, String) {
-    let Some(asked) = asked(places) else {
-        return ("skip", NOT_ASKED.to_string());
-    };
+/// Whether the next shutdown is bounded, and the last ones on record were.
+fn guarded(places: &Places, ledger: Option<&Ledger>) -> (&'static str, String) {
+    let this_start = crate::read(&places.boot_id);
+    let was_not = ledger.is_some_and(|ledger| {
+        ledger
+            .iter()
+            .any(|(line, found_at)| line.said == Said::Unbounded && *found_at == this_start)
+    });
     let found = installed(places)
-        .and_then(|()| asked.map_err(|why| format!("{why}: the hook would use {DEFAULT_S} s")))
-        .and_then(|bound_s| before_the_bite(places, bound_s).map(|order| (bound_s, order)));
+        .and_then(|()| {
+            bound(places).map_err(|why| format!("{why}: the hook would use {DEFAULT_S} s"))
+        })
+        .and_then(|bound_s| before_the_bite(places, bound_s).map(|order| (bound_s, order)))
+        .and_then(|found| {
+            if was_not {
+                return Err(
+                    "a shutdown before this start was not bounded (UNBOUNDED on its kernel log, which says why)"
+                        .to_string(),
+                );
+            }
+            Ok(found)
+        });
     match found {
         Ok((bound_s, order)) => (
             "pass",
@@ -410,12 +505,15 @@ fn installed(places: &Places) -> Result<(), String> {
 pub struct Record {
     #[serde(rename = "$schema")]
     pub schema: &'static str,
-    /// Starts whose armed or fired shutdown is on record: those of them not counted in `fired` ended by themselves.
+    /// Starts whose armed or fired shutdown is on record. For those of them not counted in `fired` there is no firing
+    /// on record, which is not that they ended by themselves: a watchdog's bite or a held key leaves only the same.
     pub armed: usize,
     /// Starts whose shutdown the bound had to end.
     pub fired: usize,
     /// Those of them that were a poweroff and were restarted.
     pub poweroffs_ended_as_restart: usize,
+    /// Starts whose shutdown nothing bounded, as the hook said it then.
+    pub unbounded: usize,
 }
 
 /// What one line of the hook says of one start's shutdown.
@@ -426,10 +524,12 @@ enum Said {
     Off,
     /// fired: sysrq b
     Restart,
+    /// nothing bounded it
+    Unbounded,
 }
 
 impl Said {
-    const ALL: [Said; 3] = [Said::Armed, Said::Off, Said::Restart];
+    const ALL: [Said; 4] = [Said::Armed, Said::Off, Said::Restart, Said::Unbounded];
 
     /// The word of the ledger, and of a fired line's `key=`.
     fn word(self) -> &'static str {
@@ -437,6 +537,7 @@ impl Said {
             Said::Armed => "armed",
             Said::Off => "o",
             Said::Restart => "b",
+            Said::Unbounded => "unbounded",
         }
     }
 
@@ -469,14 +570,11 @@ impl Line {
     }
 }
 
-fn fired(places: &Places) -> (&'static str, String) {
-    if asked(places).is_none() {
-        return ("skip", NOT_ASKED.to_string());
-    }
+fn fired(places: &Places, ledger: Result<Ledger, String>) -> (&'static str, String) {
     if let Err(why) = pstore(places) {
         return ("skip", format!("not known: no pstore ({why})"));
     }
-    let counted = match count(places, kept(places)) {
+    let counted = match ledger {
         Ok(counted) => counted,
         Err(why) => return ("fail", why),
     };
@@ -489,7 +587,7 @@ fn fired(places: &Places) -> (&'static str, String) {
     }
     let starts = |of: &dyn Fn(&Line) -> bool| {
         let starts: BTreeSet<&str> = counted
-            .iter()
+            .keys()
             .filter(|line| of(line))
             .map(|line| line.boot.as_str())
             .collect();
@@ -497,11 +595,12 @@ fn fired(places: &Places) -> (&'static str, String) {
     };
     let record = Record {
         schema: SCHEMA,
-        armed: starts(&|_| true),
-        fired: starts(&|line| line.said != Said::Armed),
+        armed: starts(&|line| line.said != Said::Unbounded),
+        fired: starts(&|line| matches!(line.said, Said::Off | Said::Restart)),
         poweroffs_ended_as_restart: starts(&|line| {
             line.ends == Ends::Poweroff && line.said == Said::Restart
         }),
+        unbounded: starts(&|line| line.said == Said::Unbounded),
     };
     match serde_json::to_string(&record) {
         Ok(line) => ("pass", line),
@@ -536,6 +635,7 @@ fn kept(places: &Places) -> Vec<Line> {
             let what = match said.split_whitespace().next()? {
                 "ARMED" => Said::Armed.word(),
                 "FIRED" => value("key="),
+                "UNBOUNDED" => Said::Unbounded.word(),
                 _ => return None,
             };
             Line::of(value("boot="), value("verb="), what)
@@ -560,27 +660,37 @@ fn read_under(folder: &Path, into: &mut String) {
     }
 }
 
+/// Every line counted, with the start that found it.
+type Ledger = BTreeMap<Line, String>;
+
 /// The lines counted before and `seen` now, each once; kept again where one is new.
-fn count(places: &Places, seen: Vec<Line>) -> Result<BTreeSet<Line>, String> {
+fn count(places: &Places, seen: Vec<Line>) -> Result<Ledger, String> {
     let file = places.out.join(COUNTED);
+    let this_start = crate::read(&places.boot_id);
     let before = match fs::read_to_string(&file) {
         Ok(text) => text,
         Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("cannot read the count: {e}")),
     };
-    let mut counted: BTreeSet<Line> = before
+    let mut counted: Ledger = before
         .lines()
         .filter_map(|line| {
             let mut words = line.split(' ');
-            Line::of(words.next()?, words.next()?, words.next()?)
+            let line = Line::of(words.next()?, words.next()?, words.next()?)?;
+            Some((line, words.next()?.to_string()))
         })
         .collect();
     let were = counted.len();
-    counted.extend(seen);
+    for line in seen {
+        counted.entry(line).or_insert_with(|| this_start.clone());
+    }
     if counted.len() != were {
         let text: String = counted
             .iter()
-            .map(|l| format!("{} {} {}\n", l.boot, l.ends.verb(), l.said.word()))
+            .map(|(l, found_at)| {
+                let (verb, said) = (l.ends.verb(), l.said.word());
+                format!("{} {verb} {said} {found_at}\n", l.boot)
+            })
             .collect();
         let next = file.with_extension("fired-next");
         fs::create_dir_all(&places.out)

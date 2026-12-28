@@ -142,14 +142,6 @@ const CHECKS: &[(&str, &[(&str, &str)])] = &[
         &[("boot-slot-mark", "skip")],
     ),
     (
-        "checks/base/99-shutdown-bound.sh",
-        &[
-            ("shutdown-bound", "skip"),
-            ("shutdown-bound-fired", "skip"),
-            ("hung-restart-ends", "skip"),
-        ],
-    ),
-    (
         "checks/shell/10-sound-output.sh",
         &[("default-output", "pass")],
     ),

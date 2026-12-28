@@ -38,10 +38,14 @@ const WATCHDOG_PART: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../osfact/distributions/debian/parts/shutdown-ends/watchdog.toml"
 );
+/// The check script both parts place, and no package ships.
 const CHECK: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/suite/checks/base/99-shutdown-bound.sh"
+    "/suite/lpoco-shutdown-bound.check.sh"
 );
+/// Where PID 1's `exe` leads while systemd shuts down (systemd src/basic/build-path.h, SYSTEMD_SHUTDOWN_BINARY_PATH,
+/// on a merged /usr).
+const SHUTDOWN_EXE: &str = "/usr/lib/systemd/systemd-shutdown";
 const LIB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/suite/lib.sh");
 const RUNNER: &str = env!("CARGO_BIN_EXE_lpoco-health");
 
@@ -84,10 +88,12 @@ impl Phone {
             "sys/module/pstore/parameters",
             "sys/fs/pstore",
             "var/lib/systemd/pstore",
+            "proc/1",
         ] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
         let phone = Phone { root };
+        phone.pid1(Some(SHUTDOWN_EXE), None);
         symlink(RUNNER, phone.root.join("usr/bin/lpoco-health")).unwrap();
         fs::copy(HOOK, phone.root.join(AT)).unwrap();
         fs::set_permissions(phone.root.join(AT), fs::Permissions::from_mode(0o755)).unwrap();
@@ -107,6 +113,24 @@ impl Phone {
 
     fn write(&self, at: &str, text: &str) {
         fs::write(self.root.join(at), text).unwrap();
+    }
+
+    /// What /proc says of PID 1: where its `exe` leads and its `comm`, or neither.
+    fn pid1(&self, exe: Option<&str>, comm: Option<&str>) {
+        let _ = fs::remove_file(self.root.join("proc/1/exe"));
+        let _ = fs::remove_file(self.root.join("proc/1/comm"));
+        if let Some(exe) = exe {
+            symlink(exe, self.root.join("proc/1/exe")).unwrap();
+        }
+        if let Some(comm) = comm {
+            self.write("proc/1/comm", comm);
+        }
+    }
+
+    /// A root that takes no sysrq leg: the watchdog's part alone places no hook.
+    fn without_the_hook(self) -> Phone {
+        fs::remove_file(self.root.join(AT)).unwrap();
+        self
     }
 
     fn read(&self, at: &str) -> String {
@@ -300,7 +324,7 @@ fn a_reboot_that_has_not_ended_is_restarted_by_sysrq_b_after_the_bound_and_count
     assert_eq!(outcome, "pass", "{detail}");
     assert_eq!(
         record(&detail),
-        serde_json::json!({"armed": 1, "fired": 1, "poweroffs_ended_as_restart": 0})
+        serde_json::json!({"armed": 1, "fired": 1, "poweroffs_ended_as_restart": 0, "unbounded": 0})
     );
 }
 
@@ -335,7 +359,7 @@ fn a_poweroff_that_has_not_ended_is_tried_by_o_then_restarted_by_b_and_counted_a
     // systemd-pstore has moved the record
     phone.keeps("var/lib/systemd/pstore/console-ramoops-0", &log);
     phone.next_start();
-    let one = serde_json::json!({"armed": 1, "fired": 1, "poweroffs_ended_as_restart": 1});
+    let one = serde_json::json!({"armed": 1, "fired": 1, "poweroffs_ended_as_restart": 1, "unbounded": 0});
     assert_eq!(record(&phone.line("shutdown-bound-fired").1), one);
     assert_eq!(
         record(&phone.line("shutdown-bound-fired").1),
@@ -358,8 +382,25 @@ fn a_poweroff_that_has_not_ended_is_tried_by_o_then_restarted_by_b_and_counted_a
     );
     assert_eq!(
         record(&phone.line("shutdown-bound-fired").1),
-        serde_json::json!({"armed": 2, "fired": 2, "poweroffs_ended_as_restart": 2})
+        serde_json::json!({"armed": 2, "fired": 2, "poweroffs_ended_as_restart": 2, "unbounded": 0})
     );
+}
+
+#[test]
+fn a_hook_handed_no_watchdog_time_names_the_one_the_drop_in_asks_at_a_reboot() {
+    for (name, verb, says) in [
+        ("asked-reboot", "reboot", "watchdog=30s: "),
+        // the manager disarms the watchdog at a poweroff
+        ("asked-poweroff", "poweroff", "watchdog=none: "),
+    ] {
+        let phone = Phone::asking(name, "30\n");
+        phone.with_watchdog("t 30000000");
+        phone.armed(verb);
+        let log = phone.read("dev/kmsg");
+        assert!(log.contains(says), "{name}: {log}");
+        let first = log.contains("the bite comes first");
+        assert_eq!(first, verb == "reboot", "{name}: {log}");
+    }
 }
 
 #[test]
@@ -407,7 +448,7 @@ fn the_watchdog_leg_is_held_to_what_systemd_holds_and_the_drivers_maximum() {
     let (outcome, detail) = without.line("hung-restart-ends");
     assert_eq!(outcome, "skip", "{detail}");
 
-    let alone = Phone::new("watchdog-alone");
+    let alone = Phone::new("watchdog-alone").without_the_hook();
     alone.with_watchdog("t 30000000");
     let (outcome, detail) = alone.line("hung-restart-ends");
     assert_eq!(outcome, "pass", "{detail}");
@@ -526,8 +567,131 @@ fn a_shutdown_that_armed_and_did_not_fire_is_told_apart_from_one_of_which_nothin
     assert_eq!(outcome, "pass", "{detail}");
     assert_eq!(
         record(&detail),
-        serde_json::json!({"armed": 1, "fired": 0, "poweroffs_ended_as_restart": 0})
+        serde_json::json!({"armed": 1, "fired": 0, "poweroffs_ended_as_restart": 0, "unbounded": 0})
     );
+}
+
+#[test]
+fn a_shutdown_that_was_not_bounded_fails_the_check_through_the_start_that_finds_it() {
+    let phone = Phone::asking("was-unbounded", "20\n");
+    fs::remove_file(phone.root.join(TRIGGER)).unwrap();
+    let (out, _) = phone.hook("reboot");
+    assert!(!out.status.success(), "{out:?}");
+    phone.keeps("sys/fs/pstore/console-ramoops-0", &phone.read("dev/kmsg"));
+    phone.next_start();
+    phone.write(TRIGGER, "");
+
+    for read in ["the start's first read", "a later read of the same start"] {
+        let (outcome, detail) = phone.line("shutdown-bound");
+        assert_eq!(outcome, "fail", "{read}: {detail}");
+        assert!(detail.contains("was not bounded"), "{read}: {detail}");
+        let (_, detail) = phone.line("shutdown-bound-fired");
+        assert_eq!(
+            record(&detail),
+            serde_json::json!({"armed": 0, "fired": 0, "poweroffs_ended_as_restart": 0, "unbounded": 1}),
+            "{read}"
+        );
+    }
+    // the start after: old news, still counted
+    phone.write("proc/sys/kernel/random/boot_id", &format!("{LATER_BOOT}\n"));
+    let (outcome, detail) = phone.line("shutdown-bound");
+    assert_eq!(outcome, "pass", "{detail}");
+    let (_, detail) = phone.line("shutdown-bound-fired");
+    assert_eq!(record(&detail)["unbounded"], 1, "{detail}");
+}
+
+#[test]
+fn the_hook_arms_only_where_pid_1_is_systemd_shutdown() {
+    let replaced = format!("{SHUTDOWN_EXE} (deleted)");
+    for (name, exe, comm) in [
+        ("replaced", Some(replaced.as_str()), None),
+        // the kernel keeps 15 bytes of a program's name
+        ("by-comm", None, Some("systemd-shutdow\n")),
+    ] {
+        let phone = Phone::asking(name, &format!("{SHORT_S}\n"));
+        phone.pid1(exe, comm);
+        phone.armed("reboot");
+        let log = phone.read("dev/kmsg");
+        assert!(log.contains("ARMED"), "{name}: {log}");
+    }
+
+    for (name, exe, comm) in [
+        // a running phone: the hook or the verb run by hand
+        ("running", Some("/usr/lib/systemd/systemd"), None),
+        // the link says who it is, whatever the name claims
+        (
+            "other-exe",
+            Some("/usr/bin/sleep"),
+            Some("systemd-shutdow\n"),
+        ),
+        ("other-comm", None, Some("systemd\n")),
+        ("unreadable", None, None),
+    ] {
+        let phone = Phone::asking(name, &format!("{SHORT_S}\n"));
+        phone.pid1(exe, comm);
+        let (out, took) = phone.hook("reboot");
+        refused(&phone, name, &out, took);
+    }
+
+    // a made-up PID 1 never arms the kernel's own trigger: a trigger that lies on procfs is answered by the real
+    // /proc, whose PID 1 is not systemd-shutdown. /proc/self/comm stands for it, a file of procfs a test may write.
+    let mixed = Phone::asking("mixed", &format!("{SHORT_S}\n"));
+    fs::remove_file(mixed.root.join(TRIGGER)).unwrap();
+    symlink("/proc/self/comm", mixed.root.join(TRIGGER)).unwrap();
+    let out = mixed.runner("reboot", 0).output().unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("no shutdown is under way"),
+        "{out:?}"
+    );
+    assert_eq!(mixed.read("dev/kmsg"), "");
+}
+
+/// The hook that found no shutdown under way: it said so to its caller, failed, and wrote nothing anywhere.
+fn refused(phone: &Phone, name: &str, out: &Output, took: Duration) {
+    assert!(!out.status.success(), "{name}: {out:?}");
+    assert!(took < Duration::from_secs(1), "{name}: took {took:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("no shutdown is under way"),
+        "{name}: {out:?}"
+    );
+    for at in [TRIGGER, "dev/kmsg", "dev/pmsg0"] {
+        assert_eq!(phone.read(at), "", "{name}: {at}");
+    }
+}
+
+#[test]
+fn with_the_hook_installed_and_no_bound_file_the_default_is_armed_and_the_check_fails() {
+    let phone = Phone::new("no-bound-file");
+    phone.armed("reboot");
+    let log = phone.read("dev/kmsg");
+    assert!(log.contains("no /etc/lpoco-health/shutdown-bound"), "{log}");
+    assert!(log.contains("verb=reboot bound=20s"), "{log}");
+    let (outcome, detail) = phone.line("shutdown-bound");
+    assert_eq!(outcome, "fail", "{detail}");
+    assert!(
+        detail.contains("no /etc/lpoco-health/shutdown-bound"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn an_lpoco_health_without_the_verb_fails_the_check() {
+    let phone = Phone::asking("old-package", "20\n");
+    // what an older release does with a word it does not know: says so on standard error and fails
+    fs::remove_file(phone.root.join("usr/bin/lpoco-health")).unwrap();
+    phone.write(
+        "usr/bin/lpoco-health",
+        "#!/bin/sh\necho 'unknown command' >&2\nexit 2\n",
+    );
+    fs::set_permissions(
+        phone.root.join("usr/bin/lpoco-health"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let (outcome, detail) = phone.line("shutdown-bound");
+    assert_eq!(outcome, "fail", "{detail}");
+    assert!(detail.contains("shutdown-bound"), "{detail}");
 }
 
 #[test]
@@ -565,18 +729,18 @@ fn a_bound_that_is_no_bound_is_said_and_the_default_armed() {
 }
 
 #[test]
-fn halt_and_kexec_are_left_alone_and_so_is_a_root_that_asks_no_bound() {
+fn halt_and_kexec_are_left_alone_and_a_root_without_the_leg_is_skipped() {
     let halt = Phone::asking("halt", &format!("{SHORT_S}\n"));
     let kexec = Phone::asking("kexec", &format!("{SHORT_S}\n"));
-    let unasked = Phone::new("unasked");
-    for (phone, verb) in [(&halt, "halt"), (&kexec, "kexec"), (&unasked, "reboot")] {
+    for (phone, verb) in [(&halt, "halt"), (&kexec, "kexec")] {
         phone.armed(verb);
     }
     std::thread::sleep(Duration::from_secs(SHORT_S + 2));
-    for phone in [&halt, &kexec, &unasked] {
+    for phone in [&halt, &kexec] {
         assert_eq!(phone.read(TRIGGER), "");
         assert_eq!(phone.read("dev/kmsg"), "");
     }
+    let unasked = Phone::new("unasked").without_the_hook();
     for test in ["shutdown-bound", "shutdown-bound-fired"] {
         assert_eq!(unasked.line(test).0, "skip", "{test}");
     }

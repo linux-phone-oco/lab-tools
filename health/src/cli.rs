@@ -150,7 +150,7 @@ contract! {
         ty: Type::Uint,
         subcommands: &[Command::ShutdownBound],
         env: Some(Env::new("WATCHDOG_USEC")),
-        summary: "shutdown-bound arm: the watchdog's time at this shutdown in microseconds, as systemd-shutdown hands it to its hooks (0 at a poweroff); the armed line says it.",
+        summary: "shutdown-bound arm: the watchdog's time at this shutdown in microseconds, as systemd-shutdown hands it to its hooks (0 at a poweroff); the armed line says it, or without it the time the watchdog's drop-in asks for a reboot.",
         ..Input::EMPTY
     };
 

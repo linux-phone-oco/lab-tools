@@ -8,7 +8,7 @@
       "type": "string"
     },
     "armed": {
-      "description": "Starts whose armed or fired shutdown is on record: those of them not counted in `fired` ended by themselves.",
+      "description": "Starts whose armed or fired shutdown is on record. For those of them not counted in `fired` there is no firing\non record, which is not that they ended by themselves: a watchdog's bite or a held key leaves only the same.",
       "type": "integer",
       "format": "uint",
       "minimum": 0
@@ -24,6 +24,12 @@
       "type": "integer",
       "format": "uint",
       "minimum": 0
+    },
+    "unbounded": {
+      "description": "Starts whose shutdown nothing bounded, as the hook said it then.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
     }
   },
   "additionalProperties": false,
@@ -31,6 +37,7 @@
     "$schema",
     "armed",
     "fired",
-    "poweroffs_ended_as_restart"
+    "poweroffs_ended_as_restart",
+    "unbounded"
   ]
 }

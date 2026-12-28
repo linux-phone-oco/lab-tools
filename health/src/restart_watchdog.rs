@@ -32,17 +32,8 @@ pub struct Leg {
 impl Leg {
     /// None where the root takes no watchdog leg.
     pub fn of(places: &Places) -> Option<Leg> {
-        let drop_in = match fs::read_to_string(places.root.join(DROP_IN)) {
-            Err(e) if e.kind() == ErrorKind::NotFound => return None,
-            found => found.unwrap_or_default(),
-        };
-        let asks_s = drop_in
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix(SETTING))
-            .next_back()
-            .and_then(|said| said.strip_suffix('s').unwrap_or(said).parse().ok());
         Some(Leg {
-            asks_s,
+            asks_s: drop_in(places)?,
             holds_s: held(places),
         })
     }
@@ -80,6 +71,26 @@ impl Leg {
             }
         }
     }
+}
+
+/// What the drop-in asks for a restart, in seconds: none where the root takes no watchdog leg or says no number of
+/// them. Read from the file alone, so it can be asked while the manager is gone.
+pub fn asks(places: &Places) -> Option<u64> {
+    drop_in(places).flatten()
+}
+
+/// None where there is no drop-in; inside, the seconds it asks.
+fn drop_in(places: &Places) -> Option<Option<u64>> {
+    let text = match fs::read_to_string(places.root.join(DROP_IN)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return None,
+        found => found.unwrap_or_default(),
+    };
+    Some(
+        text.lines()
+            .filter_map(|line| line.trim().strip_prefix(SETTING))
+            .next_back()
+            .and_then(|said| said.strip_suffix('s').unwrap_or(said).parse().ok()),
+    )
 }
 
 /// Prints the health check's line of the watchdog leg.
