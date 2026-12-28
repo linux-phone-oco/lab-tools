@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-promote-v0.2.0...lpoco-promote-v0.3.0) - 2026-12-28
+
+### Added
+
+- *(promote)* a marked default is settled, hands are asked for, the put-back is said
+
+### Fixed
+
+- *(promote)* the marked default's edges, from a second read
+
 ## [0.2.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-promote-v0.1.18...lpoco-promote-v0.2.0) - 2026-12-28
 
 ### Added
