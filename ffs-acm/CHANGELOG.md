@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.10](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.66.9...lpoco-ffs-acm-v0.66.10) - 2026-12-28
+
+### Added
+
+- *(health)* a shutdown that hangs is ended by sysrq, and the watchdog leg is checked
+- *(osfact)* debian parts shutdown-ends/sysrq and shutdown-ends/watchdog
+
+### Fixed
+
+- *(health)* the check of the shutdown legs passes shellcheck
+- *(health)* arm nothing under an exitrd, and call an unread record not known
+- *(health)* the check of the shutdown legs loads the library itself
+- *(health)* arm only while the system shuts down, and say what was not bounded
+- *(osfact)* both shutdown-ends parts place the check of their legs
+
+### Other
+
+- *(health)* no arm under an exitrd, an unread record, and a container not covered
+- *(health)* what was read in which version, seen where, and owed to a phone
+- *(health)* the hook run on made-up phones, and the three shutdown lines
+- *(bringup)* a hung poweroff needs sysrq b after o, and the test says so
+- *(bringup)* a hung driver shutdown in QEMU is ended only with the hook
+- *(lease-petter)* another program can leave a process of its own
+
 ## [0.66.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-ffs-acm-v0.66.8...lpoco-ffs-acm-v0.66.9) - 2026-12-28
 
 ### Other

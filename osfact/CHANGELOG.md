@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.5](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.4...osfact-v0.65.5) - 2026-12-28
+
+### Added
+
+- *(osfact)* debian parts shutdown-ends/sysrq and shutdown-ends/watchdog
+
+### Fixed
+
+- *(health)* the check of the shutdown legs passes shellcheck
+- *(health)* the check of the shutdown legs loads the library itself
+- *(osfact)* both shutdown-ends parts place the check of their legs
+
 ## [0.65.4](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.3...osfact-v0.65.4) - 2026-12-28
 
 ### Other
