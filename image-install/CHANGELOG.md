@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.6.0...image-install-v0.7.0) - 2026-12-28
+
+### Added
+
+- *(image-install)* the declaration says how long the plan's probe may take, `probe_wait`
+
+### Fixed
+
+- *(image-install)* a probe that fails is named with its time, and no system or adb is assumed
+
 ## [0.6.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.5.0...image-install-v0.6.0) - 2026-12-28
 
 ### Added
