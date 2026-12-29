@@ -6,6 +6,7 @@
 //! and `image-install` reads nothing else of the file but `[device]` and `[boot] back_wait`: a program that reads a
 //! declaration whole calls both readers.
 
+use crate::battery::{BatteryFloor, BatteryQuestion};
 use crate::install::{After, Connection, Enter, FromAndroid, RootConnection};
 use crate::lease::Lease;
 use crate::partition_write::PartitionWrite;
@@ -34,6 +35,10 @@ pub struct InstallTables {
     pub root_connection: Option<RootConnection>,
     /// How a phone that runs a system is brought to fastboot before the boot (adb reboot bootloader, or the lab's own).
     pub from_android: Option<FromAndroid>,
+    /// The bootloader's variable that answers the battery's voltage. With it, every plan asks as soon as the device
+    /// answers in fastboot, before anything is read from it or sent to it, and refuses under `[health]
+    /// battery_floor_mv` (needed with it) or with no answer that reads as a voltage. Without it nothing is asked.
+    pub battery: Option<BatteryQuestion>,
     /// What the device's Android needs said for a declared step to be carried out from it: where an image is staged,
     /// the partitions by name, the waits. Without it the declared steps are read and no plan is made of them.
     pub android: Option<Android>,
@@ -294,14 +299,23 @@ pub struct Identity {
 }
 
 /// What image-install reads of a declaration: who the device is, how long its way back waits, how an image
-/// reaches it and which slot is kept. Every other table, and every other key of `[boot]` and of
-/// `[procedures.promote]`, is osfact's or the lab's and is not read here.
+/// reaches it, which slot is kept and - where `[install.battery]` asks for it - the battery's floor. Every other
+/// table, and every other key of `[boot]`, `[health]` and `[procedures.promote]`, is osfact's or the lab's and is not
+/// read here.
 #[derive(Debug, Deserialize)]
 pub struct DeclaredInstall {
     pub device: Identity,
     boot: Option<BootWait>,
     pub install: Option<InstallTables>,
     procedures: Option<Procedures>,
+    health: Option<Health>,
+}
+
+/// `[health]` is the lab's; its `battery_floor_mv` is the device's one declaration of the floor. Its form is looked at
+/// only where `[install.battery]` asks for it: a declaration that does not ask is read as before, whatever it says.
+#[derive(Debug, Deserialize)]
+struct Health {
+    battery_floor_mv: Option<toml::Value>,
 }
 
 /// `[procedures]`, of which only the promote procedure's kept slot is read.
@@ -337,6 +351,16 @@ impl DeclaredInstall {
         self.procedures.as_ref()?.promote.as_ref()?.kept_slot
     }
 
+    /// The battery's question and floor, which every plan carries where `[install.battery]` is declared.
+    pub(crate) fn battery(&self) -> Option<BatteryFloor> {
+        let question = self.install.as_ref()?.battery.as_ref()?;
+        let floor = self.health.as_ref()?.battery_floor_mv.as_ref()?;
+        Some(BatteryFloor {
+            variable: question.variable.clone(),
+            floor_mv: u32::try_from(floor.as_integer()?).ok()?,
+        })
+    }
+
     /// The previous forms this declaration is written in (`previous_form`): each still read, each a warning its
     /// reader gives. No form is between two releases now; the next one to be replaced is named here.
     pub fn previous_forms(&self) -> Vec<&'static PreviousForm> {
@@ -344,20 +368,24 @@ impl DeclaredInstall {
     }
 }
 
-/// The values of a declaration that `DeclaredInstall` takes - `[device]`, `[boot] back_wait`, `[install]` and
-/// `[procedures.promote] kept_slot` - as the file writes them, and nothing of the rest of it. A plan names their sum
-/// (`crate::declaration`). Refused as `check` refuses.
+/// The values of a declaration that `DeclaredInstall` takes - `[device]`, `[boot] back_wait`, `[install]`,
+/// `[procedures.promote] kept_slot` and, with `[install.battery]`, `[health] battery_floor_mv` - as the file writes
+/// them, and nothing of the rest of it. A plan names their sum (`crate::declaration`). Refused as `check` refuses.
 pub(crate) fn values_read(text: &str) -> Result<toml::Table, String> {
     // every field the reader takes is kept below: a new one, of either type, stops the build here until it is
     let DeclaredInstall {
         device: _,
         boot: None | Some(BootWait { back_wait: _ }),
-        install: _,
+        install,
         procedures:
             None
             | Some(Procedures {
                 promote: None | Some(Promote { kept_slot: _ }),
             }),
+        health: None
+        | Some(Health {
+            battery_floor_mv: _,
+        }),
     } = check(text)?;
     let mut file: toml::Table =
         toml::from_str(text).map_err(|e| format!("the declaration: {e}"))?;
@@ -366,8 +394,17 @@ pub(crate) fn values_read(text: &str) -> Result<toml::Table, String> {
         .get("procedures")
         .and_then(|p| p.get("promote")?.get("kept_slot"))
         .cloned();
+    // the floor is read only for the question: without one, a plan stays as it was whatever `[health]` says
+    let floor = file
+        .get("health")
+        .and_then(|h| h.get("battery_floor_mv"))
+        .cloned()
+        .filter(|_| install.is_some_and(|i| i.battery.is_some()));
     file.retain(|key, _| key == "device" || key == "install");
     let one = |key: &str, value: toml::Value| toml::Table::from_iter([(key.to_string(), value)]);
+    if let Some(floor) = floor {
+        file.insert("health".to_string(), one("battery_floor_mv", floor).into());
+    }
     if let Some(back_wait) = back_wait {
         file.insert("boot".to_string(), one("back_wait", back_wait).into());
     }
@@ -393,6 +430,13 @@ pub fn check(text: &str) -> Result<DeclaredInstall, String> {
             .map_err(|e| format!("the declaration: {e}"))?;
         crate::partition_write::check_declared(i).map_err(|e| format!("the declaration: {e}"))?;
         crate::slot_start::check_declared(i).map_err(|e| format!("the declaration: {e}"))?;
+        if let Some(question) = &i.battery {
+            crate::battery::check_variable(&question.variable)
+                .map_err(|e| format!("the declaration: {e}"))?;
+            if d.battery().is_none() {
+                return Err("the declaration: [install.battery] asks the bootloader for the battery and [health] declares no battery_floor_mv, a whole number of millivolts, to hold its answer to".into());
+            }
+        }
     }
     Ok(d)
 }

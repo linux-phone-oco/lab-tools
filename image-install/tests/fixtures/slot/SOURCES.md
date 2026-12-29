@@ -39,6 +39,13 @@ tests/install_slot_steps.rs.
 - What Android's `blockdev --getsize64` prints on this phone is not captured: not known yet. The stand-in and the
   virtual machine (tests/slot_write_vm.rs, busybox's `blockdev`) print the number alone, as toybox's source does.
 
+What a bootloader says of its battery, read by `image_install::battery` and by tests/battery_floor.rs.
+
+- `fastboot-battery-voltage.txt`: what `fastboot getvar battery-voltage` printed for the Pixel 2 on 2026-12-28
+  (millivolts, a decimal number with no unit): the first two lines, byte for byte, of google-walleye-lab's lab
+  material walleye/debian-9-go-18-run-85-2026-12-28/start-3/1-getvar.raw. The rest of that file answers other
+  questions of the slots. It holds no serial. Another phone's form is not captured: not known yet.
+
 The same phone's slot, size and flag lines in the bootloader's own shape, as `getvar all` says them, read by the
 same readers and said by the stand-in when a test asks that shape of it. The tool asks one variable at a time, whose
 answer is the texts above and below, without the prefix.

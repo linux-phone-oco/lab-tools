@@ -11,6 +11,7 @@
 //! stages the image on Android and writes it with `dd` as root; `fastboot` flashes it in the bootloader and reads
 //! it back from Android; an activation is the bootloader's `set_active`.
 
+use crate::battery;
 use crate::install::{basename, image, Device, FromAndroid, HowFar, Image, Install, Shell};
 use crate::install_tables;
 use serde::{Deserialize, Serialize};
@@ -985,11 +986,20 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The bootloader, for what the plan does there: a device that comes to it is held to its battery floor before
+    /// anything else (`crate::battery`).
     fn reach_bootloader(&mut self) -> Result<(), String> {
         if self.stand.at != Some(At::Bootloader) {
-            crate::install::reach_fastboot(self.from_android, self.device)?;
-            self.stand.at = Some(At::Bootloader);
+            self.enter_bootloader()?;
+            battery::hold(self.install.battery.as_ref(), self.device)?;
         }
+        Ok(())
+    }
+
+    /// The bootloader with nothing asked of the battery: the way back's, which a floor must not stop.
+    fn enter_bootloader(&mut self) -> Result<(), String> {
+        crate::install::reach_fastboot(self.from_android, self.device)?;
+        self.stand.at = Some(At::Bootloader);
         Ok(())
     }
 
@@ -1264,7 +1274,8 @@ impl<'a> Run<'a> {
         };
         self.stand.at = None; // wherever a failed step left it
         let now = self
-            .bootloader_slot()
+            .enter_bootloader()
+            .and_then(|()| self.bootloader_slot())
             .and_then(|now| match now == ran_from {
                 true => Ok(now),
                 false => {

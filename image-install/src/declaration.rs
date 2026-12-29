@@ -4,7 +4,7 @@
 //! declaration reads differently now: a stale way back or partition name is not run without a word.
 
 use crate::install::Install;
-use crate::{install_tables, partition_write, slot};
+use crate::{battery, install_tables, partition_write, slot};
 use image_set::digest::Sha256Word;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -91,6 +91,7 @@ pub fn still_reads(plan_file: &str, plan: &Install) -> Result<String, String> {
             .map_err(|e| refused(format!("{path}: {e}")))?;
     }
     slot::is_as_declared(plan, &text).map_err(|e| refused(format!("{path}: {e}")))?;
+    battery::is_as_declared(plan, &text).map_err(|e| refused(format!("{path}: {e}")))?;
     Ok(format!(
         "declaration: {path} reads as when the plan was made"
     ))

@@ -20,6 +20,9 @@ pub const ANDROID_ON_B: &str = include_str!("../fixtures/slot/android-slot-suffi
 pub const GETVAR_ALL_ON_B: &str =
     include_str!("../fixtures/slot/fastboot-getvar-all-on-b-slot-lines.txt");
 
+/// What walleye's bootloader said to `getvar battery-voltage`: 4367 mV (SOURCES.md).
+pub const BATTERY: &str = include_str!("../fixtures/slot/fastboot-battery-voltage.txt");
+
 /// The captured line of `variable`, as the bootloader said it in `getvar all`, its value made `value`.
 fn said_as_getvar_all(variable: &str, value: &str) -> Option<String> {
     let line = GETVAR_ALL_ON_B
@@ -143,9 +146,15 @@ pub struct Faults {
     /// the first host command holding these words is cut short: by its own limit (true), or because the device's
     /// connection closed
     pub cut: Option<(&'static str, bool)>,
+    /// from this ask of the battery on (1: the first) the bootloader gives no answer
+    pub battery_silent_from: Option<u32>,
+    /// what the bootloader says to the battery's question in place of the captured answer
+    pub battery_says: Option<&'static str>,
 }
 
 pub struct Stand {
+    /// how often the bootloader was asked its battery
+    battery_asked: u32,
     pub ops: Vec<String>,
     /// Each host command run to its end, with the seconds it was waited for.
     pub waits: Vec<(String, u32)>,
@@ -242,6 +251,7 @@ impl Stand {
         .map(|(p, size)| (p.to_string(), size))
         .collect();
         Stand {
+            battery_asked: 0,
             ops: Vec::new(),
             waits: Vec::new(),
             at,
@@ -325,6 +335,15 @@ impl Stand {
             }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "product"]) => {
                 ok("product: walleye")
+            }
+            (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "battery-voltage"]) => {
+                self.battery_asked += 1;
+                match self.faults.battery_silent_from {
+                    Some(from) if self.battery_asked >= from => {
+                        Err("the command did not end in time".into())
+                    }
+                    _ => ok(self.faults.battery_says.unwrap_or(BATTERY)),
+                }
             }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", variable])
                 if variable.starts_with("partition-size:") =>

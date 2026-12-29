@@ -14,8 +14,9 @@ depends on no osfact and no lpoco crate (`tests/sides`, `tests/boundary.rs`); it
     -> a slot write's own script run on the phone against files the probe makes, never a partition (below)
     image-install schema --kind install|probe
 
-Of the declaration it reads `[device]` (`codename`, `arch`, `serial_env`), `[boot] back_wait`, `[install]` and, of
-`[procedures.promote]`, its `kept_slot`; every other table is someone else's and is passed over. The set names the one device its files are for: a set for another
+Of the declaration it reads `[device]` (`codename`, `arch`, `serial_env`), `[boot] back_wait`, `[install]`, of
+`[procedures.promote]` its `kept_slot` and, with `[install.battery]`, of `[health]` its `battery_floor_mv`; every
+other table is someone else's and is passed over. The set names the one device its files are for: a set for another
 device is refused. The image's name is the set's (`osfact pack --image NAME`), and `[install.lease.NAME]` is its lease.
 
 A plan names each file by its path and sha256. `run now` reads every one of them before it touches the device and
@@ -31,9 +32,9 @@ it names the declaration:
     path = "/lab/device.toml"      # the file `plan --device` named, absolute
     values_sha256 = "..."          # of what image-install reads of it, not of the file's bytes
 
-The sum is of `[device]`, `[boot] back_wait`, `[install]` and `[procedures.promote] kept_slot` (where declared) as
-JSON with each table's keys in order: a comment, the order of keys, another table and another key of `[boot]` or
-`[procedures]` change nothing. `run now`, before it touches the device, its
+The sum is of `[device]`, `[boot] back_wait`, `[install]`, `[procedures.promote] kept_slot` (where declared) and,
+with `[install.battery]`, `[health] battery_floor_mv`, as JSON with each table's keys in order: a comment, the order of
+keys, another table and another key of `[boot]`, `[health]` or `[procedures]` change nothing. `run now`, before it touches the device, its
 dry run and `check --plan` read the file again and say which of these holds:
 
 | the file | what happens |
@@ -64,6 +65,30 @@ exit status. `install.log` says once that the caller no longer takes the output,
 `the run failed: ...`, which says what stands on the device. A terminal or a file is not taken. The pipe lasts as long
 as the run: a program that inherited it and writes after the run is killed finds nobody there. Proof:
 `tests/outlives_its_caller.rs`.
+
+## The battery's floor
+
+A phone whose battery sags during a write to a partition it starts from can be left with half of it. Where the
+declaration says which variable of the bootloader answers the battery, every plan holds the device's floor there:
+
+    [health]
+    battery_floor_mv = 3700          # the device's one declaration of its floor (the lab's table)
+
+    [install.battery]
+    variable = "battery-voltage"     # what `fastboot getvar` of it answers: a decimal number of millivolts
+
+A plan carries both, as `[install.battery]` `variable` and `floor_mv`. As soon as the device answers in fastboot,
+before anything else is read from it or sent to it - at each arrival: the first, and each one after a step in Android -
+the run asks `fastboot getvar VARIABLE`. At or above the floor it goes on (the log holds the bootloader's line). Under
+it, or where no answer in time has the line `VARIABLE: NUMBER`, it refuses: nothing more is written, the error says the
+reading or that it is not known, the floor and what was written, and the way back is taken (a plan of writes whose way
+back ends in the bootloader is sent no restart). One form is read, the one a bootloader was captured giving
+(tests/fixtures/slot): another, as `3812mV`, is not known. The dry run says that it asks and against which floor.
+
+The way back's own trips to the bootloader ask nothing: a refusal there would leave the slot written the active one;
+what it writes is the slot's flag, no partition. The voltage is read on arrival, not during a write: the floor is the
+margin for the writes that follow. Without `[install.battery]` nothing is asked, a `[health]` floor alone included. An
+image-install from before this refuses a declaration or a plan with the table, naming it.
 
 ## Coming from osfact's install (lab-tools, landing 4 of the cut)
 
@@ -160,8 +185,9 @@ dry run lists, what a run does on the device, and `install.log` beside the plan.
    said, never judged: how many tries a `set_active` gives is the device's own, and one the bootloader does not
    name is said `not known` (what a phone printed: tests/fixtures/slot).
    The ways are the ones google-walleye-lab proved by hand first (its procedures/install-rootfs-on-the-pixel-2 and
-   install-boot-on-the-pixel-2); what those check beyond this - the battery, a stored backup, the GPT read before
-   and after a slot switch - stays the lab's, run around the plan.
+   install-boot-on-the-pixel-2); what those check beyond this - a stored backup, the GPT read before and after a slot
+   switch, the battery where no `[install.battery]` asks for it ([its floor](#the-batterys-floor)) - stays the lab's,
+   run around the plan.
    A failing step - and a good run with `after = "way-back"` - sets the slot the device ran from active again once
    an activation was sent, reads that back, restarts the device and confirms `back_on`; where the slot cannot be set
    back nothing is restarted and the error says what to do by hand. Without `[install.android]` the steps are read

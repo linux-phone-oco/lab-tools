@@ -200,6 +200,8 @@ pub struct Faults {
     pub read_fails: Option<&'static str>,
     /// The loop of a long read of this node is killed: a sum of nothing, no word of it, status 137 (`pipefail`).
     pub read_killed: Option<&'static str>,
+    /// The bootloader gives no answer to the battery's question.
+    pub battery_silent: bool,
 }
 
 /// When a device leaves.
@@ -653,6 +655,22 @@ impl Device for Stand {
 
     fn booted(&self) -> bool {
         !self.faults.boot_refused
+    }
+
+    /// Of a phone's host commands, a plan of writes without `[install.from_android]` sends one: the battery's
+    /// question, answered as walleye's bootloader did (SOURCES.md of the fixture).
+    fn said(&mut self, argv: &[String], _limit_s: u32) -> Result<Shell, String> {
+        self.ops.push(argv.join(" "));
+        if argv.last().map(String::as_str) != Some("battery-voltage") {
+            return Err(format!("the stand-in runs no host command {argv:?}"));
+        }
+        if self.faults.battery_silent {
+            return Err("the command did not end in time".into());
+        }
+        said(
+            0,
+            include_str!("../fixtures/slot/fastboot-battery-voltage.txt"),
+        )
     }
 
     fn connect(&mut self, _wait_s: u32) -> Result<(), String> {

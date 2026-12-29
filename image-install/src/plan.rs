@@ -296,6 +296,7 @@ pub fn write_plan_text_for_image(
         connection: Some(connection.without_started_slot()),
         root_connection: None,
         from_android: i.from_android.clone(),
+        battery: decl.battery(),
         lease,
         android: None,
         image,
@@ -431,6 +432,7 @@ pub fn root_plan_text_for_image(
         connection: Some(connection.without_started_slot()),
         root_connection: i.root_connection.clone(),
         from_android: i.from_android.clone(),
+        battery: decl.battery(),
         lease: i.lease.of(image_name)?.cloned(),
         android: None,
         image: vec![planned_image("boot", &images.boot, None)],
@@ -517,6 +519,7 @@ pub fn plan_text_for_image(
             connection: None,
             root_connection: None,
             from_android,
+            battery: decl.battery(),
             lease,
             android: None,
             image: vec![
@@ -561,6 +564,7 @@ pub fn plan_text_for_image(
                 connection: Some(connection.without_started_slot()),
                 root_connection,
                 from_android,
+                battery: decl.battery(),
                 lease,
                 android: None,
                 image: vec![
@@ -712,6 +716,7 @@ fn steps_plan_of(
         connection: started.connection,
         root_connection: started.root_connection,
         from_android: i.from_android.clone(),
+        battery: decl.battery(),
         lease: started.lease,
         android: Some(android),
         image: vec![

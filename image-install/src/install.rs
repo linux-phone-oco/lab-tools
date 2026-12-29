@@ -16,6 +16,7 @@
 //! The device is reached through the `Device` trait: `device::Live` is the real one (fastboot, a root shell over
 //! TCP, a pushed stream), a test brings a stand-in.
 
+use crate::battery::{self, BatteryFloor};
 use crate::declaration::Declaration;
 use crate::lease::{HandedOver, Keeper, Lease};
 use crate::partition_run::{self, Reached, Real};
@@ -65,6 +66,10 @@ pub struct Install {
     /// otherwise); a phone already in fastboot is left as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_android: Option<FromAndroid>,
+    /// The battery's question and floor, asked of the bootloader as soon as the device answers in fastboot, before
+    /// anything is read from it or sent to it (`crate::battery`); the way back asks nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<BatteryFloor>,
     /// The boot lease the host keeps while the steps run, where the booted image restarts the device by itself
     /// unless one is ahead: written every period from the connection's answer to the plan's end, then left to lapse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -439,7 +444,10 @@ pub fn read(text: &str) -> Result<Plan, String> {
             ));
         }
     }
-    if let Err(why) = slot::check(i).and_then(|()| partition_write::check_plan(i)) {
+    if let Err(why) = slot::check(i)
+        .and_then(|()| partition_write::check_plan(i))
+        .and_then(|()| battery::check_plan(i))
+    {
         return refuse(why);
     }
     match (i.slot_step.is_empty(), i.step.first().map(|s| s.action)) {
@@ -797,6 +805,7 @@ pub fn commands_for(plan: &Plan, label: Option<&str>) -> Result<Vec<String>, Str
             f.wait
         ));
     }
+    out.extend(battery::said(i));
     out.extend(slot::said(i)?);
     for s in &i.step {
         let m = image(i, &s.write);
@@ -1247,6 +1256,17 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
         reach_fastboot(f, device)
             .map_err(|why| format!("before step 1 (bring the phone to fastboot) failed: {why}"))?;
     }
+    if let Err(why) = battery::hold(i.battery.as_ref(), device) {
+        let why = format!("{why}; nothing was written");
+        return Err(failed_back(
+            i,
+            device,
+            &mut lease,
+            Phase::InRamdisk,
+            BATTERY_HELD,
+            &why,
+        ));
+    }
     for (n, s) in i.step.iter().enumerate() {
         let at = format!("step {} ({})", n + 1, step_name(s));
         say(&at);
@@ -1346,15 +1366,28 @@ pub fn run_partition(
             partition_write::way_back_files_said(w, kept)
         )
     };
+    // nothing is booted yet: a plan whose way back ends in the bootloader is sent nothing
+    if let Err(why) = battery::hold(i.battery.as_ref(), device) {
+        return Err(taken_back(
+            i,
+            device,
+            &mut lease,
+            format!("{BATTERY_HELD} failed: {why}{before}"),
+            Some("no restart is sent"),
+        ));
+    }
     say("step 1 (boot the writer from memory)");
     if let Err(why) =
         step(i, &i.step[0], device, &handed_over).and_then(|()| lease.start(&handed_over))
     {
+        // after a failed `fastboot boot` the device is most likely still in its bootloader
+        let unbooted = (!device.booted()).then_some("`fastboot boot` failed: no restart is sent");
         return Err(taken_back(
             i,
             device,
             &mut lease,
             format!("step 1 (boot the writer) failed: {why}{before}"),
+            unbooted,
         ));
     }
 
@@ -1410,6 +1443,7 @@ pub fn run_partition(
             device,
             &mut lease,
             format!("before {label} was touched, failed: {why}{before}"),
+            None,
         )),
         (Err(why), Some(seen)) => {
             let report = format!(
@@ -1440,33 +1474,42 @@ fn names(of: &[partition_write::PartitionImage]) -> String {
     }
 }
 
+/// What a run's error calls a refusal of the battery floor, before the first step.
+const BATTERY_HELD: &str = "before step 1 (the battery floor)";
+
 /// A plan of writes' failure while this run changed nothing: the way back, and the error says it wrote nothing.
-fn taken_back(i: &Install, device: &mut dyn Device, lease: &mut Keeper, why: String) -> String {
+/// `unbooted`, where nothing runs on the device from memory, says why a plan whose way back ends in the bootloader
+/// sends nothing: the device is where such a plan means it to end.
+fn taken_back(
+    i: &Install,
+    device: &mut dyn Device,
+    lease: &mut Keeper,
+    why: String,
+    unbooted: Option<&str>,
+) -> String {
     let lapsed = lease
         .end()
         .map_or(String::new(), |said| format!("; {said}"));
-    // after a failed `fastboot boot` a plan that restarts into its bootloader sends nothing: the device is most likely
-    // where such a plan means it to end
-    let back = if restarts_into_bootloader(i) && !device.booted() {
-        left_in_bootloader(&i.way_back, device)
-    } else {
-        let (Ok(back) | Err(back)) = go_back(&i.way_back, device, Phase::InRamdisk);
-        back
+    let back = match unbooted.filter(|_| restarts_into_bootloader(i)) {
+        Some(left) => left_in_bootloader(&i.way_back, device, left),
+        None => {
+            let (Ok(back) | Err(back)) = go_back(&i.way_back, device, Phase::InRamdisk);
+            back
+        }
     };
     format!("{why}; nothing was written by this run{lapsed}; {back}")
 }
 
-fn restarts_into_bootloader(i: &Install) -> bool {
+pub(crate) fn restarts_into_bootloader(i: &Install) -> bool {
     i.partition_write
         .as_ref()
         .is_some_and(|w| w.restart_word.is_some())
 }
 
-/// What is said where nothing is sent after a failed `fastboot boot`. The command's failure does not prove that the
-/// image never started (it may have been killed, or have lost its status, after the phone jumped): only the
+/// What is said where nothing is sent to a device left in its bootloader. A `fastboot boot`'s failure does not prove
+/// that the image never started (it may have been killed, or have lost its status, after the phone jumped): only the
 /// bootloader's answer says where the phone is.
-fn left_in_bootloader(back: &WayBack, device: &mut dyn Device) -> String {
-    let left = "`fastboot boot` failed: no restart is sent";
+fn left_in_bootloader(back: &WayBack, device: &mut dyn Device, left: &str) -> String {
     let argv = back.back_on.as_ref().expect("read checked");
     let asked = argv.join(" ");
     match device.back_on(argv, back.wait) {

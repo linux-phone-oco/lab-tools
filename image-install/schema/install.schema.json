@@ -88,6 +88,17 @@
             }
           ]
         },
+        "battery": {
+          "description": "The battery's question and floor, asked of the bootloader as soon as the device answers in fastboot, before\nanything is read from it or sent to it (`crate::battery`); the way back asks nothing.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BatteryFloor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lease": {
           "description": "The boot lease the host keeps while the steps run, where the booted image restarts the device by itself\nunless one is ahead: written every period from the connection's answer to the plan's end, then left to lapse.",
           "anyOf": [
@@ -318,6 +329,27 @@
         "reboot",
         "fastboot",
         "wait"
+      ]
+    },
+    "BatteryFloor": {
+      "description": "`[install.battery]` of a plan: the question, and the floor its answer is held to.",
+      "type": "object",
+      "properties": {
+        "variable": {
+          "description": "The bootloader's variable, asked by `fastboot getvar`.",
+          "type": "string"
+        },
+        "floor_mv": {
+          "description": "The least millivolts at which the device is read from or sent to in its bootloader: the declaration's\n`[health] battery_floor_mv`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "variable",
+        "floor_mv"
       ]
     },
     "InstallLease": {

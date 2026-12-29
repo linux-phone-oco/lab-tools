@@ -11,6 +11,8 @@
 //! partition of a declared partlabel a run, `partition_write`, `partition_run` and `partlabel`), keeping the boot's
 //! `lease` and writing the run's `log`; `device` is the real device it runs on.
 //! `probe` runs the script a slot write runs on the device against files of its own, never a partition.
+//! Where the declaration asks for it, a plan holds the device's battery floor at its bootloader (`battery`).
+pub mod battery;
 pub mod declaration;
 pub mod device;
 pub mod install;
