@@ -394,10 +394,16 @@ fn devlab(phone: &mut Phone, argv: &[String]) -> i32 {
                     .as_str()
                     .unwrap_or("standin")
                     .to_string(),
-                "battery-voltage" => read_json("faults.json")["battery_mv"]
-                    .as_u64()
-                    .unwrap_or(4100)
-                    .to_string(),
+                // `battery_mv_once_written`: what it says once a write was sent, as a battery that sags
+                "battery-voltage" => {
+                    let faults = read_json("faults.json");
+                    faults["battery_mv_once_written"]
+                        .as_u64()
+                        .filter(|_| home().join("wrote").is_file())
+                        .or_else(|| faults["battery_mv"].as_u64())
+                        .unwrap_or(4100)
+                        .to_string()
+                }
                 "current-slot" => phone.current.clone(),
                 "slot-retry-count" => phone.tries[slot].to_string(),
                 "slot-successful" => yes(&phone.successful),
@@ -690,6 +696,17 @@ fn adb(phone: &mut Phone, argv: &[String]) -> i32 {
     }
 }
 
+/// The plan and the declaration it names, read by image-install's library; `writer_reads_no_put_back` is a program
+/// from before a plan could say what it does under the floor.
+fn read_as_image_install(plan: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(plan).map_err(|e| format!("{plan}: {e}"))?;
+    if fault("writer_reads_no_put_back") && text.contains("not_passed") {
+        return Err("TOML parse error: unknown field `not_passed`".into());
+    }
+    let read = image_install::install::read(&text)?;
+    image_install::declaration::still_reads(plan, &read.install).map(drop)
+}
+
 fn image_install(phone: &mut Phone, argv: &[String]) -> i32 {
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
     let (plan, partition, dry) = match words.as_slice() {
@@ -709,6 +726,15 @@ fn image_install(phone: &mut Phone, argv: &[String]) -> i32 {
         }
     };
     if dry {
+        // as image-install: a dry run refuses what the run would refuse of the plan and its declaration
+        let read = match plan.contains("/previous/") {
+            true => read_as_image_install(plan),
+            false => Ok(()),
+        };
+        if let Err(why) = read {
+            eprintln!("image-install: {why}");
+            return 2;
+        }
         println!("dry run of {plan} {}", partition.unwrap_or(""));
         // as image-install: its lines name the phone by its serial
         println!("fastboot -s SERIAL0001 getvar product");

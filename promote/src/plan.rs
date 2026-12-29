@@ -3,6 +3,7 @@
 //! change of the plan's shape is a change here and nowhere else.
 
 use crate::declared::{Declared, Shape, ToPhone};
+use image_install::battery::NotPassed;
 use image_install::install::{After, Install};
 use image_install::slot::SlotStep;
 use std::path::PathBuf;
@@ -47,6 +48,8 @@ pub struct Plan {
     pub way_back: Vec<PutBack>,
     /// the device the plan is for, by its codename
     pub device: String,
+    /// where it asks the battery: what its run does with an answer that does not pass
+    pub battery: Option<NotPassed>,
 }
 
 /// A file of this machine that puts a partition back.
@@ -57,14 +60,33 @@ pub struct PutBack {
     pub sha256: String,
 }
 
-/// The plan's file, read and held to what the lab declares: it writes exactly the declared writes, leaves the phone
-/// where the procedure takes over, and keeps its way home.
+/// The write's own plan, read and held to what the lab declares: it writes exactly the declared writes, leaves the
+/// phone where the procedure takes over, and keeps its way home. It is held to the battery's floor: a plan that goes
+/// on past it is a put-back's.
 pub fn read(d: &Declared) -> Result<Plan, String> {
-    read_at(d, d.path(&d.table.plan))
+    let plan = read_at(d, d.path(&d.table.plan))?;
+    match plan.battery {
+        Some(NotPassed::GoesOn) => Err(format!(
+            "{}: it says [install.battery] not_passed = \"goes on\", so it is a put-back's plan: a write is held to the battery's floor (make its plan without --put-back)",
+            plan.file.display()
+        )),
+        _ => Ok(plan),
+    }
 }
 
-/// Any plan of this phone held the same way: the write's own, and with slots the previous composition's.
-pub fn read_at(d: &Declared, file: PathBuf) -> Result<Plan, String> {
+/// With slots, the plan of the previous composition (`previous_plan`), held as the write's own is. It is run on a
+/// phone that may be half written, so one that asks the battery goes on whatever the answer: a plan that would refuse
+/// is not a way back.
+pub fn read_previous(d: &Declared, file: PathBuf) -> Result<Plan, String> {
+    let previous = read_at(d, file)?;
+    match previous.battery {
+        Some(NotPassed::Refuses) => Err("it asks the battery and does not say [install.battery] not_passed = \"goes on\": under the floor, or with no answer, the put-back would be refused - make it with `image-install plan now ... --put-back` in the previous pack's folder (install-steps-put-back.toml)".into()),
+        Some(NotPassed::GoesOn) | None => Ok(previous),
+    }
+}
+
+/// A plan of this phone, read and held to what the lab declares.
+fn read_at(d: &Declared, file: PathBuf) -> Result<Plan, String> {
     let text = std::fs::read_to_string(&file)
         .map_err(|e| format!("cannot read the plan {}: {e}", file.display()))?;
     let install = image_install::install::read(&text)?.install;
@@ -133,6 +155,7 @@ pub fn read_at(d: &Declared, file: PathBuf) -> Result<Plan, String> {
         writes,
         android,
         serial_env: install.serial_env.clone(),
+        battery: install.battery.as_ref().map(|b| b.not_passed),
         device: install.device.clone(),
         writer_reach,
         way_back,

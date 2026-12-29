@@ -90,6 +90,14 @@ to the other slot from the pack `previous_plan` names, started once, marked and 
 sums right, nothing is written. The put-back is said in one line before it begins: what it writes, where, and that
 how long its write takes is not measured.
 
+**The battery's floor holds a write from being begun, and stops no put-back.** A write and its activation are refused
+under `[health] battery_floor_mv`; the put-back's activation says the reading and goes on. Where the declaration has
+image-install ask the battery (`[install.battery]`, its README), `previous_plan` is the put-back plan made in the
+previous pack with `image-install plan now ... --put-back` (`install-steps-put-back.toml`), which goes on whatever the
+bootloader answers: a plan there that asks and would refuse is refused before anything is written, as is a put-back
+plan given as `plan`. The write tool is also asked for a dry run of `previous_plan` before the first write: one it
+cannot read, or would refuse for its declaration, stops the run while nothing is written.
+
 **Once the written slot's mark is read back, the default is settled.** Ctrl-C or a hang-up from there on writes and
 sends nothing more: the run ends as "marked, its own restart not seen", and the next run of the same plan only looks
 (a root answers and the written slot's boot partition holds the plan's boot image: the default holds; the phone in
@@ -157,7 +165,7 @@ device.toml's folder, `~/` the home.
 | `image_install` | the pinned program, a path to a file named `image-install`; `image-install` on the PATH where absent |
 | `writes` | every partition written: `boot_{other} system_{other}`, `boot userdata`, or `userdata` alone |
 | `kept_boot` | a write of the root alone: the boot partition kept, whose sum is read before and after; its image is the plan's `[images.word]` or the candidate's |
-| `previous_plan` | slots: image-install's plan that writes the previous composition back to the written slot after a failed write |
+| `previous_plan` | slots: image-install's plan that writes the previous composition back to the written slot after a failed write; `install-steps-put-back.toml` where image-install asks the battery |
 | `evidence` | cells shown, words apart: `STEP/moment=kind:pointer`, a moment `start`, `middle` or `end`, a kind `phone`, `memory`, `vm`, `inferred` or `design`, the pointer a record's id (`tad q row --id ID`), never a run's folder |
 | `product` | what `fastboot getvar product` answers |
 | `kept_slot` | slots: the slot never written; the declaration names the other one as `[install] target_slot`, without which image-install runs no slot plan |

@@ -479,7 +479,15 @@ fn write(p: &Promote, slots: &Slots) -> Step {
 fn activate(p: &Promote, slots: &Slots, change: Change) -> Result<u32, String> {
     let written = slots.kept.other();
     p.phone.is_this_phone()?;
-    p.phone.battery_is_enough()?;
+    match p.phone.battery_is_enough() {
+        // the floor keeps a write from being begun; this one has been, and the slot holds the composition again
+        Err(why) if matches!(change, Change::PreviousActive) => {
+            say!("  {why}");
+            say!("  the put-back goes on: a phone half written is worse off refused than tried");
+            record("battery", "put-back", &why);
+        }
+        heard => heard?,
+    }
     if p.phone.current_slot()? != slots.kept {
         return Err(format!(
             "the current slot is not {}: the phone is not where the write left it",

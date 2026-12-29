@@ -436,6 +436,90 @@ fn a_write_that_fails_has_the_previous_composition_written_back() {
     lab.rows_hold();
 }
 
+/// A phone whose write failed is worse off refused than tried: the put-back makes the slot active under the floor,
+/// and says so. The write's own activation is held to it as before.
+#[test]
+fn a_battery_under_the_floor_after_a_failed_write_does_not_stop_the_put_back() {
+    for held in [false, true] {
+        let mut lab = lab(if held { "sag-held" } else { "sag" });
+        let plan = if held {
+            lab.held_to_the_battery();
+            "previous/install-steps-put-back.toml"
+        } else {
+            "previous/install-steps.toml"
+        };
+        lab.faults(json!({"write_dies_in": "boot", "battery_mv_once_written": 3500}));
+        let run = lab.run();
+        run.assert_failed_saying("the write of boot_a failed");
+        let put_back = format!("image-install run now --plan {plan}");
+        assert_eq!(
+            lab.changes(),
+            [WRITE, put_back.as_str(), ACTIVATE],
+            "{}",
+            run.said
+        );
+        for words in ["below [health] battery_floor_mv", "the put-back goes on"] {
+            assert!(run.said.contains(words), "{words}:\n{}", run.said);
+        }
+        assert_eq!(lab.phone()["partitions"]["boot_a"], "previous");
+        assert_eq!(lab.phone()["current"], "a");
+    }
+}
+
+#[test]
+fn where_the_write_asks_the_battery_only_a_put_back_plan_is_the_previous_plan() {
+    let refused = |lab: &Lab, words: &str| {
+        let run = lab.run();
+        run.assert_failed_saying(words);
+        assert!(lab.untouched(), "{:?}", lab.calls());
+    };
+    let mut plain = lab("previous-would-refuse");
+    plain.held_to_the_battery();
+    let text = plain.battery_declaration();
+    let file = plain.file("previous/plan-device.toml");
+    let images = plain.images_of("previous");
+    image_install::plan::write_plan(&plain.file("previous"), &file, &text, &images, None, false)
+        .unwrap();
+    plain.set("previous_plan", "previous/install-steps.toml");
+    plain.declare();
+    plain.records();
+    refused(
+        &plain,
+        "make it with `image-install plan now ... --put-back`",
+    );
+
+    let mut first = lab("write-is-a-put-back");
+    first.held_to_the_battery();
+    first.put_back_plan_of_the_set();
+    first.set("plan", "set/install-steps-put-back.toml");
+    first.declare();
+    refused(&first, "it is a put-back's plan");
+}
+
+/// The program that will run the put-back plan is asked before the first write whether it would: a declaration
+/// changed since the plan was made, or a program from before the plan's word, is said then, not after the write
+/// failed.
+#[test]
+fn a_previous_plan_that_image_install_would_refuse_is_refused_before_anything_is_written() {
+    let refused = |lab: &Lab, words: &str| {
+        let run = lab.run();
+        run.assert_failed_saying(words);
+        assert!(run.said.contains("previous_plan"), "{}", run.said);
+        assert!(lab.untouched(), "{:?}", lab.calls());
+    };
+    let mut stale = lab("previous-stale");
+    stale.held_to_the_battery();
+    let file = stale.file("previous/plan-device.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("back_wait = 60", "back_wait = 61")).unwrap();
+    refused(&stale, "reads differently than when the plan was made");
+
+    let mut old = lab("previous-unread");
+    old.held_to_the_battery();
+    old.faults(json!({"writer_reads_no_put_back": true}));
+    refused(&old, "unknown field `not_passed`");
+}
+
 #[test]
 fn without_the_pack_that_writes_the_previous_composition_back_nothing_is_written() {
     let refused = |lab: &Lab, words: &str| {

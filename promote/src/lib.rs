@@ -300,7 +300,7 @@ impl Promote {
         };
         // where the write fails, the previous composition is written back by its own plan
         let previous = d.table.previous_plan.as_ref().map(|file| {
-            plan::read_at(d, d.path(file)).unwrap_or_else(|e| {
+            plan::read_previous(d, d.path(file)).unwrap_or_else(|e| {
                 cannot_start(
                     self.phone
                         .mask(&format!("the previous_plan is refused: {e}")),

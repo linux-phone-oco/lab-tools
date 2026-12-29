@@ -161,7 +161,7 @@ fn the_previous(p: &Phone, candidate: &Plan) -> Result<Option<Plan>, String> {
     let Some(named) = &p.d.table.previous_plan else {
         return Ok(None);
     };
-    plan::read_at(&p.d, p.d.path(named))
+    plan::read_previous(&p.d, p.d.path(named))
         .and_then(|previous| {
             if previous.device != p.d.codename {
                 return Err(format!(
@@ -174,7 +174,11 @@ fn the_previous(p: &Phone, candidate: &Plan) -> Result<Option<Plan>, String> {
             {
                 return Err("it writes the very images of this candidate: it brings nothing back".into());
             }
-            the_images_are_the_plans(&previous).map(|()| Some(previous))
+            the_images_are_the_plans(&previous)?;
+            // asked of the program that will run it, which may be older than this library and may find its
+            // declaration changed: said before the first write, not when the phone is half written
+            lpoco_attended::say!("  gate: the write tool is asked whether it would run previous_plan (a dry run: nothing of the phone is touched)");
+            p.image_install_dry_run(&previous, &[]).map(|()| Some(previous))
         })
         .map_err(|e| {
             format!("[procedures.promote] previous_plan, which writes the previous composition back where this write fails: {e}; nothing is written")

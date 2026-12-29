@@ -407,11 +407,51 @@ impl Lab {
         .unwrap();
     }
 
+    /// A slot lab whose declaration has image-install ask the bootloader for the battery: the write's plan, and
+    /// the previous pack's put-back plan (`plan --put-back`) as `previous_plan`.
+    pub fn held_to_the_battery(&mut self) {
+        let text = self.battery_declaration();
+        self.plan_of(&text);
+        let file = self.write("previous/plan-device.toml", &text);
+        image_install::plan::write_put_back_plans(
+            &self.file("previous"),
+            &file,
+            &text,
+            &self.images_of("previous"),
+            None,
+            false,
+        )
+        .unwrap();
+        self.set("previous_plan", "previous/install-steps-put-back.toml");
+        self.declare();
+        self.records();
+    }
+
+    /// The plan's declaration with the floor and the bootloader's question.
+    pub fn battery_declaration(&self) -> String {
+        self.declaration(Kind::Slots)
+            + "[health]\nbattery_floor_mv = 3700\n[install.battery]\nvariable = \"battery-voltage\"\n"
+    }
+
+    /// The put-back plan of the write's own set, beside the write's plan.
+    pub fn put_back_plan_of_the_set(&self) {
+        let text = self.battery_declaration();
+        image_install::plan::write_put_back_plans(
+            &self.file("set"),
+            &self.file("set/plan-device.toml"),
+            &text,
+            &self.images(),
+            None,
+            false,
+        )
+        .unwrap();
+    }
+
     fn images(&self) -> Images {
         self.images_of("set")
     }
 
-    fn images_of(&self, folder: &str) -> Images {
+    pub fn images_of(&self, folder: &str) -> Images {
         let measured = |name: &str| {
             let file = self.file(&format!("{folder}/{name}"));
             let sum = sha256(&std::fs::read(&file).unwrap());
@@ -727,7 +767,13 @@ impl Lab {
         }
         if self.kind == Kind::Slots {
             files.extend(
-                ["install-steps.toml", "boot.img", "rootfs.img"].map(|f| format!("previous/{f}")),
+                [
+                    "install-steps.toml",
+                    "install-steps-put-back.toml",
+                    "boot.img",
+                    "rootfs.img",
+                ]
+                .map(|f| format!("previous/{f}")),
             );
         }
         files.retain(|f| self.file(f).is_file());
@@ -947,9 +993,11 @@ impl Lab {
 
     /// No call that reaches the phone or changes it: the judge's answers and the tool's version are of this machine.
     pub fn untouched(&self) -> bool {
-        self.calls()
-            .iter()
-            .all(|c| c.contains(" judge accepted ") || c == "image-install --version")
+        self.calls().iter().all(|c| {
+            c.contains(" judge accepted ")
+                || c == "image-install --version"
+                || c.starts_with("image-install run now") && c.ends_with("--dry-run")
+        })
     }
 
     /// The calls that change the phone, in order.
@@ -958,7 +1006,7 @@ impl Lab {
             .iter()
             .filter(|c| {
                 c.contains("set-active")
-                    || c.contains("run now")
+                    || c.contains("run now") && !c.ends_with("--dry-run")
                     || c.contains("mark-boot-successful")
                     || c.contains("fastboot boot")
             })
