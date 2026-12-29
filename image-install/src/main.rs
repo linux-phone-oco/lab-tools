@@ -2,6 +2,7 @@
 
 mod cli;
 mod outside;
+mod own_output;
 
 use argenv_resolve::{InputResolveExt, OnProblems, Resolution};
 use cli::{Command, Contract};
@@ -9,7 +10,7 @@ use image_install::probe::Probe;
 use image_install::{declaration, install, install_tables, partition_write, plan};
 use image_set::ImageSet;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -65,6 +66,8 @@ fn probe_device(r: &Resolution) -> Result<(), String> {
     }
     if !dry_run {
         outside::step_outside();
+        // a probe has no log: what a caller that is gone does not take is dropped
+        own_output::take(|_| true)?;
     }
     let device_file = Contract::DEVICE
         .get_from(r)
@@ -124,11 +127,31 @@ fn plan_images(r: &Resolution) -> Result<(), String> {
     )
 }
 
+/// A real run: outside the agents' pin, then holding its own output, the loss of its caller filed in `log`. In this
+/// order: the step outside takes this process's place.
+fn begin_real_run(log: PathBuf) -> Result<(), String> {
+    outside::step_outside();
+    own_output::take(move |why| {
+        let line = format!(
+            "[caller] the caller no longer takes the run's output ({why}): the run goes on\n"
+        );
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .and_then(|mut file| file.write_all(line.as_bytes()))
+            .is_ok()
+    })
+}
+
 fn run_plan(r: &Resolution) -> Result<(), String> {
-    if !Contract::DRY_RUN.get_from(r).unwrap_or(false) {
-        outside::step_outside();
-    }
+    let dry_run = Contract::DRY_RUN.get_from(r).unwrap_or(false);
     let plan_file = Contract::PLAN.get_from(r).ok_or("run needs --plan FILE")?;
+    // the run's log lies beside its plan: what the device said is read there when a step fails
+    let log = Path::new(&plan_file).with_file_name("install.log");
+    if !dry_run {
+        begin_real_run(log.clone())?;
+    }
     let plan = install::read(&read(&plan_file)?)?;
     let partition = Contract::PARTITION.get_from(r);
     for line in install::commands_for(&plan, partition.as_deref())? {
@@ -139,7 +162,7 @@ fn run_plan(r: &Resolution) -> Result<(), String> {
     let writes = plan.install.partition_write.as_ref();
     println!("{}", declaration::still_reads(&plan_file, &plan.install)?);
 
-    if Contract::DRY_RUN.get_from(r).unwrap_or(false) {
+    if dry_run {
         // no dry run passes a plan the run itself refuses unasked
         image_install::slot::names_its_target(&plan.install)?;
         return plan::check_writes(&plan_file, &plan.install);
@@ -153,11 +176,8 @@ fn run_plan(r: &Resolution) -> Result<(), String> {
         .map_err(|_| format!("run now needs the device's serial in ${}", i.serial_env))?;
     let mut device = image_install::device::Live::new(serial, i.connection.clone())
         .with_root(i.root_connection.clone());
-    // the run's log lies beside its plan: what the device said is read there when a step fails
-    let log = Path::new(&plan_file).with_file_name("install.log");
     println!("the run's log: {}", log.display());
-    // a word nobody reads any more (a closed pipe) must not end a run: `println!` would, and a run that writes a
-    // partition holds its device's lease
+    // a terminal that is gone must not end a run either: a caller's pipe is already the run's own (begin_real_run)
     let mut say = |line: &str| {
         let _ = writeln!(std::io::stdout(), "{line}");
     };

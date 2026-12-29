@@ -788,6 +788,7 @@ version = "0.7.0"
 dependencies = [
  "argenv-resolve",
  "image-set 0.1.0",
+ "libc",
  "schemars",
  "serde",
  "serde_json",

@@ -2,6 +2,7 @@
 #![allow(dead_code)] // each test crate uses its own few of these
 
 pub mod disk;
+pub mod loopback;
 pub mod phone;
 pub mod vm;
 pub mod walleye;

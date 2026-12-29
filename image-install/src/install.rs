@@ -1487,8 +1487,10 @@ pub fn run_partition_logged(
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let mut logged = crate::log::Logged::new(device, Box::new(log_file(log)?));
-    run_partition(plan, label, &mut logged, say)
-        .map_err(|e| format!("{e}; every line sent and answered is in {}", log.display()))
+    run_partition(plan, label, &mut logged, say).map_err(|e| {
+        logged.run_failed(&e);
+        format!("{e}; every line sent and answered is in {}", log.display())
+    })
 }
 
 /// A plan's slot steps: the slot read, each step carried out and read back in order, and - where the plan starts
@@ -1712,8 +1714,10 @@ pub fn run_logged(
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let mut logged = crate::log::Logged::new(device, Box::new(log_file(log)?));
-    run(plan, &mut logged, say)
-        .map_err(|e| format!("{e}; every line sent and answered is in {}", log.display()))
+    run(plan, &mut logged, say).map_err(|e| {
+        logged.run_failed(&e);
+        format!("{e}; every line sent and answered is in {}", log.display())
+    })
 }
 
 fn step_name(s: &Step) -> String {

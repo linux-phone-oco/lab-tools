@@ -62,6 +62,12 @@ where
             .map_err(|e| format!("the run's log: {e}"))
     }
 
+    /// The run's end where it failed, with what stands on the device: the caller is told it, and may be gone.
+    pub(crate) fn run_failed(&mut self, why: &str) {
+        // the run has failed already: a log that does not take this changes nothing
+        let _ = self.note(&format!("the run failed: {}", why.replace('\n', " | ")));
+    }
+
     /// An operation's result noted, then returned as it was: a result that failed is noted with its error.
     fn after<T>(
         &mut self,

@@ -58,6 +58,13 @@ Where it cannot (no user systemd, as in a container) it says
 `cannot step outside (why)` and runs where it is. A run that is not held stays, a `devlab job`'s unit included, and so
 do `--dry-run`, `check`, `plan`, `schema` and `--help`. Proof: `tests/outside.rs`.
 
+A `run now` (and a `probe now`) whose output is a caller's pipes then holds its own: a pipe of its own, copied to the
+caller by a thread. A caller that dies mid-run changes nothing of the run: the same steps, the same way back, the same
+exit status. `install.log` says once that the caller no longer takes the output, and ends a failed run with
+`the run failed: ...`, which says what stands on the device. A terminal or a file is not taken. The pipe lasts as long
+as the run: a program that inherited it and writes after the run is killed finds nobody there. Proof:
+`tests/outlives_its_caller.rs`.
+
 ## Coming from osfact's install (lab-tools, landing 4 of the cut)
 
 What changes in a lab's procedures and scripts:

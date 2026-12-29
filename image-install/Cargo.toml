@@ -23,6 +23,8 @@ argenv-resolve = "0.4"
 shlex = "2"
 # the sum of the values a plan was made from ([install.declaration])
 sha2 = "0.11"
+# a real run's output is its own (src/own_output.rs): dup2 and atexit
+libc = "0.2"
 
 [[bin]]
 name = "image-install"
