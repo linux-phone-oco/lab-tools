@@ -847,7 +847,8 @@ clone the keeper starts from is at origin/main within the interval; a clone on a
 
 release-plz opens a release PR with GitHub's own token, which starts no checks and cannot merge it in a way that starts
 the release workflow, so it waited for a session's `land --release` (#530 waited two hours). `lab.toml` `[releases]` with
-`repos = ["~/Projects/linux-phone-oco/lab-tools"]` and `every = "5min"` makes `plan` list, and `prepare now` write and
+`repos = ["~/Projects/linux-phone-oco/lab-tools"]` and `every = "5min"` (and, where a release waits behind other
+landings longer than the unit's own 30min, `limit = "120min"`: the longest one run may take, a number and a unit) makes `plan` list, and `prepare now` write and
 enable, the user timer `lpoco-host-releases.timer` that runs `lpoco-host releases now`: in each declared clone that is a
 commons place, clean and on `main`, the open PR on a `release-plz-*` or `release-please-*` branch is landed with
 `land --release` (its own check wait, its own read-back of main; the lab's token from `~/.config/ideal-agent/token`). A

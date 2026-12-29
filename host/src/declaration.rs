@@ -90,6 +90,9 @@ pub struct Releases {
     pub repos: Vec<String>,
     /// How often the timer looks, as systemd says it: `5min`.
     pub every: String,
+    /// The longest one run may take, the same way (`120min`): a release that queues behind a landing waits for its
+    /// turn inside it. Unset is the unit's own 30min.
+    pub limit: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone)]

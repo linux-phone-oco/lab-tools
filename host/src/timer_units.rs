@@ -23,8 +23,8 @@ pub(crate) fn clones_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<Strin
 
 /// The user units that run `releases`, when lab.toml declares `[releases]`.
 pub(crate) fn releases_units(st: &State) -> Option<(Vec<FileChange>, Vec<Vec<String>>)> {
-    let every = &st.lab.releases.as_ref()?.every;
-    Some(timer_units(st, &releases::UNIT, every))
+    let r = st.lab.releases.as_ref()?;
+    Some(timer_units(st, &releases::unit(r), &r.every))
 }
 
 /// A user timer and the service it starts, as files to write and the user commands (no root) that make them known.

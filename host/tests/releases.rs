@@ -234,6 +234,43 @@ fn a_declared_releases_job_is_planned_as_a_user_timer_and_prepare_writes_and_ena
     );
 }
 
+/// A release that queues behind a landing waits for its turn inside this limit; unset, it is what the unit always had.
+#[test]
+fn the_service_may_take_as_long_as_the_declared_limit_and_thirty_minutes_without_one() {
+    let limited = format!("{DECLARED}limit = \"120min\"\n");
+    for (name, declared, want) in [
+        ("limited", limited.as_str(), "TimeoutStartSec=120min\n"),
+        ("unlimited", DECLARED, "TimeoutStartSec=30min\n"),
+    ] {
+        let l = lab(name, declared);
+        let prep = text(&l.host(&["prepare", "now"]));
+        let service = fs::read_to_string(
+            l.dir
+                .join("home/.config/systemd/user/lpoco-host-releases.service"),
+        )
+        .unwrap_or_default();
+        assert!(service.contains(want), "{service}\n{prep}");
+    }
+}
+
+#[test]
+fn a_limit_that_is_no_time_span_or_would_end_nothing_is_refused() {
+    // systemd reads a TimeoutStartSec of 0 as no limit at all
+    for bad in ["120min\\nExecStart=x", "120", "0min", "infinity", ""] {
+        let l = lab(
+            "bad-limit",
+            &format!("[releases]\nrepos = [\"~/a\"]\nevery = \"1h\"\nlimit = \"{bad}\"\n"),
+        );
+        let o = l.host(&["releases", "now"]);
+        assert_eq!(o.status.code(), Some(2), "{bad}: {}", text(&o));
+        assert!(
+            text(&o).contains("[releases] limit = "),
+            "{bad}: {}",
+            text(&o)
+        );
+    }
+}
+
 #[test]
 fn a_repository_or_interval_that_would_reach_a_unit_file_is_refused() {
     for bad in [

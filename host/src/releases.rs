@@ -4,12 +4,12 @@
 //! step before them. Only a commons place whose checkout is clean and on main is touched, as `clones` does.
 
 use crate::declaration::Releases;
-use crate::timer::{under_home, valid_every, Unit};
+use crate::timer::{every_seconds, under_home, valid_every, valid_span, Unit};
 use std::path::Path;
 use std::process::Command;
 
-/// The user unit pair the declared `[releases]` becomes. land waits for the PR's checks (up to its own limits): a
-/// long start time, and no second run on top of it.
+/// The user unit pair `[releases]` becomes. land waits for the PR's checks and behind other landings: a long start
+/// time (`limit` declares another), and no second run on top of it.
 pub const UNIT: Unit = Unit {
     name: "releases",
     timer_description: "lpoco host releases: land a waiting release PR",
@@ -19,9 +19,32 @@ pub const UNIT: Unit = Unit {
     environment: Some("AGENT_NAME=lpoco-host-releases"),
 };
 
+/// The units as declared: `limit` is the longest the service may take, in place of the unit's own.
+pub fn unit(r: &Releases) -> Unit<'_> {
+    Unit {
+        timeout: r.limit.as_deref().or(UNIT.timeout),
+        ..UNIT
+    }
+}
+
+/// A declared limit: a time span, and not none of it - systemd reads `TimeoutStartSec=0` as no limit at all
+/// (systemd, src/core/load-fragment.c, config_parse_service_timeout: parse_sec_fix_0).
+fn valid_limit(limit: &str) -> Result<(), String> {
+    valid_span("[releases]", "limit", limit)?;
+    if every_seconds(limit) == Some(0) {
+        return Err(format!(
+            "[releases] limit = {limit:?} would be no limit at all to systemd"
+        ));
+    }
+    Ok(())
+}
+
 /// A declaration that cannot reach a unit file or leave the lab user's home.
 pub fn valid(r: &Releases) -> Result<(), String> {
     valid_every("[releases]", &r.every)?;
+    if let Some(limit) = &r.limit {
+        valid_limit(limit)?;
+    }
     if r.repos.is_empty() {
         return Err("[releases] repos names no repository".into());
     }

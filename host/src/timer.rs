@@ -6,7 +6,7 @@
 const BIN: &str = "%h/.local/bin/lpoco-host";
 
 /// One job's unit pair: `lpoco-host-NAME.timer` starts `lpoco-host-NAME.service`, which runs `lpoco-host NAME now`.
-pub struct Unit {
+pub struct Unit<'a> {
     /// The job's subcommand, and the middle of both unit names.
     pub name: &'static str,
     pub timer_description: &'static str,
@@ -14,12 +14,12 @@ pub struct Unit {
     /// `OnBootSec`: the first start after boot, so the jobs do not all start at once.
     pub boot: &'static str,
     /// `TimeoutStartSec` of the service, when the job may run longer than systemd's default.
-    pub timeout: Option<&'static str>,
+    pub timeout: Option<&'a str>,
     /// One `Environment=` value of the service, when the job needs one.
     pub environment: Option<&'static str>,
 }
 
-impl Unit {
+impl Unit<'_> {
     pub fn timer_name(&self) -> String {
         format!("lpoco-host-{}.timer", self.name)
     }
@@ -73,6 +73,11 @@ pub fn unit_quoted(s: &str) -> String {
 
 /// `every` reaches a unit file: a number and a unit (`15min`, `1h`).
 pub fn valid_every(table: &str, s: &str) -> Result<(), String> {
+    valid_span(table, "every", s)
+}
+
+/// A time span a declaration's `key` puts in a unit file.
+pub fn valid_span(table: &str, key: &str, s: &str) -> Result<(), String> {
     let digits = s.chars().take_while(|c| c.is_ascii_digit()).count();
     let unit = &s[digits..];
     if digits > 0
@@ -83,7 +88,7 @@ pub fn valid_every(table: &str, s: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "{table} every = {s:?} must be a number and a unit (s, min, h, d, w), as 15min or 1h"
+            "{table} {key} = {s:?} must be a number and a unit (s, min, h, d, w), as 15min or 1h"
         ))
     }
 }
