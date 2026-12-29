@@ -64,6 +64,26 @@ fn the_pkgbuild_puts_the_files_where_the_host_looks_for_them() {
     }
 }
 
+/// A file is fetched from this repository at the tag the release workflow makes, which is permanent once made.
+#[test]
+fn the_pkgbuild_fetches_each_file_at_the_tag_the_release_makes() {
+    let pkgbuild = read(&format!("{DIR}/PKGBUILD"));
+    for line in [
+        "_tag=\"${pkgname}-v${pkgver}-${pkgrel}\"",
+        "_raw=\"https://raw.githubusercontent.com/linux-phone-oco/lab-tools/${_tag}\"",
+        "source=(\"lpoco-share::${_raw}/packaging/arch/${pkgname}/lpoco-share\"",
+        "        \"lpoco-share@.service::${_raw}/packaging/arch/${pkgname}/lpoco-share@.service\"",
+        "        \"LICENSE::${_raw}/LICENSE\")",
+    ] {
+        assert!(pkgbuild.lines().any(|x| x == line), "{line}: {pkgbuild}");
+    }
+    let workflow = read(".github/workflows/arch-release.yml");
+    assert!(
+        workflow.contains("tag=\"$pkg-v$ver-$rel\""),
+        "the release's tag: {workflow}"
+    );
+}
+
 /// The conveyor builds from the PKGBUILD alone, fetching each file at the release's tag: the sums are the files'
 /// as this tree has them, so a changed file changes the PKGBUILD and asks for a new release.
 #[test]

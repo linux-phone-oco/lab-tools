@@ -435,14 +435,32 @@ impl Arch {
         self.root("nmcli -t -f NAME,FILENAME connection show")
     }
 
-    fn check(&self) -> String {
+    fn check(&self) -> Said {
         let said = self.user("/opt/lpoco-host check");
         println!("$ lpoco host check ({})\n{}", said.status, said.text);
-        said.text
+        said
+    }
+
+    /// The line has closed the difference: neither `prepare now` nor `check` asks for a root step again.
+    fn nothing_is_left_to_do(&self) -> String {
+        let prepared = self.user("/opt/lpoco-host prepare now");
+        println!("$ lpoco host prepare now\n{}", prepared.text);
+        assert!(
+            prepared.status == 0 && prepared.text.lines().any(|l| l == "open root steps: 0"),
+            "{}",
+            prepared.text
+        );
+        let checked = self.check();
+        assert!(
+            checked.status == 0 && !checked.text.contains("root: open"),
+            "{}",
+            checked.text
+        );
+        checked.text
     }
 
     fn check_finds_both_as_declared(&self) {
-        let said = self.check();
+        let said = self.nothing_is_left_to_do();
         let version = self.installed_version();
         for want in [
             format!("package lpoco-lab-host-values: ok, {version} installed as declared"),
@@ -481,7 +499,7 @@ impl Arch {
 
     fn a_hand_changed_profile_is_found_and_put_back(&self) {
         self.root(&format!("echo '# changed by hand' >> {PROFILE}"));
-        let said = self.check();
+        let said = self.check().text;
         let want = format!("package lpoco-lab-host-values: FAIL, {PROFILE} (");
         let fail = said
             .lines()
@@ -515,6 +533,7 @@ impl Arch {
             let newer = self.root(&format!("vercmp {now} {was}"));
             println!("vercmp {now} {was}: {}", newer.trim());
             assert_eq!(newer.trim(), "1", "{was} then {now}");
+            self.nothing_is_left_to_do();
             was = now;
         }
     }
