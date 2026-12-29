@@ -26,6 +26,7 @@
 //!   lpoco-health mark-when-well [check]   the booted slot marked successful on that judge's well alone, one beat of
 //!                           lpoco-mark.timer (src/mark.rs, part boot/mark-when-well)
 //!   lpoco-health restart-word check   the restart word's program is there (src/restart_word.rs, part boot/restart-word)
+//!   lpoco-health day start|sample|check|end   a day the phone holds by itself (src/day.rs, part health/day)
 
 mod after_boot;
 mod awake;
@@ -33,6 +34,7 @@ mod came_up;
 mod cli;
 mod clock;
 mod data;
+mod day;
 mod latest;
 mod mark;
 mod places;
@@ -555,7 +557,7 @@ fn main() {
     }
     let r = cli::Contract::parse_and_lint(OnProblems::FailOnError);
     if cli::Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake, up [check], came-up, mark-when-well [check], shutdown-bound arm VERB|check, restart-word check."));
+        print!("{}", cli::usage("lpoco-health", "The phone's health, measured on the phone. Commands: (none) run every check, latest, verdict, tone make|find, data plan|spent, suspend plan|cycle, awake, up [check], came-up, mark-when-well [check], shutdown-bound arm VERB|check, restart-word check, day start|sample|check|end."));
         return;
     }
     if cli::Contract::VERSION.get_from(&r).unwrap_or(false) {
@@ -717,6 +719,11 @@ fn main() {
             }
             std::process::exit(code);
         }
+        Some(cli::Command::Day) => std::process::exit(day::run(
+            &places,
+            cli::Contract::VERB.get_from(&r).as_deref(),
+            cli::Contract::FOR.get_from(&r),
+        )),
         Some(cli::Command::Run) | None => {}
     }
     run(&places)

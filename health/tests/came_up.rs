@@ -181,6 +181,22 @@ fn the_health_report_of_this_start_must_be_healthy() {
     broken.answers("cannot_tell", &["health"]);
 }
 
+/// The day's lines judge a run the phone held by itself (part health/day, health/README.md), and stay in every report
+/// until `day end`: they say nothing of how this start came up.
+#[test]
+fn a_failed_day_says_nothing_of_how_this_start_came_up() {
+    let phone = Phone::surya("a-day-failed");
+    phone.report(|row| {
+        if row["test"] == "root-fills-its-partition" {
+            row["test"] = "day-held".into();
+            row["outcome"] = "fail".into();
+        }
+    });
+    phone.answers("well", &[]);
+    let (code, said) = phone.runs(&["verdict"]);
+    assert_eq!(code, 3, "the run's own verdict keeps it: {said}");
+}
+
 #[test]
 fn the_roots_own_beat_must_have_written_a_lease_ahead() {
     let silent = Phone::surya("no-up-env");

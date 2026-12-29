@@ -19,6 +19,7 @@
 //!   lpoco-health shutdown-bound arm VERB     run by systemd-shutdown's hook: end this reboot or poweroff by sysrq where it has not ended in the bound; exit 0 armed or nothing to arm, 1 nothing bounds it
 //!   lpoco-health shutdown-bound check        the health check's three lines: is the next shutdown bounded, what the pstore says of the last ones, and the watchdog's time at a restart
 //!   lpoco-health restart-word check          the health check's line: the restart word's program is there (nothing is run)
+//!   lpoco-health day start|sample|check|end  a day the phone holds by itself: start it (--for SECONDS, or the manifest's day_s), one beat of its sampler, the health check's six lines, end it (part health/day)
 
 use argenv_resolve::*;
 
@@ -47,6 +48,7 @@ pub enum Command {
     ShutdownBound,
     #[serde(rename = "restart-word")]
     RestartWord,
+    Day,
 }
 
 impl Command {
@@ -67,6 +69,7 @@ impl Command {
         "mark-when-well",
         "shutdown-bound",
         "restart-word",
+        "day",
     ];
 }
 
@@ -89,6 +92,7 @@ impl FromRaw for Command {
             "mark-when-well" => Command::MarkWhenWell,
             "shutdown-bound" => Command::ShutdownBound,
             "restart-word" => Command::RestartWord,
+            "day" => Command::Day,
             _ => return None,
         })
     }
@@ -135,9 +139,18 @@ contract! {
     VERB: String, Command = Input {
         key: "verb",
         ty: Type::String,
-        subcommands: &[Command::Suspend, Command::Up, Command::MarkWhenWell, Command::ShutdownBound, Command::RestartWord],
+        subcommands: &[Command::Suspend, Command::Up, Command::MarkWhenWell, Command::ShutdownBound, Command::RestartWord, Command::Day],
         arg: Some(Arg::positional(0)),
-        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up and mark-when-well: check (the health check's line), or none for one beat. shutdown-bound: arm (what its hook runs) or check (the health check's lines). restart-word: check.",
+        summary: "suspend: plan (what a cycle would do, changing nothing) or cycle (one suspend and wake, counted). up and mark-when-well: check (the health check's line), or none for one beat. shutdown-bound: arm (what its hook runs) or check (the health check's lines). restart-word: check. day: start (mark a run's start), sample (one beat of its timer), check (the health check's six lines) or end.",
+        ..Input::EMPTY
+    };
+
+    FOR: u64, Command = Input {
+        key: "for",
+        ty: Type::Uint,
+        subcommands: &[Command::Day],
+        arg: Some(Arg { value_name: "SECONDS", ..Arg::long("for") }),
+        summary: "day start: the length of this run in seconds (the manifest's [health] day_s when unsaid).",
         ..Input::EMPTY
     };
 

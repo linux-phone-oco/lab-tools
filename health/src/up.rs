@@ -297,15 +297,22 @@ pub fn writer(places: &Places, phone: &Declared) -> Writer {
         timer
     };
     let beat = ended_beat(places);
-    // the file's own words are not repeated in a report: its number, or that it has none
-    let deadline = std::fs::read_to_string(at(places, &phone.lease))
-        .ok()
-        .and_then(|text| text.trim().parse::<u64>().ok());
+    let deadline = deadline(places, phone).ok();
     Writer {
         timer,
         beat,
         deadline,
     }
+}
+
+/// The deadline the lease's file holds, seconds of uptime. The file's own words are not repeated in an error: its
+/// number, or that it has none.
+pub fn deadline(places: &Places, phone: &Declared) -> Result<u64, String> {
+    let text = std::fs::read_to_string(at(places, &phone.lease))
+        .map_err(|e| format!("the lease's file: {e}"))?;
+    text.trim()
+        .parse()
+        .map_err(|_| "the lease's file holds no number".into())
 }
 
 /// The check's verdict and detail; none when this root declares no writer.

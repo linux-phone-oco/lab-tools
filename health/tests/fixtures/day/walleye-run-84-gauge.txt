@@ -1,0 +1,29 @@
+== date 1970-08-31T03:19:01+00:00
+== uptime 160.71 1143.54
+== boot_id 1b2de4a7-cf33-4afd-9990-00cb2ae4a4d8
+== slot androidboot.slot_suffix=_a
+== uname 7.3.0-proven-7
+== composition 291bfe6c9e6b2893393ca7a6c16374f795fb51411675314093813b6003bb13aa  /usr/share/osfact/composition
+kernel int/walleye/proven/v7.3/7
+== supplies pmi8998-charger
+qcom-battery
+/sys/class/power_supply/qcom-battery/capacity = 99;
+/sys/class/power_supply/qcom-battery/charge_full_design = 2700000;
+/sys/class/power_supply/qcom-battery/charge_term_current = 50000;
+/sys/class/power_supply/qcom-battery/current_now = 9765;
+/sys/class/power_supply/qcom-battery/present = 1;
+/sys/class/power_supply/qcom-battery/status = Discharging;
+/sys/class/power_supply/qcom-battery/technology = Li-ion;
+/sys/class/power_supply/qcom-battery/temp = 298;
+/sys/class/power_supply/qcom-battery/temp_alert_max = 450;
+/sys/class/power_supply/qcom-battery/temp_alert_min = 100;
+/sys/class/power_supply/qcom-battery/temp_max = 600;
+/sys/class/power_supply/qcom-battery/temp_min = 0;
+/sys/class/power_supply/qcom-battery/type = Battery;
+/sys/class/power_supply/qcom-battery/uevent = DEVTYPE=power_supply;OF_NAME=fuel-gauge;OF_FULLNAME=/soc@0/spmi@800f000/pmic@2/fuel-gauge@4000;OF_COMPATIBLE_0=qcom,pmi8998-fg;OF_COMPATIBLE_N=1;POWER_SUPPLY_NAME=qcom-battery;POWER_SUPPLY_TYPE=Battery;POWER_SUPPLY_STATUS=Discharging;POWER_SUPPLY_PRESENT=1;POWER_SUPPLY_TECHNOLOGY=Li-ion;POWER_SUPPLY_VOLTAGE_MAX_DESIGN=4400000;POWER_SUPPLY_VOLTAGE_MIN_DESIGN=3400000;POWER_SUPPLY_VOLTAGE_NOW=4370594;POWER_SUPPLY_CURRENT_NOW=9765;POWER_SUPPLY_CHARGE_FULL_DESIGN=2700000;POWER_SUPPLY_CAPACITY=99;POWER_SUPPLY_TEMP=298;POWER_SUPPLY_TEMP_MAX=600;POWER_SUPPLY_TEMP_MIN=0;POWER_SUPPLY_TEMP_ALERT_MIN=100;POWER_SUPPLY_TEMP_ALERT_MAX=450;POWER_SUPPLY_TYPE=Battery;POWER_SUPPLY_CHARGE_TERM_CURRENT=50000;
+/sys/class/power_supply/qcom-battery/voltage_max_design = 4400000;
+/sys/class/power_supply/qcom-battery/voltage_min_design = 3400000;
+/sys/class/power_supply/qcom-battery/voltage_now = 4370594;
+/sys/class/power_supply/qcom-battery/waiting_for_supplier = 0;
+== health
+lpoco-health 19700831-031825: healthy: 30 pass, 9 in known gaps, 14 not measured, 0 fail; a known gap now passes: usb-otg/usb-awake [conditions: no-sim, no-network]

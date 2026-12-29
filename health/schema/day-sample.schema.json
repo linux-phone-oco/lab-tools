@@ -1,0 +1,194 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Sample",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "boot": {
+      "description": "/proc/sys/kernel/random/boot_id",
+      "type": "string"
+    },
+    "up_s": {
+      "description": "The whole seconds of /proc/uptime, sleep included.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "mem_available_kb": {
+      "description": "/proc/meminfo, MemAvailable",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "stat_cpu": {
+      "description": "The first line of /proc/stat.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lease": {
+      "description": "The lease the root writes itself; absent where it declares no writer (no up.env).",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Lease"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "thermal": {
+      "description": "Thermal zone type -> its temp, millidegrees Celsius.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "iio": {
+      "description": "IIO temperature channel, DEVICE/LABEL -> its attributes.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/Channel"
+      }
+    },
+    "power_supply": {
+      "description": "Power supply name -> its attributes.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/Supply"
+      }
+    },
+    "own_cpu_ns": {
+      "description": "The sampler's own time on a CPU so far, ns (/proc/self/schedstat).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "boot",
+    "up_s"
+  ],
+  "definitions": {
+    "Lease": {
+      "oneOf": [
+        {
+          "description": "The deadline in the lease less the uptime: zero or under, it had lapsed.",
+          "type": "object",
+          "properties": {
+            "left_s": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "left_s"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A writer is declared and the lease could not be read.",
+          "type": "object",
+          "properties": {
+            "unread": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "unread"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Channel": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scale": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Supply": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "online": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capacity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "temp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voltage_now": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "current_now": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

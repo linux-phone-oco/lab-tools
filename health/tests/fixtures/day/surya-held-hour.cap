@@ -1,0 +1,13 @@
+@up=136
+@mem=4994736 kB
+@temp=aoss0-thermal:36900 cpu0-thermal:37200 cpu7-thermal:36500 cpu8-thermal:36500 cpu9-thermal:35900 gpuss0-thermal:33900 gpuss1-thermal:36200 aoss1-thermal:38000 cwlan-thermal:37400 audio-thermal:38000 ddr-thermal:37700 q6-hvx-thermal:37700 cpu1-thermal:35900 camera-thermal:37700 mdm-core-thermal:37000 mdm-dsp-thermal:37700 npu-thermal:37700 video-thermal:37400 pm6150-thermal:37652 pm6150l-thermal:37000 qcom_qg:30800 cpu2-thermal:34900 cpu3-thermal:37200 cpu4-thermal:36900 cpu5-thermal:36900 cpuss0-thermal:38200 cpuss1-thermal:37500 cpu6-thermal:37500 
+@battery=POWER_SUPPLY_STATUS=Full POWER_SUPPLY_VOLTAGE_NOW=0 POWER_SUPPLY_STATUS=Unknown POWER_SUPPLY_VOLTAGE_NOW=4487356 POWER_SUPPLY_CAPACITY=100 POWER_SUPPLY_TEMP=308 POWER_SUPPLY_VOLTAGE_NOW=0 
+@up=199
+@mem=4996860 kB
+@temp=aoss0-thermal:37500 cpu0-thermal:39100 cpu7-thermal:38200 cpu8-thermal:38500 cpu9-thermal:37500 gpuss0-thermal:33300 gpuss1-thermal:35600 aoss1-thermal:37700 cwlan-thermal:36400 audio-thermal:38300 ddr-thermal:37000 q6-hvx-thermal:37400 cpu1-thermal:36500 camera-thermal:37000 mdm-core-thermal:36700 mdm-dsp-thermal:37700 npu-thermal:37000 video-thermal:36700 pm6150-thermal:37425 pm6150l-thermal:37000 qcom_qg:30700 cpu2-thermal:35200 cpu3-thermal:37800 cpu4-thermal:37500 cpu5-thermal:37200 cpuss0-thermal:38500 cpuss1-thermal:37800 cpu6-thermal:37500 
+@battery=POWER_SUPPLY_STATUS=Full POWER_SUPPLY_VOLTAGE_NOW=0 POWER_SUPPLY_STATUS=Unknown POWER_SUPPLY_VOLTAGE_NOW=4487939 POWER_SUPPLY_CAPACITY=100 POWER_SUPPLY_TEMP=307 POWER_SUPPLY_VOLTAGE_NOW=0 
+@up=262
+@mem=4999004 kB
+@temp=aoss0-thermal:37500 cpu0-thermal:38800 cpu7-thermal:38200 cpu8-thermal:38800 cpu9-thermal:37800 gpuss0-thermal:33300 gpuss1-thermal:35200 aoss1-thermal:37700 cwlan-thermal:36400 audio-thermal:38300 ddr-thermal:37000 q6-hvx-thermal:37400 cpu1-thermal:36500 camera-thermal:37000 mdm-core-thermal:36400 mdm-dsp-thermal:37700 npu-thermal:37000 video-thermal:36700 pm6150-thermal:37425 pm6150l-thermal:37000 qcom_qg:30700 cpu2-thermal:35200 cpu3-thermal:37500 cpu4-thermal:37500 cpu5-thermal:37500 cpuss0-thermal:38800 cpuss1-thermal:38200 cpu6-thermal:37500 
+@battery=POWER_SUPPLY_STATUS=Full POWER_SUPPLY_VOLTAGE_NOW=0 POWER_SUPPLY_STATUS=Unknown POWER_SUPPLY_VOLTAGE_NOW=4485409 POWER_SUPPLY_CAPACITY=100 POWER_SUPPLY_TEMP=307 POWER_SUPPLY_VOLTAGE_NOW=0 
+held 3606 s, uptime 3744 s

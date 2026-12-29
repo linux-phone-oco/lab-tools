@@ -306,9 +306,11 @@ fn boot_id(places: &Places) -> Result<String, Refusal> {
     Ok(id)
 }
 
-/// The verdict of this start's report, by the rule `lpoco-health verdict` answers with.
+/// The verdict of this start's report, by the rule `lpoco-health verdict` answers with - the lines of a day the phone
+/// holds by itself left out: they judge that run, and say nothing of this start.
 fn health(places: &Places) -> Result<String, Refusal> {
-    match latest::answer(places).map_err(Refusal::cannot_tell)? {
+    let of_the_start = |f: &crate::Finding| !crate::day::judges(&f.test);
+    match latest::answer_of(places, of_the_start).map_err(Refusal::cannot_tell)? {
         latest::Answer::Healthy(words) => Ok(words),
         latest::Answer::Unhealthy(words) => Err(Refusal::not_well(words)),
         latest::Answer::NoReport(words) => Err(Refusal::not_yet(words)),

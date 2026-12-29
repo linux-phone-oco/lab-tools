@@ -1,0 +1,34 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Mark",
+  "description": "The run under way.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "boot": {
+      "description": "The boot the run began on.",
+      "type": "string"
+    },
+    "up_s": {
+      "description": "The uptime it began at, seconds.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "day_s": {
+      "description": "The length asked, seconds.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "boot",
+    "up_s",
+    "day_s"
+  ]
+}

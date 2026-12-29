@@ -70,6 +70,11 @@ fn rows_of(file: &Path) -> Result<Vec<Row>, String> {
 
 /// Reads the latest report; an error is a report, a declaration or a start that cannot be told.
 pub fn answer(places: &Places) -> Result<Answer, String> {
+    answer_of(places, |_| true)
+}
+
+/// As [`answer`], by those lines of the report alone that `judged` takes.
+pub fn answer_of(places: &Places, judged: fn(&Finding) -> bool) -> Result<Answer, String> {
     let rows = rows_of(&places.out.join("latest.jsonl"))?;
     let boot = crate::read(&places.boot_id);
     if boot.is_empty() {
@@ -90,7 +95,7 @@ pub fn answer(places: &Places) -> Result<Answer, String> {
     }
     let evidence = places.out.join(format!("{}.evidence", first.run));
     let env = crate::read_env(&text_of(&places.env)?);
-    let findings: Vec<Finding> = rows.into_iter().map(|r| r.finding).collect();
+    let findings: Vec<Finding> = rows.into_iter().map(|r| r.finding).filter(judged).collect();
     let (said, well) = crate::verdict(
         &findings,
         &crate::gaps(&env),
