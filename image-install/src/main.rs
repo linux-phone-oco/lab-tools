@@ -17,7 +17,9 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn main() {
     let r = Contract::parse_and_lint(OnProblems::FailOnError);
     if Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!(
+        // a pipe the reader closed early is no failure of the question (`println!` would panic)
+        let _ = write!(
+            std::io::stdout(),
             "{}",
             cli::usage(
                 "image-install",
@@ -28,7 +30,7 @@ fn main() {
         return;
     }
     if Contract::VERSION.get_from(&r).unwrap_or(false) {
-        println!("image-install {VERSION}");
+        let _ = writeln!(std::io::stdout(), "image-install {VERSION}");
         return;
     }
     if let Err(e) = run(&r) {
