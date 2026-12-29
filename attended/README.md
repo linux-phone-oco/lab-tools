@@ -22,6 +22,14 @@ A way back depends on nothing around the run (`tests/way_back_holds.rs`).
   the record. A panic is said the same way (the runner sets the panic hook). A procedure and a lab's steps crate say with `lpoco_attended::say!` and `say_err!` (or
   `terminal_out()`, `terminal_err()` for bytes), never with `println!`, which panics on a closed stream.
   For a lab's own steps and way backs: under a closed terminal a `println!` in a way back stops that way back.
+- **The caller.** A real run holds its standard output and error itself where they are a caller's pipes: a pipe of
+  its own, copied to the caller by a thread of its own, set up after the step outside. A caller that dies mid-run (an
+  app oomd kills) leaves the run going on as it would: what a lab's own `println!` prints and what a program started
+  with the run's output writes cannot fail or end by `SIGPIPE`, and the log says once that the caller took it no more.
+  A terminal or a file is not taken. A caller that is alive but takes nothing is waited for 5 s at the run's end, and
+  the log says so. The pipe lasts as long as the run: a program that inherited it and writes after the run is gone
+  (killed, ended by a third signal, or left running on purpose) finds nobody there, so one meant to outlive the run
+  redirects its output to a file. Proof: `tests/outlives_its_caller.rs`.
 - **Signals.** SIGINT, SIGTERM, SIGHUP and SIGQUIT end a run through its way backs. From then on the calls made
   through the runner (`host`, `phone()`, the step types) are in a process group of their own, so a signal to the
   run's group does not reach them; a program a way back starts by itself is not. A third SIGINT, SIGTERM or SIGQUIT

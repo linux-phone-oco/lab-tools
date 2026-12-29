@@ -24,7 +24,9 @@
 //! This file is the surface only: what an entry file may name, in its modules by purpose - `procedure` (the run's
 //! beginning and end), `entry` (the verbs), `group`, `run` (one step), `step` (the model), `phone`, `config`,
 //! `bounds` (deadlines), `window` (an image's reboot window), `way_back` (the way backs owed), `log`, `state`, `out`
-//! (what is said to the terminal, which nothing depends on: [`say!`] and [`say_err!`], never `println!`).
+//! (what is said to the terminal, which nothing depends on: [`say!`] and [`say_err!`], never `println!`),
+//! `own_output` (a real run holds its standard output and error itself: its caller's death reaches neither a lab's
+//! own `println!` nor a program it starts).
 
 // a print that panics on a closed stream would stop a run half way, its way backs among what is left undone
 #![deny(clippy::print_stdout, clippy::print_stderr)]
@@ -43,6 +45,7 @@ mod log;
 mod notify;
 mod out; // what is said, whatever the terminal does
 mod outside;
+mod own_output;
 mod phone;
 mod procedure;
 mod program;

@@ -3,9 +3,17 @@
 use crate::config::{config, Config, CONFIG};
 use crate::log::note;
 use crate::state::STATE;
-use crate::{call, cli, device, notify, outside, prompt, stop};
+use crate::{call, cli, device, notify, outside, own_output, prompt, stop};
 use argenv_resolve::{InputResolveExt, OnProblems};
 use std::fs::OpenOptions;
+
+/// The caller no longer takes what the run says: filed in the log under the step being run, once.
+fn caller_gone(why: &str) -> bool {
+    crate::log::try_note_in_step(
+        "terminal",
+        &format!("what the run says is not read any more (its caller: {why}): the run goes on, and this log is its record"),
+    )
+}
 
 /// Begin the procedure: read the arguments (`--dry-run`, `--log FILE`, `--device FILE`, `--until FIRST_PROMPT`, `--stage NAME`, `--from STEP`, `--hands`, `--help`), load the device's manifest, open the log. Call it once,
 /// first, and keep what it returns until the end of main. Exits 0 for `--help`; 1 for a wrong argument (as
@@ -24,6 +32,11 @@ pub fn procedure(name: &str, device: &str) -> Run {
     let dry = export || cli::Contract::DRY_RUN.get_from(&r).unwrap_or(false);
     if !dry {
         outside::step_outside(name);
+        // after the step outside, which takes this process's place: the thread that copies would not be there
+        own_output::take(caller_gone).unwrap_or_else(|e| {
+            crate::say_err!("{name}: {e}");
+            std::process::exit(2)
+        });
     }
     let (device_file, manifest, raw) =
         device::load(cli::Contract::DEVICE.get_from(&r).as_deref(), device).unwrap_or_else(|e| {

@@ -62,6 +62,16 @@ pub(crate) fn try_note(what: &str, step: &str, detail: &str) -> bool {
     }
 }
 
+/// [`try_note`] filed under the step being run.
+pub(crate) fn try_note_in_step(what: &str, detail: &str) -> bool {
+    let step = match STATE.try_lock() {
+        Ok(state) => state.step.clone(),
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner().step.clone(),
+        Err(std::sync::TryLockError::WouldBlock) => return false,
+    };
+    try_note(what, &step, detail)
+}
+
 fn line(to: &mut impl Write, what: &str, step: &str, detail: &str) -> std::io::Result<()> {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
