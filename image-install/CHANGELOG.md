@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.8.0...image-install-v0.9.0) - 2026-12-29
+
+### Added
+
+- *(image-install)* a put-back plan goes on under the battery floor; an ok word may be declared
+
+### Fixed
+
+- *(image-install)* --help and --version into a closed pipe end with status 0, not a panic
+
 ## [0.8.0](https://github.com/linux-phone-oco/lab-tools/compare/image-install-v0.7.1...image-install-v0.8.0) - 2026-12-29
 
 ### Added

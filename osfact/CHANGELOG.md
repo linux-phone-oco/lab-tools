@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.8](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.7...osfact-v0.65.8) - 2026-12-29
+
+### Added
+
+- *(health)* lpoco-day.timer and part health/day sample a root every minute
+
 ## [0.65.7](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.6...osfact-v0.65.7) - 2026-12-29
 
 ### Fixed

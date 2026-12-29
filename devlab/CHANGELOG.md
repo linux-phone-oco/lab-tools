@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.67.8...lpoco-lab-v0.67.9) - 2026-12-29
+
+### Added
+
+- *(health)* lpoco-day.timer and part health/day sample a root every minute
+- *(health)* the health report carries the day's six lines
+- *(health)* `day` samples a phone's day by itself and judges it in six lines
+- *(image-install)* a put-back plan goes on under the battery floor; an ok word may be declared
+
+### Fixed
+
+- *(image-install)* --help and --version into a closed pipe end with status 0, not a panic
+
 ## [0.67.8](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-lab-v0.67.7...lpoco-lab-v0.67.8) - 2026-12-29
 
 ### Added
