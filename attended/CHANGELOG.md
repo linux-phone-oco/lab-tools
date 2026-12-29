@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.48.0...lpoco-attended-v0.48.1) - 2026-12-29
+
+### Fixed
+
+- *(attended)* a run holds its own output, so its caller's death ends no step, way back or child
+
 ## [0.48.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-attended-v0.47.67...lpoco-attended-v0.48.0) - 2026-12-28
 
 ### Added
