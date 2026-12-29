@@ -1,8 +1,8 @@
 //! lpoco-host's invocation surface, declared once with argenv: its commands, their arguments and the
 //! environment variables it reads. Run as `lpoco host ...`.
 //!
-//!   lpoco-host [plan]            what the lab host needs, as a diff per file and the exact root commands; changes nothing on the host (each device clone is fetched)
-//!   lpoco-host prepare now       do it: files written, udev reloaded, modules loaded, tools installed - only where they differ
+//!   lpoco-host [plan]            what the lab host needs: the package of its system files, the root commands left to a person, and as a diff per file what is the user's; changes nothing on the host (each device clone is fetched)
+//!   lpoco-host prepare now       do the user's part (tools, user units, only where they differ), build the package and say the one root step; runs nothing as root
 //!   lpoco-host follow [now]      a newer family release: installed when every keeper lease is free, checked, the pin landed; stepped back when the check got worse
 //!   lpoco-host clones [now]      the shared clones under lab.toml [clones] folders: each clean main checkout fast-forwarded to origin/main, any other left alone and named
 //!   lpoco-host releases [now]    the release PR waiting in each lab.toml [releases] repo landed with land --release (a clean main checkout of a commons place only), so no session lands it

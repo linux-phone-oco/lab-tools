@@ -1,5 +1,6 @@
-//! `plan` (the default verb): what the host would change and how, from the declarations - the files, the exact root
-//! commands, the user units, the tools at their pins. It changes nothing on the host; `prepare` does what it says.
+//! `plan` (the default verb): what the host would change and how, from the declarations - the package of its system
+//! files, the root commands left to a person, the user units, the tools at their pins. It changes nothing on the host;
+//! `prepare` does the user's part and writes the package.
 
 use crate::host_files::wrong_mode;
 use crate::measure::{
@@ -7,14 +8,17 @@ use crate::measure::{
     watchers,
 };
 use crate::needs_report::{print_commands, print_foreign_rules, print_left_rules, print_targets};
-use crate::root_steps;
 use crate::state::State;
+use crate::system_package::{self, System};
 use crate::timer_units::{clones_units, follow_units, releases_units, tool_timer_units};
+use lpoco_host::package::PACKAGE;
+use lpoco_host::root_step::Presence;
 use lpoco_host::{modules_of, net_links, share, unasked_watchers, LinkManager, KEPT_RULE};
 use std::path::Path;
 
 pub(crate) fn run(st: &State) {
-    let root_steps::Asked { files, cmds } = root_steps::asked(st);
+    let system = system_package::look(st);
+    let cmds = system.commands(st);
     let modules = modules_of(&st.devices);
     println!(
         "lpoco host plan (nothing on the host is changed; each declaration's clone is fetched)"
@@ -37,19 +41,14 @@ pub(crate) fn run(st: &State) {
                 .join(", ")
         }
     );
-    for f in &files {
-        println!("\n{} ({})", f.dst, f.state());
-        for l in f.diff() {
-            println!("    {l}");
-        }
-    }
+    print_package(st, &system);
     if modules.iter().any(|m| !module_loaded(&st.fs_root, m))
         && !kernel_modules_present(&st.fs_root)
     {
         println!("\nreboot: the running kernel has no modules (/lib/modules for it is gone), so {} cannot be loaded until the host boots its installed kernel", modules.join(", "));
     }
     println!(
-        "\nwhat root is for (RootNeed; no standing grant, prepare asks sudo for your password at a terminal, never without one):"
+        "\nwhat root is for (RootNeed; no standing grant, lpoco host runs nothing as root: the package and these commands are yours to run):"
     );
     for n in share::RootNeed::ALL {
         println!("    {:<32} {}", n.name(), n.when());
@@ -62,7 +61,7 @@ pub(crate) fn run(st: &State) {
         println!("    {}", c.join(" "));
     }
     if !net_links(&st.devices).is_empty() && LinkManager::detect(&st.fs_root).is_none() {
-        println!("\nlink config: no NetworkManager or systemd-networkd runs on this host, so the address of {} is not written; start one and plan again", net_links(&st.devices).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "));
+        println!("\nlink config: no NetworkManager or systemd-networkd runs on this host, so the address of {} is not written; start one and plan again", net_links(&st.devices).iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", "));
     }
     if Path::new(&format!("{}{KEPT_RULE}", st.fs_root)).exists() {
         println!("\nkept: {KEPT_RULE} is a wide rule; it is kept for now and prepare never removes or edits it");
@@ -183,5 +182,35 @@ pub(crate) fn run(st: &State) {
         for p in &strays {
             println!("    rm {p}");
         }
+    }
+}
+
+/// The package by name, version and state, its files by path and mode, and what stands loose where it puts them.
+/// No content is printed: the rules hold the phones' serials.
+fn print_package(st: &State, system: &System) {
+    if !system.package.files.is_empty() {
+        println!(
+            "\npackage {PACKAGE} {} ({})",
+            system.package.version(),
+            system.state()
+        );
+        for f in &system.package.files {
+            println!("    {} ({:04o})", f.path, f.mode);
+        }
+        if let Some(file) = system.file(st) {
+            println!("    written by `lpoco host prepare now` to {file}");
+        }
+    }
+    if let Some(why) = System::not_offered(st) {
+        println!("{why}");
+    }
+    for l in &system.loose {
+        let unseen = match l.presence {
+            Presence::There => "",
+            Presence::Unseen => {
+                ", if an earlier version wrote it (its folder is closed to this user)"
+            }
+        };
+        println!("\nloose, from before the package{unseen}: {}", l.path);
     }
 }

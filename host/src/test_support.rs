@@ -25,6 +25,8 @@ pub(crate) fn dev(path: &str, serial: Option<&str>) -> Device {
         lpoco_pin: None,
         fastboot_serial: None,
         usb_address: None,
+        shell_port: None,
+        boot_gadget: None,
         pieces: Vec::new(),
         user_configs: Vec::new(),
     }

@@ -1,0 +1,9 @@
+// lpoco host: written by `lpoco host prepare now`; edit lpoco-host, not this file.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "lab" &&
+        (action.lookup("verb") == "start" || action.lookup("verb") == "stop") &&
+        /^lpoco-share@[A-Za-z0-9._-]+--[A-Za-z0-9._-]+\.service$/.test(action.lookup("unit"))) {
+        return polkit.Result.YES;
+    }
+});

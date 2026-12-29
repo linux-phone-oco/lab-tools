@@ -3,7 +3,7 @@
 //!
 //! This file is the dispatcher: the invocation parsed into a command, the lock a changing run holds, one call a
 //! verb (verbs/), each reached by its `run` only. What the verbs share is a module each: state (the declarations,
-//! read once), measure, host_files, needs_report, root_commands, root_steps, share_check, follow_success, github,
+//! read once), measure, host_files, needs_report, system_package, share_check, follow_success, github,
 //! release_install, timer_units.
 
 mod cli;
@@ -14,10 +14,9 @@ mod host_lock;
 mod measure;
 mod needs_report;
 mod release_install;
-mod root_commands;
-mod root_steps;
 mod share_check;
 mod state;
+mod system_package;
 mod timer_units;
 mod verbs;
 
@@ -30,7 +29,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn main() {
     let r = Contract::parse_and_lint(OnProblems::FailOnError);
     if Contract::HELP.get_from(&r).unwrap_or(false) {
-        print!("{}", cli::usage("lpoco-host", "The lab host prepared from declarations (run as lpoco host). Commands: plan (the default; changes nothing on the host, only fetches each declaration's clone), prepare now (changes only what differs), follow [now] (a newer family release installed when no keeper holds a phone, checked, its pin landed), clones [now] (the shared clones under lab.toml [clones] fast-forwarded when clean and on main, any other named), releases [now] (the release PR waiting in each lab.toml [releases] repository landed with land --release), check (reads, and exercises the share as the lab user), revoke now (removes the standing grant once the check passes)."));
+        print!("{}", cli::usage("lpoco-host", "The lab host prepared from declarations (run as lpoco host). Commands: plan (the default; changes nothing on the host, only fetches each declaration's clone), prepare now (the user's part only where it differs, the package of the system files built, the one root step said), follow [now] (a newer family release installed when no keeper holds a phone, checked, its pin landed), clones [now] (the shared clones under lab.toml [clones] fast-forwarded when clean and on main, any other named), releases [now] (the release PR waiting in each lab.toml [releases] repository landed with land --release), check (reads, and exercises the share as the lab user), revoke (says the command that removes the package; revoke now: the one that removes the standing grant of earlier versions, once the check passes)."));
         return;
     }
     if Contract::VERSION.get_from(&r).unwrap_or(false) {

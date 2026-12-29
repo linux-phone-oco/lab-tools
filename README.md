@@ -693,11 +693,10 @@ A gadget also declares the host's side of its USB network, checked wherever the 
 | `net_label = "Phone: Vendor Model (codename)"` | what a person is shown for the link | empty, a control character, a backslash, space at its start or end; without `net_name` |
 
 `net_name` gives the interface its stable name (a udev rule by serial, at the next plug-in); `net_address` adds the host's address
-on it as a link config for the manager the host runs: a NetworkManager keyfile (`/etc/NetworkManager/system-connections/NAME.nmconnection`, mode 0600, `nmcli connection reload`)
-when `/run/NetworkManager` exists, else a systemd-networkd file (`/etc/systemd/network/70-NAME.network`, `networkctl reload`) when
-`/run/systemd/netif` exists; with neither, plan says so and writes nothing. Planned in the diff, written only by `prepare now`.
-`host` does not write `net_label` yet.
-The NetworkManager directory is root-only, so the lab user cannot read an existing keyfile: it is planned as new and rewritten at each `prepare now` (same content, one `nmcli connection reload`).
+on it as a link config for the manager the host runs: a NetworkManager keyfile (`NAME.nmconnection`, its id the `net_label`, else the
+name) when `/run/NetworkManager` exists, else a systemd-networkd file (`70-NAME.network`) when `/run/systemd/netif` exists; with
+neither, plan says so and the package holds no link config. A phone that declares no `net_name` and `net_address` gets no link config.
+Both come with the package (below).
 A gadget's `usb_id = "18d1:4ee0"` (vendor:product, four hex digits each) is what the phone shows on the host's USB bus when that gadget is up; `host` does nothing with it, the attended procedures (`wait_for_gadget`) read it.
 A device that wants its health watched says `watch = true` in its `[host]` (`devlab-watch@NAME-lab` user unit, enabled and restarted by prepare);
 without it no watcher is enabled for it, and an instance already enabled for a device that does not ask is named in the plan and left running.
@@ -736,25 +735,48 @@ that fails is made again after 15 minutes, twice as late each time up to 6 hours
 not "ok", where reports wait that the record cannot name, or the watcher has not looked for two hours.
 `lpoco lab watch status [--json]` says what the watcher last saw and filed and what it could not (host/schema/watch-status.schema.json).
 
-    lpoco host [plan]        a diff per file and the exact root commands; changes nothing
-    lpoco host prepare now   install the tools and write the user units, then write /etc/udev/rules.d/70-lpoco-CODENAME.rules
-                             and /etc/modules-load.d/lpoco.conf, reload and trigger udev, modprobe - only where they differ (root steps below)
-    lpoco host check         the lab user opens each declared node that is present; each tool is at its pin; the phone share is started and stopped
-                             by the lab user with no password (the polkit rule's own test), its interfaces found from the device's address;
+    lpoco host [plan]        the package and its files, the root commands left to a person, and what of the user's differs; changes nothing
+    lpoco host prepare now   install the tools and write the user units, build the package of the system files and say the one
+                             root step that installs it (below); runs nothing as root
+    lpoco host check         the lab user opens each declared node that is present; each tool is at its pin; the package is installed as
+                             declared; the phone share is started and stopped by the lab user with no password (the polkit rule's own
+                             test) once the phone answers at its address (`[connection]` `shell_port`, else 22: with a fixed address the
+                             host's interface is up whether the phone speaks or not), its interfaces found from that address;
                              for each device that says `watch = true`, what its watcher could not do (`lpoco lab watch status`): filing that
                              failed three times in a row fails (never held against a release by `follow`); a last boot of a system not known, reports the
                              record cannot name and a watcher that has stopped looking are said, and fail nothing
-    lpoco host revoke now    removes /etc/sudoers.d/lab-agent, the standing grant: refuses unless check passes, the share was measured and the
-                             root prefix does not name lab-agent; `prepare now` ends with the same share check
+    lpoco host revoke        says the line that removes the package (`pacman -R lpoco-lab-host`) and any loose file from before it, for you to run
+    lpoco host revoke now    says the command that removes /etc/sudoers.d/lab-agent, the standing grant of earlier versions: refuses unless check
+                             passes, the share was measured and the root prefix does not name lab-agent
     lpoco host follow [now]  a family release newer than lab.toml's pin: with no keeper lease held on any phone, install it (release assets, hash checked), run its own
                              `check` and `plan` against lab.toml with the pin moved, and land the pin (a clone, a branch, `land`, signed lab-host-follow);
                              a check that got worse (below) or a plan that lists a new root command puts the previous programs back and lands nothing; without `now` it says what it would do
                              with the family current, an installed `[tools.NAME]` (rhizoid) whose installed copy is not at its pin is installed at once, with no lease taken or waited for (it never drives a phone),
                              and checked (no pin landed: the pin is what moved); a check that got worse puts it and its stamp back; a tool never installed is prepare's
 
-**Root steps.** `prepare now` does everything it can as the lab user first, so nothing of the user's waits on root; root is asked last. A tool that fails to install holds back no other tool and no unit (no stray is then taken off), and is named at the end. The prefix is `LPOCO_ROOT`, else `lab.toml` `root`, else `sudo`. At a terminal `sudo` asks its password as ever. With no terminal, a `sudo` prefix is given `-n` (it never asks) and any other prefix is run as it is with nothing to read. The first root step that fails ends the root steps: each open one is then printed as the command a person runs, `failed (STATUS): CMD` or `not tried: CMD`, and the last line is `open root steps: N` (0 when none). It exits 1 while a step is open, 2 on an error. Only what was installed is recorded as installed, and the staged files stay for the printed commands. `plan` lists the same commands and `check` says each as `root: open, not done yet: CMD`, which is no `FAIL`: what a missing one breaks (a node that does not open, the share) fails by its own line. A udev reload or trigger left after its files went in is kept (`~/.local/state/lpoco-host/owed`) and listed until `prepare now` runs it or the host boots. A `70-lpoco-*.rules` file no device asks for is named by `plan`, `check` and `prepare now` with its `rm`, and never removed.
+**The host's system files are one package** (decision 2026-12-12-the-lab-host-s-system-files-are-a-package-its-tools-stay-pinned). `prepare now` does the user's work first (a tool that fails to install holds back no other tool and no unit, no stray is then taken off, and it is named at the end), then builds `lpoco-lab-host` from the declarations into `~/.cache/lpoco-host/package/` (folder 0700, file 0600: it holds the phones' serials, so it stays on this machine and is never published). `lpoco host` runs nothing as root and writes and removes nothing outside the user's own folders. The package holds, owned by root:
 
-`follow` refuses a release that makes the host worse, never one that leaves an old fault as it was. The installed host's `check` is run first and the new one's is set against it: a `FAIL` line counts against the release when what it names (the words before `: FAIL`; for a `FAIL` note, the file it starts with) did not fail before, or fails more times than it did. One night (2026-12-28) a host that required a passing check before it would follow stayed five releases behind over a kernel-log line no release could clear, and labs' gates refused for the lag. A `FAIL` line about a program this run installed always counts, and so does a gadget serial the host declared before and calls undeclared now; a new undeclared serial under an already failing kernel log does not (its lines count cables, not faults). For each old fault a followed run says `follows 0.2.0 -> 0.2.1 although the host's check failed before and after: LINE (not this release's)` when the line is there word for word; worded otherwise, it says `follows 0.2.0 -> 0.2.1 although the host's check failed before and after; same check, different words - not judged: before: OLD; now: NEW`. It exits 0, and the fault stays a `FAIL` in `lpoco host check` until it is fixed. Only a run that follows says it, not a later wake that finds nothing to install. The same holds for root: a command the host already lacked (a udev rule no `prepare now` has installed, the port still closed) is not the release's and holds nothing back, one only the new release needs still refuses it, and `follow` runs nothing as root. A host whose check gives no answer (an exit other than 0 or 1, a signal, an exit 1 that names nothing) has nothing to compare with: `follow` says `waits:`, changes nothing and exits 1.
+| installed as | mode | where versions before the package put it |
+|---|---|---|
+| `/usr/lib/udev/rules.d/70-lpoco-CODENAME.rules` (a phone with a rule) | 0644 | `/etc/udev/rules.d/` |
+| `/usr/lib/modules-load.d/lpoco.conf` (a declared module) | 0644 | `/etc/modules-load.d/` |
+| `/usr/lib/NetworkManager/system-connections/NAME.nmconnection` or `/usr/lib/systemd/network/70-NAME.network` (a gadget with `net_name` and `net_address`) | 0600 / 0644 | the same folder under `/etc` |
+| `/usr/lib/systemd/system/lpoco-share@.service` | 0644 | `/etc/systemd/system/` |
+| `/usr/lib/lpoco-lab-host/lpoco-share` | 0755 | `/usr/local/libexec/lpoco-share` |
+| `/usr/share/polkit-1/rules.d/50-lpoco.rules` (starts and stops that one unit, for the lab user) | 0644 | `/etc/polkit-1/rules.d/` |
+
+The profile is 0600 because NetworkManager reads no keyfile that a group or others can open, under `/usr/lib` as under `/etc` (NetworkManager 1.58.1, `src/core/settings/plugins/keyfile/nms-keyfile-utils.c`). The version is `0.` and 16 hex digits of the SHA-256 of the files' paths, modes and contents, so whether the installed package is the declared one is one comparison. It is a gzip tar with `.PKGINFO`, `.MTREE` and, when it holds a link config, an `.INSTALL` that reloads the network manager (pacman's own hooks reload udev, systemd and the modules), written by `lpoco host` itself: no `makepkg`, no `fakeroot`, the same bytes for the same declarations. pacman is the only package kind built; a host without it is told so.
+
+**The one root step.** `prepare now` ends with one line to run at a terminal, each command behind the root prefix (`LPOCO_ROOT`, else `lab.toml` `root`, else `sudo`), and the count:
+
+    sudo pacman -U /home/lab/.cache/lpoco-host/package/lpoco-lab-host-0.0123456789abcdef-1-any.pkg.tar.gz && sudo rm -f -- /etc/udev/rules.d/70-lpoco-example-phone.rules && sudo udevadm control --reload
+    open root steps: 1
+
+The `rm` names each loose file an earlier version left where the package now puts it: one under `/etc` wins over the package's. A folder only root reads is asked through who reads it (`nmcli` lists its profile files); where nobody can be asked (polkit's), the first install takes the file out if it is there, and after it `check` says `not measured, whether ... is left` with the `rm`, for a file an earlier `prepare` recorded. A command that fails ends the line: run the rest of it by hand. While a phone's manifest pins an lpoco the lab's pin does not meet, no package is offered and nothing loose is taken out: the package would not hold that phone's files. It exits 1 while the step is open, 2 on an error. `plan` lists the same commands; `check` says `package lpoco-lab-host:` not installed, installed as another version, or `ok`; with `pacman -Qkk` a `FAIL` for each installed file changed or missing (a 0600 profile's contents are `not measured`: only root reads it); a `FAIL` while a loose file stands beside the installed package's; and each open command as `root: open, not done yet: CMD`, which is no `FAIL`. A `70-lpoco-*.rules` file no device asks for is named by `plan`, `check` and `prepare now` with its `rm`, and never removed. `lpoco host revoke` says the one line that takes it all back: `sudo pacman -R lpoco-lab-host`, and the `rm` of any loose file from before the package.
+
+**A host from before the package.** `follow` does not take this release by itself (the root line is new), so the lab's pin is moved by hand. The first `lpoco host prepare now` after that is still the old program: it installs the new one, and runs any root step of its own it finds open (leave `sudo`'s prompt unanswered; the package replaces them). The second builds the package and says the line.
+
+`follow` refuses a release that makes the host worse, never one that leaves an old fault as it was. The installed host's `check` is run first and the new one's is set against it: a `FAIL` line counts against the release when what it names (the words before `: FAIL`; for a `FAIL` note, the file it starts with) did not fail before, or fails more times than it did. One night (2026-12-28) a host that required a passing check before it would follow stayed five releases behind over a kernel-log line no release could clear, and labs' gates refused for the lag. A `FAIL` line about a program this run installed always counts, and so does a gadget serial the host declared before and calls undeclared now; a new undeclared serial under an already failing kernel log does not (its lines count cables, not faults). For each old fault a followed run says `follows 0.2.0 -> 0.2.1 although the host's check failed before and after: LINE (not this release's)` when the line is there word for word; worded otherwise, it says `follows 0.2.0 -> 0.2.1 although the host's check failed before and after; same check, different words - not judged: before: OLD; now: NEW`. It exits 0, and the fault stays a `FAIL` in `lpoco host check` until it is fixed. Only a run that follows says it, not a later wake that finds nothing to install. The same holds for root: a command the host already lacked (a package not yet installed, at the same version) is not the release's and holds nothing back, one only the new release needs still refuses it (so a release that changes what the package holds waits for a person), and `follow` runs nothing as root. A host whose check gives no answer (an exit other than 0 or 1, a signal, an exit 1 that names nothing) has nothing to compare with: `follow` says `waits:`, changes nothing and exits 1.
 
 What the rule cannot tell, `check` answering in lines of text: a release that renames a check's label makes an old fault under it count as new, and so does a device that a `pins lpoco` note left out of the baseline and the staged pin brings back into the check. `follow` then says `worse than before` and steps back on each try (one per `every`) until the fault is fixed. The other way round, a release that brings a new cause under a label that already failed is followed: both lines are shown as not judged, for a person to read.
 
@@ -764,8 +786,8 @@ What the rule cannot tell, `check` answering in lines of text: a release that re
 
 A tool pinned by release (`[tools.NAME]` with `repository`, `tag`, `asset`) may ship user timers: `timers = ["rhizoid-bump"]` makes `prepare now` write the tag's `packaging/systemd/NAME.service` and `NAME.timer` as user units and enable the timer, and `env_file = ".config/rhizoid/bump.env"` with `env = { RHIZOID_GRAPH_CLONE = "~/Projects/linux-phone-oco/docs" }` writes that file (mode 600; a leading `~/` in a value is the home). `plan` fetches the tag's units to compare: one that differs is named `hand-changed`; a tag without the unit stops `prepare` with nothing written (prepare therefore needs the network when timers are declared; the units are fetched by tag, with no hash check, unlike the binary). The env file never appears in `plan` output, its mode is set back to 600, and a changed timer that was already installed is restarted.
 
-Root is one prefix, `LPOCO_ROOT`, then the lab declaration's `root`, then `sudo` (the author's typed password: no standing grant, decision of 2026-11-18); the commands are a fixed
-list the plan prints. `lab.toml` tools: `lpoco = "0.2.0"` installs the family from its release tags with cargo into
+Root is one prefix, `LPOCO_ROOT`, then the lab declaration's `root`, then `sudo` (the author's typed password: no standing grant, decision of 2026-11-18); it is
+only put in front of the commands that are printed. `lab.toml` tools: `lpoco = "0.2.0"` installs the family from its release tags with cargo into
 `~/.local`; `[tools.NAME]` with `git`, `path`, `rev`, `version` installs a script of another repository at a commit (`version` is a label only; the pin is `rev`)
 into `~/.local/bin`, and stamps the rev in `~/.local/share/lpoco-host/rev-NAME`: a script is judged by that stamp (never by `--version`; on PATH without a stamp it is "rev not known"). A device whose `[tools] lpoco` the lab's pin does not meet is named and nothing is prepared for it.
 `[tools.NAME]` with `repository` (`owner/name`), `tag`, `asset` installs another project's release binary the same way: fetched from `LPOCO_GITHUB` (GitHub when none is given) with its `.sha256`, installed only when the hash matches, never built, the tag stamped (the hash comes from the same release: it catches a damaged download, not a replaced release).
@@ -775,7 +797,8 @@ A release with an archive and no checksums file (shellcheck's `.tar.xz`) pins th
 
 `lpoco = "X.Y.Z"` must be a full version (it names the release tags); a tool with no source yet is `oco-work = "unknown"`
 and is listed as "not known yet". Codenames, serials, module and tool names that reach a root command or a file name are
-refused unless letters, digits, `.`, `_`, `-`. `/etc/udev/rules.d/51-android.rules` is named as a wide rule and kept:
+refused unless letters, digits, `.`, `_`, `-`. A serial is never printed: `plan` names files by path and mode, never their
+content, and `check` names an undeclared gadget by the first 8 hex digits of its serial's SHA-256. `/etc/udev/rules.d/51-android.rules` is named as a wide rule and kept:
 prepare never edits or removes it. An old `devlab`/`tone` first on PATH that is off the pin is named by plan and check.
 
 ## Licence

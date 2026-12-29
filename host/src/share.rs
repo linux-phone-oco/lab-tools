@@ -2,26 +2,27 @@
 //! the lpoco tools is declared here once, as a `RootNeed`; plan, prepare and check read the same list, so what
 //! `lpoco host plan` prints and what the lab holds cannot drift apart.
 //!
-//! There is no passwordless root: `lpoco host prepare now` runs each root command behind `sudo` (the default
-//! prefix; `LPOCO_ROOT` names another), which asks the author's password at a terminal and is told never to ask
-//! without one, and only to install the files below.
-//! At run time root is two narrow, fixed things, both installed here:
+//! There is no passwordless root, and `lpoco host` runs nothing as root: what root holds is one local package
+//! (package.rs) that `prepare now` builds and the author installs.
+//! At run time root is two narrow, fixed things, both in that package:
 //!   - `lpoco-share@USB--UPLINK.service`, a system unit that shares the lab's connection with a phone on USB
 //!     while it runs, and undoes it when it stops (forwarding, one nftables table, a ufw route);
 //!   - a polkit rule that lets the lab user start and stop units of exactly that name and nothing else.
 
-pub const SHARE_UNIT_DST: &str = "/etc/systemd/system/lpoco-share@.service";
-pub const SHARE_HELPER_DST: &str = "/usr/local/libexec/lpoco-share";
-pub const POLKIT_DST: &str = "/etc/polkit-1/rules.d/50-lpoco.rules";
+use std::time::Duration;
+
+pub const SHARE_UNIT_DST: &str = "/usr/lib/systemd/system/lpoco-share@.service";
+pub const SHARE_HELPER_DST: &str = "/usr/lib/lpoco-lab-host/lpoco-share";
+pub const POLKIT_DST: &str = "/usr/share/polkit-1/rules.d/50-lpoco.rules";
 
 /// A thing the lpoco tools need root for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RootNeed {
-    /// /etc/udev/rules.d/70-lpoco-CODENAME.rules, udevadm reload and trigger: a device's nodes open to the lab user.
+    /// Udev rules: a device's nodes open to the lab user, its USB network gets its name.
     UdevRules,
-    /// /etc/modules-load.d/lpoco.conf and modprobe: the gadget functions' modules.
+    /// A modules-load.d file: the gadget functions' modules.
     ModulesLoad,
-    /// A NetworkManager or systemd-networkd file for a device's USB network, and its reload.
+    /// A NetworkManager or systemd-networkd file for a device's USB network.
     LinkConfig,
     /// The share unit, its helper and the polkit rule: the phone's connection to the internet while it is provisioned.
     PhoneShare,
@@ -48,9 +49,9 @@ impl RootNeed {
     pub fn when(self) -> &'static str {
         match self {
             RootNeed::PhoneShare => {
-                "installed by prepare; at run time the lab user starts and stops the unit through polkit, no password, no sudo"
+                "in the package you install; at run time the lab user starts and stops the unit through polkit, no password, no sudo"
             }
-            _ => "only in `prepare now`, behind sudo with the author's password",
+            _ => "in the package you install, with your password at your own terminal",
         }
     }
 }
@@ -346,11 +347,28 @@ fn sysctl_run(args: &[&str]) -> Result<(), String> {
     }
 }
 
+/// How long a phone on its own USB cable is waited for.
+const ANSWER_WAIT: Duration = Duration::from_secs(2);
+
+/// Whether the phone itself answers at `addr`: a connection taken or refused there is an answer, silence or no
+/// way there is none. The host's interface says nothing of it: with its address fixed it is up beside a silent
+/// phone.
+pub fn answers(addr: &str, port: u16, wait: Duration) -> bool {
+    let Ok(ip) = addr.parse::<std::net::IpAddr>() else {
+        return false;
+    };
+    match std::net::TcpStream::connect_timeout(&(ip, port).into(), wait) {
+        Ok(_) => true,
+        Err(e) => e.kind() == std::io::ErrorKind::ConnectionRefused,
+    }
+}
+
 /// Exercises the installed share as the lab user: starts the unit for the phone's USB interface, sees it
 /// active and its state written, stops it, and sees nothing left. No password: this is the polkit rule's own test.
 /// The names of the interfaces come from the device's declaration (its address) and the default route, never typed.
+/// Nothing is started for a phone that does not answer at its `port`.
 /// `fs_root` is the test root the state under /run is read from (empty on a real host).
-pub fn probe(codename: &str, phone_addr: Option<&str>, fs_root: &str) -> Measured {
+pub fn probe(codename: &str, phone_addr: Option<&str>, port: u16, fs_root: &str) -> Measured {
     let Some(addr) = phone_addr else {
         return Measured::NotMeasured(format!("{codename} declares no [connection] address"));
     };
@@ -365,6 +383,11 @@ pub fn probe(codename: &str, phone_addr: Option<&str>, fs_root: &str) -> Measure
             "{codename}: this host has no interface on {addr}'s subnet (the phone is not attached)"
         ));
     };
+    if !answers(addr, port, ANSWER_WAIT) {
+        return Measured::NotMeasured(format!(
+            "{codename}: the phone at {addr} does not answer on port {port} (this host's interface being up says nothing of the phone)"
+        ));
+    }
     let Some(up) = uplink(&routes) else {
         return Measured::NotMeasured("this host has no default route to share".into());
     };
@@ -372,7 +395,7 @@ pub fn probe(codename: &str, phone_addr: Option<&str>, fs_root: &str) -> Measure
     let unit = format!("lpoco-share@{inst}.service");
     if sysctl_run(&["cat", &unit]).is_err() {
         return Measured::Failed(format!(
-            "{unit} is not installed: run `lpoco host prepare now`"
+            "{unit} is not installed: it is in the package `lpoco host prepare now` builds and you install"
         ));
     }
     // a share a keeper is using is never stopped by a check: it is read, not exercised
@@ -412,6 +435,19 @@ mod probe_tests {
     use super::*;
 
     #[test]
+    fn a_phone_answers_by_taking_or_refusing_a_connection_and_silence_is_no_answer() {
+        let listening = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listening.local_addr().unwrap().port();
+        let wait = Duration::from_millis(300);
+        assert!(answers("127.0.0.1", port, wait), "taken");
+        drop(listening);
+        assert!(answers("127.0.0.1", port, wait), "refused");
+        // a documentation address (RFC 5737): nothing is there
+        assert!(!answers("192.0.2.1", port, wait), "silent");
+        assert!(!answers("not an address", port, wait));
+    }
+
+    #[test]
     fn words_of_this_host_that_are_not_text_are_an_error_naming_the_command() {
         assert_eq!(output("printf", &["dev eth0"]), Ok("dev eth0".into()));
         let why = output("printf", &["dev \\200"]).expect_err("0x80 is no UTF-8");
@@ -444,6 +480,6 @@ mod probe_tests {
 
     #[test]
     fn a_device_with_no_address_is_not_measured_not_failed() {
-        assert!(matches!(probe("x", None, ""), Measured::NotMeasured(_)));
+        assert!(matches!(probe("x", None, 22, ""), Measured::NotMeasured(_)));
     }
 }

@@ -26,7 +26,6 @@ pub fn watch_plan(
     let template = FileChange {
         seen: read(&dst).into(),
         content: watch_unit_text(),
-        serials: vec![],
         dst,
     };
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();

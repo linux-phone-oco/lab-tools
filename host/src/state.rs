@@ -22,6 +22,8 @@ pub(crate) struct State {
     /// every manifest found, before one-per-codename: the watchers go by lab repository folder
     pub(crate) found: Vec<Device>,
     pub(crate) missed: Vec<String>,
+    /// phones the lab's pin does not meet that declare something for the host: left out of `devices`
+    pub(crate) held: Vec<String>,
     pub(crate) reads: Vec<String>,
     pub(crate) lab_path: String,
     /// where follow reads the releases list
@@ -71,6 +73,11 @@ pub(crate) fn load(r: &Resolution) -> Result<State, String> {
     let misses = pin_misses(&lab, &devices);
     let mut missed: Vec<String> = misses.iter().map(|(_, m)| m.clone()).collect();
     missed.append(&mut notes);
+    let held = misses
+        .iter()
+        .filter(|(d, _)| !d.host.gadget.is_empty() || !d.host.modules.is_empty())
+        .map(|(d, _)| d.codename.clone())
+        .collect();
     let skip: Vec<PathBuf> = misses.iter().map(|(d, _)| d.path.clone()).collect();
     devices.retain(|d| !skip.contains(&d.path));
     Ok(State {
@@ -103,6 +110,7 @@ pub(crate) fn load(r: &Resolution) -> Result<State, String> {
         devices,
         found,
         missed,
+        held,
         reads,
         lab,
     })

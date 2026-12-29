@@ -4,12 +4,16 @@ use crate::declaration::Device;
 
 /// A wide rule the author keeps for now: named by plan and check, never removed or edited by prepare.
 pub const KEPT_RULE: &str = "/etc/udev/rules.d/51-android.rules";
+/// The admin's rules folder: foreign rules are looked for there, and the versions before the package wrote there.
 pub const UDEV_DIR: &str = "/etc/udev/rules.d";
+/// Where a package puts its rules.
+pub const PACKAGED_UDEV_DIR: &str = "/usr/lib/udev/rules.d";
 
-/// The udev rule file of one device: one line per access kind of each gadget.
+/// The udev rule file of one device: one line per access kind of each gadget. The name is set only on the gadget
+/// with the manufacturer string the phone's `[boot.gadget]` of that serial declares, where it does.
 pub fn rules_text(d: &Device, group: Option<&str>) -> String {
     let mut s = format!(
-        "# lpoco host: {} - written by `lpoco host prepare now` from its device.toml; edit the manifest, not this file\n",
+        "# lpoco host: {} - from its device.toml, part of the lpoco-lab-host package; edit the manifest, not this file\n",
         d.codename
     );
     for g in &d.host.gadget {
@@ -22,8 +26,14 @@ pub fn rules_text(d: &Device, group: Option<&str>) -> String {
             );
         }
         if let Some(n) = &g.net_name {
+            let maker = d
+                .boot_gadget
+                .as_ref()
+                .filter(|(serial, _)| *serial == g.serial)
+                .map(|(_, m)| format!(", ATTRS{{manufacturer}}==\"{m}\""))
+                .unwrap_or_default();
             s += &format!(
-                "ACTION==\"add\", SUBSYSTEM==\"net\", ATTRS{{serial}}==\"{}\", NAME=\"{n}\"\n",
+                "ACTION==\"add\", SUBSYSTEM==\"net\", ATTRS{{serial}}==\"{}\"{maker}, NAME=\"{n}\"\n",
                 g.serial
             );
         }
@@ -48,11 +58,12 @@ pub fn foreign_rules(files: &[(String, String)], serials: &[String]) -> Vec<(Str
             .map(str::trim)
             .filter(|l| !l.starts_with('#'))
             .collect();
-        for s in serials {
+        // the serial is a phone's own: the line says that one is named, never which
+        if serials.iter().any(|s| {
             let quoted = format!("\"{s}\"");
-            if live.iter().any(|l| l.contains(&quoted)) {
-                why.push(format!("names our gadget serial {s}"));
-            }
+            live.iter().any(|l| l.contains(&quoted))
+        }) {
+            why.push("names a gadget serial a device declares".to_string());
         }
         if live.iter().any(|l| sets_mode_0666(l)) {
             why.push("sets MODE 0666".to_string());

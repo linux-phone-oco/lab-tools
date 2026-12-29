@@ -1,9 +1,12 @@
-//! The plan changes nothing (decision 2026-11-17-lpoco-host): from a device's `[host]` it names the udev rule and
-//! the modules file and the exact root commands; from the lab's `[tools]` it names each tool at its pin, what is
-//! found, and the command that would fix it. The root prefix is a stub that records its calls, the tools are stubs.
+//! The plan changes nothing (decision 2026-11-17-lpoco-host): from a device's `[host]` it names the package of the
+//! host's system files and the root commands left to a person; from the lab's `[tools]` it names each tool at its
+//! pin, what is found, and the command that would fix it. The root prefix is a stub that records its calls, the
+//! tools are stubs.
 
 mod common;
+mod package_file;
 use common::which;
+use package_file::packaged;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -37,7 +40,7 @@ fn lab(name: &str, lab_toml_tools: &str) -> Lab {
         r#"[device]
 codename = "google-walleye"
 [fastboot]
-serial = "FA81N1A00790"
+serial = "example-fastboot"
 [host]
 watch = true
 modules = ["usb_storage", "cdc_acm"]
@@ -64,11 +67,43 @@ access = ["block", "tty"]
     exe(&bin.join("git"), &rec);
     exe(&bin.join("systemctl"), &rec);
     exe(&bin.join("land"), "echo land 0.1.0");
+    // answers from the file `installed`, as `pacman -Q` does; `-Qkk` finds nothing altered
+    exe(
+        &bin.join("pacman"),
+        &format!(
+            "case \"$1\" in -Q) if [ -f {d}/installed ]; then read v < {d}/installed; echo \"lpoco-lab-host $v\"; else echo \"error: package 'lpoco-lab-host' was not found\" >&2; exit 1; fi ;; esac",
+            d = dir.display()
+        ),
+    );
     fs::create_dir_all(dir.join("home/Projects")).unwrap();
     // the watcher units name devices at HOME/Projects/linux-phone-oco/NAME-lab
     std::os::unix::fs::symlink(dir.join("devs"), dir.join("home/Projects/linux-phone-oco"))
         .unwrap();
     Lab { dir, calls }
+}
+
+/// The host brought to what `plan` asks of root: the declared package installed and its modules loaded.
+fn installed(l: &Lab) {
+    let s = out(&host(l, &["plan"]));
+    let version = s
+        .lines()
+        .find_map(|x| x.strip_prefix("package lpoco-lab-host "))
+        .and_then(|x| x.split(' ').next())
+        .unwrap_or_else(|| panic!("{s}"));
+    fs::write(l.dir.join("installed"), format!("{version}\n")).unwrap();
+    for m in ["usb_storage", "cdc_acm"] {
+        fs::create_dir_all(l.dir.join("fs/sys/module").join(m)).unwrap();
+    }
+    let _ = fs::remove_file(&l.calls);
+}
+
+/// The udev rules of the package `prepare now` writes for `user`.
+fn built_rules(l: &Lab, user: &str) -> String {
+    host_as(l, user, &["prepare", "now"]);
+    packaged(&l.dir.join("home"))
+        .remove("/usr/lib/udev/rules.d/70-lpoco-google-walleye.rules")
+        .unwrap()
+        .1
 }
 
 /// What the stubs recorded other than the host reading its declarations through git (rev-parse, fetch, show, rev-list).
@@ -96,7 +131,7 @@ fn out(o: &Output) -> String {
 }
 
 #[test]
-fn plan_grants_gadget_serial_and_changes_nothing() {
+fn plan_names_the_package_of_the_gadget_and_the_modules_and_changes_nothing() {
     let l = lab("grant", "");
     let o = host(&l, &["plan"]);
     let s = out(&o);
@@ -105,23 +140,15 @@ fn plan_grants_gadget_serial_and_changes_nothing() {
         "{s}{}",
         String::from_utf8_lossy(&o.stderr)
     );
-    assert!(
-        s.contains("/etc/udev/rules.d/70-lpoco-google-walleye.rules"),
-        "{s}"
-    );
-    for kind in ["block", "tty"] {
-        assert!(
-            s.contains(&format!(
-                "ACTION!=\"remove\", SUBSYSTEM==\"{kind}\", ATTRS{{serial}}==\"walleye-first-boot\", TAG+=\"uaccess\""
-            )),
-            "{s}"
-        );
+    for file in [
+        "/usr/lib/udev/rules.d/70-lpoco-google-walleye.rules (0644)",
+        "/usr/lib/modules-load.d/lpoco.conf (0644)",
+    ] {
+        assert!(s.lines().any(|x| x.trim() == file), "{file}: {s}");
     }
-    assert!(s.contains("/etc/modules-load.d/lpoco.conf"), "{s}");
-    assert!(s.contains("usb_storage") && s.contains("cdc_acm"), "{s}");
     assert!(
-        s.contains("udevadm trigger --action=change --attr-match=serial=walleye-first-boot"),
-        "{s}"
+        !s.contains("walleye-first-boot"),
+        "a serial is printed: {s}"
     );
     assert!(changes(&l).is_none(), "the plan called the root prefix");
     // the default verb is the plan
@@ -132,6 +159,20 @@ fn plan_grants_gadget_serial_and_changes_nothing() {
     assert!(
         changes(&l).is_none(),
         "prepare without now called the root prefix"
+    );
+    let rules = built_rules(&l, "mll");
+    for kind in ["block", "tty"] {
+        assert!(
+            rules.contains(&format!(
+                "ACTION!=\"remove\", SUBSYSTEM==\"{kind}\", ATTRS{{serial}}==\"walleye-first-boot\", TAG+=\"uaccess\""
+            )),
+            "{rules}"
+        );
+    }
+    let conf = &packaged(&l.dir.join("home"))["/usr/lib/modules-load.d/lpoco.conf"].1;
+    assert!(
+        conf.contains("usb_storage") && conf.contains("cdc_acm"),
+        "{conf}"
     );
 }
 
@@ -193,31 +234,24 @@ version = "2.0.0"
 }
 
 #[test]
-fn prepare_now_runs_the_printed_root_commands_and_only_them() {
+fn prepare_now_says_the_commands_the_plan_lists_and_runs_none() {
     let l = lab("now", "");
+    let steps = planned(&l);
+    assert!(
+        steps.iter().any(|c| c.starts_with("pacman -U ")),
+        "{steps:?}"
+    );
     let o = host(&l, &["prepare", "now"]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let calls = changes(&l).unwrap();
-    for want in [
-        "install -D -m 0644",
-        "70-lpoco-google-walleye.rules",
-        "udevadm control --reload",
-        "udevadm trigger --action=change --attr-match=serial=walleye-first-boot",
-    ] {
-        assert!(calls.contains(want), "{want}: {calls}");
-    }
-    // what the plan printed is what ran
-    let plan = out(&host(&l, &["plan"]));
-    for line in calls
-        .lines()
-        .filter(|c| !c.contains("modprobe") && !c.contains("daemon-reload"))
-    {
-        let cmd = line.split_once(' ').unwrap().1;
-        assert!(
-            plan.contains(cmd),
-            "{cmd} was run but not in the plan:\n{plan}"
-        );
-    }
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    let root = l.dir.join("stubs/root").display().to_string();
+    let line = steps
+        .iter()
+        .map(|c| format!("{root} {c}"))
+        .collect::<Vec<_>>()
+        .join(" && ");
+    assert!(s.lines().any(|x| x.trim() == line), "{line}\n{s}");
+    assert!(root_calls(&l).is_empty(), "{:?}", root_calls(&l));
 }
 
 #[test]
@@ -311,6 +345,7 @@ fn prepare_now_stamps_the_rev_of_an_installed_script() {
             mkdir = which("mkdir").display()
         ),
     );
+    installed(&l);
     let o = host(&l, &["prepare", "now"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let stamp = fs::read_to_string(l.dir.join("home/.local/share/lpoco-host/rev-land")).unwrap();
@@ -578,13 +613,13 @@ fn host_as(l: &Lab, user: &str, args: &[&str]) -> Output {
 #[test]
 fn the_gadget_group_from_lab_toml_goes_into_each_rule_line_beside_uaccess() {
     let l = lab("group-rule", "gadget_group = \"users\"\n");
-    let s = out(&host(&l, &["plan"]));
+    let rules = built_rules(&l, "mll");
     for kind in ["block", "tty"] {
         assert!(
-            s.contains(&format!(
+            rules.contains(&format!(
                 "ACTION!=\"remove\", SUBSYSTEM==\"{kind}\", ATTRS{{serial}}==\"walleye-first-boot\", TAG+=\"uaccess\", GROUP=\"users\", MODE=\"0660\""
             )),
-            "{s}"
+            "{rules}"
         );
     }
 }
@@ -658,13 +693,18 @@ fn check_names_a_gadget_that_enumerated_with_a_serial_no_device_declares() {
     fs::write(l.dir.join("fs/kernel.log"), BANNER_LOG).unwrap();
     let o = host_as(&l, "mll", &["check"]);
     let s = out(&o);
+    // the serials by their marks (the first 8 hex of each one's SHA-256), never themselves
     assert!(
         s.contains("usb 1-2")
-            && s.contains("walleye-banner")
-            && s.contains("walleye-first-boot")
+            && s.contains("#09217afc")
+            && s.contains("#8638dee9")
             && s.contains("Nov 18 10:06:55")
             && s.contains("undeclared gadget serial"),
         "{s}"
+    );
+    assert!(
+        !s.contains("walleye-banner") && !s.contains("walleye-first-boot"),
+        "a serial is printed: {s}"
     );
     assert!(
         !s.contains("some-mouse"),
@@ -719,6 +759,7 @@ fn plan_lists_a_watcher_unit_per_device_and_changes_nothing() {
 #[test]
 fn prepare_now_installs_the_unit_and_enables_each_watcher_without_root() {
     let l = lab("watch-now", "");
+    installed(&l);
     let o = host(&l, &["prepare", "now"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let unit = l
@@ -832,6 +873,7 @@ fn an_enabled_watcher_of_a_device_that_does_not_ask_is_named_never_stopped() {
         plan.contains("devlab-watch@quiet-lab.service") && plan.contains("no device that asks"),
         "named in the plan: {plan}"
     );
+    installed(&l);
     let o = host(&l, &["prepare", "now"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let calls = changes(&l).unwrap_or_default();
@@ -875,8 +917,12 @@ fn a_foreign_rule_on_our_serial_or_wide_is_named_and_never_touched() {
     assert!(
         s.lines().any(|x| x.contains("foreign")
             && x.contains("99-mine.rules")
-            && x.contains("walleye-first-boot")),
+            && x.contains("names a gadget serial a device declares")),
         "{s}"
+    );
+    assert!(
+        !s.contains("walleye-first-boot"),
+        "a serial is printed: {s}"
     );
     assert!(
         s.lines()
@@ -1083,18 +1129,25 @@ fn a_gadgets_usb_network_gets_a_stable_name_by_its_serial_and_nothing_changes_wi
         "[host]\n[[host.gadget]]\nserial = \"surya-gadget\"\naccess = [\"tty\"]\n",
     );
     let o = host(&l, &["plan"]);
-    let s = out(&o);
     assert!(
         o.status.success(),
-        "{s}{}",
+        "{}{}",
+        out(&o),
         String::from_utf8_lossy(&o.stderr)
     );
-    assert!(
-        s.contains("ACTION==\"add\", SUBSYSTEM==\"net\", ATTRS{serial}==\"walleye-first-boot\", NAME=\"lpoco-walleye\""),
-        "{s}"
-    );
-    assert_eq!(s.matches("SUBSYSTEM==\"net\"").count(), 1, "{s}");
     assert!(changes(&l).is_none(), "the plan called the root prefix");
+    assert!(!l.dir.join("home/.cache").exists(), "the plan wrote");
+    host(&l, &["prepare", "now"]);
+    let rules: String = packaged(&l.dir.join("home"))
+        .into_iter()
+        .filter(|(p, _)| p.ends_with(".rules"))
+        .map(|(_, (_, text))| text)
+        .collect();
+    assert!(
+        rules.contains("ACTION==\"add\", SUBSYSTEM==\"net\", ATTRS{serial}==\"walleye-first-boot\", NAME=\"lpoco-walleye\""),
+        "{rules}"
+    );
+    assert_eq!(rules.matches("SUBSYSTEM==\"net\"").count(), 1, "{rules}");
     // a name that would inject into a rule is refused
     declare(
         &l,
@@ -1125,40 +1178,38 @@ fn net_gadget(l: &Lab, extra: &str) {
 #[test]
 fn a_named_usb_network_gets_the_hosts_link_config_in_the_format_of_the_manager_it_runs_and_only_with_the_verb(
 ) {
-    // NetworkManager runs: a keyfile NM will read (mode 0600), reloaded with nmcli
+    let nm = "/usr/lib/NetworkManager/system-connections/lpoco-walleye.nmconnection";
+    let networkd = "/usr/lib/systemd/network/70-lpoco-walleye.network";
+    // NetworkManager runs: a keyfile NM will read (mode 0600)
     let l = lab("link-nm", "");
-    net_gadget(&l, "net_address = \"10.55.0.1/24\"\n");
+    net_gadget(&l, "net_address = \"192.0.2.2/24\"\n");
     fs::create_dir_all(l.dir.join("fs/run/NetworkManager")).unwrap();
     let s = out(&host(&l, &["plan"]));
-    assert!(
-        s.contains("/etc/NetworkManager/system-connections/lpoco-walleye.nmconnection"),
-        "{s}"
-    );
-    assert!(s.contains("interface-name=lpoco-walleye"), "{s}");
-    assert!(s.contains("address1=10.55.0.1/24"), "{s}");
-    assert!(s.contains("install -D -m 0600"), "{s}");
-    assert!(s.contains("nmcli connection reload"), "{s}");
-    assert!(!s.contains("/etc/systemd/network"), "{s}");
+    assert!(s.lines().any(|x| x.trim() == format!("{nm} (0600)")), "{s}");
+    assert!(!s.contains("/usr/lib/systemd/network"), "{s}");
     assert!(changes(&l).is_none(), "the plan called the root prefix");
+    host(&l, &["prepare", "now"]);
+    let files = packaged(&l.dir.join("home"));
+    let (mode, text) = &files[nm];
+    assert_eq!(*mode, 0o600);
+    assert!(text.contains("interface-name=lpoco-walleye"), "{text}");
+    assert!(text.contains("address1=192.0.2.2/24"), "{text}");
 
     // only networkd runs: a .network file matching the name
     let l = lab("link-networkd", "");
-    net_gadget(&l, "net_address = \"10.55.0.1/24\"\n");
+    net_gadget(&l, "net_address = \"192.0.2.2/24\"\n");
     fs::create_dir_all(l.dir.join("fs/run/systemd/netif")).unwrap();
-    let s = out(&host(&l, &["plan"]));
-    assert!(
-        s.contains("/etc/systemd/network/70-lpoco-walleye.network"),
-        "{s}"
-    );
-    assert!(s.contains("Name=lpoco-walleye"), "{s}");
-    assert!(s.contains("Address=10.55.0.1/24"), "{s}");
-    assert!(s.contains("networkctl reload"), "{s}");
-    assert!(!s.contains("NetworkManager/system-connections"), "{s}");
-    assert!(changes(&l).is_none());
+    host(&l, &["prepare", "now"]);
+    let files = packaged(&l.dir.join("home"));
+    let (mode, text) = &files[networkd];
+    assert_eq!(*mode, 0o644);
+    assert!(text.contains("Name=lpoco-walleye"), "{text}");
+    assert!(text.contains("Address=192.0.2.2/24"), "{text}");
+    assert!(!files.contains_key(nm), "{:?}", files.keys());
 
     // neither runs: named, no file planned, not an error
     let l = lab("link-none", "");
-    net_gadget(&l, "net_address = \"10.55.0.1/24\"\n");
+    net_gadget(&l, "net_address = \"192.0.2.2/24\"\n");
     let o = host(&l, &["plan"]);
     let s = out(&o);
     assert!(o.status.success(), "{s}");
@@ -1175,30 +1226,12 @@ fn a_named_usb_network_gets_the_hosts_link_config_in_the_format_of_the_manager_i
     let s = out(&host(&l, &["plan"]));
     assert!(!s.contains(".nmconnection"), "{s}");
 
-    // prepare now stages the keyfile with its own mode
-    let l = lab("link-prepare", "");
-    net_gadget(&l, "net_address = \"10.55.0.1/24\"\n");
-    fs::create_dir_all(l.dir.join("fs/run/NetworkManager")).unwrap();
-    let o = host(&l, &["prepare", "now"]);
-    assert!(
-        o.status.success(),
-        "{}{}",
-        out(&o),
-        String::from_utf8_lossy(&o.stderr)
-    );
-    let c = changes(&l).unwrap();
-    assert!(
-        c.contains("install -D -m 0600") && c.contains("lpoco-walleye.nmconnection"),
-        "{c}"
-    );
-    assert!(c.contains("nmcli connection reload"), "{c}");
-
     // an address that is not an IPv4 CIDR, or one without a net_name, is refused
     for bad in [
-        "net_address = \"10.55.0.1\"\n",
+        "net_address = \"192.0.2.2\"\n",
         "net_address = \"x/24\"\n",
-        "net_address = \"10.55.0.1/33\"\n",
-        "net_address = \"10.55.0.1/24\\nexec=y\"\n",
+        "net_address = \"192.0.2.2/33\"\n",
+        "net_address = \"192.0.2.2/24\\nexec=y\"\n",
     ] {
         let l = lab("link-bad", "");
         net_gadget(&l, bad);
@@ -1210,7 +1243,7 @@ fn a_named_usb_network_gets_the_hosts_link_config_in_the_format_of_the_manager_i
         );
     }
     let l = lab("link-noname", "");
-    declare(&l, "google-walleye-lab", "[host]\n[[host.gadget]]\nserial = \"w\"\naccess = [\"tty\"]\nnet_address = \"10.55.0.1/24\"\n");
+    declare(&l, "google-walleye-lab", "[host]\n[[host.gadget]]\nserial = \"w\"\naccess = [\"tty\"]\nnet_address = \"192.0.2.2/24\"\n");
     assert_eq!(host(&l, &["plan"]).status.code(), Some(2));
 }
 
@@ -1302,6 +1335,7 @@ fn a_script_running_while_prepare_replaces_it_finishes_with_its_old_text() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let _guard = Kill(done.clone());
+    installed(&l);
     let o = host(&l, &["prepare", "now"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     // the new text is in place, the running one has not been written under
@@ -1329,138 +1363,44 @@ impl Drop for Kill {
         let _ = fs::write(&self.0, "");
     }
 }
-
-/// Makes the udev rules directory of the lab's fake root unreadable, as /etc/polkit-1/rules.d and NetworkManager's
-/// directory are to the lab user; gives it back when dropped so the temp folder can be removed.
-struct Closed(PathBuf);
-
-impl Closed {
-    fn new(l: &Lab) -> Closed {
-        let d = l.dir.join("fs/etc/udev/rules.d");
-        fs::create_dir_all(&d).unwrap();
-        fs::set_permissions(&d, fs::Permissions::from_mode(0o000)).unwrap();
-        Closed(d)
-    }
-}
-
-impl Drop for Closed {
-    fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
-    }
-}
-
-#[test]
-fn a_root_file_the_lab_user_cannot_read_is_judged_by_the_hash_recorded_at_its_last_install() {
-    // (3) no record: named unreadable and not known, never new
-    let l = lab("unreadable-unknown", "");
-    let _closed = Closed::new(&l);
-    let s = out(&host(&l, &["plan"]));
-    let rule = s
-        .lines()
-        .find(|x| x.contains("70-lpoco-google-walleye.rules"))
-        .unwrap_or_else(|| panic!("{s}"));
-    assert!(
-        rule.contains("unreadable") && rule.contains("not known yet") && !rule.contains("(new)"),
-        "{s}"
-    );
-
-    // (4) prepare records the hash after the root install it runs (the folder is readable at that time)
-    let l = lab("unreadable-recorded", "");
-    let o = host(&l, &["prepare", "now"]);
-    assert!(
-        o.status.success(),
-        "{}{}",
-        out(&o),
-        String::from_utf8_lossy(&o.stderr)
-    );
-    let c = changes(&l).unwrap();
-    assert!(c.contains("70-lpoco-google-walleye.rules"), "{c}");
-    let closed = Closed::new(&l);
-
-    // (1) the same declaration, the folder now closed: up to date, 0 root commands
-    let s = out(&host(&l, &["plan"]));
-    assert!(
-        s.contains("70-lpoco-google-walleye.rules (as declared, unreadable: recorded at install)"),
-        "{s}"
-    );
-    assert_eq!(
-        s.matches("70-lpoco-google-walleye.rules").count(),
-        1,
-        "no root command names it: {s}"
-    );
-    assert!(!s.contains("udevadm control --reload"), "{s}");
-
-    // (2) the declaration changes: a root install again
-    let dev = l.dir.join("devs/google-walleye-lab/device.toml");
-    let t = fs::read_to_string(&dev).unwrap();
-    fs::write(&dev, t.replace("walleye-first-boot", "walleye-second-boot")).unwrap();
-    let s = out(&host(&l, &["plan"]));
-    assert!(
-        s.contains("install -D -m 0644") && s.contains("70-lpoco-google-walleye.rules"),
-        "{s}"
-    );
-    drop(closed);
-}
-
-/// The polkit rule's folder closed to the lab user, as /etc/polkit-1/rules.d is; given back on drop.
-struct ClosedPolkit(PathBuf);
-
-impl ClosedPolkit {
-    fn new(l: &Lab) -> ClosedPolkit {
-        let d = l.dir.join("fs/etc/polkit-1/rules.d");
-        fs::create_dir_all(&d).unwrap();
-        fs::set_permissions(&d, fs::Permissions::from_mode(0o000)).unwrap();
-        ClosedPolkit(d)
-    }
-}
-
-impl Drop for ClosedPolkit {
-    fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
-    }
-}
-
-/// A lab whose phone is on USB (`ip` stubs) and whose `systemctl` stub starts and stops the share unit the way
-/// the real one does (state under the fake root's /run), or fails to start it.
-fn lab_with_share(name: &str, start_works: bool) -> Lab {
+/// A lab whose phone answers (a listener on loopback stands for it) behind a USB network (`ip` stubs), and whose
+/// `systemctl` stub starts and stops the share unit the way the real one does (state under the fake root's /run).
+fn lab_with_share(name: &str) -> (Lab, std::net::TcpListener) {
     let l = lab(name, "");
+    let phone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = phone.local_addr().unwrap().port();
     let dev = l.dir.join("devs/google-walleye-lab/device.toml");
     let mut t = fs::read_to_string(&dev).unwrap();
-    t.push_str("[connection]\nuser = \"u\"\naddresses = [\"172.16.42.1\"]\n");
+    t.push_str(&format!(
+        "[connection]\nuser = \"u\"\naddresses = [\"127.0.0.1\"]\nshell_port = {port}\n"
+    ));
     fs::write(&dev, t).unwrap();
     let bin = l.dir.join("stubs");
     exe(
         &bin.join("ip"),
         r#"case "$*" in
-"-o -4 addr") echo "7: usb0    inet 172.16.42.2/24 brd 172.16.42.255 scope global usb0" ;;
-"route show default") echo "default via 10.0.0.1 dev eth0" ;;
+"-o -4 addr") echo "7: usb0    inet 127.0.0.2/24 brd 127.0.0.255 scope global usb0" ;;
+"route show default") echo "default via 198.51.100.1 dev eth0" ;;
 esac"#,
     );
     let run = l.dir.join("fs/run/lpoco-share/active");
-    let start = if start_works {
-        {
-            fs::create_dir_all(&run).unwrap();
-            format!(": > {}/usb0--eth0", run.display())
-        }
-    } else {
-        "echo refused >&2; exit 1".to_string()
-    };
+    fs::create_dir_all(&run).unwrap();
     exe(
         &bin.join("systemctl"),
         &format!(
-            "echo \"systemctl $@\" >> {calls}\ncase \"$1\" in\nstart) {start} ;;\nis-active) test -e {r}/usb0--eth0 ;;\nstop) {rm} -f {r}/usb0--eth0 ;;\nesac",
+            "echo \"systemctl $@\" >> {calls}\ncase \"$1\" in\nstart) : > {r}/usb0--eth0 ;;\nis-active) test -e {r}/usb0--eth0 ;;\nstop) {rm} -f {r}/usb0--eth0 ;;\nesac",
             calls = l.calls.display(),
             rm = which("rm").display(),
             r = run.display()
         ),
     );
-    l
+    (l, phone)
 }
 
 /// A refused sudo does not leave the share probe to raise a polkit password dialog.
 #[test]
 fn the_share_probe_never_asks_for_a_password() {
-    let l = lab_with_share("probe-no-ask", true);
+    let (l, _phone) = lab_with_share("probe-no-ask");
     let o = host_as(&l, "lab", &["check"]);
     assert!(
         out(&o).contains("started and stopped by the lab user"),
@@ -1475,63 +1415,6 @@ fn the_share_probe_never_asks_for_a_password() {
             .unwrap_or_else(|| panic!("{verb}: {calls}"));
         assert!(call.ends_with(" --no-ask-password"), "{call}");
     }
-}
-
-#[test]
-fn a_passing_share_check_records_the_rule_it_proved_and_a_failing_one_records_nothing() {
-    // the check passes: the rule in the closed folder is recorded, so the next plan asks no root for it
-    let l = lab_with_share("record-from-check", true);
-    let closed = ClosedPolkit::new(&l);
-    let before = out(&host_as(&l, "lab", &["plan"]));
-    assert!(
-        before.contains("50-lpoco.rules (unreadable, not known yet"),
-        "{before}"
-    );
-    let c = host_as(&l, "lab", &["check"]);
-    let cs = out(&c);
-    assert!(cs.contains("started and stopped by the lab user"), "{cs}");
-    let after = out(&host_as(&l, "lab", &["plan"]));
-    assert!(
-        after.contains("50-lpoco.rules (as declared, unreadable: recorded at install)"),
-        "{after}"
-    );
-    assert!(before.contains("stage/50-lpoco.rules"), "{before}");
-    assert!(
-        !after.contains("stage/50-lpoco.rules"),
-        "no root command installs it: {after}"
-    );
-    drop(closed);
-
-    // the check fails: nothing is recorded, the rule stays not known
-    let l = lab_with_share("record-not-from-failed-check", false);
-    let _closed = ClosedPolkit::new(&l);
-    let c = out(&host_as(&l, "lab", &["check"]));
-    assert!(c.contains("share: FAIL"), "{c}");
-    let after = out(&host_as(&l, "lab", &["plan"]));
-    assert!(
-        after.contains("50-lpoco.rules (unreadable, not known yet"),
-        "{after}"
-    );
-}
-
-#[test]
-fn a_passing_share_check_does_not_vouch_for_a_rule_recorded_with_other_content() {
-    let l = lab_with_share("record-stale", true);
-    let state = l.dir.join("home/.local/state/lpoco-host");
-    fs::create_dir_all(&state).unwrap();
-    fs::write(
-        state.join("installed"),
-        "0000000000000000000000000000000000000000 /etc/polkit-1/rules.d/50-lpoco.rules\n",
-    )
-    .unwrap();
-    let _closed = ClosedPolkit::new(&l);
-    let c = out(&host_as(&l, "lab", &["check"]));
-    assert!(c.contains("started and stopped by the lab user"), "{c}");
-    let after = out(&host_as(&l, "lab", &["plan"]));
-    assert!(
-        after.contains("stage/50-lpoco.rules"),
-        "still installed: {after}"
-    );
 }
 
 #[test]
@@ -1633,10 +1516,10 @@ fn without_a_gadget_group_the_lab_users_own_primary_group_is_the_default() {
         "carol:x:1001:1001::/home/carol:/bin/sh\n",
     )
     .unwrap();
-    let s = out(&host_as(&l, "carol", &["plan"]));
+    let rules = built_rules(&l, "carol");
     assert!(
-        s.contains("TAG+=\"uaccess\", GROUP=\"lab\", MODE=\"0660\""),
-        "{s}"
+        rules.contains("TAG+=\"uaccess\", GROUP=\"lab\", MODE=\"0660\""),
+        "{rules}"
     );
 }
 
@@ -1654,9 +1537,9 @@ fn a_declared_gadget_group_beats_the_primary_group_default() {
         "carol:x:1001:1001::/home/carol:/bin/sh\n",
     )
     .unwrap();
-    let s = out(&host_as(&l, "carol", &["plan"]));
-    assert!(s.contains("GROUP=\"users\", MODE=\"0660\""), "{s}");
-    assert!(!s.contains("GROUP=\"lab\""), "{s}");
+    let rules = built_rules(&l, "carol");
+    assert!(rules.contains("GROUP=\"users\", MODE=\"0660\""), "{rules}");
+    assert!(!rules.contains("GROUP=\"lab\""), "{rules}");
 }
 
 #[test]
@@ -1664,8 +1547,9 @@ fn a_user_whose_primary_group_is_not_known_gets_no_group_default_and_it_is_said(
     // not measured, not guessed: no passwd line, no group
     let l = lab("group-unknown", "");
     let s = out(&host_as(&l, "nobody-here", &["plan"]));
-    assert!(!s.contains("GROUP="), "{s}");
     assert!(s.contains("gadget group: none declared"), "{s}");
+    let rules = built_rules(&l, "nobody-here");
+    assert!(!rules.contains("GROUP="), "{rules}");
 }
 
 #[test]
@@ -1705,9 +1589,10 @@ fn check_names_a_stray_lpoco_program_no_pin_holds_and_counts_it_a_failure() {
         line.contains("lpoco-attended") && line.contains("FAIL") && line.contains(".local/bin"),
         "{line}"
     );
+    // the lab's folder is named stray-check, and the root lines name paths in it: a stray line by its start
     assert!(
         !s.lines()
-            .any(|x| x.contains("stray") && x.contains("lpoco-lab")),
+            .any(|x| x.starts_with("stray ") && x.contains("/lpoco-lab:")),
         "a family program is not a stray: {s}"
     );
     assert!(
@@ -1736,6 +1621,7 @@ fn plan_lists_the_removal_of_a_stray_and_removes_nothing() {
 #[test]
 fn prepare_now_takes_the_stray_off_and_leaves_the_family_alone() {
     let l = with_stray("stray-prepare", "");
+    installed(&l);
     let o = host(&l, &["prepare", "now"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(
@@ -1762,34 +1648,9 @@ fn a_pinned_script_tool_named_like_the_family_is_not_a_stray_and_a_directory_is_
     assert!(!s.lines().any(|x| x.starts_with("stray ")), "{s}");
 }
 
-/// The lab's root stub: `body` after it records its call.
-fn root_stub(l: &Lab, name: &str, body: &str) -> PathBuf {
-    let path = l.dir.join("stubs").join(name);
-    exe(
-        &path,
-        &format!("echo \"$0 $@\" >> {}\n{body}", l.calls.display()),
-    );
-    path
-}
-
-/// A root stub that does the installs under the fake root, as sudo does on a host, and fails any udevadm call.
-fn installing_root(l: &Lab, udevadm: &str) {
-    root_stub(
-        l,
-        "root",
-        &format!(
-            "case \"$1\" in install) {mkdir} -p \"{fs}$({dirname} \"$6\")\"; {cp} \"$5\" \"{fs}$6\";; udevadm) {udevadm};; esac",
-            mkdir = which("mkdir").display(),
-            dirname = which("dirname").display(),
-            cp = which("cp").display(),
-            fs = l.dir.join("fs").display()
-        ),
-    );
-}
-
-/// The root commands the calls recorded, without the program that ran them.
-fn root_calls(l: &Lab, program: &str) -> Vec<String> {
-    let stub = format!("{} ", l.dir.join("stubs").join(program).display());
+/// What the root stub was called with: nothing here ever calls it.
+fn root_calls(l: &Lab) -> Vec<String> {
+    let stub = format!("{} ", l.dir.join("stubs/root").display());
     changes(l)
         .unwrap_or_default()
         .lines()
@@ -1807,204 +1668,6 @@ fn planned(l: &Lab) -> Vec<String> {
         .map(|x| x.trim().to_string())
         .filter(|x| x != "none")
         .collect()
-}
-
-#[test]
-fn a_refused_root_step_ends_nothing_and_every_open_step_is_named() {
-    let l = lab("open-steps", SCRIPT_TOOLS);
-    exe(
-        &l.dir.join("stubs/git"),
-        &format!(
-            "echo \"$0 $@\" >> {}\ncase \"$1\" in clone) {mkdir} -p \"$4/bin\"; echo x > \"$4/bin/land\";; esac",
-            l.calls.display(),
-            mkdir = which("mkdir").display()
-        ),
-    );
-    let root = root_stub(&l, "root", "exit 1");
-    let steps = planned(&l);
-    assert!(steps.len() > 3, "{steps:?}");
-
-    let o = host(&l, &["prepare", "now"]);
-    let s = out(&o);
-    assert_eq!(o.status.code(), Some(1), "{s}");
-    // the user's work is done: the tool, the watcher
-    assert!(l.dir.join("home/.local/share/lpoco-host/rev-land").exists());
-    let calls = changes(&l).unwrap();
-    assert!(
-        calls.contains("systemctl --user enable --now devlab-watch@"),
-        "{calls}"
-    );
-    // one step tried, the rest named and not tried
-    assert_eq!(root_calls(&l, "root").len(), 1, "{calls}");
-    let want: Vec<String> = steps
-        .iter()
-        .enumerate()
-        .map(|(n, c)| {
-            let how = if n == 0 {
-                "failed (exit status: 1)"
-            } else {
-                "not tried"
-            };
-            format!("{how}: {} {c}", root.display())
-        })
-        .collect();
-    let lines: Vec<&str> = s.lines().collect();
-    let count = format!("open root steps: {}", steps.len());
-    assert_eq!(lines.last(), Some(&count.as_str()), "{s}");
-    let named: Vec<&str> = lines
-        .iter()
-        .filter(|x| x.starts_with("failed (") || x.starts_with("not tried: "))
-        .copied()
-        .collect();
-    assert_eq!(named, want, "{s}");
-    // what a person runs is there to be run, and nothing is recorded as installed
-    let staged = steps[0].split(' ').nth(4).unwrap();
-    assert!(Path::new(staged).exists(), "{staged}");
-    let record = fs::read_to_string(l.dir.join("home/.local/state/lpoco-host/installed"))
-        .unwrap_or_default();
-    assert!(!record.contains("/etc/"), "{record}");
-}
-
-#[test]
-fn without_a_terminal_sudo_is_told_never_to_ask() {
-    let l = lab("sudo-n", "");
-    let sudo = root_stub(&l, "sudo", "exit 1");
-    let o = Command::new(env!("CARGO_BIN_EXE_lpoco-host"))
-        .args(["prepare", "now"])
-        .env_clear()
-        .env("HOME", l.dir.join("home"))
-        .env("PATH", l.dir.join("stubs"))
-        .env("LPOCO_LAB", l.dir.join("lab.toml"))
-        .env("LPOCO_ROOT", &sudo)
-        .env("LPOCO_FS_ROOT", l.dir.join("fs"))
-        .output()
-        .unwrap();
-    let s = out(&o);
-    assert_eq!(o.status.code(), Some(1), "{s}");
-    let calls = root_calls(&l, "sudo");
-    assert!(calls[0].starts_with("-n install "), "{calls:?}");
-    // what a person at a keyboard runs asks for the password
-    assert!(
-        s.contains(&format!(
-            "failed (exit status: 1): {} install ",
-            sudo.display()
-        )),
-        "{s}"
-    );
-}
-
-#[test]
-fn another_root_prefix_is_run_as_it_is_and_reads_nothing_without_a_terminal() {
-    let l = lab("other-prefix", "");
-    root_stub(
-        &l,
-        "root",
-        &format!("read a; echo \"read:$a\" >> {}", l.calls.display()),
-    );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_lpoco-host"))
-        .args(["prepare", "now"])
-        .env_clear()
-        .env("HOME", l.dir.join("home"))
-        .env("PATH", l.dir.join("stubs"))
-        .env("LPOCO_LAB", l.dir.join("lab.toml"))
-        .env("LPOCO_ROOT", l.dir.join("stubs/root"))
-        .env("LPOCO_FS_ROOT", l.dir.join("fs"))
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"secret\n");
-    let o = child.wait_with_output().unwrap();
-    assert!(o.status.success(), "{}", out(&o));
-    let calls = changes(&l).unwrap();
-    assert!(!calls.contains("secret"), "{calls}");
-    assert!(root_calls(&l, "root")[0].starts_with("install "), "{calls}");
-}
-
-#[test]
-fn only_what_was_installed_is_recorded() {
-    let l = lab("half", "");
-    root_stub(&l, "root", "case \"$*\" in *modules-load*) exit 1;; esac");
-    let o = host(&l, &["prepare", "now"]);
-    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
-    let record = fs::read_to_string(l.dir.join("home/.local/state/lpoco-host/installed")).unwrap();
-    assert!(
-        record.contains("70-lpoco-google-walleye.rules") && !record.contains("lpoco.conf"),
-        "{record}"
-    );
-}
-
-#[test]
-fn a_reload_left_undone_is_named_until_it_runs_or_the_host_boots() {
-    let l = lab("kept-reload", "");
-    let boot = l.dir.join("fs/proc/sys/kernel/random");
-    fs::create_dir_all(&boot).unwrap();
-    fs::write(boot.join("boot_id"), "one\n").unwrap();
-    installing_root(&l, "exit 1");
-    let reload = "udevadm control --reload".to_string();
-    let o = host(&l, &["prepare", "now"]);
-    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
-    // the files are as declared now, and the reload is still to run: plan and check say so
-    let steps = planned(&l);
-    assert!(steps.contains(&reload), "{steps:?}");
-    assert!(
-        !steps.iter().any(|c| c.starts_with("install ")),
-        "{steps:?}"
-    );
-    let checked = out(&host(&l, &["check"]));
-    let said = format!(
-        "root: open, not done yet: {} {reload}",
-        l.dir.join("stubs/root").display()
-    );
-    assert!(checked.lines().any(|x| x == said), "{checked}");
-
-    // a second run that root refuses again keeps it
-    let o = host(&l, &["prepare", "now"]);
-    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
-    assert!(planned(&l).contains(&reload), "{:?}", planned(&l));
-    // it goes before the modprobes: a module that will not load starves no reload
-    let steps = planned(&l);
-    let at = |start: &str| steps.iter().position(|c| c.starts_with(start)).unwrap();
-    assert!(at("udevadm control") < at("modprobe "), "{steps:?}");
-
-    // after a boot nothing is left to reload
-    fs::write(boot.join("boot_id"), "two\n").unwrap();
-    assert!(!planned(&l).contains(&reload), "{:?}", planned(&l));
-    fs::write(boot.join("boot_id"), "one\n").unwrap();
-    assert!(planned(&l).contains(&reload));
-
-    // run by prepare, it is gone
-    installing_root(&l, ":");
-    let o = host(&l, &["prepare", "now"]);
-    let s = out(&o);
-    assert!(o.status.success(), "{s}");
-    assert_eq!(s.lines().last(), Some("open root steps: 0"), "{s}");
-    assert!(!planned(&l).contains(&reload), "{:?}", planned(&l));
-}
-
-/// The kept steps lie in a file the lab user can write: only a reload or trigger the host itself makes is taken.
-#[test]
-fn a_line_written_into_the_kept_steps_is_never_run_as_root() {
-    let l = lab("planted", "");
-    let state = l.dir.join("home/.local/state/lpoco-host");
-    fs::create_dir_all(&state).unwrap();
-    // no boot id under the fake root: the first line is empty
-    fs::write(
-        state.join("owed"),
-        "\nrm -rf /etc\nudevadm trigger --action=change --attr-match=serial=a b\nudevadm control --reload --quit\nsystemctl daemon-reload\n",
-    )
-    .unwrap();
-    let steps = planned(&l);
-    assert!(
-        !steps
-            .iter()
-            .any(|c| c.starts_with("rm ") || c.contains("--quit") || c.ends_with("=a b")),
-        "{steps:?}"
-    );
-    assert!(
-        steps.contains(&"systemctl daemon-reload".to_string()),
-        "{steps:?}"
-    );
 }
 
 #[test]
@@ -2038,7 +1701,7 @@ fn a_tool_that_fails_holds_back_no_other_tool_no_unit_and_no_user_command() {
 }
 
 #[test]
-fn a_user_side_error_is_still_said_when_the_root_side_errs_too() {
+fn a_user_side_error_is_still_said_when_the_package_errs_too() {
     let l = lab("both-fail", SCRIPT_TOOLS);
     exe(
         &l.dir.join("stubs/git"),
@@ -2047,13 +1710,16 @@ fn a_user_side_error_is_still_said_when_the_root_side_errs_too() {
             l.calls.display()
         ),
     );
-    // a file where the stage folder goes
+    // a file where the package's folder goes
     fs::create_dir_all(l.dir.join("home/.cache/lpoco-host")).unwrap();
-    fs::write(l.dir.join("home/.cache/lpoco-host/stage"), "").unwrap();
+    fs::write(l.dir.join("home/.cache/lpoco-host/package"), "").unwrap();
     let o = host(&l, &["prepare", "now"]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert_eq!(o.status.code(), Some(2), "{err}");
-    assert!(err.contains("clone") && err.contains("stage"), "{err}");
+    assert!(
+        err.contains("clone") && err.contains("cannot write the package"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -2081,22 +1747,7 @@ fn check_says_the_open_steps_the_plan_lists_and_none_of_them_is_a_failure() {
 }
 
 #[test]
-fn the_share_check_of_a_prepare_records_nothing_while_a_root_step_is_open() {
-    let l = lab_with_share("record-open", true);
-    root_stub(&l, "root", "exit 1");
-    let _closed = ClosedPolkit::new(&l);
-    let o = host_as(&l, "lab", &["prepare", "now"]);
-    let s = out(&o);
-    assert!(s.contains("started and stopped by the lab user"), "{s}");
-    let after = out(&host_as(&l, "lab", &["plan"]));
-    assert!(
-        after.contains("50-lpoco.rules (unreadable, not known yet"),
-        "{after}"
-    );
-}
-
-#[test]
-fn a_tool_that_fails_to_install_skips_neither_root_nor_the_count_of_open_steps() {
+fn a_tool_that_fails_to_install_skips_neither_the_package_nor_the_count_of_open_steps() {
     let l = lab("user-fails", SCRIPT_TOOLS);
     exe(
         &l.dir.join("stubs/git"),
@@ -2108,8 +1759,8 @@ fn a_tool_that_fails_to_install_skips_neither_root_nor_the_count_of_open_steps()
     let o = host(&l, &["prepare", "now"]);
     let s = out(&o);
     assert_eq!(o.status.code(), Some(2), "{s}");
-    assert!(!root_calls(&l, "root").is_empty(), "{s}");
-    assert_eq!(s.lines().last(), Some("open root steps: 0"), "{s}");
+    assert!(!packaged(&l.dir.join("home")).is_empty(), "{s}");
+    assert_eq!(s.lines().last(), Some("open root steps: 1"), "{s}");
 }
 
 #[test]
@@ -2129,5 +1780,5 @@ fn a_rules_file_no_device_asks_for_is_named_with_its_rm_and_never_removed() {
         assert_eq!(s.matches("left over: ").count(), 1, "{verb:?}: {s}");
     }
     assert!(gone.exists());
-    assert!(!root_calls(&l, "root").iter().any(|c| c.starts_with("rm ")));
+    assert!(root_calls(&l).is_empty(), "{:?}", root_calls(&l));
 }

@@ -1,15 +1,14 @@
 //! `check`: the host read and judged against the declarations - the gadget group, the nodes opening as this user,
-//! the kernel log, the tools at their pins, the share exercised as the lab user, follow's last success. Reads only,
-//! but for the one record `share_checks` makes after a passing share.
+//! the kernel log, the tools at their pins, the share exercised as the lab user, the package of the system files,
+//! follow's last success. Reads only. No serial is printed.
 
 use crate::follow_success::print_follow_age;
 use crate::host_files::read_text;
 use crate::measure::{stray_paths, tool_plans};
 use crate::needs_report::{print_commands, print_foreign_rules, print_left_rules, print_targets};
-use crate::root_steps;
 use crate::share_check::share_checks;
 use crate::state::State;
-use lpoco_host::check_answer::not_failing;
+use crate::system_package;
 use lpoco_host::watch_status::{self, WatchStatus};
 use lpoco_host::{
     group_has_member, stale_lines, undeclared_gadgets, undeclared_line, Access, Device, KEPT_RULE,
@@ -65,10 +64,9 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
                 let nodes = nodes_with_serial(a.subsystem(), &g.serial);
                 if nodes.is_empty() {
                     println!(
-                        "{} {} {}: not measured, no such node present",
+                        "{} {}: not measured, no such node present",
                         d.codename,
-                        a.subsystem(),
-                        g.serial
+                        a.subsystem()
                     );
                 }
                 for n in nodes {
@@ -97,12 +95,9 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
         if let Some(s) = &d.fastboot_serial {
             match Proc::new("fastboot").arg("devices").output() {
                 Ok(o) if String::from_utf8_lossy(&o.stdout).contains(s.as_str()) => {
-                    println!("{} fastboot: ok, serial {s} listed", d.codename)
+                    println!("{} fastboot: ok, listed", d.codename)
                 }
-                Ok(_) => println!(
-                    "{} fastboot: not measured, serial {s} is not in fastboot now",
-                    d.codename
-                ),
+                Ok(_) => println!("{} fastboot: not measured, not in fastboot now", d.codename),
                 Err(_) => println!("{} fastboot: not measured, no fastboot on PATH", d.codename),
             }
         }
@@ -160,8 +155,8 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
             );
         }
     }
-    bad += share_checks(st, true).0;
-    print_open_root_steps(st);
+    bad += share_checks(st).0;
+    bad += system_package::look(st).judge(st);
     print_left_rules(st);
     bad += print_follow_age(st) as i32;
     for m in &st.missed {
@@ -169,15 +164,6 @@ pub(crate) fn run(st: &State) -> Result<i32, String> {
         println!("FAIL {m}");
     }
     Ok(if bad == 0 { 0 } else { 1 })
-}
-
-/// The root commands the plan lists, said after the share check has recorded what it proved. None of them is a
-/// failure here: what a missing one breaks fails by its own line, and `follow` judges root by the plan.
-fn print_open_root_steps(st: &State) {
-    for c in root_steps::asked(st).cmds {
-        let said = format!("root: open, not done yet: {}", root_steps::as_typed(st, &c));
-        println!("{}", not_failing(&said));
-    }
 }
 
 /// Device nodes of `class` (block or tty) whose USB ancestor reports `serial`.

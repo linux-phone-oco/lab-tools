@@ -1,0 +1,8 @@
+warning: lpoco-lab-host: /usr/lib/x/closed (Permissions mismatch)
+warning: lpoco-lab-host: /usr/lib/x/closed (failed to calculate SHA256 checksum)
+warning: lpoco-lab-host: /usr/lib/x/gone (No such file or directory)
+warning: lpoco-lab-host: /usr/lib/x/mode (Permissions mismatch)
+warning: lpoco-lab-host: /usr/lib/x/size (Size mismatch)
+warning: lpoco-lab-host: /usr/lib/x/size (SHA256 checksum mismatch)
+warning: lpoco-lab-host: /usr/lib/x/sum (SHA256 checksum mismatch)
+lpoco-lab-host: 6 total files, 5 altered files

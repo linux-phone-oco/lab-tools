@@ -1,5 +1,7 @@
 //! The USB gadgets the kernel log says are enumerated with a serial, and the ones no device declares.
 
+use sha2::{Digest, Sha256};
+
 /// A USB gadget (vendor 1d6b) the kernel log says is enumerated with a serial.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeenGadget {
@@ -20,19 +22,31 @@ pub fn undeclared_gadgets(log: &str, declared: &[String]) -> Vec<SeenGadget> {
 
 const UNDECLARED: &str = "kernel log: FAIL, undeclared gadget serial: ";
 
+/// A serial as a line says it: a serial is a phone's own and is never printed, a short sum of it tells two apart
+/// and lets follow say the same one was seen before (`journalctl -k` holds the serial itself).
+fn mark(serial: &str) -> String {
+    let sum: String = Sha256::digest(serial.as_bytes())
+        .iter()
+        .take(4)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("#{sum}")
+}
+
 /// The line `check` prints for an enumerated gadget none of `declared` names. Follow reads it back to tell an old
 /// fault from a new one, so its two readers below stand beside it.
 pub fn undeclared_line(g: &SeenGadget, declared: &[String]) -> String {
+    let declared: Vec<String> = declared.iter().map(|s| mark(s)).collect();
     format!(
         "{UNDECLARED}{} enumerated with serial {} at {}; declared: {}",
         g.device,
-        g.serial,
+        mark(&g.serial),
         g.when.as_deref().unwrap_or("time not known"),
         declared.join(", ")
     )
 }
 
-/// The serial such a line calls undeclared; None for any other line.
+/// The serial's mark such a line calls undeclared; None for any other line.
 pub(crate) fn serial_called_undeclared(line: &str) -> Option<&str> {
     let (_, rest) = line
         .strip_prefix(UNDECLARED)?
@@ -40,11 +54,11 @@ pub(crate) fn serial_called_undeclared(line: &str) -> Option<&str> {
     Some(rest.split_once(" at ")?.0)
 }
 
-/// Whether such a line names `serial` among those declared.
-pub(crate) fn says_declared(line: &str, serial: &str) -> bool {
+/// Whether such a line names the serial of `mark` among those declared.
+pub(crate) fn says_declared(line: &str, mark: &str) -> bool {
     line.strip_prefix(UNDECLARED)
         .and_then(|rest| rest.rsplit_once("; declared: "))
-        .is_some_and(|(_, declared)| declared.split(", ").any(|d| d == serial))
+        .is_some_and(|(_, declared)| declared.split(", ").any(|d| d == mark))
 }
 
 /// The gadgets (vendor 1d6b, the Linux Foundation's) a kernel log (`journalctl -k` lines) says are enumerated
@@ -124,13 +138,15 @@ mod tests {
             when: None,
         };
         let line = undeclared_line(&g, &["standin-a".into(), "standin-b".into()]);
+        // each mark is the first 8 hex of `printf %s NAME | sha256sum`
         assert_eq!(
             line,
-            "kernel log: FAIL, undeclared gadget serial: usb 1-2 enumerated with serial standin-foreign at time not known; declared: standin-a, standin-b"
+            "kernel log: FAIL, undeclared gadget serial: usb 1-2 enumerated with serial #12cd5768 at time not known; declared: #c62c998b, #090264ce"
         );
-        assert_eq!(serial_called_undeclared(&line), Some("standin-foreign"));
-        assert!(says_declared(&line, "standin-b"));
-        assert!(!says_declared(&line, "standin-foreign"));
+        assert!(!line.contains("standin"), "no serial is printed: {line}");
+        assert_eq!(serial_called_undeclared(&line), Some("#12cd5768"));
+        assert!(says_declared(&line, "#090264ce"));
+        assert!(!says_declared(&line, "#12cd5768"));
         assert_eq!(serial_called_undeclared("share: FAIL, x"), None);
     }
 

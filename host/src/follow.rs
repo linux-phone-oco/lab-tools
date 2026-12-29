@@ -359,6 +359,8 @@ mod lease_tests {
             lpoco_pin: None,
             fastboot_serial: None,
             usb_address: None,
+            shell_port: None,
+            boot_gadget: None,
             pieces: vec![],
             user_configs: vec![],
         }

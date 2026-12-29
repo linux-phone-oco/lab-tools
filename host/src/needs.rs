@@ -2,10 +2,14 @@
 
 use crate::declaration::Device;
 
-pub const MODULES_FILE: &str = "/etc/modules-load.d/lpoco.conf";
+pub const MODULES_FILE: &str = "/usr/lib/modules-load.d/lpoco.conf";
+/// Where the versions before the package wrote it.
+pub const OLD_MODULES_FILE: &str = "/etc/modules-load.d/lpoco.conf";
 
 pub fn modules_text(modules: &[String]) -> String {
-    let mut s = String::from("# lpoco host: modules the devices' gadget functions need - written by `lpoco host prepare now`\n");
+    let mut s = String::from(
+        "# lpoco host: modules the devices' gadget functions need - part of the lpoco-lab-host package\n",
+    );
     for m in modules {
         s += m;
         s.push('\n');

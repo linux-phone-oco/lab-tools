@@ -1,15 +1,14 @@
-//! `prepare now`: the host changed to what `plan` says, only where it differs - first the user's own work (the tools
-//! at their pins, the stray family programs taken off, the user units written and enabled), then the root commands
-//! through the root prefix, so that nothing of the user's waits on root. As kubeadm runs its checks, the verb that
-//! installed the share also exercises it.
+//! `prepare now`: the user's own work done only where it differs (the tools at their pins, the stray family programs
+//! taken off, the user units written and enabled), then the package of the host's system files built and the one root
+//! step a person runs said. Nothing here runs as root. As kubeadm runs its checks, it also exercises the share.
 
 use crate::host_files::{replace_file, wrong_mode};
 use crate::measure::{stray_paths, tool_plans, watchers};
 use crate::needs_report::print_left_rules;
 use crate::release_install::install_tools;
-use crate::root_steps;
 use crate::share_check::share_checks;
 use crate::state::State;
+use crate::system_package;
 use crate::timer_units::{
     clones_units, follow_units, releases_units, tool_timer_units, ToolTimers,
 };
@@ -30,26 +29,19 @@ fn prepare(st: &State) -> Result<i32, String> {
     }
     // fetched before anything changes: a tag without its unit stops the run with nothing written
     let tool_timers = tool_timer_units(st)?;
-    // none of it needs root, so no password and no refused root step stands in its way
+    // none of it needs root, so no root step stands in its way
     let user = user_work(st, &tool_timers);
-    let root = root_steps::run(st).map_err(|e| match &user {
+    let system = system_package::look(st);
+    system.write(st).map_err(|e| match &user {
         Ok(()) => e,
         Err(u) => format!("{u}; and then {e}"),
     })?;
-    println!("root: {} command(s) done", root.done);
-    // as kubeadm runs its checks, the verb that installed the share also exercises it; with a step still open a
-    // passing share does not show that the declared files are in place
-    let (share_bad, _) = share_checks(st, root.open.is_empty());
+    let (share_bad, _) = share_checks(st);
     print_left_rules(st);
-    root_steps::say_open(st, &root);
+    system.say_step(st);
     user?;
-    Ok(
-        if st.missed.is_empty() && share_bad == 0 && root.open.is_empty() {
-            0
-        } else {
-            1
-        },
-    )
+    let open = !system.commands(st).is_empty() || system.undelivered();
+    Ok(i32::from(!st.missed.is_empty() || share_bad != 0 || open))
 }
 
 /// The tools at their pins, the strays off, the user units written and the user commands that bring them up.

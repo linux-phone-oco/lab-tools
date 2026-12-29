@@ -122,6 +122,10 @@ pub struct Device {
     pub fastboot_serial: Option<String>,
     /// The phone's own address on its USB network (the manifest's first `[connection] addresses`): where the lab's side of it is found.
     pub usb_address: Option<String>,
+    /// `[connection] shell_port`: where the phone is asked whether it answers.
+    pub shell_port: Option<u16>,
+    /// The serial and the manufacturer string of `[boot.gadget]`, what the gadget the bring-up init makes shows on the bus.
+    pub boot_gadget: Option<(String, String)>,
     /// Files the manifest puts on the phone (`[[flash.overlay]]`, `[[provision.install]]`).
     pub pieces: Vec<Piece>,
     /// Config files the phone keeps outside any git (`[[user_config]]`), each against its package default or the base's copy.
@@ -165,7 +169,13 @@ pub fn parse_device(path: &Path, text: &str) -> Result<Device, String> {
     let at = |e: String| format!("{}: {e}", path.display());
     safe_word("codename", &codename).map_err(at)?;
     for g in &host.gadget {
-        safe_word("gadget serial", &g.serial).map_err(at)?;
+        // the serial is a phone's own: it is never printed, not even a refused one
+        safe_word("gadget serial", &g.serial).map_err(|_| {
+            at(
+                "a gadget serial must be letters, digits, '.', '_' or '-', and not start with '-'"
+                    .into(),
+            )
+        })?;
         if let Some(n) = &g.net_name {
             safe_word("gadget net_name", n).map_err(at)?;
             if n.len() > 15 || n == "." {
@@ -199,6 +209,20 @@ pub fn parse_device(path: &Path, text: &str) -> Result<Device, String> {
     for t in &host.targets {
         safe_word("target", t).map_err(at)?;
     }
+    let boot_gadget = m.boot.as_ref().and_then(|b| b.gadget.as_ref()).map(|g| {
+        (
+            g.serial.as_str().to_string(),
+            g.manufacturer.as_str().to_string(),
+        )
+    });
+    // udev reads these characters in a match as a pattern, not as the string's own
+    if let Some((_, maker)) = &boot_gadget {
+        if maker.contains(['*', '?', '[', '|']) {
+            return Err(at(format!(
+                "[boot.gadget] manufacturer {maker:?} holds a character udev reads as a pattern"
+            )));
+        }
+    }
     Ok(Device {
         path: path.to_path_buf(),
         codename,
@@ -212,6 +236,8 @@ pub fn parse_device(path: &Path, text: &str) -> Result<Device, String> {
             .and_then(|a| a.first())
             .and_then(|a| a.as_str())
             .map(str::to_string),
+        shell_port: m.connection.as_ref().and_then(|c| c.shell_port),
+        boot_gadget,
         pieces: pieces_of(&v),
         user_configs: m.user_config.clone(),
     })

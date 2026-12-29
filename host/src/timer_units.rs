@@ -36,7 +36,6 @@ fn timer_units(st: &State, spec: &timer::Unit, every: &str) -> (Vec<FileChange>,
         FileChange {
             seen: fs::read_to_string(&dst).ok().into(),
             content,
-            serials: vec![],
             dst,
         }
     };
@@ -114,7 +113,6 @@ pub(crate) fn tool_timer_units(st: &State) -> Result<Vec<ToolTimers>, String> {
                     FileChange {
                         seen: fs::read_to_string(&dst).ok().into(),
                         content,
-                        serials: vec![],
                         dst,
                     },
                     0o644,
@@ -131,7 +129,6 @@ pub(crate) fn tool_timer_units(st: &State) -> Result<Vec<ToolTimers>, String> {
                 FileChange {
                     seen: fs::read_to_string(&dst).ok().into(),
                     content,
-                    serials: vec![],
                     dst,
                 },
                 0o600,

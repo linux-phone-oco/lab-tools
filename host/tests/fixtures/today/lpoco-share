@@ -1,0 +1,49 @@
+#!/bin/sh
+# lpoco-share - written by `lpoco host prepare now`; edit lpoco-host, not this file.
+# Shares this machine's connection with a phone on USB while lpoco-share@USB--UPLINK.service runs.
+# USB and UPLINK are interface names; the phone's network is the USB interface's own /24.
+set -eu
+action=${1:?start or stop}; inst=${2:?USB--UPLINK}
+usb=${inst%%--*}; up=${inst#*--}
+for n in "$usb" "$up"; do
+	case "$n" in ''|*[!A-Za-z0-9._-]*) echo "lpoco-share: not an interface name: $n" >&2; exit 2 ;; esac
+	# a stop must work after the phone is unplugged: only a start needs the interface to be there
+	if [ "$action" = start ] && [ ! -d "/sys/class/net/$n" ]; then echo "lpoco-share: no interface $n" >&2; exit 2; fi
+done
+state=${LPOCO_SHARE_STATE:-/run/lpoco-share}
+# one nft table per share: stopping one phone's share leaves every other's alone
+table="lpoco-$(printf %s "$inst" | tr . _)"
+case "$action" in
+start)
+	cidr=$(ip -4 -o addr show dev "$usb" | awk '{print $4; exit}')
+	case "$cidr" in */24) ;; *) echo "lpoco-share: $usb has no /24 address ($cidr)" >&2; exit 2 ;; esac
+	net=${cidr%.*}.0/24
+	mkdir -p "$state/active"
+	# forwarding as it was is kept by the first share to start and given back by the last to stop
+	if [ -z "$(ls -A "$state/active")" ]; then cat /proc/sys/net/ipv4/ip_forward > "$state/fwd.orig"; fi
+	: > "$state/active/$inst"
+	sysctl -qw net.ipv4.ip_forward=1
+	if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q 'Status: active'; then
+		: > "$state/ufw.$inst"
+		ufw route allow in on "$usb" out on "$up" >/dev/null
+	fi
+	nft add table ip "$table"
+	nft add chain ip "$table" out '{ type nat hook postrouting priority 100; }'
+	nft add rule ip "$table" out ip saddr "$net" oifname "$up" masquerade
+	# the unit fails unless the table is really there: a start that returns is a share that works
+	nft list table ip "$table" >/dev/null
+	;;
+stop)
+	nft delete table ip "$table" 2>/dev/null || true
+	if [ -f "$state/ufw.$inst" ]; then
+		ufw route delete allow in on "$usb" out on "$up" >/dev/null 2>&1 || true
+		rm -f "$state/ufw.$inst"
+	fi
+	rm -f "$state/active/$inst"
+	if [ -f "$state/fwd.orig" ] && [ -z "$(ls -A "$state/active" 2>/dev/null)" ]; then
+		[ "$(cat "$state/fwd.orig")" = 1 ] || sysctl -qw net.ipv4.ip_forward=0
+		rm -f "$state/fwd.orig"
+	fi
+	;;
+*) echo "lpoco-share: start or stop" >&2; exit 2 ;;
+esac

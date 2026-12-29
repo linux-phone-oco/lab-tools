@@ -1020,6 +1020,7 @@ name = "lpoco-host"
 version = "0.67.9"
 dependencies = [
  "argenv-resolve",
+ "flate2",
  "glob",
  "lpoco-manifest 0.74.1",
  "schema-from-types",
@@ -1028,6 +1029,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
+ "tar",
  "toml",
 ]
 

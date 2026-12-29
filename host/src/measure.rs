@@ -45,10 +45,9 @@ pub(crate) fn kernel_modules_present(fs_root: &str) -> bool {
 }
 
 pub(crate) fn module_loaded(fs_root: &str, m: &str) -> bool {
-    if !fs_root.is_empty() {
-        return false;
-    }
-    Path::new("/sys/module").join(m.replace('-', "_")).exists()
+    Path::new(&format!("{fs_root}/sys/module"))
+        .join(m.replace('-', "_"))
+        .exists()
 }
 
 pub(crate) fn tool_plans(st: &State) -> Vec<ToolPlan> {
