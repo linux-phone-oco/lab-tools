@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.68.0...lpoco-bringup-v0.69.0) - 2026-12-29
+
+### Added
+
+- *(host)* the lab host's system files are two packages, the public one from [grenudi]
+
+### Fixed
+
+- *(host)* the one local package of before the split is replaced, never taken for the public one
+
+### Other
+
+- *(host)* after the line nothing is left to do, and the PKGBUILD fetches at the release's tag
+- *(host)* both packages are installed and taken back in a throwaway Arch
+
 ## [0.68.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-bringup-v0.67.9...lpoco-bringup-v0.68.0) - 2026-12-29
 
 ### Added
