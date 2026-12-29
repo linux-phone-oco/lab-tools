@@ -684,11 +684,19 @@ writes `NAME-VERSION.tar.gz` (the same bytes every time: sorted names, root owne
 A top-level `gadget_group = "users"` in `lab.toml` (a group the lab user already holds, so no re-login) adds `GROUP` and `MODE="0660"` to
 every gadget rule line beside `TAG+="uaccess"`: access then does not wait on the seat's ACL, nor need the active seat session.
 `check` says which group and whether the lab user is in it.
-A gadget's `net_name = "lpoco-NAME"` gives its USB network a stable interface name (a udev rule by serial, at the next plug-in);
-`net_address = "10.55.0.1/24"` (IPv4 CIDR, needs `net_name`) adds the host's address on it as a link config for the manager the host
-runs: a NetworkManager keyfile (`/etc/NetworkManager/system-connections/NAME.nmconnection`, mode 0600, `nmcli connection reload`)
+A gadget also declares the host's side of its USB network, checked wherever the manifest is read:
+
+| field of `[[host.gadget]]` | what it is | refused |
+|---|---|---|
+| `net_name = "lpoco-NAME"` | the host's name for the interface, the same in every port | not 1 to 15 letters, digits, `.`, `_`, `-`; `.`, `..`, a leading `-`; twice in one manifest |
+| `net_address = "192.0.2.1/24"` | the host's end of the link: an IPv4 address with its prefix (`lpoco lab provision` shares the lab's connection over a `/24` only) | not a host address; an address the phone declares; outside the subnet of every IPv4 address the phone declares (`addresses`, `shell_address` of each connection); without `net_name` |
+| `net_label = "Phone: Vendor Model (codename)"` | what a person is shown for the link | empty, a control character, a backslash, space at its start or end; without `net_name` |
+
+`net_name` gives the interface its stable name (a udev rule by serial, at the next plug-in); `net_address` adds the host's address
+on it as a link config for the manager the host runs: a NetworkManager keyfile (`/etc/NetworkManager/system-connections/NAME.nmconnection`, mode 0600, `nmcli connection reload`)
 when `/run/NetworkManager` exists, else a systemd-networkd file (`/etc/systemd/network/70-NAME.network`, `networkctl reload`) when
 `/run/systemd/netif` exists; with neither, plan says so and writes nothing. Planned in the diff, written only by `prepare now`.
+`host` does not write `net_label` yet.
 The NetworkManager directory is root-only, so the lab user cannot read an existing keyfile: it is planned as new and rewritten at each `prepare now` (same content, one `nmcli connection reload`).
 A gadget's `usb_id = "18d1:4ee0"` (vendor:product, four hex digits each) is what the phone shows on the host's USB bus when that gadget is up; `host` does nothing with it, the attended procedures (`wait_for_gadget`) read it.
 A device that wants its health watched says `watch = true` in its `[host]` (`devlab-watch@NAME-lab` user unit, enabled and restarted by prepare);

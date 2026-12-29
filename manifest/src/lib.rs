@@ -5,6 +5,7 @@
 
 pub mod images;
 pub mod kernel_build;
+mod link;
 pub mod own_system;
 pub mod static_build;
 
@@ -157,6 +158,7 @@ impl Manifest {
             c.validate()
                 .map_err(|e| e.replacen("connection:", &format!("connections.{name}:"), 1))?;
         }
+        link::validate(&m)?;
         if let Some(i) = &m.images {
             i.validate()?;
         }
@@ -396,9 +398,12 @@ pub struct Gadget {
     /// A stable name for the gadget's USB network interface (CDC-NCM and friends), set by udev at plug-in: the kernel's own name follows the port.
     #[serde(default)]
     pub net_name: Option<String>,
-    /// The host's address on that network, as IPv4 CIDR (`10.55.0.1/24`): written as a link config for the host's own network manager, only with the verb. Needs `net_name`.
+    /// The host's address on that network, as IPv4 CIDR (`192.0.2.1/24`): written as a link config for the host's own network manager, only with the verb. A host address, inside the subnet of an IPv4 address the phone declares and not that address. Needs `net_name`.
     #[serde(default)]
     pub net_address: Option<String>,
+    /// What a person is shown for that link (`Phone: Vendor Model (codename)`): one line, no space at its ends, no backslash. Needs `net_name`.
+    #[serde(default)]
+    pub net_label: Option<String>,
     /// What the phone shows on the host's USB bus when this gadget is up, as `vendor:product` in four hex digits each (`18d1:4ee0`); kept lowercase.
     #[serde(default)]
     pub usb_id: Option<String>,

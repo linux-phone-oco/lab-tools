@@ -9,6 +9,7 @@ pub(crate) fn dev(path: &str, serial: Option<&str>) -> Device {
         access: vec![Access::Block],
         net_name: None,
         net_address: None,
+        net_label: None,
         usb_id: None,
     });
     Device {

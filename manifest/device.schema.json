@@ -1893,7 +1893,15 @@
           "default": null
         },
         "net_address": {
-          "description": "The host's address on that network, as IPv4 CIDR (`10.55.0.1/24`): written as a link config for the host's own network manager, only with the verb. Needs `net_name`.",
+          "description": "The host's address on that network, as IPv4 CIDR (`192.0.2.1/24`): written as a link config for the host's own network manager, only with the verb. A host address, inside the subnet of an IPv4 address the phone declares and not that address. Needs `net_name`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "net_label": {
+          "description": "What a person is shown for that link (`Phone: Vendor Model (codename)`): one line, no space at its ends, no backslash. Needs `net_name`.",
           "type": [
             "string",
             "null"

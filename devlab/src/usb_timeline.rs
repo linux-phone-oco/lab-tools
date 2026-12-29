@@ -379,6 +379,7 @@ mod tests {
             access: vec![],
             net_name: None,
             net_address: None,
+            net_label: None,
             usb_id: Some("18d1:d001".into()),
         };
         assert!(describe(&g, "-- No entries --\n", 0).contains("not known yet"));
