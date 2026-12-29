@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.67.9...lpoco-health-v0.68.0) - 2026-12-29
+
+### Added
+
+- *(host)* [releases] limit declares how long a release landing may take
+- *(host)* the lab host's system files are one local package
+
 ## [0.67.9](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.67.8...lpoco-health-v0.67.9) - 2026-12-29
 
 ### Added
