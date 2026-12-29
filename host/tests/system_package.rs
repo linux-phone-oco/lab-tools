@@ -654,6 +654,28 @@ fn revoke_takes_the_values_back_says_the_public_one_stays_and_runs_none_of_it() 
 }
 
 #[test]
+fn the_local_package_of_before_the_split_is_replaced_and_never_taken_for_the_public_one() {
+    let l = lab("before-split");
+    // the version the one local package had: `0.` and its files' sum (commit 8470d46f)
+    let old = "0.0123456789abcdef-1";
+    install(&l, PUBLIC, old);
+    let (_, s) = said(&l, &["prepare", "now"]);
+    let fetch = format!(
+        "{r} pacman -S --needed {PUBLIC} && {r} pacman -U ",
+        r = root(&l)
+    );
+    assert!(s.lines().any(|x| x.trim().starts_with(&fetch)), "{s}");
+    let (_, s) = said(&l, &["check"]);
+    let was = format!("package {PUBLIC}: {old} installed: the local package of before the split, which holds this lab's values; [grenudi]'s replaces it");
+    assert!(s.lines().any(|x| x == was), "{s}");
+    assert!(!s.contains(&format!("package {PUBLIC}: ok")), "{s}");
+    let (_, s) = said(&l, &["revoke"]);
+    let remove = format!("{} pacman -R {PUBLIC}", root(&l));
+    assert!(s.lines().any(|x| x.trim().starts_with(&remove)), "{s}");
+    assert!(!s.contains("stays"), "{s}");
+}
+
+#[test]
 fn a_host_without_pacman_is_told_and_nothing_is_written() {
     let l = lab("no-pacman");
     fs::remove_file(l.dir.join("stubs/pacman")).unwrap();

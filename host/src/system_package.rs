@@ -241,13 +241,18 @@ impl System {
         })
     }
 
-    /// Takes back what the lab put on this host: the values package where one is installed, and every loose file from
-    /// before the packages.
+    /// Takes back what the lab put on this host: the values package where one is installed (or the one local package
+    /// of before the split), and every loose file from before the packages.
     pub(crate) fn take_back(&self) -> Vec<Vec<String>> {
+        let ours = if self.old_local() {
+            Some(PUBLIC_PACKAGE)
+        } else {
+            (self.installed != Installed::Absent).then_some(VALUES_PACKAGE)
+        };
         let remove = self
             .kind
-            .filter(|_| self.installed != Installed::Absent)
-            .map(|kind| kind.remove_command(VALUES_PACKAGE));
+            .zip(ours)
+            .map(|(kind, name)| kind.remove_command(name));
         root_step::take_back(remove, &self.loose)
     }
 
@@ -255,7 +260,7 @@ impl System {
     pub(crate) fn stays(&self, st: &State) -> Option<String> {
         let kind = self
             .kind
-            .filter(|_| matches!(self.public, Installed::Version(_)))?;
+            .filter(|_| matches!(self.public, Installed::Version(_)) && !self.old_local())?;
         Some(format!(
             "package {PUBLIC_PACKAGE} stays (nothing of this lab is in it); `{}` takes it too",
             as_typed(st, &kind.remove_command(PUBLIC_PACKAGE))
@@ -268,8 +273,9 @@ impl System {
         let offered = self.kind.filter(|_| st.held.is_empty());
         let wanted = offered.filter(|_| !self.package.files.is_empty());
         let fetch = wanted
-            .filter(|_| self.public == Installed::Absent)
+            .filter(|_| self.public == Installed::Absent || self.old_local())
             .map(PackageKind::fetch_command);
+
         // no file while a phone is held back, so no install either
         let values = wanted
             .zip(self.file(st))
@@ -301,8 +307,15 @@ impl System {
         match &self.public {
             Installed::Absent => format!("not installed; it comes from {REPOSITORY}"),
             Installed::NotMeasured(why) => format!("not measured, {why}"),
+            Installed::Version(v) if self.old_local() => format!("{v} installed: the local package of before the split, which holds this lab's values; {REPOSITORY}'s replaces it"),
             Installed::Version(v) => format!("{v} installed"),
         }
+    }
+
+    /// Before the split the one local package had the public one's name, `0.` and its files' sum for a version: it is
+    /// this lab's, and the repository's is newer.
+    fn old_local(&self) -> bool {
+        matches!(&self.public, Installed::Version(v) if v.starts_with("0."))
     }
 
     /// The values package's file, built and put where only this user reads it, the older ones and the stage folder
@@ -411,7 +424,7 @@ impl System {
     /// The public package: there or not, its files, and what stands loose beside them.
     fn judge_public(&self, st: &State) -> i32 {
         match (&self.public, self.kind) {
-            (Installed::Version(version), Some(kind)) => {
+            (Installed::Version(version), Some(kind)) if !self.old_local() => {
                 let (files_bad, measured) = judge_files(st, kind, PUBLIC_PACKAGE, None);
                 let bad =
                     files_bad + self.judge_twins(st, PUBLIC_PACKAGE, PUBLIC_FILES.into_iter());
