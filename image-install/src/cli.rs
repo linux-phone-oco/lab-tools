@@ -1,6 +1,6 @@
 //! image-install's invocation surface, declared once with argenv.
 //!
-//!   image-install plan now --device FILE --set FILE [--dry-run]   make the plans of an image set (image-set.json, beside its image files) as the declaration's [install] says, beside the set: install.toml (boot from RAM, and the push and entry of the root); where the declaration declares steps, install-steps.toml and install-steps-left-to-itself.toml; where it declares [install.partition_write], install-write.toml
+//!   image-install plan now --device FILE --set FILE [--put-back] [--dry-run]   make the plans of an image set (image-set.json, beside its image files) as the declaration's [install] says, beside the set: install.toml (boot from RAM, and the push and entry of the root); where the declaration declares steps, install-steps.toml and install-steps-left-to-itself.toml; where it declares [install.partition_write], install-write.toml. With --put-back none of those: the plans that put a composition back or repair one half written, install-steps-put-back.toml and install-write-put-back.toml, which go on whatever the battery answers ([install.battery] not_passed = "goes on")
 //!   image-install run now --plan FILE [--partition NAME] [--dry-run]   run a plan: an install.toml (boot from RAM, push the root compressed, enter it, the way back on a failure), an install-steps.toml (the device's declared steps: write to the slot it is not on, read back, activate) or an install-write.toml (boot the writer from RAM, write the image of the partition named by --partition and read it back); refused where the declaration the plan names reads differently than when it was made; --dry-run lists its commands, says the same of the declaration and changes nothing
 //!   image-install check [--device FILE [--image NAME]] [--plan FILE]   check each file given: the declaration's [install] reads and says how long its way back waits; with --image, a plan of that image can be made of it (asked before anything is built); the declaration a plan names reads as when it was made, and its images are the files whose sha256 it names; changes nothing
 //!   image-install probe now --device FILE [--json] [--dry-run]   run the script a slot write runs, and its read-back, on the phone against files the probe makes in a folder of its own in [install.android] stage, never a partition; each case's verdict, then the folder removed; --json the answer as JSON (schema/probe.schema.json); --dry-run lists each line it would give the phone; ends with another status than 0 unless every case holds
@@ -81,6 +81,15 @@ contract! {
         subcommands: &[Command::Plan],
         arg: Some(Arg { value_name: "FILE", ..Arg::long("set") }),
         summary: "plan: the image set (image-set.json) of the images; they lie beside it, and so do the plans made.",
+        ..Input::EMPTY
+    };
+
+    PUT_BACK: bool, Command = Input {
+        key: "put_back",
+        ty: Type::Bool,
+        subcommands: &[Command::Plan],
+        arg: Some(Arg::long("put-back")),
+        summary: "plan: make only the plans that put a composition back or repair one (install-steps-put-back.toml, install-write-put-back.toml); they ask the battery and go on whatever it answers. Never for a first write.",
         ..Input::EMPTY
     };
 

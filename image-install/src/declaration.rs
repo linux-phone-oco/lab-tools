@@ -3,6 +3,7 @@
 //! places written, the waits - so `run`, its dry run and `check --plan` ask the file again and refuse a plan whose
 //! declaration reads differently now: a stale way back or partition name is not run without a word.
 
+use crate::battery::NotPassed;
 use crate::install::Install;
 use crate::{battery, install_tables, partition_write, slot};
 use image_set::digest::Sha256Word;
@@ -29,6 +30,16 @@ pub struct Declaration {
 impl Declaration {
     /// The declaration in `file`, whose text is `text`, as a plan made from it names it.
     pub fn of(file: &Path, text: &str) -> Result<Declaration, String> {
+        Declaration::of_saying(file, text, NotPassed::Refuses)
+    }
+
+    /// The same, for a plan that says `not_passed`: what the plan does with a battery floor not passed is no value
+    /// of the declaration, so it is summed beside them and the sum holds it as made.
+    pub(crate) fn of_saying(
+        file: &Path,
+        text: &str,
+        not_passed: NotPassed,
+    ) -> Result<Declaration, String> {
         let absolute = std::path::absolute(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let path = absolute
             .into_os_string()
@@ -36,7 +47,7 @@ impl Declaration {
             .map_err(|p| format!("{p:?}: a plan names its declaration in UTF-8"))?;
         Ok(Declaration {
             path,
-            values_sha256: values_sum(text)?,
+            values_sha256: values_sum(text, not_passed)?,
         })
     }
 }
@@ -46,24 +57,34 @@ impl Declaration {
 ///
 /// A plan of writes is held to more, what it overwrites being gone: one that cannot be checked is refused, not said,
 /// and it must write what the declaration declares (`partition_write::is_as_declared`): the sum is of the
-/// declaration, not of the plan, which a hand can change.
+/// declaration, not of the plan, which a hand can change. A plan that goes on past the battery's floor is refused
+/// the same where it cannot be checked: its word is held by the sum alone.
 pub fn still_reads(plan_file: &str, plan: &Install) -> Result<String, String> {
-    let (named, required) = (plan.declaration.as_ref(), plan.partition_write.is_some());
+    let not_passed = plan
+        .battery
+        .as_ref()
+        .map_or(NotPassed::Refuses, |b| b.not_passed);
+    let writes = plan.partition_write.is_some();
+    let goes_on = not_passed == NotPassed::GoesOn;
     let refused = |why: String| {
         format!(
             "{plan_file}: install.declaration: {why}: make the plan again (image-install plan now)"
         )
     };
-    let unchecked = |why: String, said: &str| match required {
-        true => Err(refused(format!(
-            "{why}: a plan of writes is run only where its declaration is read again"
-        ))),
-        false => Ok(format!("warning: {plan_file}: {why}{said}")),
+    let unchecked = |why: String, said: &str| {
+        let held = match (goes_on, writes) {
+            (true, _) => "a plan that goes on past the battery's floor",
+            (false, true) => "a plan of writes",
+            (false, false) => return Ok(format!("warning: {plan_file}: {why}{said}")),
+        };
+        Err(refused(format!(
+            "{why}: {held} is run only where its declaration is read again"
+        )))
     };
     let Some(Declaration {
         path,
         values_sha256,
-    }) = named
+    }) = plan.declaration.as_ref()
     else {
         return unchecked(
             "it names no declaration (made by hand, or before a plan named one)".into(),
@@ -80,13 +101,20 @@ pub fn still_reads(plan_file: &str, plan: &Install) -> Result<String, String> {
         read => read.map_err(|e| refused(format!("{path}: {e}")))?,
     };
 
-    let now = values_sum(&text).map_err(|e| refused(format!("{path}: {e}")))?;
-    if now != *values_sha256 {
-        return Err(refused(format!(
-            "{path} reads differently than when the plan was made"
-        )));
+    let sum = |word| values_sum(&text, word).map_err(|e| refused(format!("{path}: {e}")));
+    if sum(not_passed)? != *values_sha256 {
+        let other = match not_passed {
+            NotPassed::Refuses => NotPassed::GoesOn,
+            NotPassed::GoesOn => NotPassed::Refuses,
+        };
+        return Err(refused(match sum(other)? == *values_sha256 {
+            true => format!(
+                "the plan's [install.battery] not_passed was changed after the plan was made from {path}"
+            ),
+            false => format!("{path} reads differently than when the plan was made"),
+        }));
     }
-    if required {
+    if writes {
         partition_write::is_as_declared(plan, &text)
             .map_err(|e| refused(format!("{path}: {e}")))?;
     }
@@ -97,9 +125,13 @@ pub fn still_reads(plan_file: &str, plan: &Install) -> Result<String, String> {
     ))
 }
 
-/// The sha256 of what image-install reads of a declaration, in one form for one set of values.
-fn values_sum(text: &str) -> Result<Sha256Word, String> {
-    let values = in_order(&toml::Value::Table(install_tables::values_read(text)?));
+/// The sha256 of what image-install reads of a declaration, in one form for one set of values, and of what the plan
+/// made from it says of a floor not passed where that is not the refusal.
+fn values_sum(text: &str, not_passed: NotPassed) -> Result<Sha256Word, String> {
+    let mut values = in_order(&toml::Value::Table(install_tables::values_read(text)?));
+    if not_passed == NotPassed::GoesOn {
+        values["the plan"] = serde_json::json!({ "battery.not_passed": not_passed });
+    }
     let sum: String = Sha256::digest(values.to_string())
         .iter()
         .map(|b| format!("{b:02x}"))

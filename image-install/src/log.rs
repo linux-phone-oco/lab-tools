@@ -100,6 +100,10 @@ where
         }))
     }
 
+    fn remark(&mut self, line: &str) -> Result<(), String> {
+        self.note(line)
+    }
+
     fn boot(&mut self, file: &str) -> Result<(), String> {
         self.note(&format!("> fastboot boot {file}"))?;
         let r = self.inner.boot(file);

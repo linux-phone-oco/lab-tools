@@ -657,20 +657,22 @@ impl Device for Stand {
         !self.faults.boot_refused
     }
 
-    /// Of a phone's host commands, a plan of writes without `[install.from_android]` sends one: the battery's
-    /// question, answered as walleye's bootloader did (SOURCES.md of the fixture).
+    /// Of a phone's host commands, a plan of writes without `[install.from_android]` sends the battery's questions:
+    /// the voltage, answered as walleye's bootloader did, and `battery-soc-ok`, whose answer is made (SOURCES.md of
+    /// the fixtures).
     fn said(&mut self, argv: &[String], _limit_s: u32) -> Result<Shell, String> {
         self.ops.push(argv.join(" "));
-        if argv.last().map(String::as_str) != Some("battery-voltage") {
-            return Err(format!("the stand-in runs no host command {argv:?}"));
-        }
+        let answer = match argv.last().map(String::as_str) {
+            Some("battery-voltage") => {
+                include_str!("../fixtures/slot/fastboot-battery-voltage.txt")
+            }
+            Some("battery-soc-ok") => include_str!("../fixtures/slot/fastboot-battery-soc-ok.txt"),
+            _ => return Err(format!("the stand-in runs no host command {argv:?}")),
+        };
         if self.faults.battery_silent {
             return Err("the command did not end in time".into());
         }
-        said(
-            0,
-            include_str!("../fixtures/slot/fastboot-battery-voltage.txt"),
-        )
+        said(0, answer)
     }
 
     fn connect(&mut self, _wait_s: u32) -> Result<(), String> {

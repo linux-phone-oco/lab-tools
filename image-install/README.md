@@ -9,6 +9,8 @@ depends on no osfact and no lpoco crate (`tests/sides`, `tests/boundary.rs`); it
     -> nothing written: [install] reads, its way back has a wait, a plan can be made (of the image named, or of each image that declares a lease), a plan's declaration reads as when it was made and its images are the files whose sha256 it names
     image-install plan now --device DEVICE.toml --set DIR/image-set.json [--dry-run]
     -> DIR/install.toml; where the device declares [[install.step]], DIR/install-steps.toml and DIR/install-steps-left-to-itself.toml; where it declares [install.partition_write], DIR/install-write.toml; each with the command that runs it
+    image-install plan now --put-back --device DEVICE.toml --set DIR/image-set.json [--dry-run]
+    -> only the plans that put a composition back or repair one: DIR/install-steps-put-back.toml and DIR/install-write-put-back.toml ("A plan that puts back goes on", below)
     image-install run now --plan DIR/install.toml [--dry-run]
     image-install probe now --device DEVICE.toml [--json] [--dry-run]
     -> a slot write's own script run on the phone against files the probe makes, never a partition (below)
@@ -41,8 +43,8 @@ dry run and `check --plan` read the file again and say which of these holds:
 |---|---|
 | reads as when the plan was made | said; the plan runs |
 | reads differently, or no longer reads | refused: make the plan again |
-| is not there (another host, a removed worktree) | said, **not checked**; the plan runs - but a plan of writes is refused |
-| is not named (a plan made by hand, or by an image-install before this) | said, **not checked**; the plan runs - but a plan of writes is refused |
+| is not there (another host, a removed worktree) | said, **not checked**; the plan runs - but a plan of writes, and one that goes on past the battery's floor, is refused |
+| is not named (a plan made by hand, or by an image-install before this) | said, **not checked**; the plan runs - but a plan of writes, and one that goes on past the battery's floor, is refused |
 
 An image-install from before this key refuses a plan that names its declaration (a key it does not know), so plan
 and run by one release.
@@ -77,18 +79,48 @@ declaration says which variable of the bootloader answers the battery, every pla
     [install.battery]
     variable = "battery-voltage"     # what `fastboot getvar` of it answers: a decimal number of millivolts
 
-A plan carries both, as `[install.battery]` `variable` and `floor_mv`. As soon as the device answers in fastboot,
-before anything else is read from it or sent to it - at each arrival: the first, and each one after a step in Android -
-the run asks `fastboot getvar VARIABLE`. At or above the floor it goes on (the log holds the bootloader's line). Under
-it, or where no answer in time has the line `VARIABLE: NUMBER`, it refuses: nothing more is written, the error says the
-reading or that it is not known, the floor and what was written, and the way back is taken (a plan of writes whose way
-back ends in the bootloader is sent no restart). One form is read, the one a bootloader was captured giving
-(tests/fixtures/slot): another, as `3812mV`, is not known. The dry run says that it asks and against which floor.
+    [install.battery.ok]             # only where the bootloader also says whether the charge is enough
+    variable = "battery-soc-ok"      # asked after the voltage
+    word = "yes"                     # the answer that says it is: any other is not passed
+
+A plan carries these, as `[install.battery]` `variable`, `floor_mv` and `ok`. As soon as the device answers in
+fastboot, before anything else is read from it or sent to it - at each arrival: the first, and each one after a step
+in Android - the run asks `fastboot getvar VARIABLE`. At or above the floor, and with the declared word where `ok` is
+declared, it goes on (the log holds the bootloader's lines). Under the floor, with another word, or where no answer in
+time has the line `VARIABLE: VALUE`, the floor is not passed and the run refuses: nothing more is written, the error
+says the answer or that it is not known, what it was held to and what was written, and the way back is taken (a plan
+of writes whose way back ends in the bootloader is sent no restart). One form is read, the one a bootloader was
+captured giving of its voltage (tests/fixtures/slot): another, as `3812mV`, is not known. No output of
+`battery-soc-ok` is captured yet (SOURCES.md there). The dry run says what it asks, against what, and which of the two
+the plan does with an answer that does not pass.
 
 The way back's own trips to the bootloader ask nothing: a refusal there would leave the slot written the active one;
 what it writes is the slot's flag, no partition. The voltage is read on arrival, not during a write: the floor is the
-margin for the writes that follow. Without `[install.battery]` nothing is asked, a `[health]` floor alone included. An
-image-install from before this refuses a declaration or a plan with the table, naming it.
+margin for the writes that follow. Without `[install.battery]` nothing is asked, a `[health]` floor alone included.
+
+### A plan that puts back goes on
+
+A phone whose storage is half written is worse off refused than tried on a battery that is low or not known. So a plan
+that puts a composition back, or repairs one, says so:
+
+    [install.battery]
+    variable = "battery-voltage"
+    floor_mv = 3700
+    not_passed = "goes on"           # left out, it is "refuses"
+
+Only `image-install plan now --device FILE --set FILE --put-back` writes it. It makes
+`install-steps-put-back.toml` and `install-write-put-back.toml` of the set and no other plan; without `--put-back` no
+plan says it, and no declaration can. A declaration without `[install.battery]` holds no floor, so `--put-back` is
+refused of it: its plain plans put back as they are. The word is under the sum of the declaration the plan holds: a
+hand that writes it in, or takes it out, is told `[install.battery] not_passed was changed after the plan was made`,
+and a going-on plan whose declaration cannot be read again is not run.
+
+Such a run asks as any other and refuses for no answer. It says each in its words and in `install.log` - `battery: the
+bootloader says 4367 mV, at or above the floor of 3700 mV`, or `the battery is under the floor: ...; the plan says
+[install.battery] not_passed = "goes on": the run goes on`, or `the battery's voltage is not known (...)` with the same
+end - so a log says which of the two a run was.
+
+An image-install from before this refuses a declaration or a plan that has the table or these keys, naming it.
 
 ## Coming from osfact's install (lab-tools, landing 4 of the cut)
 

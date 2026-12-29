@@ -403,6 +403,10 @@ pub(crate) fn is_as_declared(plan: &Install, declaration: &str) -> Result<(), St
     };
     // the declaration's own name and sum are asked before
     asked.remove("declaration");
+    // what a plan does with a floor not passed is no declaration's word: that sum holds it
+    if let Some(toml::Value::Table(battery)) = asked.get_mut("battery") {
+        battery.remove("not_passed");
+    }
     let differ: Vec<String> = made
         .keys()
         .chain(asked.keys().filter(|k| !made.contains_key(*k)))

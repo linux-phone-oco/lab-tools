@@ -987,15 +987,14 @@ impl<'a> Run<'a> {
     }
 
     /// The bootloader, for what the plan does there: a device that comes to it is held to its battery floor before
-    /// anything else (`crate::battery`).
-    fn reach_bootloader(&mut self) -> Result<(), String> {
+    /// anything else (`crate::battery`), and `told` hears what a plan that goes on says of it.
+    fn reach_bootloader(&mut self, told: &mut dyn FnMut(&str)) -> Result<(), String> {
         if self.stand.at != Some(At::Bootloader) {
             self.enter_bootloader()?;
-            battery::hold(self.install.battery.as_ref(), self.device)?;
+            battery::hold(self.install.battery.as_ref(), self.device, told)?;
         }
         Ok(())
     }
-
     /// The bootloader with nothing asked of the battery: the way back's, which a floor must not stop.
     fn enter_bootloader(&mut self) -> Result<(), String> {
         crate::install::reach_fastboot(self.from_android, self.device)?;
@@ -1017,8 +1016,8 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    fn bootloader_slot(&mut self) -> Result<Slot, String> {
-        self.reach_bootloader()?;
+    fn bootloader_slot(&mut self, told: &mut dyn FnMut(&str)) -> Result<Slot, String> {
+        self.reach_bootloader(told)?;
         Slot::of_bootloader(&self.ask(&argv::bootloader_slot(), ASK_S)?)
     }
 
@@ -1029,8 +1028,8 @@ impl<'a> Run<'a> {
 
     /// The slot the device runs from, read by its bootloader and by Android: the two must agree, and the plan's
     /// target and the kept slot must allow the other one to be written.
-    pub fn read_the_slot(&mut self) -> Result<Slot, String> {
-        let bootloader = self.bootloader_slot()?;
+    pub fn read_the_slot(&mut self, told: &mut dyn FnMut(&str)) -> Result<Slot, String> {
+        let bootloader = self.bootloader_slot(told)?;
         // asked now, while the device is in its bootloader, so that it makes no trip there of its own for it;
         // judged by `every_image_fits`, once the slot is agreed
         self.flashed_fit = self.images_fit(Way::Fastboot, bootloader.other());
@@ -1146,7 +1145,7 @@ impl<'a> Run<'a> {
 
                 let partition = to.on(ran_from.other());
                 let node = format!("{}/{partition}", self.android.by_name);
-                self.still_on(ran_from, via.at())?;
+                self.still_on(ran_from, via.at(), told)?;
                 // asked before anything of the image is sent: one that does not fit writes nothing
                 let room = self.room(*via, &partition, &node)?;
                 fits(&m.file, blocks * BLOCK, &partition, room)?;
@@ -1199,12 +1198,12 @@ impl<'a> Run<'a> {
                 }
             }
             SlotStep::Activate => {
-                self.still_on(ran_from, At::Bootloader)?;
+                self.still_on(ran_from, At::Bootloader, told)?;
                 let other = ran_from.other();
                 // noted before it is sent: a send whose answer is lost may still have switched the slot
                 self.stand.set_back_to = Some(ran_from);
                 self.ask(&argv::set_active(other.letter()), ASK_S)?;
-                let now = self.bootloader_slot()?;
+                let now = self.bootloader_slot(told)?;
                 if now == other {
                     Ok(Some(self.flags_said(other)))
                 } else {
@@ -1217,7 +1216,7 @@ impl<'a> Run<'a> {
             }
             SlotStep::Start | SlotStep::StartAndStay => {
                 let other = ran_from.other();
-                let now = self.bootloader_slot()?;
+                let now = self.bootloader_slot(told)?;
                 if now != other {
                     return Err(format!(
                         "the bootloader's current slot is {}, not the slot written ({}): nothing is started",
@@ -1244,9 +1243,14 @@ impl<'a> Run<'a> {
     }
 
     /// The device, where the step runs, is still on the slot read at the start.
-    fn still_on(&mut self, ran_from: Slot, at: At) -> Result<(), String> {
+    fn still_on(
+        &mut self,
+        ran_from: Slot,
+        at: At,
+        told: &mut dyn FnMut(&str),
+    ) -> Result<(), String> {
         let now = match at {
-            At::Bootloader => self.bootloader_slot()?,
+            At::Bootloader => self.bootloader_slot(told)?,
             At::Android => self.android_slot()?,
         };
         if now == ran_from {
@@ -1272,15 +1276,18 @@ impl<'a> Run<'a> {
                 ran_from.letter()
             )
         };
-        self.stand.at = None; // wherever a failed step left it
+        // wherever a failed step left it
+        self.stand.at = None;
+        // the way back is in the bootloader already where it reads the slot: nothing is asked of the battery
+        let told = &mut |_: &str| {};
         let now = self
             .enter_bootloader()
-            .and_then(|()| self.bootloader_slot())
+            .and_then(|()| self.bootloader_slot(told))
             .and_then(|now| match now == ran_from {
                 true => Ok(now),
                 false => {
                     self.ask(&argv::set_active(ran_from.letter()), ASK_S)?;
-                    self.bootloader_slot()
+                    self.bootloader_slot(told)
                 }
             })
             .map_err(by_hand)?;

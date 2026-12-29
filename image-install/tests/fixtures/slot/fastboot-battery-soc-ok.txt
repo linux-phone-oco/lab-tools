@@ -1,0 +1,2 @@
+battery-soc-ok: yes
+Finished. Total time: 0.000s

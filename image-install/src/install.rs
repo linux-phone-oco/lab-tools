@@ -1088,6 +1088,10 @@ pub trait Device {
     fn timed_out(&self) -> bool {
         false
     }
+    /// A line of the run's own words that its record must hold too: a device that writes the run's log writes it.
+    fn remark(&mut self, _line: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// The declared way back, sent.
     fn way_back(&mut self, back: &WayBack) -> Result<(), String>;
     /// The way back worked: the host command `argv` (`{serial}` the device's serial) ends with status 0 within
@@ -1256,7 +1260,7 @@ pub fn run(plan: &Plan, device: &mut dyn Device, say: &mut dyn FnMut(&str)) -> R
         reach_fastboot(f, device)
             .map_err(|why| format!("before step 1 (bring the phone to fastboot) failed: {why}"))?;
     }
-    if let Err(why) = battery::hold(i.battery.as_ref(), device) {
+    if let Err(why) = battery::hold(i.battery.as_ref(), device, say) {
         let why = format!("{why}; nothing was written");
         return Err(failed_back(
             i,
@@ -1367,7 +1371,7 @@ pub fn run_partition(
         )
     };
     // nothing is booted yet: a plan whose way back ends in the bootloader is sent nothing
-    if let Err(why) = battery::hold(i.battery.as_ref(), device) {
+    if let Err(why) = battery::hold(i.battery.as_ref(), device, say) {
         return Err(taken_back(
             i,
             device,
@@ -1598,7 +1602,7 @@ fn slot_steps(
 ) -> Result<(), String> {
     let mut run = slot::Run::of(i, device, stand);
     say("read the slot the device runs from");
-    run.read_the_slot().map_err(|why| {
+    run.read_the_slot(say).map_err(|why| {
         format!("before slot step 1 (read the slot the device runs from) failed: {why}")
     })?;
     say("hold every image to its partition");

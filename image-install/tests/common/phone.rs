@@ -22,6 +22,8 @@ pub const GETVAR_ALL_ON_B: &str =
 
 /// What walleye's bootloader said to `getvar battery-voltage`: 4367 mV (SOURCES.md).
 pub const BATTERY: &str = include_str!("../fixtures/slot/fastboot-battery-voltage.txt");
+/// `getvar battery-soc-ok` answered `yes`: made from the captured form, not captured (SOURCES.md).
+pub const BATTERY_OK: &str = include_str!("../fixtures/slot/fastboot-battery-soc-ok.txt");
 
 /// The captured line of `variable`, as the bootloader said it in `getvar all`, its value made `value`.
 fn said_as_getvar_all(variable: &str, value: &str) -> Option<String> {
@@ -150,6 +152,8 @@ pub struct Faults {
     pub battery_silent_from: Option<u32>,
     /// what the bootloader says to the battery's question in place of the captured answer
     pub battery_says: Option<&'static str>,
+    /// what the bootloader says to `getvar battery-soc-ok` in place of the made answer (SOURCES.md)
+    pub battery_ok_says: Option<&'static str>,
 }
 
 pub struct Stand {
@@ -344,6 +348,9 @@ impl Stand {
                     }
                     _ => ok(self.faults.battery_says.unwrap_or(BATTERY)),
                 }
+            }
+            (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", "battery-soc-ok"]) => {
+                ok(self.faults.battery_ok_says.unwrap_or(BATTERY_OK))
             }
             (At::Bootloader, ["fastboot", "-s", "{serial}", "getvar", variable])
                 if variable.starts_with("partition-size:") =>

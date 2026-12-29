@@ -9,9 +9,12 @@ mod common;
 use common::disk::{self, hex_sha256};
 use common::phone::{At, Faults, Stand, Work};
 use common::walleye::declaration;
-use common::write::{boot_image, root_image, Lab, MIB, SURYA};
+use common::write::{boot_image, root_image, Lab, IMAGE, MIB, SURYA};
 use image_install::install;
-use image_install::plan::{check_plan, plan_text, steps_plan_text, write_steps_plans, StepsPlan};
+use image_install::plan::{
+    check_plan, plan_text, steps_plan_text, write_put_back_plans, write_steps_plans, Images,
+    StepsPlan,
+};
 use std::process::Command;
 
 /// The battery's question, as a stand-in records it.
@@ -381,4 +384,293 @@ fn every_plan_made_carries_the_floor() {
         .expect_err("a refused boot");
     assert_eq!(stand.ops[0], ASK, "{}", stand.said());
     assert!(stand.ops[1].starts_with("boot "), "{}", stand.said());
+}
+
+/// The second question's ask, as a stand-in records it.
+const ASK_OK: &str = "fastboot -s {serial} getvar battery-soc-ok";
+const OK_QUESTION: &str = "\n[install.battery.ok]\nvariable = \"battery-soc-ok\"\nword = \"yes\"\n";
+const GOES_ON: &str = "not_passed = \"goes on\"";
+
+/// The put-back plan of the declared steps, made as `plan --put-back` makes it.
+fn put_back_text(declaration: &str, work: &Work) -> String {
+    let file = work.dir.join("device.toml");
+    std::fs::write(&file, declaration).unwrap();
+    write_put_back_plans(&work.dir, &file, declaration, &work.packed(), None, false)
+        .expect("the put-back plan is written");
+    std::fs::read_to_string(work.dir.join("install-steps-put-back.toml")).unwrap()
+}
+
+/// `text` run on a phone found in Android, its operations logged as a real run's: what was said, and the log.
+fn run_logged(
+    work: &Work,
+    text: &str,
+    faults: Faults,
+) -> (Result<(), String>, Stand, String, String) {
+    let plan = install::read(text).expect("the plan reads");
+    let mut phone = Stand::new(At::Android, faults);
+    let log = work.dir.join("install.log");
+    let _ = std::fs::remove_file(&log);
+    let mut said = String::new();
+    let done = install::run_logged(&plan, &mut phone, &log, &mut |line| {
+        said.push_str(line);
+        said.push('\n');
+    });
+    (done, phone, said, std::fs::read_to_string(&log).unwrap())
+}
+
+/// Every write of the plan was carried out: both partitions, the slot made active (and, the declaration's
+/// `after = "way-back"` then, set back).
+fn assert_written(work: &Work, phone: &Stand) {
+    assert_eq!(phone.partitions["boot_a"], work.boot, "{}", phone.said());
+    assert_eq!(
+        &phone.partitions["system_a"][..work.rootfs.len()],
+        work.rootfs
+    );
+    assert_eq!(phone.count("set_active a"), 1, "{}", phone.said());
+}
+
+#[test]
+fn a_put_back_plan_under_the_floor_runs_every_step_and_says_and_logs_the_reading() {
+    let work = Work::new("back-under");
+    let text = put_back_text(&walleye(4400), &work);
+    let (done, phone, said, log) = run_logged(&work, &text, Faults::default());
+    done.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_written(&work, &phone);
+    for heard in [&said, &log] {
+        holds(heard, &["under the floor", "4367 mV", "4400 mV", GOES_ON]);
+        // every arrival asked and answered, each in words
+        assert_eq!(heard.matches(GOES_ON).count(), 3, "{heard}");
+    }
+    assert_eq!(phone.count(ASK), 3, "{}", phone.said());
+
+    // one above the floor says so, and nothing of it reads as under
+    let work = Work::new("back-above");
+    let text = put_back_text(&walleye(3700), &work);
+    let (done, phone, said, log) = run_logged(&work, &text, Faults::default());
+    done.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    for heard in [&said, &log] {
+        holds(heard, &["at or above the floor", "4367 mV", "3700 mV"]);
+        assert!(!heard.contains("under the floor"), "{heard}");
+        assert!(!heard.contains(GOES_ON), "{heard}");
+    }
+}
+
+#[test]
+fn a_put_back_plan_with_no_answer_goes_on_and_says_it_is_not_known() {
+    let work = Work::new("back-silent");
+    let text = put_back_text(&walleye(3700), &work);
+    let faults = Faults {
+        battery_silent_from: Some(1),
+        ..Faults::default()
+    };
+    let (done, phone, said, log) = run_logged(&work, &text, faults);
+    done.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_written(&work, &phone);
+    for heard in [&said, &log] {
+        holds(heard, &["not known", "did not end in time", GOES_ON]);
+    }
+}
+
+#[test]
+fn the_dry_run_says_which_of_the_two_the_plan_does() {
+    let work = Work::new("back-dry");
+    let lines = |text: String| {
+        let plan = install::read(&text).expect("the plan reads");
+        install::commands_for(&plan, None)
+            .expect("the plan lists")
+            .into_iter()
+            .find(|line| line.contains("getvar battery-voltage"))
+            .expect("a line of the question")
+    };
+    let plain = lines(steps_text(&walleye(3700), &work));
+    holds(&plain, &["at least 3700 mV", "writes nothing more"]);
+    assert!(!plain.contains("goes on"), "{plain}");
+    let back = lines(put_back_text(&walleye(3700), &work));
+    holds(&back, &["at least 3700 mV", GOES_ON, "whatever"]);
+    assert!(!back.contains("writes nothing more"), "{back}");
+
+    let ok = format!("{}{OK_QUESTION}", walleye(3700));
+    holds(
+        &lines(steps_text(&ok, &work)),
+        &["getvar battery-soc-ok", "`yes`", "writes nothing more"],
+    );
+}
+
+/// The word is under the sum of what the plan was made from: a hand that writes it in, or takes it out, is told.
+#[test]
+fn a_going_on_word_edited_by_hand_is_refused_like_any_edited_plan() {
+    let work = Work::new("back-edited");
+    let declaration = walleye(3700);
+    let file = work.dir.join("device.toml");
+    std::fs::write(&file, &declaration).unwrap();
+    write_steps_plans(&work.dir, &file, &declaration, &work.packed(), None).expect("the plans");
+    let plain = std::fs::read_to_string(work.dir.join("install-steps.toml")).unwrap();
+    let back = put_back_text(&declaration, &work);
+    assert!(!plain.contains("not_passed"), "{plain}");
+    assert!(back.contains(GOES_ON), "{back}");
+    check_plan("install-steps.toml", &plain).expect("the plain plan reads as made");
+    check_plan("install-steps-put-back.toml", &back).expect("the put-back plan reads as made");
+
+    let written_in = plain.replace(
+        "floor_mv = 3700\n",
+        &format!("floor_mv = 3700\n{GOES_ON}\n"),
+    );
+    let taken_out = back.replace(&format!("{GOES_ON}\n"), "");
+    for edited in [written_in, taken_out] {
+        assert_ne!(edited, plain);
+        assert_ne!(edited, back);
+        let why = check_plan("edited.toml", &edited).expect_err("an edited word passed");
+        holds(&why, &["not_passed", "after the plan was made"]);
+    }
+    // a word with no declaration to hold it to is not run
+    let start = back.find("[install.declaration]").expect("named");
+    let end = start + back[start + 1..].find("\n[").expect("a table after it") + 2;
+    let unnamed = format!("{}{}", &back[..start], &back[end..]);
+    let why = check_plan("unnamed.toml", &unnamed).expect_err("an unchecked word passed");
+    holds(&why, &["goes on", "declaration"]);
+}
+
+#[test]
+fn only_put_back_makes_a_going_on_plan_and_it_writes_no_other() {
+    let lab = surya_lab("battery-put-back-cli", 3700, false);
+    let plain: Vec<(&str, String)> = ["install.toml", "install-write.toml"]
+        .into_iter()
+        .map(|f| (f, std::fs::read_to_string(lab.dir.join(f)).unwrap()))
+        .collect();
+    let back = lab.dir.join("install-write-put-back.toml");
+    assert!(!back.exists(), "plan made one unasked");
+    let run = |more: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_image-install"))
+            .args(["plan", "now", "--device", "device.toml"])
+            .args(["--set", "image-set.json"])
+            .args(more)
+            .current_dir(&lab.dir)
+            .output()
+            .expect("image-install runs");
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), said)
+    };
+    let (ok, said) = run(&["--put-back", "--dry-run"]);
+    assert!(ok, "{said}");
+    holds(&said, &["install-write-put-back.toml"]);
+    assert!(!back.exists(), "a dry run wrote");
+
+    let (ok, said) = run(&["--put-back"]);
+    assert!(ok, "{said}");
+    holds(&std::fs::read_to_string(&back).unwrap(), &[GOES_ON]);
+    for (file, text) in &plain {
+        let now = std::fs::read_to_string(lab.dir.join(file)).unwrap();
+        assert_eq!(&now, text, "{file} was made again");
+        assert!(!now.contains("not_passed"), "{now}");
+    }
+
+    // nothing is held back where nothing is asked: no put-back plan is made of such a declaration
+    let text = std::fs::read_to_string(lab.dir.join("device.toml")).unwrap();
+    lab.declare(&text.replace(QUESTION, ""));
+    let (ok, said) = run(&["--put-back"]);
+    assert!(!ok, "{said}");
+    holds(&said, &["--put-back", "[install.battery]"]);
+}
+
+/// A partition half written is repaired by its plan of writes on a battery under the floor, or not known.
+#[test]
+fn a_put_back_write_by_name_is_not_held_back() {
+    let lab = surya_lab("battery-repair", 4400, false);
+    let file = lab.dir.join("device.toml");
+    let declaration = std::fs::read_to_string(&file).unwrap();
+    let images = plan_of(&lab, "install-write.toml");
+    let sums = |name: &str| {
+        let image = images.install.image.iter().find(|m| m.name == name);
+        image.map_or_else(
+            || (lab.file("root.tar.gz"), "1".repeat(64)),
+            |m| (m.file.clone(), m.sha256.clone()),
+        )
+    };
+    let images = Images {
+        rootfs: sums("rootfs"),
+        boot: sums("boot"),
+        root: sums("root"),
+    };
+    write_put_back_plans(&lab.dir, &file, &declaration, &images, Some(IMAGE), false)
+        .expect("the put-back plan");
+    let plan = plan_of(&lab, "install-write-put-back.toml");
+    check_plan(
+        "install-write-put-back.toml",
+        &std::fs::read_to_string(lab.dir.join("install-write-put-back.toml")).unwrap(),
+    )
+    .expect("a put-back plan of writes reads as made");
+    let mut stand = disk::Stand::surya();
+    let mut said = String::new();
+    install::run_partition(&plan, "boot", &mut stand, &mut |line| {
+        said.push_str(line);
+        said.push('\n');
+    })
+    .unwrap_or_else(|e| panic!("{e}\n{}", stand.said()));
+    holds(&said, &["4367 mV", "4400 mV", GOES_ON]);
+    assert_eq!(
+        hex_sha256(&stand.disks[0].read(0, MIB as u64)),
+        hex_sha256(&boot_image(0x5eed_0002, MIB))
+    );
+}
+
+#[test]
+fn a_declared_ok_word_is_asked_after_the_voltage_and_any_other_answer_refuses() {
+    let declaration = format!("{}{OK_QUESTION}", walleye(3700));
+    let work = Work::new("ok-yes");
+    let (done, phone) = run_steps(&work, &declaration, Faults::default());
+    done.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_eq!(phone.count(ASK_OK), 3, "{}", phone.said());
+    assert_eq!(phone.pos(ASK_OK), phone.pos(ASK) + 1, "{}", phone.said());
+
+    for (name, answer, words) in [
+        ("ok-no", "battery-soc-ok: no\n", "battery-soc-ok: no"),
+        ("ok-unread", "battery-soc-ok:yes\n", "not known"),
+        ("ok-empty", "", "not known"),
+    ] {
+        let work = Work::new(name);
+        let faults = Faults {
+            battery_ok_says: Some(answer),
+            ..Faults::default()
+        };
+        let (done, phone) = run_steps(&work, &declaration, faults);
+        let why = done.expect_err("an answer that is not the word went on");
+        holds(&why, &[words, "battery-soc-ok", "yes"]);
+        assert_untouched(&phone);
+    }
+
+    // a plan that puts back goes on past it too, and says the answer
+    let work = Work::new("ok-back");
+    let text = put_back_text(&declaration, &work);
+    let faults = Faults {
+        battery_ok_says: Some("battery-soc-ok: no\n"),
+        ..Faults::default()
+    };
+    let (done, phone, said, log) = run_logged(&work, &text, faults);
+    done.unwrap_or_else(|e| panic!("{e}\n{}", phone.said()));
+    assert_written(&work, &phone);
+    for heard in [&said, &log] {
+        holds(
+            heard,
+            &["battery-soc-ok: no", GOES_ON, "at or above the floor"],
+        );
+    }
+}
+
+#[test]
+fn an_ok_question_of_no_one_word_is_refused_and_no_declaration_says_goes_on() {
+    for (from, to) in [
+        ("\"battery-soc-ok\"", "\"battery soc\""),
+        ("\"yes\"", "\"\""),
+    ] {
+        let declaration = format!("{}{OK_QUESTION}", walleye(3700)).replace(from, to);
+        let why = image_install::install_tables::check(&declaration).expect_err("no one word");
+        holds(&why, &["[install.battery.ok]"]);
+    }
+    let declaration = format!("{}{GOES_ON}\n", walleye(3700));
+    let why = image_install::install_tables::check(&declaration).expect_err("declared");
+    holds(&why, &["not_passed"]);
 }

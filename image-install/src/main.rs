@@ -23,7 +23,7 @@ fn main() {
             "{}",
             cli::usage(
                 "image-install",
-                "Puts a device's image files on the device. Commands: plan now --device FILE --set FILE; run now --plan FILE [--partition NAME] --dry-run; check --device FILE [--image NAME]; probe now --device FILE [--json] --dry-run; schema --kind install|probe."
+                "Puts a device's image files on the device. Commands: plan now --device FILE --set FILE [--put-back]; run now --plan FILE [--partition NAME] --dry-run; check --device FILE [--image NAME]; probe now --device FILE [--json] --dry-run; schema --kind install|probe."
 
             )
         );
@@ -119,7 +119,11 @@ fn plan_images(r: &Resolution) -> Result<(), String> {
     let image = set.image.as_deref();
     plan::rehearse(&device, &declaration, image)?;
     let beside = std::path::absolute(&set_file).map_err(|e| format!("{set_file}: {e}"))?;
-    plan::write_plan(
+    let make = match Contract::PUT_BACK.get_from(r).unwrap_or(false) {
+        true => plan::write_put_back_plans,
+        false => plan::write_plan,
+    };
+    make(
         beside.parent().unwrap_or(Path::new(".")),
         Path::new(&device),
         &declaration,

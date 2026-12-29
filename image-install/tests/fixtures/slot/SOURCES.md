@@ -45,6 +45,10 @@ What a bootloader says of its battery, read by `image_install::battery` and by t
   (millivolts, a decimal number with no unit): the first two lines, byte for byte, of google-walleye-lab's lab
   material walleye/debian-9-go-18-run-85-2026-12-28/start-3/1-getvar.raw. The rest of that file answers other
   questions of the slots. It holds no serial. Another phone's form is not captured: not known yet.
+- `fastboot-battery-soc-ok.txt`: **MADE, not captured**. The line `VARIABLE: VALUE` of the capture above, with
+  `battery-soc-ok` and `yes`: surya's bootloader answers `battery-soc-ok` with `yes` (surya's program kept the value
+  alone, not what `fastboot` printed). It holds that the form reads, nothing about what surya prints; a capture of
+  `fastboot getvar battery-soc-ok` from surya replaces it.
 
 The same phone's slot, size and flag lines in the bootloader's own shape, as `getvar all` says them, read by the
 same readers and said by the stand-in when a test asks that shape of it. The tool asks one variable at a time, whose

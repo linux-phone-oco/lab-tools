@@ -344,12 +344,65 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "not_passed": {
+          "description": "What the run does where the floor is not passed: `refuses` (when not said) or `goes on`, which only a plan\nthat puts back says (`image-install plan now --put-back`).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/NotPassed"
+            }
+          ]
+        },
+        "ok": {
+          "description": "The bootloader's own word on the charge, where the declaration names its variable.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BatteryOk"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
       "required": [
         "variable",
         "floor_mv"
+      ]
+    },
+    "NotPassed": {
+      "description": "What a run does where the battery's floor is not passed: under it, not known, or the bootloader's word against\nit. No declaration says it: it is a plan's, and only `plan --put-back` writes `goes on`.",
+      "oneOf": [
+        {
+          "description": "Nothing more is written and the way back is taken.",
+          "type": "string",
+          "const": "refuses"
+        },
+        {
+          "description": "The run says it in its words and its log, and goes on: a plan that puts back or repairs.",
+          "type": "string",
+          "const": "goes on"
+        }
+      ]
+    },
+    "BatteryOk": {
+      "description": "`[install.battery.ok]`: a bootloader's variable that says whether the charge is enough (`battery-soc-ok` on\nsurya). Any answer but `word` is not passed.",
+      "type": "object",
+      "properties": {
+        "variable": {
+          "description": "The variable `fastboot getvar` is asked.",
+          "type": "string"
+        },
+        "word": {
+          "description": "The answer that says the charge is enough (`yes`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "variable",
+        "word"
       ]
     },
     "InstallLease": {

@@ -3,6 +3,7 @@
 //! `install::read` accepts, with the images' sha256 the set says. What makes the images is not named here: the set
 //! and the declaration are all a plan is made from (`images_of`, `write_plan`).
 
+use crate::battery::NotPassed;
 use crate::declaration::{self, Declaration};
 use crate::install::{
     self, Compression, Connection, Enter, Image, Install, Plan, RootConnection, Step, StepAction,
@@ -187,6 +188,68 @@ pub fn write_plan(
     write_steps_plans(out, device_file, declaration, images, image)?;
     write_partitions_plan(out, device_file, declaration, images)?;
     write_root_plan(out, device_file, declaration, images, image)
+}
+
+/// The plans that put a composition back, or repair one half written (`plan --put-back`): the plans of the declared
+/// steps and of the writes as `plan` makes them, each saying `[install.battery] not_passed = "goes on"`, in files of
+/// their own - no other plan is made, so no first write says it. Refused where the declaration holds no floor, and
+/// where it makes no plan that writes. `image_name` as for `write_plan`; a dry run says the files and writes none.
+pub fn write_put_back_plans(
+    out: &Path,
+    device_file: &Path,
+    declaration: &str,
+    images: &Images,
+    image_name: Option<&str>,
+    dry_run: bool,
+) -> Result<(), String> {
+    if install_tables::check(declaration)?.battery().is_none() {
+        return Err("--put-back: the declaration has no [install.battery], so no battery floor is held: the plans `plan` makes without it put back as they are".into());
+    }
+    let (steps, no_steps) = match steps_plan_text_for_image(declaration, images, image_name)? {
+        StepsPlan::Plan(text) => (Some(text), String::new()),
+        StepsPlan::NotMade(why) => (None, why),
+    };
+    let writes = write_plan_text_for_image(declaration, images)?;
+    let plans: Vec<(&str, &str, String)> = [
+        (PUT_BACK_STEPS_PLAN, "", steps),
+        (PUT_BACK_WRITE_PLAN, " --partition NAME", writes),
+    ]
+    .into_iter()
+    .filter_map(|(file, more, text)| Some((file, more, text?)))
+    .collect();
+    if plans.is_empty() {
+        return Err(format!(
+            "--put-back: the declaration makes no plan that writes (declared steps plan: none ({no_steps}); no [install.partition_write])"
+        ));
+    }
+    let named = Declaration::of_saying(device_file, declaration, NotPassed::GoesOn)?;
+    for (name, more, text) in plans {
+        let file = out.join(name);
+        if !dry_run {
+            let text = naming(&going_on(&text)?, &named)?;
+            fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+        say(&format!(
+            "put-back plan, going on whatever the battery answers ([install.battery] not_passed = \"goes on\"): {}",
+            file.display()
+        ));
+        say(&format!(
+            "put back: image-install run now --plan {}{more}",
+            file.display()
+        ));
+    }
+    Ok(())
+}
+
+/// A plan's text saying that it goes on past the battery's floor.
+fn going_on(text: &str) -> Result<String, String> {
+    let mut plan = install::read(text)?;
+    plan.install
+        .battery
+        .as_mut()
+        .ok_or("--put-back: the plan made carries no [install.battery]")?
+        .not_passed = NotPassed::GoesOn;
+    text_of(&plan, "the plan")
 }
 
 /// install-partition-root.toml, where `[install.partition_root]` names a partlabel.
@@ -396,6 +459,10 @@ pub const STEPS_PLAN: &str = "install-steps.toml";
 pub const LEFT_TO_ITSELF_PLAN: &str = "install-steps-left-to-itself.toml";
 /// The file of the plan of the writes to named partitions, beside the set.
 pub const WRITE_PLAN: &str = "install-write.toml";
+
+/// The files of the plans that put a composition back (`plan --put-back`): the declared steps', and the writes'.
+pub const PUT_BACK_STEPS_PLAN: &str = "install-steps-put-back.toml";
+pub const PUT_BACK_WRITE_PLAN: &str = "install-write-put-back.toml";
 
 /// The plan of a phone without slots that enters its root on a partlabel, from an image started from memory.
 pub const PARTITION_ROOT_PLAN: &str = "install-partition-root.toml";

@@ -37,7 +37,8 @@ pub struct InstallTables {
     pub from_android: Option<FromAndroid>,
     /// The bootloader's variable that answers the battery's voltage. With it, every plan asks as soon as the device
     /// answers in fastboot, before anything is read from it or sent to it, and refuses under `[health]
-    /// battery_floor_mv` (needed with it) or with no answer that reads as a voltage. Without it nothing is asked.
+    /// battery_floor_mv` (needed with it) or with no answer that reads as a voltage; with `ok`, the bootloader's own
+    /// word on the charge too. A plan made by `plan --put-back` asks the same and goes on. Without it nothing is asked.
     pub battery: Option<BatteryQuestion>,
     /// What the device's Android needs said for a declared step to be carried out from it: where an image is staged,
     /// the partitions by name, the waits. Without it the declared steps are read and no plan is made of them.
@@ -358,6 +359,8 @@ impl DeclaredInstall {
         Some(BatteryFloor {
             variable: question.variable.clone(),
             floor_mv: u32::try_from(floor.as_integer()?).ok()?,
+            not_passed: Default::default(),
+            ok: question.ok.clone(),
         })
     }
 
@@ -431,7 +434,7 @@ pub fn check(text: &str) -> Result<DeclaredInstall, String> {
         crate::partition_write::check_declared(i).map_err(|e| format!("the declaration: {e}"))?;
         crate::slot_start::check_declared(i).map_err(|e| format!("the declaration: {e}"))?;
         if let Some(question) = &i.battery {
-            crate::battery::check_variable(&question.variable)
+            crate::battery::check_question(&question.variable, question.ok.as_ref())
                 .map_err(|e| format!("the declaration: {e}"))?;
             if d.battery().is_none() {
                 return Err("the declaration: [install.battery] asks the bootloader for the battery and [health] declares no battery_floor_mv, a whole number of millivolts, to hold its answer to".into());

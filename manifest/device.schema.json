@@ -312,7 +312,7 @@
           ]
         },
         "battery": {
-          "description": "The bootloader's variable that answers the battery's voltage. With it, every plan asks as soon as the device\nanswers in fastboot, before anything is read from it or sent to it, and refuses under `[health]\nbattery_floor_mv` (needed with it) or with no answer that reads as a voltage. Without it nothing is asked.",
+          "description": "The bootloader's variable that answers the battery's voltage. With it, every plan asks as soon as the device\nanswers in fastboot, before anything is read from it or sent to it, and refuses under `[health]\nbattery_floor_mv` (needed with it) or with no answer that reads as a voltage; with `ok`, the bootloader's own\nword on the charge too. A plan made by `plan --put-back` asks the same and goes on. Without it nothing is asked.",
           "anyOf": [
             {
               "$ref": "#/definitions/BatteryQuestion"
@@ -535,11 +535,41 @@
         "variable": {
           "description": "The bootloader's variable whose `fastboot getvar` answers the battery's voltage as a decimal number of\nmillivolts (`battery-voltage` on walleye). The floor its answer is held to is `[health] battery_floor_mv`.",
           "type": "string"
+        },
+        "ok": {
+          "description": "The bootloader's own word on whether the charge is enough, where it has one: asked after the voltage.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BatteryOk"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
       "required": [
         "variable"
+      ]
+    },
+    "BatteryOk": {
+      "description": "`[install.battery.ok]`: a bootloader's variable that says whether the charge is enough (`battery-soc-ok` on\nsurya). Any answer but `word` is not passed.",
+      "type": "object",
+      "properties": {
+        "variable": {
+          "description": "The variable `fastboot getvar` is asked.",
+          "type": "string"
+        },
+        "word": {
+          "description": "The answer that says the charge is enough (`yes`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "variable",
+        "word"
       ]
     },
     "InstallAndroid": {
