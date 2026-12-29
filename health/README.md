@@ -129,6 +129,72 @@ sha256 = "..."
 may_be_passed_on = true
 ```
 
+## A phone's day by itself: `lpoco-health day` (part health/day)
+
+Does a phone hold a day by itself: one boot, no hang, memory not leaking, not too hot, the charger doing what it should,
+and a way home at the end. A rehearsal of ten minutes and a run of a day differ only in the length asked.
+
+```sh
+lpoco-health day start            # or --for SECONDS: marks the start and takes the first sample
+                                  # ... leave the phone alone for the length ...
+lpoco-health                      # the report, with the day's six lines
+                                  # fetch it and /var/lib/lpoco-health/day/samples.jsonl: the next start drops them
+lpoco-health day end
+```
+
+`lpoco-health day check` prints the six lines alone. The part's `lpoco-day.timer` runs `day sample` every 60 s; a beat
+writes only while a day is marked, on the boot it began on, and until the asked length is sampled. What came after the
+asked length is not the day's: fetched hours late, the lines read the same. `day start` refuses where that timer is not
+active.
+
+**Until `day end`** the lines are in every report, also on later boots, where each says `an earlier boot's day`: a
+failed day keeps `lpoco-health verdict` unhealthy. `came-up` leaves the day's lines out: they say nothing of how a
+start came up.
+
+**The limits are the lab's**, in `device.toml` `[health]`; the phone is told only those said (health.env, `DAY_*`):
+`day_s` (the length, when `start` says none), `day_memory_min_percent`, `[health.day_temp_max_c]` (sensor = degrees
+Celsius; a thermal zone's type, an IIO temperature channel as `DEVICE/LABEL`, or a power supply's name, as the samples
+name them; a channel with a raw value and neither `input` nor `scale` gives no degrees, so it stays not known),
+`day_capacity_fall_max` (points). None has a default. `lpoco-attended` reads `device.toml` through its own
+pinned `lpoco-manifest`, which refuses a field it does not know: write these once its pin carries them.
+
+| line | fails when |
+|---|---|
+| `day-held` | the phone restarted inside the asked length, or gave no sample for more than 150 s of it |
+| `day-memory` | MemAvailable fell below `day_memory_min_percent` of the first sample's |
+| `day-temperature` | a declared sensor read more than its limit |
+| `day-charger-online` | a sample found every supply that says `online`, batteries aside, saying 0 |
+| `day-charge-level` | a battery's capacity fell more than `day_capacity_fall_max` points below its first |
+| `day-way-home` | the root's own lease (`up.env`, part health/up) had lapsed, or could not be read |
+
+One rule for all six: a limit crossed fails at once; a line passes only when the asked length was sampled and what it
+judges was read in every sample; everything else is skipped as **not known yet**, saying what is missing. The health
+verdict lets a skip be, so a run that asks for a day **requires six passes**.
+
+Its limits, as they are:
+
+- **A restart** inside the run fails `day-held` where the root's storage survives it. On a root in memory the mark is
+  gone with the samples: the lines then say `no mark: the run's start is not known`, which is not known yet, not a
+  failure. Nothing on the phone fails such a run: whoever runs the day, on the host's side, fails it by the phone's
+  absence.
+- **On the cable.** `day-charger-online` and `day-charge-level` hold for a run on the cable; there is no cable-out mode.
+- **A sleeping phone takes no samples**, so a suspend shows as a silence: a day is asked of a phone that stays awake
+  (part health/awake).
+- **The way home** is the lease of health/up, and the lease alone: whether the petter takes it is `came-up`'s to ask,
+  not the day's. A phone that writes its lease by a part of its own declares no `up.env`: not known there.
+
+**The files**, in `/var/lib/lpoco-health/day/`: `mark.json` (the boot, the uptime it began at, the length:
+[`day-mark.schema.json`](schema/day-mark.schema.json)) and `samples.jsonl`, a line a sample
+([`day-sample.schema.json`](schema/day-sample.schema.json)). A sample is what the kernel says, in its own names and
+units: the boot, the uptime, MemAvailable, the first line of `/proc/stat`, the seconds left of the lease, each thermal
+zone, each IIO temperature channel, each power supply's `type`, `online`, `status`, `capacity`, `temp`, `voltage_now`
+and `current_now`, and the sampler's own CPU time. No serial, model or maker is read, and a paired device's battery
+(`scope` `Device`, named by its address) is left out.
+
+**Not yet seen on a phone:** all of it has run only on made-up phones. In particular walleye's IIO temperature files
+(their names are from the driver, `qcom-spmi-rradc.c`), a charger that says offline on one of our roots (captured only
+under Android), a battery whose capacity falls, the timer under systemd, and what the sampler costs.
+
 ## The lease a root writes itself: `lpoco-health up` (part health/up)
 
 A phone's default boot has no lab machine beside it, so nobody else renews the lease `lpoco-lease-petter` reads

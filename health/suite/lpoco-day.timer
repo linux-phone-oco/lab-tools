@@ -1,0 +1,11 @@
+[Unit]
+Description=Every minute, a sample of the phone's day
+
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=60s
+# the default lets a timer be a minute late, and the day's check reads a gap as a silence
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

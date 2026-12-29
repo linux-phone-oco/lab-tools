@@ -57,6 +57,7 @@ const COMMONS: &[(&str, &str)] = &[
         "health/awake",
         include_str!("../../parts/health/awake.toml"),
     ),
+    ("health/day", include_str!("../../parts/health/day.toml")),
     (
         "health/suite",
         include_str!("../../parts/health/suite.toml"),

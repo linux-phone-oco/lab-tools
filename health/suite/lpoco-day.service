@@ -1,0 +1,11 @@
+[Unit]
+Description=One sample of the phone's day, while one runs
+
+[Service]
+Type=oneshot
+# a start that hangs would leave the unit activating and the timer with nothing to start
+TimeoutStartSec=25s
+# with no day started it does nothing: no Condition*= here, the timer counts from the unit's last start
+ExecStart=/usr/bin/lpoco-health day sample
+# the manager's lines of each start would be two on the kernel log every minute
+LogLevelMax=notice

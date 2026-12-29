@@ -105,6 +105,8 @@ lpoco-health = "lpoco-health.timer"
 lpoco-up = "lpoco-up.timer"
 # and for the mark of the booted slot: lpoco-mark.timer carries lpoco-mark.service (part boot/mark-when-well)
 lpoco-mark = "lpoco-mark.timer"
+# and for the sampler of a day the phone holds by itself: lpoco-day.timer carries lpoco-day.service (part health/day)
+lpoco-day = "lpoco-day.timer"
 
 [package.initramfs]
 tool = "initramfs-tools"

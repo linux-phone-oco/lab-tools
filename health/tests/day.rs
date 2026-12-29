@@ -27,6 +27,9 @@ const HELD: &str = include_str!("fixtures/day/surya-held-hour.cap");
 const PROC_STAT: &str = include_str!("fixtures/day/surya-proc-stat.cap");
 const GAUGE: &str = include_str!("fixtures/day/walleye-run-84-gauge.txt");
 const ANDROID_SUPPLIES: &str = include_str!("fixtures/day/walleye-android-power-supplies.cap");
+const SERVICE: &str = include_str!("../suite/lpoco-day.service");
+const TIMER: &str = include_str!("../suite/lpoco-day.timer");
+const PART: &str = include_str!("../../parts/health/day.toml");
 
 const SIX: [&str; 6] = [
     "day-held",
@@ -729,4 +732,37 @@ fn a_sample_says_the_kernels_own_words_and_names_nobody() {
         schema.ends_with("/health/schema/day-sample.schema.json"),
         "{schema}"
     );
+}
+
+#[test]
+fn the_timer_samples_every_minute_and_a_sample_that_hangs_is_ended() {
+    for line in [
+        "Type=oneshot",
+        "ExecStart=/usr/bin/lpoco-health day sample",
+        "TimeoutStartSec=25s",
+        "LogLevelMax=notice",
+    ] {
+        assert!(SERVICE.lines().any(|l| l == line), "{line}");
+    }
+    for line in [
+        "OnActiveSec=1s",
+        "OnUnitActiveSec=60s",
+        "AccuracySec=1s",
+        "WantedBy=timers.target",
+    ] {
+        assert!(TIMER.lines().any(|l| l == line), "{line}");
+    }
+    // a condition that stops the first start would leave OnUnitActiveSec= with nothing to count from
+    assert!(
+        !SERVICE.lines().any(|l| l.starts_with("Condition")),
+        "{SERVICE}"
+    );
+}
+
+#[test]
+fn the_part_names_the_timers_service_and_the_checks_the_runner_prints() {
+    let part = osfact::part::read(PART).unwrap();
+    assert_eq!(part.packages, ["lpoco-health"]);
+    assert_eq!(part.services, ["lpoco-day"]);
+    assert_eq!(part.health, SIX);
 }

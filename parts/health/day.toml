@@ -1,0 +1,8 @@
+#:schema https://raw.githubusercontent.com/linux-phone-oco/lab-tools/main/osfact/schema/part.schema.json
+# Source: docs item a-phones-day-by-itself; health/README.md "A phone's day by itself". The lab declares the length and
+# the limits in device.toml [health] (day_*), a run says `lpoco-health day start`, and the report at its end carries the
+# six lines. The sampler writes nothing while no day is started. systemd roots only: no OpenRC form.
+for = "a root asked to hold a day by itself: while a day runs, the lpoco-health package's timer writes what the kernel says of the phone every minute, and the health suite judges it by the lab's declared limits"
+packages = ["lpoco-health"]
+services = ["lpoco-day"]
+health = ["day-held", "day-memory", "day-temperature", "day-charger-online", "day-charge-level", "day-way-home"]

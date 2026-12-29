@@ -42,6 +42,10 @@ contents:
     dst: /usr/lib/systemd/system/lpoco-mark.service
   - src: health/suite/lpoco-mark.timer
     dst: /usr/lib/systemd/system/lpoco-mark.timer
+  - src: health/suite/lpoco-day.service
+    dst: /usr/lib/systemd/system/lpoco-day.service
+  - src: health/suite/lpoco-day.timer
+    dst: /usr/lib/systemd/system/lpoco-day.timer
   # the names the phone's own checks used before the rename, until they call the new ones
   - src: ../lpoco-health
     dst: /usr/lib/devlab/health

@@ -3,7 +3,7 @@
 //! units then passes verify's question, and the build stops on a unit no preset can switch on. OpenRC keeps the name.
 //!
 //! Where each expected value comes from (a check names its source):
-//! the parts: parts/health/suite.toml, parts/health/awake.toml, parts/health/up.toml and
+//! the parts: parts/health/suite.toml, parts/health/awake.toml, parts/health/up.toml, parts/health/day.toml and
 //!   parts/console/readable.toml of this repository;
 //! the distributions: distributions/debian/distribution.toml and distributions/alpine/distribution.toml;
 //! the units: the files packaging/deb/lpoco-health.nfpm.yaml and lpoco-console-scale.nfpm.yaml ship under
@@ -196,6 +196,24 @@ fn a_debian_composition_runs_the_lease_writer_by_its_timer() {
         .find(|f| f.path == initsys::PRESET_FILE)
         .expect("a preset file");
     assert_eq!(preset.content, "enable lpoco-up.timer\n");
+    let root = root_of_the_debs_units(&dir, &composed);
+    assert_eq!(
+        switch_on_as_the_build_does(&root, &composed),
+        Vec::<String>::new()
+    );
+}
+
+/// The sampler of a day the phone holds by itself (part health/day) is switched on as its timer.
+#[test]
+fn a_debian_composition_samples_a_day_by_its_timer() {
+    let dir = scratch("day");
+    let composed = composed(&dir, debian(), &["health/day"]);
+    let preset = composed
+        .files
+        .iter()
+        .find(|f| f.path == initsys::PRESET_FILE)
+        .expect("a preset file");
+    assert_eq!(preset.content, "enable lpoco-day.timer\n");
     let root = root_of_the_debs_units(&dir, &composed);
     assert_eq!(
         switch_on_as_the_build_does(&root, &composed),
