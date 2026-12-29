@@ -1,0 +1,73 @@
+name: Arch release
+
+# A merged change to an Arch package (packaging/arch/NAME/**) releases it: the tag NAME-v$pkgver-$pkgrel at that
+# commit, with its PKGBUILD attached. Then the package conveyor's arch-release.yml builds it from that PKGBUILD in a
+# clean Arch container and attaches the package and arch-packages.sha256, unsigned, for [grenudi]
+# (grenudi/arch-repository) to take, sign and serve. A push that changed no pkgver or pkgrel releases nothing. A new
+# package adds its name to the loop, an output and a conveyor job below.
+#
+# Its name is not "Release": assets.yml and packages.yml run after a workflow of that name.
+
+on:
+  push:
+    branches: [main]
+    paths: ['packaging/arch/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: tag and release each new version
+    # by hand too, but only from main: a tag is permanent
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      lab-host: ${{ steps.release.outputs.lpoco-lab-host }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: A release per package whose version is new
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pkg in lpoco-lab-host; do
+            ver="$(sed -n 's/^pkgver=//p' "packaging/arch/$pkg/PKGBUILD")"
+            rel="$(sed -n 's/^pkgrel=//p' "packaging/arch/$pkg/PKGBUILD")"
+            tag="$pkg-v$ver-$rel"
+            # a release whose packages are attached is done - unless the tree's PKGBUILD differs from the
+            # one it was built from: a changed package needs a new pkgrel, or no one ever gets the change
+            if gh release view "$tag" >/dev/null 2>&1; then
+              rm -rf released && gh release download "$tag" -p PKGBUILD -D released
+              cmp -s released/PKGBUILD "packaging/arch/$pkg/PKGBUILD" ||
+                { echo "$pkg changed since $tag was released: raise its pkgrel" >&2; exit 1; }
+              assets="$(gh release view "$tag" --json assets -q '.assets[].name')"
+              if grep -qx arch-packages.sha256 <<<"$assets"; then echo "$tag is already released"; continue; fi
+              # one without them (a run stopped after the release was made) is built again by this run
+              echo "$tag is released without its packages: they are built again"
+              echo "$pkg=$tag" >> "$GITHUB_OUTPUT"; continue
+            fi
+            gh release create "$tag" "packaging/arch/$pkg/PKGBUILD" --target "$GITHUB_SHA" --title "$pkg $ver-$rel" \
+              --latest=false \
+              --notes "$pkg $ver, package release $rel, for Arch Linux; served signed from [grenudi] (https://github.com/grenudi/arch-repository)."
+            echo "$pkg=$tag" >> "$GITHUB_OUTPUT"
+          done
+
+  lpoco-lab-host:
+    name: lpoco-lab-host, through the package conveyor
+    needs: tag
+    if: needs.tag.outputs.lab-host != ''
+    permissions:
+      contents: write
+    uses: linux-package-distribution-oco/conveyor/.github/workflows/arch-release.yml@v1
+    with:
+      tag: ${{ needs.tag.outputs.lab-host }}
