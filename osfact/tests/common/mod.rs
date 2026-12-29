@@ -99,6 +99,29 @@ pub fn installer_command(
     one.clone()
 }
 
+/// Runs what COMMAND, one the build runs inside the tree at ROOT, says to systemctl by this machine's own, on the same
+/// root (systemctl(1), `--root`). For a captured root, which holds no program to run: it shows that the words switch on
+/// what they should and nothing else. That the build runs the root's own is rootfs_deb.rs's to prove.
+pub fn by_this_machines_systemctl(root: &Path, command: &[String]) -> std::process::Output {
+    let at = command
+        .iter()
+        .position(|word| word == "systemctl")
+        .expect("a systemctl command");
+    let ["--root=/", words @ ..] = &command[at + 1..]
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("not said of the root it runs in: {command:?}")
+    };
+    std::process::Command::new("systemctl")
+        .arg("--root")
+        .arg(root)
+        .args(words)
+        .output()
+        .expect("this test needs systemctl")
+}
+
 /// A root installed from the profile's repositories.
 pub fn archive() -> osfact::pkgformat::Source<'static> {
     osfact::pkgformat::Source::Archive

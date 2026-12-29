@@ -12,10 +12,11 @@
 //! runs its scripts under the profile's emulator, a .deb unpacked on the host (ar, then its data tar).
 
 use crate::distro::{Profile, Snapshot, ToolFolder};
+use crate::namespace;
 use crate::pinned::PackageVersion;
 use crate::pkgformat::{
     self, AfterBuild, Archive, Fetch, Get, GivenSource, Indexed, InstallStep, KeptPackages, Listed,
-    OfFiles, PackageFormat, Place, Source, Tools, EMULATOR_DIR, FILE_EPOCH,
+    OfFiles, PackageFormat, Place, Source, Tools, EMULATOR_DIR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -839,23 +840,9 @@ impl Build<'_> {
         steps
     }
 
-    /// A command run inside the tool folder, in an environment that is the build's and not the host's.
+    /// A command run inside the tool folder.
     fn inside(&self, args: &[&str]) -> InstallStep {
-        let epoch = format!("SOURCE_DATE_EPOCH={FILE_EPOCH}");
-        let root = self.at("");
-        let mut cmd = vec![
-            "chroot",
-            root.trim_end_matches('/'),
-            "/usr/bin/env",
-            "-i",
-            "PATH=/usr/sbin:/usr/bin",
-            "HOME=/root",
-            "LC_ALL=C",
-            "TZ=UTC",
-            &epoch,
-        ];
-        cmd.extend(args);
-        run(&cmd)
+        InstallStep::Run(namespace::inside(self.at("").trim_end_matches('/'), args))
     }
 
     /// apt inside the tool folder, reading the build's sources, preferences and keys and no others, with an empty

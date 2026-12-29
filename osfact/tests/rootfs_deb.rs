@@ -483,6 +483,117 @@ fn rootfs_now(distro: &Path, arch: &str, out: &Path) -> Output {
         .expect("osfact runs")
 }
 
+/// The host's programs without its systemctl, and with SYSTEMCTL (a script) in its place where one is given: what the
+/// PATH of a packing machine with another systemd, or with none, holds.
+fn host_programs(dir: &Path, systemctl: Option<&str>) -> PathBuf {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let programs = dir.join("bin");
+    std::fs::create_dir_all(&programs).expect("the folder");
+    let path = std::env::var_os("PATH").expect("a PATH");
+    for folder in std::env::split_paths(&path).filter(|folder| folder.is_dir()) {
+        for program in std::fs::read_dir(&folder).expect("a folder of programs") {
+            let name = program.expect("a program").file_name();
+            // the first of a name is the one PATH finds
+            if name != "systemctl" && std::fs::symlink_metadata(programs.join(&name)).is_err() {
+                symlink(folder.join(&name), programs.join(&name)).expect("a link to it");
+            }
+        }
+    }
+    if let Some(text) = systemctl {
+        let at = programs.join("systemctl");
+        std::fs::write(&at, text).expect("the host's systemctl");
+        std::fs::set_permissions(&at, PermissionsExt::from_mode(0o755)).expect("its mode");
+    }
+    programs
+}
+
+// Item osfact-enables-units-with-the-roots-own-systemctl: grig's systemd went from 262 to 263 on 2026-12-29 and
+// walleye's root lost etc/systemd/system/multi-user.target.wants/rmtfs.service, a unit its package also wants by a link
+// under usr/lib: 263 leaves such a unit as it is, trixie's 257 links it. Which links a root has is its own systemctl's
+// word (Debian 13: systemd 257), so the packing machine's, whichever it is or none, is never asked. The unit is this
+// test's own, wanted from usr/lib as rmtfs is; no package's script switches it on.
+#[test]
+#[ignore = "builds for real, three times: needs the network and user namespaces"]
+fn a_real_build_has_the_same_unit_links_whatever_systemctl_the_host_has() {
+    let dir = scratch("rootfs-deb-hosts");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the test's folder");
+    let shipped =
+        std::fs::read_to_string(common::distribution_file("debian")).expect("distribution");
+    let distro = dir.join("distribution.toml");
+    std::fs::write(
+        &distro,
+        format!(
+            "{shipped}\n[[enable]]\npath = \"usr/lib/systemd/system/multi-user.target.wants/wanted.service\"\ntarget = \"/usr/lib/systemd/system/wanted.service\"\n\n[[file]]\npath = \"usr/lib/systemd/system/wanted.service\"\ncontent = \"[Service]\\nExecStart=/bin/true\\n\\n[Install]\\nWantedBy=multi-user.target\\n\"\n\n[[file]]\npath = \"{}\"\ncontent = \"enable wanted.service\\n\"\n",
+            osfact::initsys::PRESET_FILE
+        ),
+    )
+    .expect("the distribution with the unit");
+    let called = dir.join("called");
+    // says a unit is on and makes no link
+    let lying = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\necho enabled\n",
+        called.display()
+    );
+    let packed_on = |host: &str, systemctl: Option<&str>, distro: &Path| {
+        let out = dir.join(host).join("out");
+        let run = Command::new(env!("CARGO_BIN_EXE_osfact"))
+            .args(["rootfs", "now", "--distro"])
+            .arg(distro)
+            .args(["--arch", std::env::consts::ARCH, "--out"])
+            .arg(&out)
+            .env("PATH", host_programs(&dir.join(host), systemctl))
+            .output()
+            .expect("osfact runs");
+        (out, run)
+    };
+    let links = [("lying", Some(lying.as_str())), ("none", None)].map(|(host, systemctl)| {
+        let (out, run) = packed_on(host, systemctl, &distro);
+        assert!(
+            run.status.success(),
+            "{host}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let listed = Command::new("tar")
+            .arg("-tvf")
+            .arg(osfact::rootfs::root_tar(&out))
+            .output()
+            .expect("tar runs");
+        assert!(listed.status.success(), "{listed:?}");
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .filter(|line| line.contains("systemd/system") && line.contains(" -> "))
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    });
+    let made = "etc/systemd/system/multi-user.target.wants/wanted.service -> /usr/lib/systemd/system/wanted.service\n";
+    assert!(links[0].contains(made), "{}", links[0]);
+    assert_eq!(links[0], links[1], "a host with one and a host with none");
+
+    // where the root's own fails, the build does: the host's is no way out
+    let broken = dir.join("broken.toml");
+    let text = std::fs::read_to_string(&distro).expect("the distribution");
+    std::fs::write(
+        &broken,
+        format!("{text}\n[[file]]\npath = \"usr/bin/systemctl\"\nmode = 0o755\ncontent = \"#!/bin/sh\\necho broken here >&2\\nexit 1\\n\"\n"),
+    )
+    .expect("the distribution with a broken systemctl");
+    let (out, run) = packed_on("broken", Some(&lying), &broken);
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success(), "{said}");
+    assert!(
+        said.contains("systemctl --root=/ preset") && said.contains("broken here"),
+        "{said}"
+    );
+    assert!(!out.join("rootfs.img").exists(), "no image is written");
+    assert!(
+        !called.exists(),
+        "the host's was run: {}",
+        std::fs::read_to_string(&called).unwrap_or_default()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A build that fails says why and leaves no folder of the namespace's ids: the caller removes its OUT.
 #[test]
 #[ignore = "builds the tool folder for real: needs the network and user namespaces"]
@@ -609,10 +720,13 @@ fn a_dry_run_applies_the_images_preset_to_its_units_after_writing_it() {
     );
     let line = said[..applied].lines().last().expect("the command's start");
     assert!(
-        line.trim_end().starts_with("systemctl --root ")
-            && line.trim_end().ends_with("/work/tree-1"),
-        "the root is the first build's tree: {line}"
+        line.starts_with("chroot ")
+            && line.contains("/work/tree-1 /usr/bin/env -i ")
+            && line.trim_end().ends_with(" systemctl --root=/"),
+        "the first build's tree's own systemctl: {line}"
     );
+    let hosts = said.lines().find(|line| line.starts_with("systemctl"));
+    assert_eq!(hosts, None, "the host's is never run");
 }
 
 // An init osfact has no adapter for is refused when the profile is read, before any install (the root build asks the

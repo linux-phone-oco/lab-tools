@@ -125,20 +125,13 @@ fn systemd() -> Box<dyn InitSystem> {
     initsys::for_init("systemd").expect("the init")
 }
 
-fn host_has_systemctl() -> bool {
-    Command::new("systemctl").arg("--version").output().is_ok()
-}
-
 /// The commands the build runs on its tree, each of which ends 0: what the build's judgement of their words refuses.
 fn switch_on_as_the_build_does(root: &Path, composed: &Composed) -> Vec<String> {
     let init = systemd();
     init.switch_on_at_build(root, &files(composed))
         .iter()
         .filter_map(|command| {
-            let ran = Command::new(&command[0])
-                .args(&command[1..])
-                .output()
-                .expect("systemctl runs");
+            let ran = common::by_this_machines_systemctl(root, command);
             assert!(ran.status.success(), "{command:?}: {ran:?}");
             init.judge_switch_on(command, &String::from_utf8_lossy(&ran.stdout))
                 .err()
@@ -203,7 +196,6 @@ fn a_debian_composition_runs_the_lease_writer_by_its_timer() {
         .find(|f| f.path == initsys::PRESET_FILE)
         .expect("a preset file");
     assert_eq!(preset.content, "enable lpoco-up.timer\n");
-    assert!(host_has_systemctl(), "needs systemctl");
     let root = root_of_the_debs_units(&dir, &composed);
     assert_eq!(
         switch_on_as_the_build_does(&root, &composed),
@@ -227,7 +219,6 @@ fn a_debian_composition_marks_the_slot_by_its_timer_and_never_at_boot() {
         "enable lpoco-mark.timer\nenable lpoco-up.timer\n"
     );
     assert_eq!(composed.services_off, ["qbootctl"]);
-    assert!(host_has_systemctl(), "needs systemctl");
     let root = root_of_the_debs_units(&dir, &composed);
     assert_eq!(
         switch_on_as_the_build_does(&root, &composed),
@@ -254,7 +245,6 @@ fn an_openrc_composition_still_runs_the_health_suite_by_its_script() {
 
 #[test]
 fn a_root_of_the_debs_units_passes_verify_for_every_composed_service() {
-    assert!(host_has_systemctl(), "needs systemctl");
     let dir = scratch("verify");
     let composed = composed(&dir, debian(), PARTS);
     let root = root_of_the_debs_units(&dir, &composed);
@@ -270,25 +260,29 @@ fn a_root_of_the_debs_units_passes_verify_for_every_composed_service() {
         .filter(|l| l.test == verify::TEST_SERVICE)
         .map(|l| format!("{:?} {} {}", l.outcome, l.component, l.detail))
         .collect();
-    let said = |unit: &str, name: &str| {
+    // each unit's own `WantedBy=` names the folder its link is in (health/suite, packaging/console-scale)
+    let said = |unit: &str, name: &str, wanted_by: &str| {
         format!(
-            "Pass {name} 'enable {unit}' in {}, unit usr/lib/systemd/system/{unit}, systemctl says enabled",
+            "Pass {name} 'enable {unit}' in {}, unit usr/lib/systemd/system/{unit}, started by etc/systemd/system/{wanted_by}.wants/{unit}",
             initsys::PRESET_FILE
         )
     };
     assert_eq!(
         services,
         [
-            said("lpoco-console-scale.service", "lpoco-console-scale"),
-            said("lpoco-awake.service", "lpoco-awake"),
-            said("lpoco-health.timer", "lpoco-health.timer"),
+            said(
+                "lpoco-console-scale.service",
+                "lpoco-console-scale",
+                "multi-user.target"
+            ),
+            said("lpoco-awake.service", "lpoco-awake", "multi-user.target"),
+            said("lpoco-health.timer", "lpoco-health.timer", "timers.target"),
         ]
     );
 }
 
 #[test]
 fn the_build_stops_on_a_service_whose_unit_has_no_install_section() {
-    assert!(host_has_systemctl(), "needs systemctl");
     let dir = scratch("static");
     let composed = composed(&dir, debian_naming_no_timer(&dir), PARTS);
     let root = root_of_the_debs_units(&dir, &composed);

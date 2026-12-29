@@ -3,10 +3,12 @@
 //! preset its own tool would make, and the package the init needs for it. A second init is one more type here and
 //! one more line in `INITS`; nothing else changes.
 
+use crate::namespace;
 use crate::root_links::{self, Enable, File};
 use crate::root_tree::RootTree;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The level a part's services go to, in an init that has levels.
@@ -88,7 +90,8 @@ pub trait InitSystem {
 
     /// The commands, in order, that switch on in the tree at ROOT just built the services the image's own FILES wire
     /// for this init, and then ask of each that it is on - none, where what the root holds already starts them
-    /// (OpenRC's links) or the image wires no service. Every one of them is the same program.
+    /// (OpenRC's links) or the image wires no service. Each runs the root's own program inside the root: what a root
+    /// holds never hangs on the machine that packs it.
     fn switch_on_at_build(&self, root: &Path, files: &[File]) -> Vec<Vec<String>>;
 
     /// Judges what COMMAND, one of `switch_on_at_build`, PRINTED: one that ends 0 may still say its unit is off, and
@@ -298,8 +301,8 @@ impl InitSystem for Systemd {
                     UNIT_PATHS.join(", ")
                 )
             })?;
-        let state = enable_state(root, unit)?;
-        Ok(format!("'{line}' in {file}, unit {at}, {state}"))
+        let started = started(root, unit, &at)?;
+        Ok(format!("'{line}' in {file}, unit {at}, {started}"))
     }
 
     /// The unit masked (systemctl(1), `mask`: a link to /dev/null under the unit's name in etc/systemd/system), so
@@ -341,10 +344,12 @@ impl InitSystem for Systemd {
         })
     }
 
-    /// The image's preset applied to the units it names, by systemctl on the tree, then each asked to be on
+    /// The image's preset applied to the units it names, by the root's own systemctl, then each asked to be on
     /// (systemctl(1): `--root`, `preset UNIT...`, `is-enabled`; `enable-only` switches nothing off; a unit the named
-    /// ones pull in with `Also=` is switched on with them). A first boot would apply every preset to every unit, the
-    /// distribution's own choices over, so the build does not rest on one (decision
+    /// ones pull in with `Also=` is switched on with them). Not the host's systemctl: versions differ in the links they
+    /// make (263 makes none in etc for a unit wanted from usr/lib, 257 does). `--root=/` says that no running systemd
+    /// is asked, whatever the tool finds out about a chroot without /proc. A first boot would apply every preset to
+    /// every unit, the distribution's own choices over, so the build does not rest on one (decision
     /// 2026-12-03-osfact-switches-its-composed-units-on-at-build); where a root's machine id does make its boot a
     /// first boot, that boot applies the same preset again and changes nothing. The preset file is the one composing
     /// writes, one `enable UNIT` a line (compose.rs, `preset_file`): a path with one owner. A unit without an
@@ -360,12 +365,8 @@ impl InitSystem for Systemd {
             return Vec::new();
         }
         let root = root.to_string_lossy();
-        let systemctl = |words: &[&str]| -> Vec<String> {
-            [SYSTEMCTL, "--root", &root]
-                .iter()
-                .chain(words)
-                .map(|s| s.to_string())
-                .collect()
+        let systemctl = |words: &[&str]| {
+            namespace::inside(&root, &[&["systemctl", "--root=/"], words].concat())
         };
         let preset = [&["preset", PRESET_MODE][..], &units[..]].concat();
         std::iter::once(systemctl(&preset))
@@ -373,7 +374,7 @@ impl InitSystem for Systemd {
             .collect()
     }
 
-    /// The word `is-enabled` printed, by verify's rule (`STATES_ENABLED`).
+    /// The word `is-enabled` printed.
     fn judge_switch_on(&self, command: &[String], printed: &str) -> Result<(), String> {
         let [.., asked, unit] = command else {
             return Ok(());
@@ -382,9 +383,12 @@ impl InitSystem for Systemd {
         if asked != IS_ENABLED || STATES_ENABLED.contains(&state) {
             return Ok(());
         }
+        let why = match state {
+            STATE_STATIC => NO_INSTALL,
+            _ => "",
+        };
         Err(format!(
-            "systemctl --root is-enabled {unit} says '{state}': the preset did not switch it on{}",
-            means(state)
+            "the root's systemctl is-enabled {unit} says '{state}': the preset did not switch it on{why}"
         ))
     }
 
@@ -457,7 +461,7 @@ fn unit_a_package_brings(root: &RootTree, service: &str) -> Result<String, Strin
 fn mask_of(service: &str) -> Enable {
     Enable {
         path: format!("{}/{}", UNIT_PATHS[0], unit_of(service)),
-        target: "/dev/null".to_string(),
+        target: format!("/{MASK}"),
     }
 }
 
@@ -475,16 +479,13 @@ fn unit_of(name: &str) -> String {
 const SERVICE_KIND: &str = ".service";
 const CARRIER_KINDS: &[&str] = &[".timer", ".socket", ".path"];
 
-/// systemd's own tool for a unit's state, run from the host on a root (`--root`).
-const SYSTEMCTL: &str = "systemctl";
-
 /// Applies the `enable` lines of the presets only: a unit the root already runs is never switched off (systemctl(1),
 /// `--preset-mode=`).
 const PRESET_MODE: &str = "--preset-mode=enable-only";
 
-/// How a preset line starts that switches a unit on (systemd.preset(5)). Not asked here: whether a preset file
-/// read before the image's own says otherwise of the same unit (the first matching line of all files wins); where the
-/// host has systemctl its answer for the root covers a unit already enabled, not that order.
+/// How a preset line starts that switches a unit on (systemd.preset(5)). Verify does not ask whether a preset file
+/// read before the image's own says otherwise of the same unit (the first matching line of all files wins): the build
+/// does, by the unit's state after the preset.
 const PRESET_ENABLE: &str = "enable ";
 
 /// Where an image keeps its system units, relative to the root, first found first (systemd.unit(5), table 1, without
@@ -496,66 +497,167 @@ const UNIT_PATHS: &[&str] = &[
     "lib/systemd/system",
 ];
 
-/// What `systemctl is-enabled` prints for a unit that is started at boot, and for one a preset can still switch on
+/// What `systemctl is-enabled` prints for a unit that is started at boot, and for one no preset can switch on
 /// (systemctl(1), table "is-enabled output").
 const STATES_ENABLED: &[&str] = &["enabled", "enabled-runtime"];
-const STATE_DISABLED: &str = "disabled";
+const STATE_STATIC: &str = "static";
 /// The word of `systemctl` that asks a unit's state.
 const IS_ENABLED: &str = "is-enabled";
 
-/// What a refusal says beside STATE: for a static unit, why and the way on.
-fn means(state: &str) -> &'static str {
-    match state {
-        "static" => ": it has no [Install] section (systemd.unit(5)); where a timer, socket or path carries it, name that unit in the distribution's [names.services]",
-        _ => "",
-    }
-}
+/// Why a unit no preset can switch on is one, and the way on.
+const NO_INSTALL: &str = ": it has no [Install] section that names what starts it (systemd.unit(5)); where a timer, socket or path carries it, name that unit in the distribution's [names.services]";
+
+/// Where a mask points (systemctl(1), `mask`), relative to the root.
+const MASK: &str = "dev/null";
+
+/// How the folders end whose links have another unit start the ones they are named for (systemd.unit(5): `.wants/`,
+/// `.requires/`, `.upholds/`).
+const STARTED_FROM: &[&str] = &[".wants", ".requires", ".upholds"];
 
 /// Where systemd keeps the machine's id, and what it holds when the next boot is the machine's first (machine-id(5),
 /// "First boot semantics": a missing file or this word; an empty file is not a first boot).
 const MACHINE_ID: &str = "etc/machine-id";
 const MACHINE_ID_FIRST_BOOT: &str = "uninitialized";
 
-/// What the host's systemctl says of UNIT in the root, in words - or why the preset line will not start it: a preset is
-/// applied at a machine's first boot only, so a unit that is not enabled yet in a root past its first boot stays off,
-/// and a unit that is masked or has no `[Install]` section (`static`) no preset switches on. A host without systemctl
-/// leaves this unasked, and says so.
-fn enable_state(root: &RootTree, unit: &str) -> Result<String, String> {
-    let asked = std::process::Command::new(SYSTEMCTL)
-        .arg("--root")
-        .arg(root.dir())
-        .args([IS_ENABLED, unit])
-        .output();
-    let out = match asked {
-        Ok(out) => out,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok("systemctl is not on the host: its state not asked".into())
-        }
-        Err(e) => return Err(format!("systemctl could not be asked of {unit}: {e}")),
-    };
-    let state = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if STATES_ENABLED.contains(&state.as_str()) {
-        return Ok(format!("systemctl says {state}"));
-    }
-    if state != STATE_DISABLED {
+/// What has UNIT, whose file is AT, started in the root, in words - or why nothing does. Read from the links the root
+/// holds, which are all systemd goes by: no systemctl is asked, neither the host's, whose words change with its version,
+/// nor the root's, which may be of another machine kind. A preset is applied at a machine's first boot only, so a unit
+/// that nothing starts yet in a root past its first boot stays off, and one that is masked or has no `[Install]`
+/// section no preset switches on.
+fn started(root: &RootTree, unit: &str, at: &str) -> Result<String, String> {
+    if let Some(mask) = masked(root, unit) {
         return Err(format!(
-            "systemctl --root is-enabled {unit} says '{state}' ({}): the preset cannot switch it on{}",
-            String::from_utf8_lossy(&out.stderr).trim(),
-            means(&state)
+            "unit {unit} is masked by {mask}: the preset cannot switch it on"
         ));
     }
-    if root.find(MACHINE_ID).is_none() {
-        return Ok(format!("systemctl says {state}, the preset is applied at the first boot ({MACHINE_ID} is absent)"));
+    let install = Install::of(&root.read(at)?);
+    if let Some(link) = starting_link(root, unit, &install)? {
+        return Ok(format!("started by {link}"));
     }
-    match root.read(MACHINE_ID) {
-        Err(e) => Err(e),
-        Ok(id) if id.trim() == MACHINE_ID_FIRST_BOOT => Ok(format!(
-            "systemctl says {state}, the preset is applied at the first boot ({MACHINE_ID} says {MACHINE_ID_FIRST_BOOT})"
-        )),
-        Ok(_) => Err(format!(
-            "systemctl --root is-enabled {unit} says {state} and {MACHINE_ID} is in the root, so its next boot is not a first boot and applies no preset"
-        )),
+    if install == Install::Nothing {
+        return Err(format!(
+            "no link starts {unit}, and the preset cannot switch it on{NO_INSTALL}"
+        ));
     }
+    let first_boot = match root.find(MACHINE_ID) {
+        None => "is absent".to_string(),
+        Some(_) if root.read(MACHINE_ID)?.trim() == MACHINE_ID_FIRST_BOOT => {
+            format!("says {MACHINE_ID_FIRST_BOOT}")
+        }
+        Some(_) => {
+            return Err(format!(
+                "no link starts {unit}, and {MACHINE_ID} is in the root, so its next boot is not a first boot and applies no preset"
+            ))
+        }
+    };
+    Ok(format!(
+        "no link starts it yet, the preset is applied at the first boot ({MACHINE_ID} {first_boot})"
+    ))
+}
+
+/// What switching a unit on makes, by the `[Install]` section of its own file (systemd.unit(5), "[Install] section
+/// options"; its drop-ins are not read).
+#[derive(PartialEq)]
+enum Install {
+    /// a link in another unit's folder: `WantedBy=`, `RequiredBy=`, `UpheldBy=`
+    Wanted,
+    /// another name alone, which something else asks for (display-manager.service): `Alias=`
+    Named,
+    /// no link of its own: no such section, an empty one, or one that only says `Also=`
+    Nothing,
+}
+
+impl Install {
+    fn of(text: &str) -> Install {
+        let section = text
+            .lines()
+            .map(str::trim)
+            .skip_while(|line| *line != "[Install]")
+            .skip(1)
+            .take_while(|line| !line.starts_with('['));
+        let keys: Vec<&str> = section
+            .filter_map(|line| line.split_once('='))
+            .filter(|(_, value)| !value.trim().is_empty())
+            .map(|(key, _)| key.trim())
+            .collect();
+        let says = |wanted: &[&str]| keys.iter().any(|key| wanted.contains(key));
+        if says(&["WantedBy", "RequiredBy", "UpheldBy"]) {
+            Install::Wanted
+        } else if says(&["Alias"]) {
+            Install::Named
+        } else {
+            Install::Nothing
+        }
+    }
+}
+
+/// Whether a link to TARGET is a mask, written from the root or from the link's own folder.
+fn masks(target: &str) -> bool {
+    Path::new(target).ends_with(MASK)
+}
+
+/// What masks UNIT: the first of its name in the unit path, where that is a link to /dev/null or an empty file
+/// (systemd.unit(5): "If a unit file is empty (that is, has the file size 0) or is symlinked to /dev/null").
+fn masked(root: &RootTree, unit: &str) -> Option<String> {
+    let first = UNIT_PATHS
+        .iter()
+        .map(|dir| format!("{dir}/{unit}"))
+        .find(|path| root.link(path).is_some() || root.find(path).is_some())?;
+    let is_mask = root.link(&first).is_some_and(|target| masks(&target))
+        || root
+            .find(&first)
+            .and_then(|at| std::fs::metadata(at).ok())
+            .is_some_and(|file| file.len() == 0);
+    is_mask.then_some(first)
+}
+
+/// The link that starts UNIT: one of its name in a folder of `STARTED_FROM`, the vendor's too, or - where its INSTALL
+/// makes nothing else - another name of it in the host's own folder (systemd.unit(5), `Alias=`). Of the folders of one
+/// name the first in the unit path has the say, and a link there to /dev/null takes the vendor's back. A vendor's
+/// folder counts for a target alone, which a boot reaches; whether this boot reaches that target is not asked.
+fn starting_link(root: &RootTree, unit: &str, install: &Install) -> Result<Option<String>, String> {
+    let mut said = BTreeMap::new();
+    for dir in UNIT_PATHS {
+        let hosts_own = *dir == UNIT_PATHS[0];
+        for name in names_in(root, dir)? {
+            let starter = STARTED_FROM.iter().find_map(|end| name.strip_suffix(end));
+            if starter.is_some_and(|by| !hosts_own && !by.ends_with(".target")) {
+                continue;
+            }
+            let folder = starter.is_some();
+            let link = match folder {
+                true => format!("{dir}/{name}/{unit}"),
+                false => format!("{dir}/{name}"),
+            };
+            let Some(target) = root.link(&link) else {
+                continue;
+            };
+            let another_name = !folder
+                && hosts_own
+                && *install == Install::Named
+                && name != unit
+                && Path::new(&target).file_name() == Some(unit.as_ref());
+            if folder || another_name {
+                said.entry(name).or_insert((link, target));
+            }
+        }
+    }
+    Ok(said
+        .into_values()
+        .find(|(_, target)| !masks(target))
+        .map(|(link, _)| link))
+}
+
+/// The names in the folder DIR of the root; none where the root has no such folder.
+fn names_in(root: &RootTree, dir: &str) -> Result<Vec<String>, String> {
+    let Some(at) = root.find(dir) else {
+        return Ok(Vec::new());
+    };
+    let unread = |e: std::io::Error| format!("{}: {e}", at.display());
+    std::fs::read_dir(&at)
+        .map_err(unread)?
+        .map(|entry| Ok(entry.map_err(unread)?.file_name().to_string_lossy().into()))
+        .collect()
 }
 
 /// What OpenRC alone reads: a service's settings beside its script, the host's settings and the links of its runlevels

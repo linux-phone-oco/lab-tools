@@ -26,7 +26,8 @@
 //!   "Package states" and "Package selection states", and the captured status file;
 //! a runlevel link RUNLEVEL/NAME -> /etc/init.d/NAME: rc-update(8), the captured root, tests/services.rs;
 //! a preset line `enable UNIT`: systemd.preset(5); where units are: systemd.unit(5), table 1;
-//! `systemctl --root is-enabled` and its words (enabled, disabled, static): systemctl(1), table "is-enabled output";
+//! which links start a unit: systemd.unit(5) (`.wants/`, `.requires/`, `.upholds/`, `Alias=`); `systemctl --root
+//!   is-enabled`: systemctl(1), table "is-enabled output";
 //! a preset is applied at a first boot, and an empty /etc/machine-id is not one: machine-id(5), "First boot semantics";
 //!   the empty machine id of a root osfact builds for a systemd distribution: distributions/debian/distribution.toml
 //!   (`per_machine`) and src/distro.rs (`per_machine_form`, empty by default);
@@ -140,10 +141,6 @@ fn assert_fails_only(out: &Output, expected: &[&str]) {
         )),
         "the count is said: {said}"
     );
-}
-
-fn host_has_systemctl() -> bool {
-    Command::new("systemctl").arg("--version").output().is_ok()
 }
 
 /// TEXT without the blank-line-separated stanza that holds LINE.
@@ -304,14 +301,12 @@ fn the_debian_root_passes_composed_from_the_device_and_the_distribution() {
     assert!(said.contains(&"pass root-os-release debian ID=debian in etc/os-release".to_string()));
     assert!(said
         .contains(&"pass root-package modemmanager installed, by var/lib/dpkg/status".to_string()));
-    // the package's own script enabled the unit (the captured link in multi-user.target.wants): systemctl, asked, says so
-    let state = if host_has_systemctl() {
-        "systemctl says enabled"
-    } else {
-        "systemctl is not on the host: its state not asked"
-    };
-    let expected = format!("pass root-service ModemManager 'enable ModemManager.service' in etc/systemd/system-preset/50-osfact.preset, unit usr/lib/systemd/system/ModemManager.service, {state}");
-    assert!(said.contains(&expected), "{expected} is in {said:#?}");
+    // the package's own script enabled the unit: the captured link in multi-user.target.wants
+    let expected = "pass root-service ModemManager 'enable ModemManager.service' in etc/systemd/system-preset/50-osfact.preset, unit usr/lib/systemd/system/ModemManager.service, started by etc/systemd/system/multi-user.target.wants/ModemManager.service";
+    assert!(
+        said.iter().any(|line| line == expected),
+        "{expected} is in {said:#?}"
+    );
 }
 
 #[test]
@@ -358,38 +353,116 @@ fn a_preset_line_or_a_unit_taken_away_fails_naming_the_service() {
 
 #[test]
 fn a_unit_not_enabled_in_a_root_past_its_first_boot_fails_and_passes_before_it() {
-    assert!(host_has_systemctl(), "needs systemctl");
     let root = debian_root("deb-first-boot");
     fs::remove_file(root.join("etc/systemd/system/multi-user.target.wants/rmtfs.service"))
         .expect("the link the package's script made");
     assert_fails_only(
         &verify(&root, DEBIAN_COMPOSITION),
-        &["fail root-service rmtfs systemctl --root is-enabled rmtfs.service says disabled and etc/machine-id is in the root, so its next boot is not a first boot and applies no preset"],
+        &["fail root-service rmtfs no link starts rmtfs.service, and etc/machine-id is in the root, so its next boot is not a first boot and applies no preset"],
     );
     fs::remove_file(root.join("etc/machine-id")).expect("the machine id");
     let out = verify(&root, DEBIAN_COMPOSITION);
     assert!(out.status.success(), "{out:?}");
-    assert!(lines(&out).contains(&"pass root-service rmtfs 'enable rmtfs.service' in etc/systemd/system-preset/50-osfact.preset, unit usr/lib/systemd/system/rmtfs.service, systemctl says disabled, the preset is applied at the first boot (etc/machine-id is absent)".to_string()), "{:#?}", lines(&out));
+    assert!(lines(&out).contains(&"pass root-service rmtfs 'enable rmtfs.service' in etc/systemd/system-preset/50-osfact.preset, unit usr/lib/systemd/system/rmtfs.service, no link starts it yet, the preset is applied at the first boot (etc/machine-id is absent)".to_string()), "{:#?}", lines(&out));
 }
 
 #[test]
 fn a_unit_no_preset_can_switch_on_fails() {
-    assert!(host_has_systemctl(), "needs systemctl");
     let root = debian_root("deb-static");
     fs::remove_file(root.join("etc/systemd/system/multi-user.target.wants/rmtfs.service"))
         .expect("the link the package's script made");
-    // the unit without its [Install] section: systemctl calls it static
-    rewrite(&root.join("usr/lib/systemd/system/rmtfs.service"), |t| {
-        t.replace("[Install]\nWantedBy=multi-user.target\n", "")
-    });
-    let failed = fails(&verify(&root, DEBIAN_COMPOSITION));
-    assert_eq!(failed.len(), 1, "{failed:#?}");
-    assert!(
-        failed[0].starts_with(
-            "fail root-service rmtfs systemctl --root is-enabled rmtfs.service says 'static'"
-        ),
-        "{failed:#?}"
+    // the unit without its [Install] section: no preset has a link to make for it (systemd.unit(5), "[Install]")
+    // ... or with one that names nothing: empty, or its companions alone
+    let unit = root.join("usr/lib/systemd/system/rmtfs.service");
+    let shipped = fs::read_to_string(&unit).expect("the unit");
+    let install = "[Install]\nWantedBy=multi-user.target\n";
+    assert!(shipped.contains(install), "{shipped}");
+    // ... at a first boot either
+    fs::remove_file(root.join("etc/machine-id")).expect("the machine id");
+    for left in ["", "[Install]\n", "[Install]\nAlso=qrtr-ns.service\n"] {
+        fs::write(&unit, shipped.replace(install, left)).expect("the unit");
+        let failed = fails(&verify(&root, DEBIAN_COMPOSITION));
+        assert_eq!(failed.len(), 1, "{failed:#?}");
+        assert!(
+            failed[0].starts_with(
+                "fail root-service rmtfs no link starts rmtfs.service, and the preset cannot switch it on: it has no [Install] section"
+            ),
+            "{failed:#?}"
+        );
+    }
+}
+
+/// What starts a unit is a link the root holds: one its package ships under usr/lib as well as one in etc, or another
+/// name of it where its `[Install]` makes no other link. A link to /dev/null in the host's own folder takes a package's
+/// back, and an empty file or such a link under the unit's own name masks it, whatever wants it. Sources:
+/// systemd.unit(5) (`.wants/`, `Alias=`, "unit files ... in /etc take precedence", the empty file and the symlink to
+/// /dev/null); walleye's root of 2026-12-29, whose rmtfs is wanted from usr/lib alone; and, for each case, the word of
+/// systemd 263's `systemctl --root is-enabled` on this root (indirect, disabled, masked), asked 2026-12-29.
+#[test]
+fn a_unit_is_started_by_a_link_of_its_package_or_by_another_name_until_the_root_takes_it_back() {
+    let root = debian_root("deb-links");
+    let etc = root.join("etc/systemd/system");
+    let vendor = root.join("usr/lib/systemd/system");
+    let link = |target: &str, at: &Path| {
+        fs::create_dir_all(at.parent().expect("a folder")).expect("its folder");
+        std::os::unix::fs::symlink(target, at).expect("a link");
+    };
+    let said = || {
+        lines(&verify(&root, DEBIAN_COMPOSITION))
+            .into_iter()
+            .find(|line| line.contains("root-service rmtfs "))
+            .expect("a line of rmtfs")
+    };
+    let nothing_starts_it = || {
+        assert!(
+            said().starts_with("fail root-service rmtfs no link starts rmtfs.service"),
+            "{}",
+            said()
+        )
+    };
+    let wanted = "multi-user.target.wants/rmtfs.service";
+    fs::remove_file(etc.join(wanted)).expect("the link the package's script made");
+
+    // a package's unit that wants it and that nothing starts itself
+    link(
+        "../rmtfs.service",
+        &vendor.join("never.service.wants/rmtfs.service"),
     );
+    nothing_starts_it();
+    link("../rmtfs.service", &vendor.join(wanted));
+    assert!(
+        said()
+            .ends_with(", started by usr/lib/systemd/system/multi-user.target.wants/rmtfs.service"),
+        "{}",
+        said()
+    );
+    link("/dev/null", &etc.join(wanted));
+    nothing_starts_it();
+    // another name starts nothing by itself: the unit says a target is to want it
+    link(
+        "/usr/lib/systemd/system/rmtfs.service",
+        &etc.join("storage.service"),
+    );
+    nothing_starts_it();
+    rewrite(&vendor.join("rmtfs.service"), |t| {
+        t.replace("WantedBy=multi-user.target", "Alias=storage.service")
+    });
+    assert!(
+        said().ends_with(", started by etc/systemd/system/storage.service"),
+        "{}",
+        said()
+    );
+    let own = etc.join("rmtfs.service");
+    let masks: [&dyn Fn(); 3] = [
+        &|| link("/dev/null", &own),
+        &|| link("../../../dev/null", &own),
+        &|| fs::write(&own, "").expect("an empty unit"),
+    ];
+    for mask in masks {
+        mask();
+        assert_eq!(said(), "fail root-service rmtfs unit rmtfs.service is masked by etc/systemd/system/rmtfs.service: the preset cannot switch it on");
+        fs::remove_file(&own).expect("the mask");
+    }
 }
 
 #[test]
@@ -545,7 +618,6 @@ fn listing(dir: &Path) -> Vec<String> {
 // and the file 10-distribution.preset are this test's own, standing for a unit and a preset the composition does not name.
 #[test]
 fn the_build_switches_on_the_composed_units_and_no_other_in_a_root_past_its_first_boot() {
-    assert!(host_has_systemctl(), "needs systemctl");
     let root = debian_root("deb-switched-on-at-build");
     fs::write(
         root.join("usr/lib/systemd/system/left-off.service"),
@@ -567,32 +639,32 @@ fn the_build_switches_on_the_composed_units_and_no_other_in_a_root_past_its_firs
         .collect();
     let init = osfact::initsys::for_init("systemd").expect("the init");
     let commands = init.switch_on_at_build(&root, &files);
-    let at = root.to_str().expect("a UTF-8 path");
+    // the root's own systemctl, run inside it (chroot(8)) with none of the host's environment (env(1), `-i`)
+    let own = format!(
+        "chroot {} /usr/bin/env -i PATH=/usr/sbin:/usr/bin HOME=/root LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH={} systemctl --root=/",
+        root.display(),
+        pkgformat::FILE_EPOCH
+    );
     assert_eq!(
         commands
             .iter()
             .map(|c| c.join(" "))
             .collect::<Vec<_>>(),
         [
-            format!("systemctl --root {at} preset --preset-mode=enable-only ModemManager.service rmtfs.service tqftpserv.service"),
-            format!("systemctl --root {at} is-enabled ModemManager.service"),
-            format!("systemctl --root {at} is-enabled rmtfs.service"),
-            format!("systemctl --root {at} is-enabled tqftpserv.service"),
+            format!("{own} preset --preset-mode=enable-only ModemManager.service rmtfs.service tqftpserv.service"),
+            format!("{own} is-enabled ModemManager.service"),
+            format!("{own} is-enabled rmtfs.service"),
+            format!("{own} is-enabled tqftpserv.service"),
         ]
     );
-    let run = |command: &Vec<String>| {
-        Command::new(&command[0])
-            .args(&command[1..])
-            .output()
-            .expect("systemctl runs")
-    };
+    let run = |command: &Vec<String>| common::by_this_machines_systemctl(&root, command);
     for command in &commands {
         let ran = run(command);
         assert!(ran.status.success(), "{command:?}: {ran:?}");
     }
     let out = verify(&root, DEBIAN_COMPOSITION);
     assert!(out.status.success(), "{out:?}");
-    assert!(lines(&out).contains(&"pass root-service rmtfs 'enable rmtfs.service' in etc/systemd/system-preset/50-osfact.preset, unit usr/lib/systemd/system/rmtfs.service, systemctl says enabled".to_string()), "{:#?}", lines(&out));
+    assert!(lines(&out).contains(&"pass root-service rmtfs 'enable rmtfs.service' in etc/systemd/system-preset/50-osfact.preset, unit usr/lib/systemd/system/rmtfs.service, started by etc/systemd/system/multi-user.target.wants/rmtfs.service".to_string()), "{:#?}", lines(&out));
     // only the link taken away came back: left-off.service, which no preset line switches off, is still off
     assert_eq!(listing(&units), as_packaged);
 
@@ -612,7 +684,7 @@ fn the_build_switches_on_the_composed_units_and_no_other_in_a_root_past_its_firs
     let stopped: Vec<String> = commands
         .iter()
         .filter(|command| !run(command).status.success())
-        .map(|command| command[3..].join(" "))
+        .map(|command| command[command.len() - 2..].join(" "))
         .collect();
     assert_eq!(stopped, ["is-enabled rmtfs.service"]);
 

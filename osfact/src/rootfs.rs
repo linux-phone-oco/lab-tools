@@ -568,10 +568,6 @@ fn make_tree(
     register_emulator(sh, profile, &job.work, &job.arch)?;
     let switch_on =
         initsys::for_init(&profile.distro.init)?.switch_on_at_build(&job.tree, &profile.file);
-    if let Some(tool) = switch_on.first().and_then(|command| command.first()) {
-        // the init's own tool is the host's: asked for before the install, not after it
-        sh.run(&[tool, "--version"], &[])?;
-    }
     let from = match &job.source {
         Some(source) => Source::Kept(source),
         None => Source::Archive,

@@ -7,6 +7,7 @@
 //! util-linux 2.42.4: `unshare --map-auto --map-root-user --mount`); of the register line's shape and of each machine
 //! kind's magic and mask: the kernel's binfmt_misc documentation and qemu's scripts/qemu-binfmt-conf.sh.
 
+use crate::pkgformat::FILE_EPOCH;
 use std::path::Path;
 
 /// The command that runs ARGV as the root of a new user namespace of the build, in a mount namespace of its own.
@@ -23,6 +24,28 @@ pub fn enter(argv: &[String]) -> Vec<String> {
     .to_vec();
     cmd.extend(argv.iter().cloned());
     cmd
+}
+
+/// The command that runs ARGS inside the system at ROOT, by the programs it holds and in an environment that is the
+/// build's: nothing of the host's is asked or handed in. Programs of another machine kind run where the emulator is
+/// registered.
+pub fn inside(root: &str, args: &[&str]) -> Vec<String> {
+    let epoch = format!("SOURCE_DATE_EPOCH={FILE_EPOCH}");
+    [
+        "chroot",
+        root,
+        "/usr/bin/env",
+        "-i",
+        "PATH=/usr/sbin:/usr/bin",
+        "HOME=/root",
+        "LC_ALL=C",
+        "TZ=UTC",
+        &epoch,
+    ]
+    .iter()
+    .chain(args)
+    .map(|word| word.to_string())
+    .collect()
 }
 
 /// What the kernel needs to tell programs of one machine kind from the others: the ELF header's start, as the
