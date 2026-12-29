@@ -72,6 +72,11 @@ const FILES: &[(&str, &str, &str)] = &[
         "644",
     ),
     (
+        "usr/lib/lpoco-health/checks/base/89-day.sh",
+        include_str!("../../health/suite/checks/base/89-day.sh"),
+        "644",
+    ),
+    (
         "usr/lib/lpoco-health/checks/base/90-sleep.sh",
         include_str!("../../health/suite/checks/base/90-sleep.sh"),
         "644",
