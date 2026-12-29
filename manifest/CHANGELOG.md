@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.1](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.73.0...lpoco-manifest-v0.73.1) - 2026-12-29
+
+### Added
+
+- *(image-install)* a declared battery floor is held at the bootloader before anything is sent
+
 ## [0.73.0](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-manifest-v0.72.1...lpoco-manifest-v0.73.0) - 2026-12-29
 
 ### Added
