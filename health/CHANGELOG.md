@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.6](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.67.5...lpoco-health-v0.67.6) - 2026-12-29
+
+### Added
+
+- *(manifest)* [health] declares a phone's day by itself - its length and limits
+
 ## [0.67.5](https://github.com/linux-phone-oco/lab-tools/compare/lpoco-health-v0.67.4...lpoco-health-v0.67.5) - 2026-12-28
 
 ### Added
