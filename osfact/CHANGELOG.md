@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.7](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.6...osfact-v0.65.7) - 2026-12-29
+
+### Fixed
+
+- *(osfact)* a root's units are switched on by its own systemctl, never the packing machine's ([#1012](https://github.com/linux-phone-oco/lab-tools/pull/1012))
+
 ## [0.65.6](https://github.com/linux-phone-oco/lab-tools/compare/osfact-v0.65.5...osfact-v0.65.6) - 2026-12-28
 
 ### Other
