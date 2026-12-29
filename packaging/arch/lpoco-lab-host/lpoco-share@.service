@@ -1,0 +1,8 @@
+[Unit]
+Description=lpoco share: the lab's connection for a phone on USB (%i)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/lpoco-lab-host/lpoco-share start %i
+ExecStop=/usr/lib/lpoco-lab-host/lpoco-share stop %i

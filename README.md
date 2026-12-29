@@ -34,7 +34,7 @@ them live in its lab (linux-phone-oco/surya-lab).
 | `lease-petter/` | `lpoco-lease-petter`, run by a phone's ramdisk: pets the hardware watchdog of the named driver while the boot's window or the host's lease holds, then restarts the phone; released on its own tag as a static aarch64 binary with its sha256 |
 | `root-finder/` | `lpoco-root-finder`, run by an image's ramdisk before it enters a root: is there one of ours on the one partition of this name; reads only, answers one declared JSON line, restarts by a word if asked; released on its own tag as a static aarch64 binary with its sha256 |
 | `promote/` | `lpoco-promote`: the one procedure that makes a judged candidate a phone's default, the only step of the flow that writes its storage; a lab runs it as a procedure of its own with `[procedures.promote]`; released on its own tag (`promote/README.md`) |
-| `packaging/` | the Alpine package and signed repository key; the release conveyor |
+| `packaging/` | the Alpine packages and signed repository key, the lab host's public Arch package; the release conveyor |
 
 One crate per folder, each with its README and CHANGELOG, and `parts/`: osfact parts shared by many phones. Never at the top: run outputs, recordings, worktrees.
 
@@ -735,17 +735,20 @@ that fails is made again after 15 minutes, twice as late each time up to 6 hours
 not "ok", where reports wait that the record cannot name, or the watcher has not looked for two hours.
 `lpoco lab watch status [--json]` says what the watcher last saw and filed and what it could not (host/schema/watch-status.schema.json).
 
-    lpoco host [plan]        the package and its files, the root commands left to a person, and what of the user's differs; changes nothing
-    lpoco host prepare now   install the tools and write the user units, build the package of the system files and say the one
-                             root step that installs it (below); runs nothing as root
-    lpoco host check         the lab user opens each declared node that is present; each tool is at its pin; the package is installed as
+    lpoco host [plan]        the two packages and the values' files, the root commands left to a person, and what of the user's differs; changes nothing
+    lpoco host prepare now   install the tools and write the user units, build the package of this lab's values and say the one
+                             root step that installs both packages (below); runs nothing as root
+
+    lpoco host check         the lab user opens each declared node that is present; each tool is at its pin; both packages are installed, the values as
+
                              declared; the phone share is started and stopped by the lab user with no password (the polkit rule's own
                              test) once the phone answers at its address (`[connection]` `shell_port`, else 22: with a fixed address the
                              host's interface is up whether the phone speaks or not), its interfaces found from that address;
                              for each device that says `watch = true`, what its watcher could not do (`lpoco lab watch status`): filing that
                              failed three times in a row fails (never held against a release by `follow`); a last boot of a system not known, reports the
                              record cannot name and a watcher that has stopped looking are said, and fail nothing
-    lpoco host revoke        says the line that removes the package (`pacman -R lpoco-lab-host`) and any loose file from before it, for you to run
+    lpoco host revoke        says the line that removes the values package (`pacman -R lpoco-lab-host-values`) and any loose file from before it, for you to run
+
     lpoco host revoke now    says the command that removes /etc/sudoers.d/lab-agent, the standing grant of earlier versions: refuses unless check
                              passes, the share was measured and the root prefix does not name lab-agent
     lpoco host follow [now]  a family release newer than lab.toml's pin: with no keeper lease held on any phone, install it (release assets, hash checked), run its own
@@ -754,27 +757,36 @@ not "ok", where reports wait that the record cannot name, or the watcher has not
                              with the family current, an installed `[tools.NAME]` (rhizoid) whose installed copy is not at its pin is installed at once, with no lease taken or waited for (it never drives a phone),
                              and checked (no pin landed: the pin is what moved); a check that got worse puts it and its stamp back; a tool never installed is prepare's
 
-**The host's system files are one package** (decision 2026-12-12-the-lab-host-s-system-files-are-a-package-its-tools-stay-pinned). `prepare now` does the user's work first (a tool that fails to install holds back no other tool and no unit, no stray is then taken off, and it is named at the end), then builds `lpoco-lab-host` from the declarations into `~/.cache/lpoco-host/package/` (folder 0700, file 0600: it holds the phones' serials, so it stays on this machine and is never published). `lpoco host` runs nothing as root and writes and removes nothing outside the user's own folders. The package holds, owned by root:
+**The host's system files are two packages** (decision 2026-12-12-the-lab-host-s-system-files-are-a-package-its-tools-stay-pinned; split so that what is the same for every lab comes from the signed repository). `lpoco host` runs nothing as root and writes and removes nothing outside the user's own folders.
 
-| installed as | mode | where versions before the package put it |
-|---|---|---|
-| `/usr/lib/udev/rules.d/70-lpoco-CODENAME.rules` (a phone with a rule) | 0644 | `/etc/udev/rules.d/` |
-| `/usr/lib/modules-load.d/lpoco.conf` (a declared module) | 0644 | `/etc/modules-load.d/` |
-| `/usr/lib/NetworkManager/system-connections/NAME.nmconnection` or `/usr/lib/systemd/network/70-NAME.network` (a gadget with `net_name` and `net_address`) | 0600 / 0644 | the same folder under `/etc` |
-| `/usr/lib/systemd/system/lpoco-share@.service` | 0644 | `/etc/systemd/system/` |
-| `/usr/lib/lpoco-lab-host/lpoco-share` | 0755 | `/usr/local/libexec/lpoco-share` |
-| `/usr/share/polkit-1/rules.d/50-lpoco.rules` (starts and stops that one unit, for the lab user) | 0644 | `/etc/polkit-1/rules.d/` |
+`lpoco-lab-host` is public and holds nothing of any lab: built from `packaging/arch/lpoco-lab-host/` by `.github/workflows/arch-release.yml` (tag `lpoco-lab-host-vPKGVER-PKGREL`, then the package conveyor) and served from `[grenudi]` ([grenudi/arch-repository](https://github.com/grenudi/arch-repository)), so updates of it come with the system's own.
 
-The profile is 0600 because NetworkManager reads no keyfile that a group or others can open, under `/usr/lib` as under `/etc` (NetworkManager 1.58.1, `src/core/settings/plugins/keyfile/nms-keyfile-utils.c`). The version is `0.` and 16 hex digits of the SHA-256 of the files' paths, modes and contents, so whether the installed package is the declared one is one comparison. It is a gzip tar with `.PKGINFO`, `.MTREE` and, when it holds a link config, an `.INSTALL` that reloads the network manager (pacman's own hooks reload udev, systemd and the modules), written by `lpoco host` itself: no `makepkg`, no `fakeroot`, the same bytes for the same declarations. pacman is the only package kind built; a host without it is told so.
+`lpoco-lab-host-values` holds what is this lab's. `prepare now` does the user's work first (a tool that fails to install holds back no other tool and no unit, no stray is then taken off, and it is named at the end), then builds it from the declarations into `~/.cache/lpoco-host/package/` (folder 0700, file 0600: it holds the phones' serials, so it stays on this machine and is never published). It depends on `lpoco-lab-host`. Both hold files owned by root:
+
+| installed as | mode | package | where versions before the packages put it |
+|---|---|---|---|
+| `/usr/lib/systemd/system/lpoco-share@.service` | 0644 | public | `/etc/systemd/system/` |
+| `/usr/lib/lpoco-lab-host/lpoco-share` | 0755 | public | `/usr/local/libexec/lpoco-share` |
+| `/usr/lib/udev/rules.d/70-lpoco-CODENAME.rules` (a phone with a rule: its serial) | 0644 | values | `/etc/udev/rules.d/` |
+| `/usr/lib/modules-load.d/lpoco.conf` (a declared module) | 0644 | values | `/etc/modules-load.d/` |
+| `/usr/lib/NetworkManager/system-connections/NAME.nmconnection` or `/usr/lib/systemd/network/70-NAME.network` (a gadget with `net_name` and `net_address`) | 0600 / 0644 | values | the same folder under `/etc` |
+| `/usr/share/polkit-1/rules.d/50-lpoco.rules` (starts and stops that one unit, for the lab user it names) | 0644 | values | `/etc/polkit-1/rules.d/` |
+
+The profile is 0600 because NetworkManager reads no keyfile that a group or others can open, under `/usr/lib` as under `/etc` (NetworkManager 1.58.1, `src/core/settings/plugins/keyfile/nms-keyfile-utils.c`); it does not watch that folder, so a file put there is listed only after `nmcli connection reload`, which the package's `.INSTALL` runs.
+
+The values version is `STAMP.SUM-1`: `SUM` is 16 hex digits of the SHA-256 of the files' paths, modes and contents, `STAMP` the newest commit time of the declaring files on `origin/main` (a file outside a clone: its mtime), and always later than the installed and the last built one, so `vercmp` reads every change as an upgrade. The same content keeps the version it already has, installed or built. No clock is read: the same inputs give the same bytes, and `plan`, `check` and `prepare now` agree. The file is a gzip tar with `.PKGINFO`, `.MTREE` (so `pacman -Qkk` shows a file changed by hand) and, when it holds a link config, the `.INSTALL`, written by `lpoco host` itself: no `makepkg`, no `fakeroot`. pacman is the only package kind built; a host without it is told so.
 
 **The one root step.** `prepare now` ends with one line to run at a terminal, each command behind the root prefix (`LPOCO_ROOT`, else `lab.toml` `root`, else `sudo`), and the count:
 
-    sudo pacman -U /home/lab/.cache/lpoco-host/package/lpoco-lab-host-0.0123456789abcdef-1-any.pkg.tar.gz && sudo rm -f -- /etc/udev/rules.d/70-lpoco-example-phone.rules && sudo udevadm control --reload
+    sudo pacman -S --needed lpoco-lab-host && sudo pacman -U /home/lab/.cache/lpoco-host/package/lpoco-lab-host-values-1700000000.0123456789abcdef-1-any.pkg.tar.gz && sudo rm -f -- /etc/udev/rules.d/70-lpoco-example-phone.rules && sudo udevadm control --reload
     open root steps: 1
 
-The `rm` names each loose file an earlier version left where the package now puts it: one under `/etc` wins over the package's. A folder only root reads is asked through who reads it (`nmcli` lists its profile files); where nobody can be asked (polkit's), the first install takes the file out if it is there, and after it `check` says `not measured, whether ... is left` with the `rm`, for a file an earlier `prepare` recorded. A command that fails ends the line: run the rest of it by hand. While a phone's manifest pins an lpoco the lab's pin does not meet, no package is offered and nothing loose is taken out: the package would not hold that phone's files. It exits 1 while the step is open, 2 on an error. `plan` lists the same commands; `check` says `package lpoco-lab-host:` not installed, installed as another version, or `ok`; with `pacman -Qkk` a `FAIL` for each installed file changed or missing (a 0600 profile's contents are `not measured`: only root reads it); a `FAIL` while a loose file stands beside the installed package's; and each open command as `root: open, not done yet: CMD`, which is no `FAIL`. A `70-lpoco-*.rules` file no device asks for is named by `plan`, `check` and `prepare now` with its `rm`, and never removed. `lpoco host revoke` says the one line that takes it all back: `sudo pacman -R lpoco-lab-host`, and the `rm` of any loose file from before the package.
+The `-S` is there only while the public package is not installed; where pacman finds no such target, update the system first (`pacman -Syu`). Both are installed before anything is taken out. The `rm` names each loose file an earlier version left where a package now puts it: one under `/etc` wins over a package's. The packages' files are under `/usr`, so the install meets no file it would refuse to overwrite. A folder only root reads is asked through who reads it (`nmcli` lists its profile files); where nobody can be asked (polkit's), the first install takes the file out if it is there, and after it `check` says `not measured, whether ... is left` with the `rm`, for a file an earlier `prepare` recorded. A command that fails ends the line: run the rest of it by hand. While a phone's manifest pins an lpoco the lab's pin does not meet, no package is offered and nothing loose is taken out: the values package would not hold that phone's files. `prepare now` exits 1 while the step is open, 2 on an error. `plan` lists the same commands; `check` says for each package not installed, installed as another version, or `ok`; with `pacman -Qkk` a `FAIL` for each installed file changed or missing (a 0600 profile's contents are `not measured`: only root reads it); a `FAIL` while a loose file stands beside an installed package's; and each open command as `root: open, not done yet: CMD`, which is no `FAIL`. A `70-lpoco-*.rules` file no device asks for is named by `plan`, `check` and `prepare now` with its `rm`, and never removed. `lpoco host revoke` says the one line that takes the lab's part back: `sudo pacman -R lpoco-lab-host-values` and the `rm` of any loose file from before the packages; the public package stays unless `pacman -R lpoco-lab-host` is asked for.
 
-**A host from before the package.** `follow` does not take this release by itself (the root line is new), so the lab's pin is moved by hand. The first `lpoco host prepare now` after that is still the old program: it installs the new one, and runs any root step of its own it finds open (leave `sudo`'s prompt unanswered; the package replaces them). The second builds the package and says the line.
+**The trial.** `make land-check-lab-host-arch` (CI's job of that name; docker and the network) installs both into a throwaway Arch that boots systemd, runs each line as printed and takes it all back (`host/tests/lab_host_in_arch.rs`); its phone, serial and addresses are made up.
+
+**A host from before the packages.** `follow` does not take this release by itself (the root line is new), so the lab's pin is moved by hand. The first `lpoco host prepare now` after that is still the old program: it installs the new one, and runs any root step of its own it finds open (leave `sudo`'s prompt unanswered; the packages replace them). The second builds the values package and says the line.
+
 
 `follow` refuses a release that makes the host worse, never one that leaves an old fault as it was. The installed host's `check` is run first and the new one's is set against it: a `FAIL` line counts against the release when what it names (the words before `: FAIL`; for a `FAIL` note, the file it starts with) did not fail before, or fails more times than it did. One night (2026-12-28) a host that required a passing check before it would follow stayed five releases behind over a kernel-log line no release could clear, and labs' gates refused for the lag. A `FAIL` line about a program this run installed always counts, and so does a gadget serial the host declared before and calls undeclared now; a new undeclared serial under an already failing kernel log does not (its lines count cables, not faults). For each old fault a followed run says `follows 0.2.0 -> 0.2.1 although the host's check failed before and after: LINE (not this release's)` when the line is there word for word; worded otherwise, it says `follows 0.2.0 -> 0.2.1 although the host's check failed before and after; same check, different words - not judged: before: OLD; now: NEW`. It exits 0, and the fault stays a `FAIL` in `lpoco host check` until it is fixed. Only a run that follows says it, not a later wake that finds nothing to install. The same holds for root: a command the host already lacked (a package not yet installed, at the same version) is not the release's and holds nothing back, one only the new release needs still refuses it (so a release that changes what the package holds waits for a person), and `follow` runs nothing as root. A host whose check gives no answer (an exit other than 0 or 1, a signal, an exit 1 that names nothing) has nothing to compare with: `follow` says `waits:`, changes nothing and exits 1.
 

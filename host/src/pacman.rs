@@ -8,7 +8,7 @@
 //! the same bytes.
 
 use crate::links::LinkManager;
-use crate::package::{Package, PACKAGE};
+use crate::package::{Package, Version, PUBLIC_PACKAGE, VALUES_PACKAGE};
 use flate2::{write::GzEncoder, Compression};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -32,16 +32,25 @@ fn scriptlet(package: &Package) -> Option<String> {
 }
 
 /// The name `makepkg` gives such a package's file.
-pub fn file_name(package: &Package) -> String {
-    format!("{PACKAGE}-{}-any.pkg.tar.gz", package.version())
+pub fn file_name(version: &Version) -> String {
+    format!("{VALUES_PACKAGE}-{version}-any.pkg.tar.gz")
 }
 
-/// The `.PKGINFO` of the package.
-fn pkginfo(package: &Package) -> String {
+/// The version of a values package file of that name; None for any other name.
+pub fn written(file_name: &str) -> Option<Version> {
+    let version = file_name
+        .strip_prefix(VALUES_PACKAGE)?
+        .strip_prefix('-')?
+        .strip_suffix("-any.pkg.tar.gz")?;
+    Version::parse(version)
+}
+
+/// The `.PKGINFO` of the package. Its build date is the version's: when what it was built from last changed.
+fn pkginfo(package: &Package, version: &Version) -> String {
     let size: usize = package.files.iter().map(|f| f.content.len()).sum();
     format!(
-        "pkgname = {PACKAGE}\npkgbase = {PACKAGE}\nxdata = pkgtype=pkg\npkgver = {}\npkgdesc = lpoco lab host: udev rules, modules, links and the phone share of the declared phones\nurl = https://github.com/linux-phone-oco/lab-tools\nbuilddate = {MTIME}\npackager = lpoco host\nsize = {size}\narch = any\nlicense = 0BSD\n",
-        package.version()
+        "pkgname = {VALUES_PACKAGE}\npkgbase = {VALUES_PACKAGE}\nxdata = pkgtype=pkg\npkgver = {version}\npkgdesc = lpoco lab host: this lab's udev rules, modules, links and share grant\nurl = https://github.com/linux-phone-oco/lab-tools\nbuilddate = {}\npackager = lpoco host\nsize = {size}\narch = any\nlicense = 0BSD\ndepend = {PUBLIC_PACKAGE}\n",
+        version.stamp
     )
 }
 
@@ -129,15 +138,15 @@ fn tar_of<'a>(entries: impl Iterator<Item = &'a Entry>) -> std::io::Result<Vec<u
     tar.into_inner()
 }
 
-/// The package file's bytes.
-pub fn archive(package: &Package) -> Result<Vec<u8>, String> {
+/// The values package file's bytes.
+pub fn archive(package: &Package, version: &Version) -> Result<Vec<u8>, String> {
     let file = |path: &str, content: Vec<u8>| Entry {
         path: path.to_string(),
         mode: 0o644,
         content: Some(content),
     };
     let said = |e: std::io::Error| format!("cannot write the package: {e}");
-    let info = file(".PKGINFO", pkginfo(package).into_bytes());
+    let info = file(".PKGINFO", pkginfo(package, version).into_bytes());
     let install = scriptlet(package).map(|s| file(".INSTALL", s.into_bytes()));
     let body = tree(package);
     let listed = mtree([&info].into_iter().chain(&install).chain(&body));
@@ -162,11 +171,11 @@ pub enum Installed {
     NotMeasured(String),
 }
 
-/// `pacman -Q lpoco-lab-host`, run with `LC_ALL=C`.
-pub fn installed(succeeded: bool, stdout: &str, stderr: &str) -> Installed {
+/// `pacman -Q PACKAGE`, run with `LC_ALL=C`.
+pub fn installed(package: &str, succeeded: bool, stdout: &str, stderr: &str) -> Installed {
     if succeeded {
         return match stdout.split_whitespace().collect::<Vec<_>>().as_slice() {
-            [name, version] if *name == PACKAGE => Installed::Version((*version).to_string()),
+            [name, version] if *name == package => Installed::Version((*version).to_string()),
             _ => Installed::NotMeasured(format!("pacman answered {:?}", stdout.trim())),
         };
     }
@@ -187,9 +196,9 @@ pub struct Altered {
     pub reason: String,
 }
 
-/// The files `pacman -Qkk lpoco-lab-host` (run with `LC_ALL=C`) warns about, from what it printed on both streams.
-pub fn altered(output: &str) -> Vec<Altered> {
-    let prefix = format!("warning: {PACKAGE}: ");
+/// The files `pacman -Qkk PACKAGE` (run with `LC_ALL=C`) warns about, from what it printed on both streams.
+pub fn altered(package: &str, output: &str) -> Vec<Altered> {
+    let prefix = format!("warning: {package}: ");
     output
         .lines()
         .filter_map(|l| {
@@ -216,7 +225,8 @@ mod tests {
     /// The root's prefix is cut from the paths.
     #[test]
     fn the_files_pacman_finds_altered_are_read_from_its_warnings() {
-        let said: Vec<(String, String)> = altered(include_str!("../tests/fixtures/pacman-qkk.txt"))
+        let text = include_str!("../tests/fixtures/pacman-qkk.txt");
+        let said: Vec<(String, String)> = altered(PUBLIC_PACKAGE, text)
             .into_iter()
             .map(|a| (a.path, a.reason))
             .collect();
@@ -254,6 +264,13 @@ mod tests {
         }
     }
 
+    fn version() -> Version {
+        Version {
+            stamp: 1_700_000_000,
+            sum: "0123456789abcdef".into(),
+        }
+    }
+
     /// (path, mode, is a directory, content) of each entry, in order.
     fn entries(bytes: &[u8]) -> Vec<(String, u32, bool, Vec<u8>)> {
         let mut a = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
@@ -281,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_archive_holds_the_metadata_the_folders_and_the_files_with_their_modes() {
-        let bytes = archive(&package()).unwrap();
+        let bytes = archive(&package(), &version()).unwrap();
         let got = entries(&bytes);
         let names: Vec<(&str, u32, bool)> = got
             .iter()
@@ -307,34 +324,49 @@ mod tests {
                 ("usr/lib/udev/rules.d/70-lpoco-one.rules", 0o644, false),
             ]
         );
-        assert_eq!(archive(&package()).unwrap(), bytes, "the same bytes again");
+        assert_eq!(
+            archive(&package(), &version()).unwrap(),
+            bytes,
+            "the same bytes again"
+        );
     }
 
     #[test]
     fn the_metadata_names_the_package_and_lists_each_file_as_pacman_checks_it() {
         let p = package();
-        let got = entries(&archive(&p).unwrap());
+        let version = version();
+        let got = entries(&archive(&p, &version).unwrap());
         let text = |name: &str| {
             let (_, _, _, content) = got.iter().find(|(n, ..)| n == name).unwrap();
             content.clone()
         };
         let info = String::from_utf8(text(".PKGINFO")).unwrap();
-        let version = p.version();
         for line in [
-            "pkgname = lpoco-lab-host",
-            "pkgbase = lpoco-lab-host",
+            "pkgname = lpoco-lab-host-values",
+            "pkgbase = lpoco-lab-host-values",
             "xdata = pkgtype=pkg",
-            &format!("pkgver = {version}"),
+            "pkgver = 1700000000.0123456789abcdef-1",
+            "builddate = 1700000000",
+            "packager = lpoco host",
+            "depend = lpoco-lab-host",
             "arch = any",
             "license = 0BSD",
             "size = 31",
         ] {
             assert!(info.lines().any(|l| l == line), "{line}: {info}");
         }
+        let name = file_name(&version);
         assert_eq!(
-            file_name(&p),
-            format!("lpoco-lab-host-{version}-any.pkg.tar.gz")
+            name,
+            "lpoco-lab-host-values-1700000000.0123456789abcdef-1-any.pkg.tar.gz"
         );
+        assert_eq!(written(&name), Some(version));
+        for other in [
+            "lpoco-lab-host-1-1-any.pkg.tar.gz",
+            "lpoco-lab-host-values-0.1-1-any.pkg.tar.zst",
+        ] {
+            assert_eq!(written(other), None, "{other}");
+        }
         assert_eq!(
             String::from_utf8(text(".INSTALL")).unwrap(),
             "post_install() { nmcli connection reload; }\npost_upgrade() { nmcli connection reload; }\npost_remove() { nmcli connection reload; }\n"
@@ -369,7 +401,7 @@ mod tests {
         let with = |path: &str| {
             let mut p = package();
             p.files[0].path = path.into();
-            let found = entries(&archive(&p).unwrap())
+            let found = entries(&archive(&p, &version()).unwrap())
                 .into_iter()
                 .find(|(n, ..)| n == ".INSTALL");
             found.map(|(.., content)| String::from_utf8(content).unwrap())
@@ -390,15 +422,21 @@ mod tests {
     #[test]
     fn the_installed_version_is_read_or_said_absent() {
         assert_eq!(
-            installed(true, "lpoco-lab-host 0.0123456789abcdef-1\n", ""),
-            Installed::Version("0.0123456789abcdef-1".into())
+            installed(PUBLIC_PACKAGE, true, "lpoco-lab-host 1-1\n", ""),
+            Installed::Version("1-1".into())
         );
+        let absent = "error: package 'lpoco-lab-host' was not found\n";
         assert_eq!(
-            installed(false, "", "error: package 'lpoco-lab-host' was not found\n"),
+            installed(PUBLIC_PACKAGE, false, "", absent),
             Installed::Absent
         );
+        let broken = "error: failed to initialize alpm library\n";
         assert!(matches!(
-            installed(false, "", "error: failed to initialize alpm library\n"),
+            installed(PUBLIC_PACKAGE, false, "", broken),
+            Installed::NotMeasured(_)
+        ));
+        assert!(matches!(
+            installed(VALUES_PACKAGE, true, "lpoco-lab-host 1-1\n", ""),
             Installed::NotMeasured(_)
         ));
     }

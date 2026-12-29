@@ -67,11 +67,11 @@ access = ["block", "tty"]
     exe(&bin.join("git"), &rec);
     exe(&bin.join("systemctl"), &rec);
     exe(&bin.join("land"), "echo land 0.1.0");
-    // answers from the file `installed`, as `pacman -Q` does; `-Qkk` finds nothing altered
+    // answers for each package from the file `installed-NAME`, as `pacman -Q` does; `-Qkk` finds nothing altered
     exe(
         &bin.join("pacman"),
         &format!(
-            "case \"$1\" in -Q) if [ -f {d}/installed ]; then read v < {d}/installed; echo \"lpoco-lab-host $v\"; else echo \"error: package 'lpoco-lab-host' was not found\" >&2; exit 1; fi ;; esac",
+            "case \"$1\" in -Q) if [ -f {d}/installed-$2 ]; then read v < {d}/installed-$2; echo \"$2 $v\"; else echo \"error: package '$2' was not found\" >&2; exit 1; fi ;; esac",
             d = dir.display()
         ),
     );
@@ -82,15 +82,20 @@ access = ["block", "tty"]
     Lab { dir, calls }
 }
 
-/// The host brought to what `plan` asks of root: the declared package installed and its modules loaded.
+/// The host brought to what `plan` asks of root: both packages installed as declared and the modules loaded.
 fn installed(l: &Lab) {
     let s = out(&host(l, &["plan"]));
     let version = s
         .lines()
-        .find_map(|x| x.strip_prefix("package lpoco-lab-host "))
+        .find_map(|x| x.strip_prefix("package lpoco-lab-host-values "))
         .and_then(|x| x.split(' ').next())
         .unwrap_or_else(|| panic!("{s}"));
-    fs::write(l.dir.join("installed"), format!("{version}\n")).unwrap();
+    fs::write(
+        l.dir.join("installed-lpoco-lab-host-values"),
+        format!("{version}\n"),
+    )
+    .unwrap();
+    fs::write(l.dir.join("installed-lpoco-lab-host"), "1-1\n").unwrap();
     for m in ["usb_storage", "cdc_acm"] {
         fs::create_dir_all(l.dir.join("fs/sys/module").join(m)).unwrap();
     }

@@ -1,9 +1,12 @@
-//! The host's system files as one local package (decision
-//! 2026-12-12-the-lab-host-s-system-files-are-a-package-its-tools-stay-pinned): what is in it, the version its
-//! content gives it, and where the versions of `lpoco host` before it put the same files. Nothing here touches the
-//! host; the package is installed and removed by its package manager, run by a person.
+//! The host's system files as two packages (decision
+//! 2026-12-12-the-lab-host-s-system-files-are-a-package-its-tools-stay-pinned): the public one, the same for every
+//! lab, built from `packaging/arch/lpoco-lab-host/` and served by the signed repository; and the values package,
+//! built here from the declarations. This module says what is in the values package, the version it takes, and
+//! where the versions of `lpoco host` before the packages put the same files. Nothing here touches the host; a
+//! package is installed and removed by its package manager, run by a person.
 //!
-//! It holds the phones' serials (the udev rules), so it is built and kept on this machine and never published.
+//! The values package holds what is this lab's: the phones' serials, the links' addresses and the lab user's name.
+//! It is built and kept on this machine and never published.
 use crate::declaration::Device;
 use crate::links::{net_links, LinkManager, NETWORKD_DIR, NM_DIR, OLD_NETWORKD_DIR, OLD_NM_DIR};
 use crate::needs::{modules_of, modules_text, MODULES_FILE, OLD_MODULES_FILE};
@@ -11,9 +14,16 @@ use crate::pacman;
 use crate::share;
 use crate::udev::{rules_text, PACKAGED_UDEV_DIR, UDEV_DIR};
 use sha2::{Digest, Sha256};
+use std::fmt;
 
-/// The package's name, as `pacman -Q` and `pacman -R` take it.
-pub const PACKAGE: &str = "lpoco-lab-host";
+/// The public package: the share unit and its helper. It comes from the signed repository.
+pub const PUBLIC_PACKAGE: &str = "lpoco-lab-host";
+
+/// The package of this lab's values, built here; it depends on the public one.
+pub const VALUES_PACKAGE: &str = "lpoco-lab-host-values";
+
+/// The files of the public package an earlier version of `lpoco host` wrote elsewhere.
+pub const PUBLIC_FILES: [&str; 2] = [share::SHARE_HELPER_DST, share::SHARE_UNIT_DST];
 
 /// One file the package holds: where it is installed, its mode (owner and group are root) and its content.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,11 +33,35 @@ pub struct Packaged {
     pub content: String,
 }
 
-/// What the declarations ask the host to hold, as one package.
+/// What the declarations ask the host to hold that is this lab's own, as one package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
     /// sorted by path
     pub files: Vec<Packaged>,
+}
+
+/// A version of the values package, `STAMP.SUM-1`: when the declarations it was built from last changed (Unix
+/// seconds) and the sum of what is in it. `vercmp` reads the stamp first, so a later one is newer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    pub stamp: u64,
+    pub sum: String,
+}
+
+impl Version {
+    pub fn parse(text: &str) -> Option<Version> {
+        let (stamp, sum) = text.strip_suffix("-1")?.split_once('.')?;
+        Some(Version {
+            stamp: stamp.parse().ok()?,
+            sum: sum.to_string(),
+        })
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}-1", self.stamp, self.sum)
+    }
 }
 
 impl Package {
@@ -58,16 +92,6 @@ impl Package {
         }
         if let Some(user) = share_user.filter(|u| share::valid_user(u)) {
             files.push(file(
-                share::SHARE_HELPER_DST.into(),
-                0o755,
-                share::helper_text(),
-            ));
-            files.push(file(
-                share::SHARE_UNIT_DST.into(),
-                0o644,
-                share::unit_text(),
-            ));
-            files.push(file(
                 share::POLKIT_DST.into(),
                 0o644,
                 share::polkit_text(user),
@@ -81,22 +105,43 @@ impl Package {
         Package { files }
     }
 
-    /// The version the content gives: the same declarations make the same version and any other another, so what is
-    /// installed is what is declared exactly when the two are equal. The order between two versions means nothing.
-    pub fn version(&self) -> String {
+    /// The sum of what is in it: the same declarations give the same sum and any other another.
+    pub fn sum(&self) -> String {
         let mut sum = Sha256::new();
         for f in &self.files {
             // the lengths keep one file's end from being read as the next one's start
             sum.update(format!("{}\0{:o}\0{}\0", f.path, f.mode, f.content.len()));
             sum.update(f.content.as_bytes());
         }
-        let hex: String = sum
-            .finalize()
+        sum.finalize()
             .iter()
             .take(8)
             .map(|b| format!("{b:02x}"))
-            .collect();
-        format!("0.{hex}-1")
+            .collect()
+    }
+
+    /// The version this content is called: the one installed or already written with it, else a new one dated
+    /// `declared_at` and, whatever the declaring files say, later than any known. No clock is read: the plan, the
+    /// check and the build agree, and the same inputs give the same file.
+    pub fn version(
+        &self,
+        declared_at: u64,
+        installed: Option<&Version>,
+        written: Option<&Version>,
+    ) -> Version {
+        let sum = self.sum();
+        let later = |w: &&Version| installed.is_none_or(|i| w.stamp > i.stamp);
+        let same = installed
+            .filter(|i| i.sum == sum)
+            .or_else(|| written.filter(|w| w.sum == sum).filter(later));
+        if let Some(same) = same {
+            return same.clone();
+        }
+        let after_known = installed.into_iter().chain(written).map(|v| v.stamp + 1);
+        Version {
+            stamp: declared_at.max(after_known.max().unwrap_or(0)),
+            sum,
+        }
     }
 
     /// The mode the package gives the file at `path`, when it holds it.
@@ -118,16 +163,24 @@ impl PackageKind {
         has("pacman").then_some(PackageKind::Pacman)
     }
 
-    pub fn file_name(self, p: &Package) -> String {
+    /// The values package's file name at `version`.
+    pub fn file_name(self, version: &Version) -> String {
         match self {
-            PackageKind::Pacman => pacman::file_name(p),
+            PackageKind::Pacman => pacman::file_name(version),
         }
     }
 
-    /// The package's file, the same bytes for the same files.
-    pub fn archive(self, p: &Package) -> Result<Vec<u8>, String> {
+    /// The version a values package file of that name was built as.
+    pub fn written(self, file_name: &str) -> Option<Version> {
         match self {
-            PackageKind::Pacman => pacman::archive(p),
+            PackageKind::Pacman => pacman::written(file_name),
+        }
+    }
+
+    /// The values package's file, the same bytes for the same files and version.
+    pub fn archive(self, p: &Package, version: &Version) -> Result<Vec<u8>, String> {
+        match self {
+            PackageKind::Pacman => pacman::archive(p, version),
         }
     }
 
@@ -138,10 +191,19 @@ impl PackageKind {
         }
     }
 
-    /// Takes the package and every file of it off the host: the one revoke.
-    pub fn remove_command(self) -> Vec<String> {
+    /// Installs the public package from the signed repository, where it is not installed.
+    pub fn fetch_command(self) -> Vec<String> {
         match self {
-            PackageKind::Pacman => ["pacman", "-R", PACKAGE].map(String::from).to_vec(),
+            PackageKind::Pacman => ["pacman", "-S", "--needed", PUBLIC_PACKAGE]
+                .map(String::from)
+                .to_vec(),
+        }
+    }
+
+    /// Takes a package and every file of it off the host.
+    pub fn remove_command(self, name: &str) -> Vec<String> {
+        match self {
+            PackageKind::Pacman => ["pacman", "-R", name].map(String::from).to_vec(),
         }
     }
 }
@@ -222,9 +284,7 @@ mod tests {
             paths(&p),
             vec![
                 "/usr/lib/NetworkManager/system-connections/phone0.nmconnection",
-                "/usr/lib/lpoco-lab-host/lpoco-share",
                 "/usr/lib/modules-load.d/lpoco.conf",
-                "/usr/lib/systemd/system/lpoco-share@.service",
                 "/usr/lib/udev/rules.d/70-lpoco-one.rules",
                 "/usr/share/polkit-1/rules.d/50-lpoco.rules",
             ]
@@ -235,46 +295,24 @@ mod tests {
             Some(0o600)
         );
         assert_eq!(
-            p.mode_of("/usr/lib/lpoco-lab-host/lpoco-share"),
-            Some(0o755)
-        );
-        assert_eq!(
             p.mode_of("/usr/lib/udev/rules.d/70-lpoco-one.rules"),
             Some(0o644)
         );
-        assert!(file(&p, "/usr/lib/systemd/system/lpoco-share@.service")
-            .content
-            .contains("ExecStart=/usr/lib/lpoco-lab-host/lpoco-share start %i"));
     }
 
-    /// The share moved house and grew nowhere: each of its texts is byte for byte what `prepare now` wrote before the
-    /// package (captured from lab-tools 0.67.7, `tests/fixtures/today/`), the unit's two lines that name the helper's
-    /// folder apart. A grant must not widen by moving.
+    /// The grant moved house and grew nowhere: the rule is byte for byte what `prepare now` wrote before the
+    /// packages (captured from lab-tools 0.67.7, `tests/fixtures/today/`). The share's unit and helper are the
+    /// public package's, held to the same by `tests/public_package.rs`.
     #[test]
-    fn the_share_keeps_its_reach_when_it_moves_into_the_package() {
+    fn the_grant_keeps_its_reach_and_is_the_only_share_file_built_here() {
         let p = Package::declared(&[], None, None, Some("lab"));
         assert_eq!(
             paths(&p),
-            vec![
-                "/usr/lib/lpoco-lab-host/lpoco-share",
-                "/usr/lib/systemd/system/lpoco-share@.service",
-                "/usr/share/polkit-1/rules.d/50-lpoco.rules",
-            ]
+            vec!["/usr/share/polkit-1/rules.d/50-lpoco.rules"]
         );
         assert_eq!(
             file(&p, "/usr/share/polkit-1/rules.d/50-lpoco.rules").content,
             include_str!("../tests/fixtures/today/50-lpoco.rules")
-        );
-        assert_eq!(
-            file(&p, "/usr/lib/lpoco-lab-host/lpoco-share").content,
-            include_str!("../tests/fixtures/today/lpoco-share")
-        );
-        assert_eq!(
-            file(&p, "/usr/lib/systemd/system/lpoco-share@.service").content,
-            include_str!("../tests/fixtures/today/lpoco-share@.service").replace(
-                "/usr/local/libexec/lpoco-share",
-                "/usr/lib/lpoco-lab-host/lpoco-share"
-            )
         );
     }
 
@@ -381,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn the_version_is_the_contents_sum_and_nothing_else() {
+    fn the_sum_is_the_contents_and_nothing_else() {
         let p = |label: &str| {
             Package::declared(
                 &[device("one", &LINK.replace("Example One", label), PHONE)],
@@ -391,17 +429,59 @@ mod tests {
             )
         };
         let (a, b) = (p("Example One"), p("Example Uno"));
-        assert_eq!(a.version(), p("Example One").version());
-        assert_ne!(a.version(), b.version());
-        let sum = a.version();
-        let sum = sum
-            .strip_prefix("0.")
-            .and_then(|s| s.strip_suffix("-1"))
-            .unwrap_or_else(|| panic!("{}", a.version()));
-        assert!(sum.len() == 16 && sum.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(a.sum(), p("Example One").sum());
+        assert_ne!(a.sum(), b.sum());
+        assert!(a.sum().len() == 16 && a.sum().chars().all(|c| c.is_ascii_hexdigit()));
         let mut mode = a.clone();
         mode.files[0].mode = 0o644;
-        assert_ne!(a.version(), mode.version(), "a mode is content too");
+        assert_ne!(a.sum(), mode.sum(), "a mode is content too");
+    }
+
+    #[test]
+    fn a_version_is_the_known_one_of_the_same_content_else_later_than_every_known_one() {
+        let p = Package { files: Vec::new() };
+        let sum = p.sum();
+        let v = |stamp, sum: &str| Version {
+            stamp,
+            sum: sum.to_string(),
+        };
+        let other = |stamp| Some(v(stamp, "0000000000000000"));
+        let same = |stamp| Some(v(stamp, &sum));
+        for (installed, written, declared_at, want) in [
+            // nothing known: the declaring files' date
+            (None, None, 100, 100),
+            // the same content keeps its version, whatever the files say now
+            (same(7), None, 100, 7),
+            (None, same(7), 100, 7),
+            (same(7), other(200), 100, 7),
+            // another content is later than all, and takes the files' date where that is later still
+            (other(200), None, 100, 201),
+            (None, other(200), 100, 201),
+            (other(200), None, 300, 300),
+            (other(200), other(250), 100, 251),
+            // a file built before what is installed is not offered as it is
+            (other(200), same(150), 100, 201),
+        ] {
+            let got = p.version(declared_at, installed.as_ref(), written.as_ref());
+            assert_eq!(
+                got,
+                v(want, &sum),
+                "{installed:?} {written:?} {declared_at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_version_reads_back_as_it_is_written() {
+        let v = Version {
+            stamp: 1_700_000_000,
+            sum: "0123456789abcdef".into(),
+        };
+        assert_eq!(v.to_string(), "1700000000.0123456789abcdef-1");
+        assert_eq!(Version::parse(&v.to_string()), Some(v));
+        for bad in ["", "1-1", "a.b-1", "1.b-2"] {
+            assert_eq!(Version::parse(bad), None, "{bad}");
+        }
     }
 
     #[test]

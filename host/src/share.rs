@@ -2,12 +2,14 @@
 //! the lpoco tools is declared here once, as a `RootNeed`; plan, prepare and check read the same list, so what
 //! `lpoco host plan` prints and what the lab holds cannot drift apart.
 //!
-//! There is no passwordless root, and `lpoco host` runs nothing as root: what root holds is one local package
-//! (package.rs) that `prepare now` builds and the author installs.
-//! At run time root is two narrow, fixed things, both in that package:
+//! There is no passwordless root, and `lpoco host` runs nothing as root: what root holds comes in two packages
+//! (package.rs) that the author installs.
+//! At run time root is two narrow, fixed things:
 //!   - `lpoco-share@USB--UPLINK.service`, a system unit that shares the lab's connection with a phone on USB
-//!     while it runs, and undoes it when it stops (forwarding, one nftables table, a ufw route);
-//!   - a polkit rule that lets the lab user start and stop units of exactly that name and nothing else.
+//!     while it runs, and undoes it when it stops (forwarding, one nftables table, a ufw route). The unit and its
+//!     helper are in the public package (`packaging/arch/lpoco-lab-host/`), the same for every lab;
+//!   - a polkit rule that lets the lab user start and stop units of exactly that name and nothing else, in the
+//!     values package since it names that user.
 
 use std::time::Duration;
 
@@ -56,67 +58,6 @@ impl RootNeed {
     }
 }
 
-/// The helper the unit runs, as root. Fixed text: the instance name is its only input, and it is checked here.
-pub fn helper_text() -> String {
-    r#"#!/bin/sh
-# lpoco-share - written by `lpoco host prepare now`; edit lpoco-host, not this file.
-# Shares this machine's connection with a phone on USB while lpoco-share@USB--UPLINK.service runs.
-# USB and UPLINK are interface names; the phone's network is the USB interface's own /24.
-set -eu
-action=${1:?start or stop}; inst=${2:?USB--UPLINK}
-usb=${inst%%--*}; up=${inst#*--}
-for n in "$usb" "$up"; do
-	case "$n" in ''|*[!A-Za-z0-9._-]*) echo "lpoco-share: not an interface name: $n" >&2; exit 2 ;; esac
-	# a stop must work after the phone is unplugged: only a start needs the interface to be there
-	if [ "$action" = start ] && [ ! -d "/sys/class/net/$n" ]; then echo "lpoco-share: no interface $n" >&2; exit 2; fi
-done
-state=${LPOCO_SHARE_STATE:-/run/lpoco-share}
-# one nft table per share: stopping one phone's share leaves every other's alone
-table="lpoco-$(printf %s "$inst" | tr . _)"
-case "$action" in
-start)
-	cidr=$(ip -4 -o addr show dev "$usb" | awk '{print $4; exit}')
-	case "$cidr" in */24) ;; *) echo "lpoco-share: $usb has no /24 address ($cidr)" >&2; exit 2 ;; esac
-	net=${cidr%.*}.0/24
-	mkdir -p "$state/active"
-	# forwarding as it was is kept by the first share to start and given back by the last to stop
-	if [ -z "$(ls -A "$state/active")" ]; then cat /proc/sys/net/ipv4/ip_forward > "$state/fwd.orig"; fi
-	: > "$state/active/$inst"
-	sysctl -qw net.ipv4.ip_forward=1
-	if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q 'Status: active'; then
-		: > "$state/ufw.$inst"
-		ufw route allow in on "$usb" out on "$up" >/dev/null
-	fi
-	nft add table ip "$table"
-	nft add chain ip "$table" out '{ type nat hook postrouting priority 100; }'
-	nft add rule ip "$table" out ip saddr "$net" oifname "$up" masquerade
-	# the unit fails unless the table is really there: a start that returns is a share that works
-	nft list table ip "$table" >/dev/null
-	;;
-stop)
-	nft delete table ip "$table" 2>/dev/null || true
-	if [ -f "$state/ufw.$inst" ]; then
-		ufw route delete allow in on "$usb" out on "$up" >/dev/null 2>&1 || true
-		rm -f "$state/ufw.$inst"
-	fi
-	rm -f "$state/active/$inst"
-	if [ -f "$state/fwd.orig" ] && [ -z "$(ls -A "$state/active" 2>/dev/null)" ]; then
-		[ "$(cat "$state/fwd.orig")" = 1 ] || sysctl -qw net.ipv4.ip_forward=0
-		rm -f "$state/fwd.orig"
-	fi
-	;;
-*) echo "lpoco-share: start or stop" >&2; exit 2 ;;
-esac
-"#
-    .to_string()
-}
-
-pub fn unit_text() -> String {
-    format!(
-        "[Unit]\nDescription=lpoco share: the lab's connection for a phone on USB (%i)\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={SHARE_HELPER_DST} start %i\nExecStop={SHARE_HELPER_DST} stop %i\n"
-    )
-}
-
 /// The polkit rule: `user` may start and stop `lpoco-share@*.service` and no other unit, verb or user.
 pub fn polkit_text(user: &str) -> String {
     format!(
@@ -153,16 +94,20 @@ mod tests {
         }
     }
 
+    /// The public package's files, as they are built into it.
+    const HELPER: &str = include_str!("../../packaging/arch/lpoco-lab-host/lpoco-share");
+    const UNIT: &str = include_str!("../../packaging/arch/lpoco-lab-host/lpoco-share@.service");
+
     #[test]
     fn the_unit_runs_the_helper_for_its_instance_only() {
-        let u = unit_text();
+        let u = UNIT;
         assert!(u.contains(&format!("ExecStart={SHARE_HELPER_DST} start %i")));
         assert!(u.contains(&format!("ExecStop={SHARE_HELPER_DST} stop %i")));
     }
 
     #[test]
     fn the_helper_refuses_names_that_are_not_interfaces() {
-        let h = helper_text();
+        let h = HELPER;
         assert!(h.contains("*[!A-Za-z0-9._-]*"));
         assert!(h.contains("/sys/class/net/$n"));
     }
@@ -173,7 +118,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lpoco-share-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("h.sh");
-        std::fs::write(&p, helper_text()).unwrap();
+        std::fs::write(&p, HELPER).unwrap();
         let run = |a: &[&str]| {
             std::process::Command::new("sh")
                 .arg(&p)
@@ -228,7 +173,7 @@ mod tests {
         stub("nft", "");
         stub("ufw", "echo 'Status: inactive'");
         let h = dir.join("h.sh");
-        std::fs::write(&h, helper_text()).unwrap();
+        std::fs::write(&h, HELPER).unwrap();
         let run = |action: &str, inst: &str| {
             let o = std::process::Command::new("sh")
                 .arg(&h)

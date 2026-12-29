@@ -1,5 +1,5 @@
-//! `revoke`: how what the host gave the lab is taken back, said for a person to run - the package's removal and
-//! every loose file from before it, and with `now` the removal of the standing grant of those versions, once the
+//! `revoke`: how what the host gave the lab is taken back, said for a person to run - the values package's removal
+//! and every loose file from before the packages (the public package stays, said so), and with `now` the removal of the standing grant of those versions, once the
 //! host is checked and well, the share measured at least once (not merely "not known yet") and no root prefix still
 //! goes through lab-agent. Nothing here runs as root.
 
@@ -15,13 +15,16 @@ pub(crate) fn run(st: &State, now: bool) -> Result<i32, String> {
     if now {
         return revoke_grant(st);
     }
-    let commands = system_package::look(st).take_back();
-    match root_step::one_line(&st.root, &commands) {
+    let system = system_package::look(st);
+    match root_step::one_line(&st.root, &system.take_back()) {
         Some(line) => {
             println!("lpoco host runs nothing as root, so you take the lab's system files back:");
             println!("    {line}");
         }
         None => println!("nothing of the lab's system files is on this host"),
+    }
+    if let Some(stays) = system.stays(st) {
+        println!("{stays}");
     }
     println!("`lpoco host revoke now` says how the standing grant of the versions before the package goes.");
     Ok(0)

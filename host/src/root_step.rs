@@ -1,4 +1,4 @@
-//! The one root step the author runs: the package installed, what earlier versions left in /etc taken out, and the
+//! The one root step the author runs: the packages installed, what earlier versions left in /etc taken out, and the
 //! readers of those folders told to look again. `lpoco host` runs none of it: it is said, never done.
 
 use crate::links::{LinkManager, OLD_NETWORKD_DIR, OLD_NM_DIR};
@@ -23,15 +23,15 @@ pub enum Presence {
     Unseen,
 }
 
-/// The commands of the step, in the order they run, each without the root prefix: the package first, so that an
-/// install that fails or is declined takes nothing away. A file nobody can see is taken out only along with
-/// something else there is to do: alone it would be asked for again at every run.
+/// The commands of the step, in the order they run, each without the root prefix: the packages first (`install`, in
+/// their order), so that an install that fails or is declined takes nothing away. A file nobody can see is taken out
+/// only along with something else there is to do: alone it would be asked for again at every run.
 pub fn root_commands(
-    install: Option<Vec<String>>,
+    install: Vec<Vec<String>>,
     loose: &[Loose],
     modprobe: &[String],
 ) -> Vec<Vec<String>> {
-    let something = install.is_some() || loose.iter().any(|l| l.presence == Presence::There);
+    let something = !install.is_empty() || loose.iter().any(|l| l.presence == Presence::There);
     let gone = loose
         .iter()
         .filter(|l| something || l.presence == Presence::There)
@@ -42,24 +42,28 @@ pub fn root_commands(
     cmds
 }
 
-/// What takes back all the lab put on the host: the package removed (`remove`, where one is installed), then every
-/// loose file from before it, the ones nobody can see among them.
+/// What takes back all the lab put on the host: the values package removed (`remove`, where one is installed), then
+/// every loose file from before the packages, the ones nobody can see among them.
 pub fn take_back(remove: Option<Vec<String>>, loose: &[Loose]) -> Vec<Vec<String>> {
-    cleared(remove, loose.iter().map(|l| l.path.as_str()).collect())
+    cleared(
+        remove.into_iter().collect(),
+        loose.iter().map(|l| l.path.as_str()).collect(),
+    )
 }
 
 fn words(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
 }
 
-/// The package's own command, the loose files out in one `rm`, and each reader of their folders told to look again.
-fn cleared(package: Option<Vec<String>>, gone: Vec<&str>) -> Vec<Vec<String>> {
-    let mut cmds: Vec<Vec<String>> = package.into_iter().collect();
+/// The packages' own commands, the loose files out in one `rm`, and each reader of their folders told to look again.
+fn cleared(packages: Vec<Vec<String>>, gone: Vec<&str>) -> Vec<Vec<String>> {
+    let mut cmds = packages;
     if !gone.is_empty() {
         let mut rm = words(&["rm", "-f", "--"]);
         rm.extend(gone.iter().map(|p| p.to_string()));
         cmds.push(rm);
     }
+
     // each reader is told once, and only when a file of its own went
     let went = |dir: &str| gone.iter().any(|p| Path::new(p).starts_with(dir));
     if went(UDEV_DIR) {
@@ -114,8 +118,8 @@ mod tests {
         v.split(' ').map(String::from).collect()
     }
 
-    fn install(file: &str) -> Option<Vec<String>> {
-        Some(words(&format!("pacman -U {file}")))
+    fn install(file: &str) -> Vec<Vec<String>> {
+        vec![words(&format!("pacman -U {file}"))]
     }
 
     fn loose(path: &str, presence: Presence) -> Loose {
@@ -127,7 +131,7 @@ mod tests {
 
     #[test]
     fn nothing_to_do_is_no_step() {
-        assert!(root_commands(None, &[], &[]).is_empty());
+        assert!(root_commands(Vec::new(), &[], &[]).is_empty());
         assert_eq!(one_line(&words("sudo"), &[]), None);
     }
 
@@ -168,7 +172,7 @@ mod tests {
             ]
         );
         let cmds = root_commands(
-            None,
+            Vec::new(),
             &[loose(
                 "/etc/systemd/network/70-phone0.network",
                 Presence::There,
@@ -190,7 +194,7 @@ mod tests {
             "/etc/polkit-1/rules.d/50-lpoco.rules",
             Presence::Unseen,
         )];
-        assert!(root_commands(None, &unseen, &[]).is_empty());
+        assert!(root_commands(Vec::new(), &unseen, &[]).is_empty());
         assert_eq!(
             root_commands(install("/p"), &unseen, &[])[1],
             words("rm -f -- /etc/polkit-1/rules.d/50-lpoco.rules")
@@ -199,7 +203,7 @@ mod tests {
 
     #[test]
     fn a_module_not_loaded_is_loaded_by_the_same_line() {
-        let cmds = root_commands(None, &[], &["cdc_acm".into()]);
+        let cmds = root_commands(Vec::new(), &[], &["cdc_acm".into()]);
         assert_eq!(cmds, vec![words("modprobe cdc_acm")]);
     }
 

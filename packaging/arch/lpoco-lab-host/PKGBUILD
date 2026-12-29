@@ -1,0 +1,28 @@
+# lpoco-lab-host for [grenudi]: the fixed part of the lab host's system files - the unit that shares the lab's
+# connection with a phone on USB and the helper it runs. It holds nothing of any lab. What holds a lab's values
+# (udev rules by serial, the links' profiles and addresses, the modules, the polkit rule naming the lab user) is
+# the package lpoco-lab-host-values, which `lpoco host prepare` builds on that machine and nothing publishes.
+# A changed file needs a new pkgrel: the sums below are the files', held to them by host/tests/public_package.rs.
+pkgname=lpoco-lab-host
+pkgver=1
+pkgrel=1
+pkgdesc='lpoco lab host: the phone share unit and its helper, the fixed part of the lab host'
+arch=('any')
+url='https://github.com/linux-phone-oco/lab-tools'
+license=('0BSD')
+depends=('systemd' 'polkit' 'iproute2' 'nftables' 'procps-ng' 'gawk' 'grep')
+optdepends=('ufw: where ufw is active, the share allows its route through it')
+_tag="${pkgname}-v${pkgver}-${pkgrel}"
+_raw="https://raw.githubusercontent.com/linux-phone-oco/lab-tools/${_tag}"
+source=("lpoco-share::${_raw}/packaging/arch/${pkgname}/lpoco-share"
+        "lpoco-share@.service::${_raw}/packaging/arch/${pkgname}/lpoco-share@.service"
+        "LICENSE::${_raw}/LICENSE")
+sha256sums=('24f138e6975c7694bc1d0592039b674eebf6b73fc2892bb10538e38db35bae4c'
+            '5dd6466f7d17453626e8df0f661a5898cf4232a6949d529acd0af7620fc02d39'
+            '43de907dbe0b373c079236b562d3fdd9e9d457626becb907a5fbe13b9c113b5e')
+
+package() {
+  install -Dm755 lpoco-share "${pkgdir}/usr/lib/lpoco-lab-host/lpoco-share"
+  install -Dm644 'lpoco-share@.service' "${pkgdir}/usr/lib/systemd/system/lpoco-share@.service"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

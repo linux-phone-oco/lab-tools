@@ -1,12 +1,14 @@
-//! How the host stands to the package of its system files: what is declared, what its package manager says is
+//! How the host stands to the two packages of its system files: what is declared, what its package manager says is
 //! installed, what earlier versions left loose in /etc, and the one root step that closes the difference. `plan`,
-//! `check`, `prepare` and `revoke` read it here; `prepare` writes the package's file. Nothing here runs as root.
+//! `check`, `prepare` and `revoke` read it here; `prepare` writes the values package's file. Nothing here runs as root.
 
 use crate::host_files::{recorded_files, replace_file};
 use crate::measure::{gadget_group, kernel_modules_present, module_loaded, on_path};
 use crate::state::State;
 use lpoco_host::check_answer::not_failing;
-use lpoco_host::package::{loose_twin, Package, PackageKind, PACKAGE};
+use lpoco_host::package::{
+    loose_twin, Package, PackageKind, Version, PUBLIC_FILES, PUBLIC_PACKAGE, VALUES_PACKAGE,
+};
 use lpoco_host::pacman::{self, Installed, UNREAD};
 use lpoco_host::root_step::{self, Loose, Presence};
 use lpoco_host::{modules_of, LinkManager, OLD_NM_DIR, UDEV_DIR};
@@ -17,12 +19,21 @@ use std::process::Command as Proc;
 /// What a host without a package kind is told.
 const NO_KIND: &str = "no pacman on PATH (the only package kind built so far)";
 
+/// Where the public package comes from, as a person is told.
+const REPOSITORY: &str = "[grenudi]";
+
 pub(crate) struct System {
+    /// what holds this lab's values, built here
     pub(crate) package: Package,
+    /// the version `package` is called
+    pub(crate) version: Version,
     /// None: this host has none of the package kinds that are built
     pub(crate) kind: Option<PackageKind>,
-    pub(crate) installed: Installed,
-    /// what stands loose where the package now puts it
+    /// the values package on this host
+    installed: Installed,
+    /// the public package on this host
+    public: Installed,
+    /// what stands loose where the packages now put it
     pub(crate) loose: Vec<Loose>,
     modprobe: Vec<String>,
 }
@@ -35,7 +46,15 @@ pub(crate) fn look(st: &State) -> System {
         st.user.as_deref(),
     );
     let kind = PackageKind::detect(&|program| on_path(&st.path, program).is_some());
-    let installed = kind.map_or_else(|| Installed::NotMeasured(NO_KIND.into()), installed_now);
+    let asked = |name: &str| {
+        kind.map_or_else(
+            || Installed::NotMeasured(NO_KIND.into()),
+            |kind| installed_now(kind, name),
+        )
+    };
+    let installed = asked(VALUES_PACKAGE);
+    let public = asked(PUBLIC_PACKAGE);
+    let version = declared_version(st, &package, kind, &installed);
     let loose = loose_files(st, &package, !matches!(installed, Installed::Version(_)));
     let modprobe = if kernel_modules_present(&st.fs_root) {
         modules_of(&st.devices)
@@ -47,8 +66,10 @@ pub(crate) fn look(st: &State) -> System {
     };
     System {
         package,
+        version,
         kind,
         installed,
+        public,
         loose,
         modprobe,
     }
@@ -59,14 +80,36 @@ pub(crate) fn as_typed(st: &State, cmd: &[String]) -> String {
     root_step::one_line(&st.root, &[cmd.to_vec()]).unwrap_or_default()
 }
 
-fn installed_now(kind: PackageKind) -> Installed {
+/// The version of the values package: by what is installed and what was built here before, and the date of the
+/// declaring files.
+fn declared_version(
+    st: &State,
+    package: &Package,
+    kind: Option<PackageKind>,
+    installed: &Installed,
+) -> Version {
+    let installed = match installed {
+        Installed::Version(v) => Version::parse(v),
+        _ => None,
+    };
+    let written = kind.and_then(|kind| {
+        fs::read_dir(package_dir(&st.home))
+            .ok()?
+            .filter_map(|e| kind.written(&e.ok()?.file_name().to_string_lossy()))
+            .max_by_key(|v| v.stamp)
+    });
+    package.version(st.declared_at, installed.as_ref(), written.as_ref())
+}
+
+fn installed_now(kind: PackageKind, name: &str) -> Installed {
     match kind {
         PackageKind::Pacman => match Proc::new("pacman")
-            .args(["-Q", PACKAGE])
+            .args(["-Q", name])
             .env("LC_ALL", "C")
             .output()
         {
             Ok(o) => pacman::installed(
+                name,
                 o.status.success(),
                 &String::from_utf8_lossy(&o.stdout),
                 &String::from_utf8_lossy(&o.stderr),
@@ -77,16 +120,16 @@ fn installed_now(kind: PackageKind) -> Installed {
 }
 
 /// The files of the installed package its manager does not find as installed; an error when it cannot be asked.
-fn altered_now(kind: PackageKind) -> Result<Vec<pacman::Altered>, String> {
+fn altered_now(kind: PackageKind, name: &str) -> Result<Vec<pacman::Altered>, String> {
     match kind {
         PackageKind::Pacman => {
             let o = Proc::new("pacman")
-                .args(["-Qkk", PACKAGE])
+                .args(["-Qkk", name])
                 .env("LC_ALL", "C")
                 .output()
                 .map_err(|e| format!("cannot run pacman: {e}"))?;
             let said = [o.stdout, o.stderr].concat();
-            let altered = pacman::altered(&String::from_utf8_lossy(&said));
+            let altered = pacman::altered(name, &String::from_utf8_lossy(&said));
             if altered.is_empty() && !o.status.success() {
                 return Err(format!(
                     "pacman -Qkk failed ({}) and named no file",
@@ -98,13 +141,19 @@ fn altered_now(kind: PackageKind) -> Result<Vec<pacman::Altered>, String> {
     }
 }
 
-/// The places a version before the package wrote what this one holds, and the rule file of each declared phone
+/// The places a version before the packages wrote what these hold, and the rule file of each declared phone
 /// (one that now gives no rule was still written, holding none).
 fn loose_files(st: &State, package: &Package, not_yet_installed: bool) -> Vec<Loose> {
+    let public = PUBLIC_FILES
+        .iter()
+        .filter(|_| !package.files.is_empty())
+        .copied();
     let mut places: Vec<String> = package
         .files
         .iter()
-        .filter_map(|f| loose_twin(&f.path))
+        .map(|f| f.path.as_str())
+        .chain(public)
+        .filter_map(loose_twin)
         .chain(
             st.devices
                 .iter()
@@ -160,7 +209,7 @@ fn network_manager_files() -> Option<Vec<String>> {
 }
 
 impl System {
-    /// Where `prepare now` writes the package's file; None when there is no file to write.
+    /// Where `prepare now` writes the values package's file; None when there is no file to write.
     pub(crate) fn file(&self, st: &State) -> Option<String> {
         let kind = self
             .kind
@@ -168,7 +217,7 @@ impl System {
         Some(format!(
             "{}/{}",
             package_dir(&st.home),
-            kind.file_name(&self.package)
+            kind.file_name(&self.version)
         ))
     }
 
@@ -178,7 +227,7 @@ impl System {
     }
 
     fn as_declared(&self) -> bool {
-        self.installed == Installed::Version(self.package.version())
+        self.installed == Installed::Version(self.version.to_string())
     }
 
     /// Why the package is not offered: a phone's declaration is left out of it, so installing it would take that
@@ -186,42 +235,58 @@ impl System {
     pub(crate) fn not_offered(st: &State) -> Option<String> {
         (!st.held.is_empty()).then(|| {
             format!(
-                "package {PACKAGE}: not offered while {} is held back (the lab's pin of lpoco does not meet its own): the package would not hold its files",
+                "package {VALUES_PACKAGE}: not offered while {} is held back (the lab's pin of lpoco does not meet its own): the package would not hold its files",
                 st.held.join(", ")
             )
         })
     }
 
-    /// Takes back what the lab put on this host: the package where one is installed, and every loose file from
-    /// before it.
+    /// Takes back what the lab put on this host: the values package where one is installed, and every loose file from
+    /// before the packages.
     pub(crate) fn take_back(&self) -> Vec<Vec<String>> {
         let remove = self
             .kind
             .filter(|_| self.installed != Installed::Absent)
-            .map(PackageKind::remove_command);
+            .map(|kind| kind.remove_command(VALUES_PACKAGE));
         root_step::take_back(remove, &self.loose)
     }
 
-    /// The commands of the one root step. With nothing that can deliver the package, or a phone left out of it,
-    /// nothing loose is taken out: it is what the host still stands on.
+    /// What a revoke leaves in place, where it is installed: nothing of this lab is in the public package.
+    pub(crate) fn stays(&self, st: &State) -> Option<String> {
+        let kind = self
+            .kind
+            .filter(|_| matches!(self.public, Installed::Version(_)))?;
+        Some(format!(
+            "package {PUBLIC_PACKAGE} stays (nothing of this lab is in it); `{}` takes it too",
+            as_typed(st, &kind.remove_command(PUBLIC_PACKAGE))
+        ))
+    }
+
+    /// The commands of the one root step. With nothing that can deliver the packages, or a phone left out of the
+    /// values, nothing loose is taken out: it is what the host still stands on.
     pub(crate) fn commands(&self, st: &State) -> Vec<Vec<String>> {
         let offered = self.kind.filter(|_| st.held.is_empty());
+        let wanted = offered.filter(|_| !self.package.files.is_empty());
+        let fetch = wanted
+            .filter(|_| self.public == Installed::Absent)
+            .map(PackageKind::fetch_command);
         // no file while a phone is held back, so no install either
-        let install = offered
+        let values = wanted
             .zip(self.file(st))
             .filter(|_| !self.as_declared())
             .map(|(kind, file)| kind.install_command(&file));
-        let loose: &[Loose] = if offered.is_some() { &self.loose } else { &[] };
-        // an install restarts the module loader itself
-        let modprobe: &[String] = if install.is_some() {
+        // an install of the values restarts the module loader itself
+        let modprobe: &[String] = if values.is_some() {
             &[]
         } else {
             &self.modprobe
         };
+        let loose: &[Loose] = if offered.is_some() { &self.loose } else { &[] };
+        let install = fetch.into_iter().chain(values).collect();
         root_step::root_commands(install, loose, modprobe)
     }
 
-    /// The word the plan puts beside the package's name and version.
+    /// The word the plan puts beside the values package's name and version.
     pub(crate) fn state(&self) -> String {
         match &self.installed {
             Installed::Absent => "not installed".into(),
@@ -231,8 +296,17 @@ impl System {
         }
     }
 
-    /// The package's file, built and put where only this user reads it, the older ones and the stage folder of the
-    /// versions before the package taken away: each holds the phones' serials.
+    /// The word the plan and the check put beside the public package's name.
+    pub(crate) fn public_state(&self) -> String {
+        match &self.public {
+            Installed::Absent => format!("not installed; it comes from {REPOSITORY}"),
+            Installed::NotMeasured(why) => format!("not measured, {why}"),
+            Installed::Version(v) => format!("{v} installed"),
+        }
+    }
+
+    /// The values package's file, built and put where only this user reads it, the older ones and the stage folder
+    /// of the versions before the packages taken away: each holds the phones' serials.
     pub(crate) fn write(&self, st: &State) -> Result<(), String> {
         let _ = fs::remove_dir_all(format!("{}/.cache/lpoco-host/stage", st.home));
         let (Some(kind), Some(file)) = (self.kind, self.file(st)) else {
@@ -245,15 +319,16 @@ impl System {
         for old in fs::read_dir(&dir).map_err(said)? {
             fs::remove_file(old.map_err(said)?.path()).map_err(said)?;
         }
-        replace_file(&file, &kind.archive(&self.package)?, 0o600).map_err(said)
+        let bytes = kind.archive(&self.package, &self.version)?;
+        replace_file(&file, &bytes, 0o600).map_err(said)
     }
 
     /// The package as written and the one step left to a person; the last line is its count, for a program.
     pub(crate) fn say_step(&self, st: &State) {
         if let Some(file) = self.file(st) {
             println!(
-                "package: {PACKAGE} {} is at {file}; it holds this lab's serials, keep it on this machine",
-                self.package.version()
+                "package: {VALUES_PACKAGE} {} is at {file}; it holds this lab's serials, keep it on this machine",
+                self.version
             );
         }
         if self.undelivered() {
@@ -265,7 +340,11 @@ impl System {
         if let Some(why) = Self::not_offered(st) {
             println!("{why}");
         }
-        let line = root_step::one_line(&st.root, &self.commands(st));
+        let commands = self.commands(st);
+        if self.kind.map(PackageKind::fetch_command).as_ref() == commands.first() {
+            println!("package: {PUBLIC_PACKAGE} comes from {REPOSITORY}; where pacman finds no such target, run your ordinary update (`pacman -Syu`) first");
+        }
+        let line = root_step::one_line(&st.root, &commands);
         if let Some(line) = &line {
             println!("the host is not yet as declared; run this at your own terminal (prepare runs nothing as root):");
             println!("    {line}");
@@ -273,32 +352,13 @@ impl System {
         println!("open root steps: {}", usize::from(line.is_some()));
     }
 
-    /// What `check` says of the package and of each thing it leaves open; returns the failures.
+    /// What `check` says of each package and of each thing it leaves open; returns the failures.
     pub(crate) fn judge(&self, st: &State) -> i32 {
-        let version = self.package.version();
-        let bad = match (&self.installed, self.kind) {
-            _ if self.package.files.is_empty() => 0,
-            (Installed::NotMeasured(why), _) => {
-                println!("package {PACKAGE}: not measured, {why}");
-                0
-            }
-            (Installed::Absent, _) => {
-                println!("package {PACKAGE}: not installed, declared {version}");
-                0
-            }
-            (Installed::Version(other), Some(kind)) => {
-                let (bad, files_measured) = self.judge_installed(st, kind);
-                if !self.as_declared() {
-                    println!("package {PACKAGE}: installed {other}, declared {version}");
-                } else if bad == 0 && files_measured {
-                    println!("package {PACKAGE}: ok, {version} installed as declared");
-                } else if bad == 0 {
-                    println!("package {PACKAGE}: {version} installed as declared; whether its files are unchanged is not measured");
-                }
-                bad
-            }
-            (Installed::Version(_), None) => 0,
-        };
+        let mut bad = 0;
+        if !self.package.files.is_empty() {
+            bad = self.judge_values(st) + self.judge_public(st);
+            self.say_unseen(st);
+        }
         if let Some(why) = Self::not_offered(st) {
             println!("{why}");
         }
@@ -312,65 +372,134 @@ impl System {
             .filter(|f| (bad > 0 || !self.as_declared()) && !std::path::Path::new(f).exists())
         {
             println!(
-                "package {PACKAGE}: {file} is not written yet; `lpoco host prepare now` writes it"
+                "package {VALUES_PACKAGE}: {file} is not written yet; `lpoco host prepare now` writes it"
             );
         }
         bad
     }
 
-    /// The installed files held against what was installed, and against what stands loose beside them: the failures,
-    /// and whether the files could be asked about at all.
-    fn judge_installed(&self, st: &State, kind: PackageKind) -> (i32, bool) {
-        let mut bad = 0;
-        let asked = altered_now(kind);
-        let measured = asked.is_ok();
-        let altered = asked.unwrap_or_else(|why| {
-            println!("package {PACKAGE}: not measured, its files: {why}");
-            Vec::new()
-        });
-        for a in altered {
-            // a file pacman cannot read is not measured, whatever is declared now: a change of its mode, size or time
-            // is a warning of its own
-            if a.reason == UNREAD {
-                println!("package {PACKAGE}: not measured, contents of {} (only root reads it); its owner, mode, size and time are as installed", a.path);
-                continue;
+    /// The values package: its version against the declared one, its files, and what stands loose beside them.
+    fn judge_values(&self, st: &State) -> i32 {
+        let version = &self.version;
+        match (&self.installed, self.kind) {
+            (Installed::NotMeasured(why), _) => {
+                println!("package {VALUES_PACKAGE}: not measured, {why}");
+                0
             }
-            bad += 1;
-            let again = self.file(st).map_or_else(String::new, |f| {
-                format!(
-                    "; `{}` puts the declared one there",
-                    as_typed(st, &kind.install_command(&f))
-                )
-            });
-            println!("package {PACKAGE}: FAIL, {} ({}){again}", a.path, a.reason);
+            (Installed::Absent, _) => {
+                println!("package {VALUES_PACKAGE}: not installed, declared {version}");
+                0
+            }
+            (Installed::Version(other), Some(kind)) => {
+                let again = self.file(st).map(|f| kind.install_command(&f));
+                let (files_bad, measured) = judge_files(st, kind, VALUES_PACKAGE, again);
+                let paths = self.package.files.iter().map(|f| f.path.as_str());
+                let bad = files_bad + self.judge_twins(st, VALUES_PACKAGE, paths);
+                if !self.as_declared() {
+                    println!("package {VALUES_PACKAGE}: installed {other}, declared {version}");
+                } else if bad == 0 && measured {
+                    println!("package {VALUES_PACKAGE}: ok, {version} installed as declared");
+                } else if bad == 0 {
+                    println!("package {VALUES_PACKAGE}: {version} installed as declared; whether its files are unchanged is not measured");
+                }
+                bad
+            }
+            (Installed::Version(_), None) => 0,
         }
-        for loose in self.loose.iter().filter(|l| l.presence == Presence::There) {
-            let twin = self
-                .package
-                .files
+    }
+
+    /// The public package: there or not, its files, and what stands loose beside them.
+    fn judge_public(&self, st: &State) -> i32 {
+        match (&self.public, self.kind) {
+            (Installed::Version(version), Some(kind)) => {
+                let (files_bad, measured) = judge_files(st, kind, PUBLIC_PACKAGE, None);
+                let bad =
+                    files_bad + self.judge_twins(st, PUBLIC_PACKAGE, PUBLIC_FILES.into_iter());
+                if bad == 0 && measured {
+                    println!("package {PUBLIC_PACKAGE}: ok, {version} installed");
+                }
+                bad
+            }
+            _ => {
+                println!("package {PUBLIC_PACKAGE}: {}", self.public_state());
+                0
+            }
+        }
+    }
+
+    /// A loose file from before the packages beside an installed one of `name` (`installed` are its files) may be
+    /// read in its place.
+    fn judge_twins<'a>(
+        &self,
+        st: &State,
+        name: &str,
+        installed: impl Iterator<Item = &'a str>,
+    ) -> i32 {
+        let mut bad = 0;
+        for path in installed {
+            let twin = loose_twin(path);
+            let there = self
+                .loose
                 .iter()
-                .find(|f| loose_twin(&f.path).as_deref() == Some(loose.path.as_str()));
-            if let Some(twin) = twin {
+                .find(|l| l.presence == Presence::There && Some(&l.path) == twin.as_ref());
+            if let Some(loose) = there {
                 bad += 1;
                 let rm = ["rm", "-f", "--", &loose.path].map(String::from);
                 println!(
-                    "package {PACKAGE}: FAIL, {} is left from before the package beside {}: `{}`",
+                    "package {name}: FAIL, {} is left from before the package beside {path}: `{}`",
                     loose.path,
-                    twin.path,
                     as_typed(st, &rm)
                 );
             }
         }
+        bad
+    }
+
+    /// The loose files nobody can see, once the values are installed: said, not asked for again.
+    fn say_unseen(&self, st: &State) {
+        if !matches!(self.installed, Installed::Version(_)) {
+            return;
+        }
         for loose in self.loose.iter().filter(|l| l.presence == Presence::Unseen) {
             let rm = ["rm", "-f", "--", &loose.path].map(String::from);
             println!(
-                "package {PACKAGE}: not measured, whether {} is left from before the package (only root reads its folder); `{}` takes it out if it is",
+                "package {VALUES_PACKAGE}: not measured, whether {} is left from before the package (only root reads its folder); `{}` takes it out if it is",
                 loose.path,
                 as_typed(st, &rm)
             );
         }
-        (bad, measured)
     }
+}
+
+/// The installed files of `name` held against what was installed: the failures, and whether they could be asked
+/// about at all. `again` installs the declared ones, where there is such a command.
+fn judge_files(
+    st: &State,
+    kind: PackageKind,
+    name: &str,
+    again: Option<Vec<String>>,
+) -> (i32, bool) {
+    let asked = altered_now(kind, name);
+    let measured = asked.is_ok();
+    let altered = asked.unwrap_or_else(|why| {
+        println!("package {name}: not measured, its files: {why}");
+        Vec::new()
+    });
+    let again = again.map_or_else(String::new, |c| {
+        format!("; `{}` puts the declared one there", as_typed(st, &c))
+    });
+    let mut bad = 0;
+    for a in altered {
+        // a file pacman cannot read is not measured, whatever is declared now: a change of its mode, size or time
+        // is a warning of its own
+        if a.reason == UNREAD {
+            println!("package {name}: not measured, contents of {} (only root reads it); its owner, mode, size and time are as installed", a.path);
+            continue;
+        }
+        bad += 1;
+        println!("package {name}: FAIL, {} ({}){again}", a.path, a.reason);
+    }
+    (bad, measured)
 }
 
 fn package_dir(home: &str) -> String {

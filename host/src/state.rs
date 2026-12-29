@@ -11,6 +11,7 @@ use lpoco_host::{
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as Proc;
+use std::time::UNIX_EPOCH;
 
 /// Everything the verbs need, read once.
 pub(crate) struct State {
@@ -25,6 +26,8 @@ pub(crate) struct State {
     /// phones the lab's pin does not meet that declare something for the host: left out of `devices`
     pub(crate) held: Vec<String>,
     pub(crate) reads: Vec<String>,
+    /// the newest change of the declaring files read, in Unix seconds: what dates the values package
+    pub(crate) declared_at: u64,
     pub(crate) lab_path: String,
     /// where follow reads the releases list
     pub(crate) releases_url: String,
@@ -49,8 +52,8 @@ pub(crate) fn load(r: &Resolution) -> Result<State, String> {
             .get_from(r)
             .unwrap_or_else(|| default_lab(&home)),
     );
-    let (lab_text, lab_how) = declared_text(Path::new(&lab_path))?;
-    let lab = parse_lab(Path::new(&lab_path), &lab_text)?;
+    let lab_read = declared_text(Path::new(&lab_path))?;
+    let lab = parse_lab(Path::new(&lab_path), &lab_read.text)?;
     let root = Contract::ROOT
         .get_from(r)
         .or_else(|| lab.root.clone())
@@ -61,11 +64,13 @@ pub(crate) fn load(r: &Resolution) -> Result<State, String> {
         .map(Devices::patterns)
         .unwrap_or_else(|| vec![DEFAULT_DEVICES.to_string()]);
     let mut devices = Vec::new();
-    let mut reads: Vec<String> = lab_how.into_iter().collect();
+    let mut reads: Vec<String> = lab_read.how.into_iter().collect();
+    let mut declared_at = lab_read.changed;
     for p in find_devices(&patterns, &home)? {
-        let (text, how) = declared_text(&p)?;
-        reads.extend(how);
-        devices.push(parse_device(&p, &text)?);
+        let read = declared_text(&p)?;
+        reads.extend(read.how);
+        declared_at = declared_at.max(read.changed);
+        devices.push(parse_device(&p, &read.text)?);
     }
     let found = devices.clone();
     let (devices, mut notes) = one_per_codename(devices);
@@ -112,6 +117,7 @@ pub(crate) fn load(r: &Resolution) -> Result<State, String> {
         missed,
         held,
         reads,
+        declared_at,
         lab,
     })
 }
@@ -134,23 +140,40 @@ pub(crate) fn default_lab(home: &str) -> String {
 
 /// lab.toml as origin's main has it when it is in a clone, else as the file lies.
 pub(crate) fn declared_lab_text(st: &State) -> Result<String, String> {
-    declared_text(Path::new(&st.lab_path)).map(|(t, _)| t)
+    declared_text(Path::new(&st.lab_path)).map(|d| d.text)
 }
 
-/// A declaration (`lab.toml`, `device.toml`) as its repository says it: a clone is fetched (never prompting, bounded) and the file is
-/// read from `origin/main`, so a stale checkout cannot hide a `[host]` table. The second part names what was read: the
-/// commit, how far the checkout is behind it, whether the working file differs; or why the file as it lies was read.
-/// A plain file outside any clone has nothing to say.
-fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
-    let file = || fs::read_to_string(p).map_err(|e| format!("cannot read {}: {e}", p.display()));
-    let lie = |why: &str| -> Result<(String, Option<String>), String> {
-        Ok((
-            file()?,
-            Some(format!("{}: the file as it lies ({why})", p.display())),
-        ))
+/// A declaration as it was read.
+struct Declared {
+    text: String,
+    /// what was read: the commit, how far the checkout is behind it, whether the working file differs; or why the
+    /// file as it lies was read. None for a plain file outside any clone, which has nothing to say.
+    how: Option<String>,
+    /// when what was read last changed, in Unix seconds: the commit's time, else the file's; 0 when neither is known
+    changed: u64,
+}
+
+/// A declaration (`lab.toml`, `device.toml`) as its repository says it: a clone is fetched (never prompting, bounded)
+/// and the file is read from `origin/main`, so a stale checkout cannot hide a `[host]` table.
+fn declared_text(p: &Path) -> Result<Declared, String> {
+    let file = |how: Option<String>| -> Result<Declared, String> {
+        let text =
+            fs::read_to_string(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        let changed = fs::metadata(p)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        Ok(Declared { text, how, changed })
+    };
+    let lie = |why: &str| {
+        file(Some(format!(
+            "{}: the file as it lies ({why})",
+            p.display()
+        )))
     };
     let Some(dir) = p.parent() else {
-        return Ok((file()?, None));
+        return file(None);
     };
     let git = |args: &[&str]| -> Result<Vec<u8>, String> {
         let o = Proc::new("git")
@@ -183,8 +206,8 @@ fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
     };
     let top = match words(&["rev-parse", "--show-toplevel"]) {
         Ok(t) if !t.trim().is_empty() => PathBuf::from(t.trim()),
-        Ok(_) => return Ok((file()?, None)),
-        Err(e) if e.contains("not a git repository") => return Ok((file()?, None)),
+        Ok(_) => return file(None),
+        Err(e) if e.contains("not a git repository") => return file(None),
         Err(e) => return lie(&format!("git refused: {e}")),
     };
     let Some(rel) = p
@@ -217,14 +240,21 @@ fn declared_text(p: &Path) -> Result<(String, Option<String>), String> {
         Ok(w) if w != text => "; the working file differs and is ignored",
         _ => "",
     };
-    Ok((
+    // the pathspec is taken from the clone's top, as `origin/main:PATH` above is
+    let last = format!(":(top){}", rel.display());
+    let changed = words(&["log", "-1", "--format=%ct", "origin/main", "--", &last])
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0);
+    Ok(Declared {
         text,
-        Some(format!(
+        how: Some(format!(
             "{} from origin/main {}, checkout {behind} behind{differs}{stale}",
             p.display(),
             sha.trim()
         )),
-    ))
+        changed,
+    })
 }
 
 #[cfg(test)]
@@ -258,7 +288,7 @@ mod tests {
         std::fs::write(&file, "# the file as it lies is text\n").unwrap();
         let read = declared_text(&file);
         let _ = std::fs::remove_dir_all(&dir);
-        let why = read.expect_err("main's copy is not text");
+        let why = read.map(|d| d.text).expect_err("main's copy is not text");
         assert!(
             why.contains("origin/main") && why.contains("not text"),
             "{why}"

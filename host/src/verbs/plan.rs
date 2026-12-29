@@ -11,7 +11,7 @@ use crate::needs_report::{print_commands, print_foreign_rules, print_left_rules,
 use crate::state::State;
 use crate::system_package::{self, System};
 use crate::timer_units::{clones_units, follow_units, releases_units, tool_timer_units};
-use lpoco_host::package::PACKAGE;
+use lpoco_host::package::{PUBLIC_PACKAGE, VALUES_PACKAGE};
 use lpoco_host::root_step::Presence;
 use lpoco_host::{modules_of, net_links, share, unasked_watchers, LinkManager, KEPT_RULE};
 use std::path::Path;
@@ -185,13 +185,13 @@ pub(crate) fn run(st: &State) {
     }
 }
 
-/// The package by name, version and state, its files by path and mode, and what stands loose where it puts them.
-/// No content is printed: the rules hold the phones' serials.
+/// The packages by name, version and state, the values package's files by path and mode, and what stands loose where
+/// the packages put them. No content is printed: the rules hold the phones' serials.
 fn print_package(st: &State, system: &System) {
     if !system.package.files.is_empty() {
         println!(
-            "\npackage {PACKAGE} {} ({})",
-            system.package.version(),
+            "\npackage {VALUES_PACKAGE} {} ({})",
+            system.version,
             system.state()
         );
         for f in &system.package.files {
@@ -200,6 +200,7 @@ fn print_package(st: &State, system: &System) {
         if let Some(file) = system.file(st) {
             println!("    written by `lpoco host prepare now` to {file}");
         }
+        println!("package {PUBLIC_PACKAGE} ({})", system.public_state());
     }
     if let Some(why) = System::not_offered(st) {
         println!("{why}");

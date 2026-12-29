@@ -3,6 +3,8 @@
 `build-static.sh PACKAGE BINARY OUT_DIR`: a program a phone runs, built static for aarch64 with its sha256, the
 package's tests first; the Assets workflow attaches what it writes to the package's release.
 
+`arch/lpoco-lab-host/`: the public package of the lab host's system files (the phone share's unit and helper; nothing of any lab is in it): its PKGBUILD and the two files, released by `.github/workflows/arch-release.yml` through the package conveyor when `pkgver` or `pkgrel` changes, and served from `[grenudi]` (grenudi/arch-repository). `host/tests/public_package.rs` holds the PKGBUILD's sums to the files; `make land-check-lab-host-arch` builds and installs it.
+
 `alpine/`: the APKBUILD of lpoco-health and the public key of the signed repository the phones install from;
 `conveyor.toml`: the release conveyor's declaration for it.
 
