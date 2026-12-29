@@ -2,9 +2,9 @@
 # 2026-12-09-checks-declared-once). Land's local route runs `make land-check` on the merged tree in a fresh
 # worktree; each CI job runs `make land-check` (ci.yml), with the part it runs named by LAND_CHECK_PART, so the job names stay as they are.
 #
-# land-check is the "build, test, lint" job and the changelog rule. The four parts after them need what a hosted
-# runner gives and the lab host does not (sudo, an apparmor sysctl, apt, Docker with qemu-user, an Alpine
-# container): each is its own target, run by its own CI job as `make land-check` with LAND_CHECK_PART set to its
+# land-check is the "build, test, lint" job and the changelog rule. The five parts after them need what a hosted
+# runner gives or take what a landing should not wait for (sudo, an apparmor sysctl, apt, Docker with qemu-user, an
+# Alpine or an Arch container): each is its own target, run by its own CI job as `make land-check` with LAND_CHECK_PART set to its
 # name, and they are not in land-check on the lab machine.
 #
 # Tools the checks fetch or build are kept under the cache, one folder per set of pins, never in ~/.local/bin.
@@ -41,7 +41,8 @@ WORKSPACE_TESTS := cargo build --locked $(LAND_CHECK_CRATE) && nice -n 19 ionice
 endif
 
 .PHONY: land-check land-check-build land-check-changelog land-check-osfact-scripts land-check-osfact-deb \
-	land-check-osfact-deb-arm64 land-check-health-openrc runner-userns cross-aarch64 build-ffs-acm-aarch64
+	land-check-osfact-deb-arm64 land-check-health-openrc land-check-lab-host-arch runner-userns cross-aarch64 \
+	build-ffs-acm-aarch64
 
 # LAND_CHECK_PART names the parts to run (default: build and changelog); a CI job for a part that needs a hosted
 # runner sets it, so every pull-request job runs the one command, make land-check.
@@ -136,6 +137,13 @@ ifeq ($(ON_RUNNER),true)
 endif
 	cargo build --locked -p lpoco-health --target x86_64-unknown-linux-musl
 	LPOCO_HEALTH_STATIC="$(abspath $(TARGET))/x86_64-unknown-linux-musl/debug/lpoco-health" cargo test --locked -p lpoco-health --test openrc_after_boot_state -- --ignored --nocapture
+
+# CI job "the lab host's two packages in a throwaway Arch": a booted archlinux container, the public package built
+# from its PKGBUILD and served as [grenudi] stands, the values package and each root line as `lpoco host` prints
+# them, then taken back. Docker and the network; nothing as root on the machine (the container is privileged on a
+# GitHub-hosted runner only). Proof: host/tests/lab_host_in_arch.rs.
+land-check-lab-host-arch:
+	timeout -k 30s 30m cargo test --locked -p lpoco-host --test lab_host_in_arch -- --ignored --nocapture
 
 # The runner's apparmor restriction on unprivileged user namespaces (measured on run 46480338350, kernel
 # 7.0.0-1020-azure: the sysctl is 1 and unshare is refused). Elsewhere the host's own setting stands.

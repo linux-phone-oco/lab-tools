@@ -70,3 +70,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: make land-check
+  lab-host-arch:
+    name: the lab host's two packages in a throwaway Arch (install and take back)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      LAND_CHECK_PART: lab-host-arch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: make land-check
